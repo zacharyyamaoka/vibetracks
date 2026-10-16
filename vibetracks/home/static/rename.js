@@ -92,13 +92,17 @@
     // A click inside the input must not reach the row's own action (navigate, fold).
     ['click', 'mousedown', 'dblclick'].forEach((type) => input.addEventListener(type, (ev) => ev.stopPropagation()));
   }
+  /** Rename from a row's `···` menu (sidebar.js): the same inline input as a double-click. */
+  VT.startRename = start;
 
   document.addEventListener('dblclick', (ev) => {
     const el = ev.target.closest && ev.target.closest('[data-rename]');
-    if (!el || ev.target.closest('[data-testid="vt-rename"]')) return;
+    // A row's fold chevron and its `···` take their own clicks (sidebar.js): double-clicking them never renames.
+    if (!el || ev.target.closest('[data-testid="vt-rename"]') || ev.target.closest('[data-act="treefold"], [data-act="rowmenu"]')) return;
     const [kind, id, where] = el.dataset.rename.split(':');
-    if (kind === 'project' && where === 'side') {
-      // The double-click's first click folded the header (the second is ignored, sidebar.js); undo that fold.
+    if (kind === 'project' && where === 'side' && el.dataset.act === 'sidefold') {
+      // A header that folds on click (v2): the double-click's first click folded it (the second is ignored,
+      // sidebar.js); undo that fold. A v1 project row opens on click instead, so there is nothing to undo.
       VT.S.side[id] = !VT.S.side[id];
       VT.save();
     }

@@ -45,7 +45,7 @@ export const NotMeasured = {
 export const EveryIcon = {
   name: 'Every icon',
   args: { names: ['home', 'review', 'plus', 'chev', 'caret', 'display', 'rows', 'table', 'board', 'cards', 'green', 'yellow', 'red', 'none',
-    'open', 'copy', 'menu', 'grid', 'refresh', 'folder', 'gear', 'sun', 'x', 'back', 'clock', 'flag', 'terminal'] },
+    'open', 'copy', 'menu', 'grid', 'refresh', 'folder', 'gear', 'sun', 'x', 'back', 'clock', 'flag', 'terminal', 'dots', 'pencil'] },
   argTypes: { names: { control: 'object', description: 'Story only: the icons to lay out (keys of `VT.P`)' }, name: { table: { disable: true } } },
   render: ({ names, size }) => figure(`${names.length} icons at ${size} px`, `<div class="sb-grid" style="grid-template-columns:repeat(auto-fill,minmax(112px,1fr));width:min(720px,100%)">${names.map((n) =>
     `<span class="sb-row" style="gap:8px" data-testid="sb-icon">${VT().ui.icon({ name: n, size })}<span class="sb-mono">${VT().esc(n)}</span></span>`).join('')}</div>`),

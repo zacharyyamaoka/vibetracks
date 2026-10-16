@@ -7,11 +7,40 @@
    Collapse a project by clicking its header; the arrow beside it opens the project page.
    r3 (Zach, Oct 9: "Other sessions should not be collapsed … like in claude"): a session no track's rule matches is
    its own row, a dot and its title like Claude's, under its project after the tracks (quieter: agents are detail),
-   or under "Other" when no project lists its folder. No account chip anywhere. */
+   or under "Other" when no project lists its folder. No account chip anywhere.
+   Notion rows (Zach, Oct 16: "on hover the chevron shows as a button … instead of an icon we show the status thing";
+   Sources/Images/Pasted image 20261016112636.png): a tree row leads with its status dot, and on hover or focus that same
+   slot shows the chevron that folds it; the title opens, the chevron folds, never the other way round; `···` on the right
+   holds the row's actions. Every row can be unfolded, like a Notion page (a track with nothing below says so). Three
+   project models over the same document, switched live by a temporary drop-down (VT.SIDE_VARIANTS): v1 every row is a
+   track (a project is a top-level row), v2 projects are quiet section headers, v3 is v1 plus a "Needs you" shelf. */
 (function () {
   'use strict';
   const VT = window.VT;
   const esc = VT.esc;
+
+  // ------------------------------------------------------------------ the three project models (Oct 16 prototype)
+  // WHY a temporary switch on the page and not a URL flag Zach edits (his rule: a variant under review switches live in
+  // the app, bottom-right, and remembers the choice). ?sidebar=v2 also selects one, for checks that open a URL.
+  VT.SIDE_VARIANTS = { v1: 'Every row is a track', v2: 'Projects are sections', v3: 'V1 + a Needs-you shelf' };
+  const VARIANT_KEY = 'vt-home-sidebar-variant';
+  function readVariant() {
+    let v = null;
+    try {
+      const asked = new URLSearchParams(location.search).get('sidebar');
+      if (asked && VT.SIDE_VARIANTS[asked]) { v = asked; localStorage.setItem(VARIANT_KEY, v); }
+      else v = localStorage.getItem(VARIANT_KEY);
+    } catch (e) { v = null; }
+    return VT.SIDE_VARIANTS[v] ? v : 'v1';
+  }
+  VT.sideVariant = readVariant();
+  VT.setSideVariant = (v) => {
+    if (!VT.SIDE_VARIANTS[v]) return;
+    VT.sideVariant = v;
+    try { localStorage.setItem(VARIANT_KEY, v); } catch (e) { /* private window: this page load only */ }
+    VT.pop = null;
+    VT.render();
+  };
 
   function row(o) {
     const cls = ['srow', o.cls || '', o.sel ? 'sel' : ''].join(' ').trim();
@@ -27,14 +56,17 @@
     const o = s.open || {};
     return o.desktop || o.remote_control || (p ? `#/project/${encodeURIComponent(p.id)}` : '#/');
   }
-  function sessionRows(list, p, cls) {
+  /** `depth` steps the rows in under a project row (v1, v3); 0 or left out: flush, as under a header. */
+  function sessionRows(list, p, cls, depth) {
     const rank = { needs_you: 0, error: 1, working: 2 };
+    const ind = depth ? ` style="--depth:${depth}"` : '';
+    if (depth) cls = `${cls} sind`;
     const at = (s) => Math.max(s.last_action ? Date.parse(s.last_action.ts) : 0, s.remote && s.remote.last_event_ts ? Date.parse(s.remote.last_event_ts) : 0);
     return list.slice().sort((a, b) => (rank[a.state.word] ?? 3) - (rank[b.state.word] ?? 3) || at(b) - at(a)).map((s) => {
       const title = s.title || s.branch || s.id.slice(0, 8);
       const host = s.remote ? `<span class="host" title="on ${esc(s.remote.host)}, as of ${esc(VT.ago(s.remote.as_of))}">${esc(s.remote.host)}</span>` : '';
       const where = s.remote ? `on ${s.remote.host} · as of ${VT.ago(s.remote.as_of)}` : (s.live ? `live · ${s.status || 'unknown status'}` : 'ended');
-      return row({ href: sessionHref(s, p), cls, testid: 'vt-side-session', extra: ` data-session-id="${esc(s.id)}"${(s.open || {}).remote_control && !(s.open || {}).desktop ? ' target="_blank" rel="noopener"' : ''}`,
+      return row({ href: sessionHref(s, p), cls, testid: 'vt-side-session', extra: `${ind} data-session-id="${esc(s.id)}"${(s.open || {}).remote_control && !(s.open || {}).desktop ? ' target="_blank" rel="noopener"' : ''}`,
         title: `${title} · ${VT.WORD[s.state.word] || s.state.word} · ${where} · no track rule matches${s.cwd ? ' · ' + s.cwd : ''}`,
         lead: VT.ui.statusDot({ kind: VT.sessionDot(s) }), text: esc(title), meta: host });
     }).join('');
@@ -118,7 +150,39 @@
     return VT.withPip(VT.ui.statusDot({ kind: dot }), VT.treeRoll(t, tree || (project ? VT.treeOf(project.tracks) : null)));
   };
 
-  function trackRow(t, r, depth, nkids, open, tree, doc) {
+  // ------------------------------------------------------------------ Notion's row (Zach, Oct 16)
+  /** Whether a tree row is unfolded. A parent starts open and remembers being folded (props.folded: VT.S.tree, by track
+   *  id; props.collapsed: VT.S.side, by project id); a row with nothing below starts folded and remembers being opened
+   *  (props.opened: VT.S.leaf), the way every Notion page can be unfolded. */
+  VT.nodeOpen = (kind, id, kids, ui) => (kind === 'project' ? !ui.collapsed[id] : kids ? !ui.folded[id] : !!ui.opened[id]);
+  VT.setNodeOpen = (kind, id, kids, open) => {
+    if (kind === 'project') { if (open) delete VT.S.side[id]; else VT.S.side[id] = true; }
+    else if (kids) VT.treeFold(id, !open);
+    else { const s = VT.S.leaf || (VT.S.leaf = {}); if (open) s[id] = true; else delete s[id]; }
+  };
+  const viewerFolds = () => ({ collapsed: VT.S.side || {}, folded: VT.S.tree || {}, opened: VT.S.leaf || {} });
+
+  /** The leading slot: the row's status dot; on hover or keyboard focus the SAME slot (same x, same y) shows the chevron
+   *  that folds or unfolds the row. The chevron is its own target and never follows the row's link. `fold` null: the row
+   *  cannot fold right now (it is being renamed). */
+  // WHY one slot and not a caret after the name (Zach, Oct 16: on the project page "it became hard to click to open vs
+  // click to fold/unfold. I think Notion has the solution here: on hover the chevron shows as a button"): the fold
+  // target is always at the row's left edge, and the title is always the open target.
+  function leadSlot(lead, fold) {
+    if (!fold) return `<span class="lead-slot">${lead}</span>`;
+    const what = fold.kids ? `${fold.kids} ${fold.noun}${fold.kids === 1 ? '' : 's'}` : fold.name;
+    const label = `${fold.open ? 'Fold' : 'Unfold'} ${what}`;
+    return `<span class="lead-slot">${lead}<span class="lchev${fold.open ? ' open' : ''}" role="button" tabindex="-1" data-act="treefold" data-kind="${fold.kind}"`
+      + ` data-id="${esc(fold.id)}" data-kids="${fold.kids}" data-testid="vt-tree-toggle" aria-label="${esc(label)}" title="${esc(label)} (← →)">${VT.ui.icon({ name: 'caret' })}</span></span>`;
+  }
+  /** `···`: the row's actions, shown on hover (Notion's). Only what works today is in it (rowMenu). */
+  const more = (kind, id, name) => `<span class="more" role="button" tabindex="-1" data-pop data-act="rowmenu" data-kind="${kind}" data-id="${esc(id)}"`
+    + ` data-node="${esc(kind + ':' + id)}" data-testid="vt-side-more" aria-haspopup="menu" aria-label="${esc('More for ' + name)}" title="Rename, open, copy its path">${VT.ui.icon({ name: 'dots' })}</span>`;
+  /** What an unfolded row with nothing below says (Notion's "No pages inside"), one step in. */
+  const emptyLine = (text, depth) => `<div class="srow empty sub" role="none" style="--depth:${depth}" data-testid="vt-side-nothing"><span class="lead-slot"></span><span class="t">${esc(text)}</span></div>`;
+
+  function trackRow(t, r, depth, nkids, open, tree, doc, ui) {
+    const off = ui.off || 0;    // levels above the track tree: 1 under a project row (v1, v3), 0 under a header (v2)
     const own = tree.kept(t);
     const dot = VT.treeDot(t, tree);
     const roll = nkids && t.rollup ? t.rollup : null;
@@ -128,49 +192,113 @@
     const n = folded ? roll.sessions_live : VT.liveCount(t);
     const ages = members.filter((x) => x.state.word === 'needs_you').map((x) => VT.needAge(x, doc)).filter((x) => x != null);
     const age = dot === 'awaiting' && ages.length ? VT.ui.ageBadge({ seconds: Math.max(...ages) }) : '';
-    const tree_ = ` role="treeitem" aria-level="${depth + 1}"${nkids ? ` aria-expanded="${open ? 'true' : 'false'}"` : ''} style="--depth:${depth}"`
-      + ` data-depth="${depth}" data-parent="${esc((t.tree && t.tree.parent) || '')}" data-own-dot="${VT.trackDot(t, tree.seenAt)}"`
+    const up = t.tree && t.tree.parent ? `track:${t.tree.parent}` : off ? `project:${ui.pid}` : '';
+    const tree_ = ` role="treeitem" aria-level="${depth + off + 1}" aria-expanded="${open ? 'true' : 'false'}" style="--depth:${depth + off}"`
+      + ` data-depth="${depth}" data-node="${esc('track:' + t.id)}" data-up="${esc(up)}" data-kids="${nkids}"`
+      + ` data-parent="${esc((t.tree && t.tree.parent) || '')}" data-own-dot="${VT.trackDot(t, tree.seenAt)}"`
       + `${roll ? ` data-rollup="${esc(roll.word)}"` : ''}${t.tree && t.tree.group ? ' data-group="1"' : ''}`;
-    const caret = nkids ? `<span class="tw${open ? ' open' : ''}" data-act="treefold" data-id="${esc(t.id)}" data-testid="vt-tree-toggle" title="${open ? 'Fold' : 'Unfold'} ${nkids} sub-track${nkids === 1 ? '' : 's'} (← →)">${VT.ui.icon({ name: 'caret' })}</span>` : '';
     if (VT.isRenaming('track', t.id, 'side')) {
-      return `<div class="srow tnode sel editing" data-testid="vt-side-track" data-track-id="${esc(t.id)}" data-dot="${dot}"${tree_}>${VT.treeLead(t, dot, tree)}${VT.rnInput()}</div>`;
+      return `<div class="srow tnode nrow sel editing" data-testid="vt-side-track" data-track-id="${esc(t.id)}" data-dot="${dot}"${tree_}>${leadSlot(VT.treeLead(t, dot, tree), null)}${VT.rnInput()}</div>`;
     }
     const sel = r.name === 'track' && r.id === t.id;
     const title = (nkids ? `${VT.WORD[(roll || {}).word] || VT.WORD[t.state.word]} across ${VT.treeWhy(t, tree)} · own state ${VT.dotTitle(t)}` : VT.dotTitle(t))
       + (n ? ` · ${n} live session${n === 1 ? '' : 's'}${folded ? ' in this subtree' : ''}` : '') + ' · double-click to rename';
+    const fold = { kind: 'track', id: t.id, kids: nkids, open, noun: 'sub-track', name: t.title };
     // WHY the full title on the text itself (truthful rendering): the row ellipsizes a long title, the text keeps it
-    return `<a class="srow tnode${sel ? ' sel' : ''}${own ? '' : ' muted'}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_} title="${esc(title)}">`
-      + `${VT.treeLead(t, dot, tree)}<span class="t" title="${esc(t.title)}">${esc(t.title)}</span>${caret}`
-      + `<span class="meta">${age}${n ? `<span class="n" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>` : ''}</span></a>`;
+    return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_} title="${esc(title)}">`
+      + `${leadSlot(VT.treeLead(t, dot, tree), fold)}<span class="t" title="${esc(t.title)}">${esc(t.title)}</span>`
+      + `<span class="meta">${age}${n ? `<span class="n" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>` : ''}</span>${more('track', t.id, t.title)}</a>`;
   }
 
-  function project(p, r, ui) {
-    const closed = !!ui.collapsed[p.id];
-    const roots = p.roots || [];
-    const nf = roots.length;
-    const folders = nf ? `${nf} folder${nf === 1 ? '' : 's'}` : 'no folders';
-    const live = p.sessions_live || 0;
-    const head = VT.isRenaming('project', p.id, 'side')
-      ? `<div class="sgh-row"><div class="sgh editing" data-testid="vt-side-project" data-project-id="${esc(p.id)}">${VT.rnInput()}<span class="fc" data-testid="vt-side-folders">${folders}</span></div>`
-      : `<div class="sgh-row"><button class="sgh" data-act="sidefold" data-id="${esc(p.id)}" aria-expanded="${closed ? 'false' : 'true'}" data-testid="vt-side-project" data-project-id="${esc(p.id)}" data-rename="project:${encodeURIComponent(p.id)}:side" title="${esc(p.name + ' · ' + (roots.map((x) => x.path).join(', ') || 'no descriptor') + ' · click to ' + (closed ? 'expand' : 'collapse') + ', double-click to rename')}">`
-      + `<span class="nm">${esc(p.name)}</span><span class="caret ${closed ? '' : 'open'}">${VT.ui.icon({ name: 'caret' })}</span><span class="fc" data-testid="vt-side-folders">${folders}</span></button>`
-      + `<a class="sgh-go${r.name === 'project' && r.id === p.id ? ' sel' : ''}" href="#/project/${encodeURIComponent(p.id)}" title="Open the ${esc(p.name)} project page" aria-label="Open project ${esc(p.name)}">${VT.ui.icon({ name: 'open' })}</a></div>`;
-    if (closed) return `<div class="sgroup closed" data-project="${esc(p.id)}">${head}</div>`;
+  /** A project's track rows, depth-first; an unfolded row with nothing below says so. `ui.off` and `ui.pid` place them. */
+  function trackRows(p, r, ui, tree) {
     let h = '';
-    const tree = VT.treeOf(p.tracks, VT.ACTIVE, ui.seenAt);
     const walk = (t, depth) => {
       const kids = tree.kids(t);
-      const open = kids.length && !ui.folded[t.id];
-      h += trackRow(t, r, depth, kids.length, open, tree, ui.doc);
-      if (open) kids.forEach((k) => walk(k, depth + 1));
+      const open = VT.nodeOpen('track', t.id, kids.length, ui);
+      h += trackRow(t, r, depth, kids.length, open, tree, ui.doc, ui);
+      if (open && kids.length) kids.forEach((k) => walk(k, depth + 1));
+      else if (open) h += emptyLine('No sub-tracks', depth + ui.off + 1);
     };
     tree.roots.forEach((t) => walk(t, 0));
+    return h;
+  }
+
+  /** v2 · a project is a quiet section header (Notion's "Teamspaces" / "Private"): a muted label that folds its tracks
+   *  on click, its chevron after the name on hover, `···` for the rest; no dot and no roll-up (Zach, Oct 16: "a project
+   *  though more generally is just a grouping of tracks … that doesn't roll up itself per se"). */
+  function projectSection(p, r, ui) {
+    const closed = !!ui.collapsed[p.id];
+    const roots = p.roots || [];
+    const live = p.sessions_live || 0;
+    // WHY the folder count moved into the tooltip (Zach, Oct 16: "it says 3 folders but I don't see any folders? …
+    // confusing"): a project's folders only say where its sessions are found; that is hover detail.
+    const where = roots.length ? `${roots.length} folder${roots.length === 1 ? '' : 's'}: ${roots.map((x) => x.path).join(', ')}` : 'no descriptor';
+    // WHY both divs close here: the rename branch once left .sgh-row open, so the project's whole tree was laid out
+    // inside the 26 px header row, on top of the rename box (Zach's 2026-10-16 screenshot, Pasted image 20261016074518).
+    const head = VT.isRenaming('project', p.id, 'side')
+      ? `<div class="sgh-row"><div class="sgh editing" data-testid="vt-side-project" data-project-id="${esc(p.id)}">${VT.rnInput()}</div></div>`
+      : `<div class="sgh-row${ui.menu === 'project:' + p.id ? ' menu-open' : ''}"><button class="sgh" data-act="sidefold" data-id="${esc(p.id)}" aria-expanded="${closed ? 'false' : 'true'}" data-testid="vt-side-project" data-project-id="${esc(p.id)}" data-rename="project:${encodeURIComponent(p.id)}:side" title="${esc(`${p.name} · ${where} · click to ${closed ? 'expand' : 'collapse'}, double-click to rename`)}">`
+      + `<span class="nm">${esc(p.name)}</span><span class="caret ${closed ? '' : 'open'}">${VT.ui.icon({ name: 'caret' })}</span></button>${more('project', p.id, p.name)}</div>`;
+    if (closed) return `<div class="sgroup closed" data-project="${esc(p.id)}">${head}</div>`;
+    let h = trackRows(p, r, Object.assign({}, ui, { off: 0, pid: p.id }), VT.treeOf(p.tracks, VT.ACTIVE, ui.seenAt));
     // WHY role=tree (docs/peps/0005, "Nested tracks": a tree with disclosure, the way Storybook's sidebar does it): the
     // rows carry aria-level and aria-expanded, and ←/→ fold and unfold the focused row (keydown below).
     if (h) h = `<div class="stree" role="tree" aria-label="${esc(p.name)} tracks" data-testid="vt-side-tree">${h}</div>`;
     h += sessionRows(p.sessions_unpinned || [], p, 'loose');
     if (!h) h = `<div class="srow empty"><span class="sd"></span><span class="t">No active tracks · ${live} live</span></div>`;
     return `<div class="sgroup" data-project="${esc(p.id)}">${head}${h}</div>`;
+  }
+
+  /** A project's dot in v1: it has no state of its own, so it wears its active tracks' worst OWN dot (the rule a group's
+   *  folder glyph follows), and its tooltip names how many tracks and which one. */
+  function projectRoll(p, seenAt) {
+    const own = p.tracks.filter((t) => VT.ACTIVE(t) && !(t.tree && t.tree.group));
+    const ranked = own.map((t) => ({ t, dot: VT.trackDot(t, seenAt) })).sort((a, b) => (DOTRANK[a.dot] ?? 9) - (DOTRANK[b.dot] ?? 9));
+    return ranked.length ? { dot: ranked[0].dot, from: ranked[0].t, n: own.length } : { dot: 'idle', from: null, n: 0 };
+  }
+
+  /** v1 · every row is a track (Zach, Oct 16: "unify … to basically just have a Track … perhaps we call the top level
+   *  tracks 'projects'"): a project is a top-level tree row with a track's anatomy, a little heavier. Its title opens the
+   *  project page, its chevron folds it. View only: projects stay descriptors in workspace/projects/. */
+  function projectRow(p, r, ui) {
+    const open = !ui.collapsed[p.id];
+    const tree = VT.treeOf(p.tracks, VT.ACTIVE, ui.seenAt);
+    const roll = projectRoll(p, ui.seenAt);
+    const kids = tree.roots.length;
+    const item = ` role="treeitem" aria-level="1" aria-expanded="${open ? 'true' : 'false'}" style="--depth:0" data-node="${esc('project:' + p.id)}" data-up=""`
+      + ` data-kids="${kids}" data-dot="${roll.dot}" data-testid="vt-side-project" data-project-id="${esc(p.id)}"`;
+    let head;
+    if (VT.isRenaming('project', p.id, 'side')) {
+      head = `<div class="srow tnode nrow prow sel editing"${item}>${leadSlot(VT.ui.statusDot({ kind: roll.dot }), null)}${VT.rnInput()}</div>`;
+    } else {
+      const why = roll.n ? `${VT.WORD[roll.from.state.word] || roll.from.state.word}, rolled up from ${roll.n} track${roll.n === 1 ? '' : 's'} (worst: ${roll.from.title})` : 'no active tracks';
+      const sel = r.name === 'project' && r.id === p.id;
+      head = `<a class="srow tnode nrow prow${sel ? ' sel' : ''}${ui.menu === 'project:' + p.id ? ' menu-open' : ''}" href="#/project/${encodeURIComponent(p.id)}" data-rename="project:${encodeURIComponent(p.id)}:side"${item}`
+        + ` title="${esc(`${p.name} · ${why} · click to open the project page, double-click to rename`)}">`
+        + `${leadSlot(VT.ui.statusDot({ kind: roll.dot }), { kind: 'project', id: p.id, kids, open, noun: 'track', name: p.name })}`
+        + `<span class="t nm" title="${esc(p.name)}">${esc(p.name)}</span>${more('project', p.id, p.name)}</a>`;
+    }
+    let body = '';
+    if (open) {
+      body = trackRows(p, r, Object.assign({}, ui, { off: 1, pid: p.id }), tree);
+      if (!kids) body += emptyLine('No active tracks', 1);
+    }
+    const loose = open ? sessionRows(p.sessions_unpinned || [], p, 'loose', 1) : '';
+    return `<div class="sgroup v1${open ? '' : ' closed'}" data-project="${esc(p.id)}"><div class="stree" role="tree" aria-label="${esc(p.name)}" data-testid="vt-side-tree">${head}${body}</div>${loose}</div>`;
+  }
+
+  /** v3 · a Notion-Favorites-style shelf on top: only the tracks whose derived state needs Zach, oldest wait first, so
+   *  the first glance answers "what needs me". Each row opens its track; the tree below is v1's. */
+  function needsShelf(d, r, ui) {
+    const list = d.projects.flatMap((p) => p.tracks.filter((t) => VT.ACTIVE(t) && VT.trackDot(t, ui.seenAt) === 'awaiting')
+      .map((t) => ({ t, p, age: VT.needAge(t, d) })));
+    list.sort((a, b) => (b.age ?? -1) - (a.age ?? -1));
+    const rows = list.map(({ t, p, age }) => row({ href: `#/track/${encodeURIComponent(t.id)}`, sel: r.name === 'track' && r.id === t.id, cls: 'shelf',
+      testid: 'vt-side-shelf-row', extra: ` data-shelf-id="${esc(t.id)}"`, title: `${t.title} · ${p.name} · ${VT.dotTitle(t)}`,
+      lead: `<span class="lead-slot">${VT.ui.statusDot({ kind: 'awaiting' })}</span>`, text: esc(t.title), meta: VT.ui.ageBadge({ seconds: age }) })).join('');
+    return `<nav class="shelf-sec" aria-label="Needs you" data-testid="vt-side-shelf"><div class="slabel">Needs you${list.length ? `<span class="fc">${list.length}</span>` : ''}</div>`
+      + `${rows || '<div class="srow empty sub"><span class="lead-slot"></span><span class="t">Nothing needs you</span></div>'}</nav>`;
   }
 
   /**
@@ -181,18 +309,22 @@
    *   it; the host applies it as --side-w on #vt-home (VT.applySideWidth), so a drag never waits for a render
    * @property {Object<string, boolean>} [collapsed] folded project groups by project id, "__other" for Other (VT.S.side)
    * @property {Object<string, boolean>} [folded]    folded tree rows by track id (VT.S.tree)
+   * @property {Object<string, boolean>} [opened]    unfolded rows with nothing below, by track id (VT.S.leaf): they say so
    * @property {function(string): (number|null)} [seenAt] when this viewer last opened a track (VT.seenAt when left out)
+   * @property {'v1'|'v2'|'v3'} [variant] the project model (VT.SIDE_VARIANTS); v1 when left out or unknown
+   * @property {string|null} [menu]  the row whose `···` menu is open, "track:<id>" or "project:<id>" (it keeps its hover look)
    */
   /** Claude Desktop's sidebar, copied: Home, Review with its count and oldest age, each project's tracks as a tree with
    *  their status dots, sessions no track claims, Other, the account button. A row being renamed reads VT.editing
    *  (rename.js), the one piece of page state left inside.
    *  @param {SidebarProps} props */
-  VT.ui.sidebar = ({ doc: d = null, route: r = { name: 'home' }, width = null, collapsed = {}, folded = {}, seenAt } = {}) => {
-    const ui = { doc: d, collapsed: collapsed || {}, folded: folded || {}, seenAt };
+  VT.ui.sidebar = ({ doc: d = null, route: r = { name: 'home' }, width = null, collapsed = {}, folded = {}, opened = {}, seenAt, variant = 'v1', menu = null } = {}) => {
+    const v = VT.SIDE_VARIANTS[variant] ? variant : 'v1';
+    const ui = { doc: d, collapsed: collapsed || {}, folded: folded || {}, opened: opened || {}, seenAt, menu, variant: v };
     const w = VT.clampSide(width || VT.SIDE.def);
     // WHY a handle on the edge and not a splitter control (Zach, Oct 9: "I should be able to resize the side bar"):
     // Claude Desktop's own sidebar resizes by dragging its right edge; double-click puts it back.
-    let h = `<aside class="side" data-testid="vt-home-sidebar" aria-label="Navigation"><div class="side-resize" data-testid="vt-side-resize" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" aria-valuemin="${VT.SIDE.min}" aria-valuemax="${VT.SIDE.max}" aria-valuenow="${w}" tabindex="0" title="Drag to resize · double-click to reset"></div><nav class="side-top">`;
+    let h = `<aside class="side" data-testid="vt-home-sidebar" data-variant="${v}" aria-label="Navigation"><div class="side-resize" data-testid="vt-side-resize" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" aria-valuemin="${VT.SIDE.min}" aria-valuemax="${VT.SIDE.max}" aria-valuenow="${w}" tabindex="0" title="Drag to resize · double-click to reset"></div><nav class="side-top">`;
     h += row({ href: '#/', sel: r.name === 'home', testid: 'vt-side-home', lead: lead('home'), text: 'Home' });
     if (d) {
       const rv = d.review;
@@ -203,7 +335,8 @@
     h += row({ act: 'pop', id: 'newproject', testid: 'vt-side-newproject', lead: lead('plus'), text: 'New project' });
     h += '</nav><div class="side-list">';
     if (d) {
-      for (const p of d.projects) h += project(p, r, ui);
+      if (v === 'v3') h += needsShelf(d, r, ui);
+      for (const p of d.projects) h += v === 'v2' ? projectSection(p, r, ui) : projectRow(p, r, ui);
       const nowhere = d.other_sessions.filter((s) => !(s.projects || []).length);
       if (nowhere.length) {
         // Claude's "Other" group: a header that folds, a + on it, one row per session.
@@ -221,14 +354,49 @@
 
   VT.page('sidebar', {
     render(r) {
-      return VT.ui.sidebar({ doc: VT.doc, route: r, width: VT.S.sideW, collapsed: VT.S.side, folded: VT.S.tree || {} });
+      return VT.ui.sidebar({ doc: VT.doc, route: r, width: VT.S.sideW, collapsed: VT.S.side, folded: VT.S.tree || {}, opened: VT.S.leaf || {},
+        variant: VT.sideVariant, menu: VT.pop === 'rowmenu' && VT.rowMenu ? VT.rowMenu.key : null });
     },
     overlay(pop) {
+      if (pop === 'rowmenu') return rowMenu();
       if (pop === 'acct') return acctMenu();
       if (pop === 'newproject') return newProject();
       return '';
     },
   });
+
+  /** The `···` menu: only actions that work today (rename through the fenced write, the track's Clank dashboard, the
+   *  note or descriptor path), nothing else (Zach: hide what is unsupported). Anchored at its button as the page stands:
+   *  the overlay is built before a re-render replaces the row, so the 10 s poll keeps it in place. */
+  function rowMenu() {
+    const m = VT.rowMenu;
+    if (!m || !VT.doc) return '';
+    const ico = (n) => `<span class="sd">${VT.ui.icon({ name: n })}</span>`;
+    const act = (icon, text, attrs) => `<button class="mi" role="menuitem" ${attrs}>${ico(icon)}<span>${text}</span></button>`;
+    let items = '';
+    if (m.kind === 'track') {
+      const t = VT.findTrack(m.id);
+      if (!t) return '';
+      if (VT.canRename() && t.revision) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
+      if (t.links && t.links.track) items += `<a class="mi" role="menuitem" href="${esc(t.links.track)}" target="_blank" rel="noopener" data-testid="vt-rowmenu-clank" title="The track's deep-dive dashboard">${ico('open')}<span>Open in Clank</span></a>`;
+      const note = t.provenance && t.provenance.note;
+      if (note) items += act('copy', 'Copy note path', `data-act="rowcopy" data-text="${esc(note)}" data-what="the note path" data-testid="vt-rowmenu-copy" title="${esc(note)}"`);
+    } else {
+      const p = VT.findProject(m.id);
+      if (!p) return '';
+      // v2's header folds on click, so the project page is here; in v1 and v3 the row's title opens it
+      if (VT.sideVariant === 'v2') items += `<a class="mi" role="menuitem" href="#/project/${encodeURIComponent(p.id)}" data-testid="vt-rowmenu-open">${ico('open')}<span>Open project page</span></a>`;
+      if (VT.canRename() && p.revision) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
+      if (p.descriptor) items += act('copy', 'Copy project file path', `data-act="rowcopy" data-text="${esc(p.descriptor)}" data-what="the project file path" data-testid="vt-rowmenu-copy" title="${esc(p.descriptor)}"`);
+    }
+    if (!items) items = '<div class="mi faint">Nothing to do here yet</div>';
+    const anchor = document.querySelector(`[data-testid="vt-side-more"][data-node="${CSS.escape(m.key)}"]`);
+    const b = anchor ? anchor.getBoundingClientRect() : { left: m.left, bottom: m.bottom };
+    const w = 220;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, b.left));
+    const top = Math.max(8, Math.min(b.bottom + 4, window.innerHeight - 132));
+    return `<div class="menu rowmenu" data-pop data-testid="vt-side-rowmenu" role="menu" aria-label="Actions" style="left:${left}px;top:${top}px;width:${w}px">${items}</div>`;
+  }
 
   function acctMenu() {
     const d = VT.doc, t = VT.S.theme;
@@ -306,40 +474,71 @@
   Object.assign(VT.actions, {
     // WHY skip a click with detail > 1: the second click of a double-click (a rename, rename.js) must not fold back.
     sidefold(el, ev) { if (ev && ev.detail > 1) return false; const id = el.dataset.id; VT.S.side[id] = !VT.S.side[id]; },
-    // The caret sits inside the row's link: fold without following it.
-    treefold(el, ev) { if (ev) ev.preventDefault(); if (ev && ev.detail > 1) return false; VT.treeFold(el.dataset.id, !VT.treeClosed(el.dataset.id)); },
+    // The chevron sits inside the row's link: fold without following it. A Rows-view chevron (views.js) carries no
+    // data-kids and folds a parent track, as it always did.
+    treefold(el, ev) {
+      if (ev) ev.preventDefault();
+      if (ev && ev.detail > 1) return false;
+      const kind = el.dataset.kind || 'track', id = el.dataset.id, kids = el.dataset.kids == null ? 1 : +el.dataset.kids;
+      VT.setNodeOpen(kind, id, kids, !VT.nodeOpen(kind, id, kids, viewerFolds()));
+    },
+    rowmenu(el, ev) {
+      if (ev) ev.preventDefault();
+      const key = `${el.dataset.kind}:${el.dataset.id}`;
+      if (VT.pop === 'rowmenu' && VT.rowMenu && VT.rowMenu.key === key) { VT.pop = null; return; }
+      const b = el.getBoundingClientRect();
+      VT.rowMenu = { key, kind: el.dataset.kind, id: el.dataset.id, left: b.left, bottom: b.bottom };
+      VT.pop = 'rowmenu';
+    },
+    rowrename() { const m = VT.rowMenu; VT.pop = null; if (!m) return; VT.startRename(m.kind, m.id, 'side'); return false; },
+    rowcopy(el) { VT.pop = null; VT.copy(el.dataset.text, el.dataset.what); },
     theme(el) { VT.S.theme = el.dataset.id; VT.applyTheme(); },
     npadd() { addFolder(); setTimeout(focusDraft, 0); },
     npdel(el) { NP.folders.splice(+el.dataset.id, 1); },
   });
   // ------------------------------------------------------------------ the tree's keys (WAI-ARIA tree view pattern)
-  // ← folds an open row, else moves to its parent; → unfolds a folded row, else moves to its first sub-track; ↑ ↓ move.
-  const sideItem = (id) => document.querySelector(`[data-testid="vt-home-sidebar"] [role="treeitem"][data-track-id="${CSS.escape(id)}"]`);
+  // ← folds an open row, else moves to its parent; → unfolds a folded row, else moves to its first sub-row; ↑ ↓ move;
+  // Enter follows the row's own link (it opens, never folds); the context-menu key (or Shift+F10) opens its `···`.
+  // A row is a track or, in v1 and v3, a project: data-node says which ("track:<id>", "project:<id>").
+  const NODE = '[data-testid="vt-home-sidebar"] [role="treeitem"][data-node]';
+  const sideItem = (node) => document.querySelector(`[data-testid="vt-home-sidebar"] [role="treeitem"][data-node="${CSS.escape(node)}"]`);
   let treeFocus = null;   // the tree row that had focus, put back after a re-render replaced it (the 10 s poll)
   document.addEventListener('keydown', (ev) => {
-    const item = ev.target && ev.target.closest && ev.target.closest('[data-testid="vt-home-sidebar"] [role="treeitem"][data-track-id]');
+    const item = ev.target && ev.target.closest && ev.target.closest(NODE);
     if (!item || ev.metaKey || ev.ctrlKey || ev.altKey || item.classList.contains('editing')) return;
-    const id = item.dataset.trackId, expanded = item.getAttribute('aria-expanded');
+    const node = item.dataset.node, expanded = item.getAttribute('aria-expanded');
+    if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) {
+      const dots = item.querySelector('[data-act="rowmenu"]');
+      if (!dots) return;
+      ev.preventDefault();
+      VT.actions.rowmenu(dots);
+      VT.render();
+      return;
+    }
     const items = [...item.closest('[role="tree"]').querySelectorAll('[role="treeitem"]')];
-    const at = items.indexOf(item);
+    const at = items.indexOf(item), level = +item.getAttribute('aria-level');
     let fold = null, move = null;
-    if (ev.key === 'ArrowLeft') { if (expanded === 'true') fold = true; else move = item.dataset.parent ? sideItem(item.dataset.parent) : null; }
-    else if (ev.key === 'ArrowRight') { if (expanded === 'false') fold = false; else if (expanded === 'true') move = items[at + 1]; }
+    if (ev.key === 'ArrowLeft') { if (expanded === 'true') fold = true; else move = item.dataset.up ? sideItem(item.dataset.up) : null; }
+    else if (ev.key === 'ArrowRight') {
+      if (expanded === 'false') fold = false;
+      else if (expanded === 'true' && items[at + 1] && +items[at + 1].getAttribute('aria-level') > level) move = items[at + 1];
+    }
     else if (ev.key === 'ArrowDown') move = items[at + 1];
     else if (ev.key === 'ArrowUp') move = items[at - 1];
     else return;
     ev.preventDefault();
     if (fold !== null) {
-      VT.treeFold(id, fold);
+      const [kind, ...rest] = node.split(':');
+      VT.setNodeOpen(kind, rest.join(':'), +item.dataset.kids || 0, !fold);
       VT.save();
       VT.render();
-      move = sideItem(id);
+      move = sideItem(node);
     }
-    if (move) { treeFocus = move.dataset.trackId; move.focus(); }
+    if (move) { treeFocus = move.dataset.node; move.focus(); }
   });
   document.addEventListener('focusin', (ev) => {
-    const item = ev.target && ev.target.closest && ev.target.closest('[data-testid="vt-home-sidebar"] [role="treeitem"][data-track-id]');
-    treeFocus = item ? item.dataset.trackId : null;
+    const item = ev.target && ev.target.closest && ev.target.closest(NODE);
+    treeFocus = item ? item.dataset.node : null;
   });
   document.addEventListener('pointerdown', (ev) => { if (!(ev.target.closest && ev.target.closest('[role="treeitem"]'))) treeFocus = null; });
   const homeRoot = document.getElementById('vt-home');
@@ -349,6 +548,25 @@
       const el = sideItem(treeFocus);
       if (el) el.focus({ preventScroll: true });
     }).observe(homeRoot, { childList: true });
+  }
+  // An "Open in Clank" in a row menu opens a new tab: close the menu behind it.
+  document.addEventListener('click', (ev) => {
+    if (VT.pop === 'rowmenu' && ev.target.closest && ev.target.closest('[data-testid="vt-side-rowmenu"] a[target]')) setTimeout(() => { VT.pop = null; VT.render(); }, 0);
+  });
+
+  // ------------------------------------------------------------------ the variant switch (temporary, bottom-right)
+  // WHY outside #vt-home: the 10 s poll replaces everything inside it, and an open <select> would close under the
+  // cursor. Bottom-right, stacked above the Stable/Preview chip, which owns that corner (docs/peps/0004); the two are
+  // measured apart (tests/browser/home_sidebar_notion.py).
+  if (homeRoot) {
+    const box = document.createElement('div');
+    box.className = 'vt-variant';
+    box.dataset.testid = 'vt-side-variant';
+    box.title = 'Temporary: three sidebar prototypes over the same data (Oct 16). Remembered in this browser.';
+    box.innerHTML = `<label><span>Sidebar</span><select data-testid="vt-side-variant-select" aria-label="Sidebar prototype">${Object.entries(VT.SIDE_VARIANTS)
+      .map(([k, name]) => `<option value="${k}"${k === VT.sideVariant ? ' selected' : ''}>${k.toUpperCase()} · ${esc(name)}</option>`).join('')}</select></label>`;
+    box.querySelector('select').addEventListener('change', (ev) => VT.setSideVariant(ev.target.value));
+    document.body.appendChild(box);
   }
 
   // ------------------------------------------------------------------ resize (drag the right edge, like Claude)
