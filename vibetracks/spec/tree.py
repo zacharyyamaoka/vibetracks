@@ -5,7 +5,10 @@
 
 Intent beside tests, joined by computed results (docs/peps/0007). Intent is the feature notes the track's
 ``vibe-spec.features`` descriptor reads (``features/VT-*.md``: their ``vibe-description`` and first paragraph),
-placed under their first ``vibe-areas`` value and, when a note says ``vibe-parent: VT-0yy``, under that feature.
+placed under every one of their ``vibe-areas`` values or, when a note says ``vibe-parent: VT-0yy``, once under that
+feature. A node placed under more than one parent says where else it is (``also``), and every count is over distinct
+tests, so a test or a feature that appears twice is never counted twice (Zach, Oct 16: "if you allow multiple
+entries, you can get double counting").
 The tests are each suite's latest run (``runs_table.jsonl`` and its item file, written by ``vibetracks.spec.run``),
 each under every feature its marker names, with the purpose its marker gives for that feature. Nothing here is stored
 or typed, and a feature's ``vibe-status`` is shown as it is, never reinterpreted. A test no marker links sits under
@@ -45,6 +48,7 @@ from ..errors import VibeTracksError
 from ..notes import first_paragraph, parse_frontmatter
 from ..project import load_project
 from .config import SpecConfig
+from .history import load as load_history, verdict
 
 SCHEMA = "vt-spec-tree/1"
 RANK = {"fail": 0, "pass": 1, "notrun": 2, "notests": 3}
@@ -164,8 +168,9 @@ def feature_index(config: SpecConfig) -> dict[str, Any]:
             at = features[at]["parent"]
     used = []
     for feature in sorted(features.values(), key=lambda f: f["id"]):
-        if feature["area"] not in used:
-            used.append(feature["area"])
+        for area in feature["areas"] or [feature["area"]]:
+            if area not in used:
+                used.append(area)
     order = [area for area in declared if area in used] + sorted(area for area in used if area not in declared)
     areas = [{"id": area, "title": axes.get(area) or area.replace("-", " ").capitalize(),
               "description": declared.get(area) or ""} for area in order]
@@ -351,6 +356,7 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
     features = index["features"]
     head = head_of(config.root)
     runs = latest_runs(out, config.suites)
+    red_first = load_history(out)["checks"]
     checks: dict[str, dict[str, Any]] = {}
     suites = []
     for suite_id, suite in config.suites.items():
@@ -379,8 +385,14 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
                 "duration_s": item.get("duration_s"),
                 "message": (item.get("message") or "")[-MESSAGE_MAX:] if status != "pass" else None,
                 "run_id": run.get("run_id"), "sha": facets.get("sha"), "dirty": facets.get("dirty"),
-                "run_t": run.get("t"), "holder": bool(item.get("holder")),
+                "run_t": run.get("t"), "holder": bool(item.get("holder")), "mode": facets.get("mode") or "headless",
+                # what the test left behind (vibetracks/spec/artifacts.py); sources are relative to <results>/artifacts
+                "attachments": [a for a in item.get("attachments") or [] if isinstance(a, dict)],
+                "links": [link for link in item.get("links") or [] if isinstance(link, dict)],
             }
+            if check["bugs"]:
+                # red first (vibetracks/spec/history.py): a bug test no run has seen fail is open work
+                check["red_first"] = verdict(red_first.get(str(check["id"])))
             if check["id"] is not None:
                 checks[check["id"]] = check
         metrics = run.get("metrics") or {}
@@ -388,6 +400,7 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
                        "state": worst(c["state"] for c in checks.values() if c["suite"] == suite_id), "run": {
             "run_id": run.get("run_id"), "t": run.get("t"), "sha": facets.get("sha"), "dirty": facets.get("dirty"),
             "target": facets.get("target"), "branch": facets.get("branch"), "head_line": run.get("head_line"),
+            "mode": facets.get("mode") or "headless",
             "exit_code": run.get("exit_code"), "problem": run.get("problem"), "reported": run.get("reported"),
             "items": len(items), "metrics": metrics, "log": run.get("log"), "at_head": same_head,
             "stale": sum(1 for c in checks.values() if c["suite"] == suite_id and c["stale"]),
@@ -410,14 +423,18 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
     unlinked: dict[str, dict[str, Any]] = {}
     for check in checks.values():
         placed = False
+        homes = [fid for fid in check["features"] if fid in feature_nodes]
         for feature_id in check["features"]:
             node = feature_nodes.get(feature_id)
             if node is None:
                 unknown_features.setdefault(feature_id, []).append(check["id"])
                 continue
-            # under a feature, a check carries its purpose for THAT feature (one check can serve two purposes)
+            # under a feature, a check carries its purpose for THAT feature (one check can serve two purposes), and
+            # says which other features it is also under
             node["children"].append(dict(check, feature=feature_id, purpose=check["purposes"].get(feature_id),
-                                         bug=check["bugs"].get(feature_id)))
+                                         bug=check["bugs"].get(feature_id),
+                                         also=[{"id": f"feature:{other}", "title": feature_nodes[other]["title"],
+                                                "label": other} for other in homes if other != feature_id]))
             placed = True
         if not placed:
             suite_id = check["suite"]
@@ -435,9 +452,17 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
         node["children"].sort(key=lambda c: (RANK.get(c["state"], 9), c["suite"], str(c["file"]), c.get("line") or 0))
         parent = features[feature_id]["parent"]
         if parent and parent in feature_nodes:
-            feature_nodes[parent]["children"].append(node)
-        else:
-            area_nodes[features[feature_id]["area"]]["children"].append(node)
+            feature_nodes[parent]["children"].append(node)   # vibe-parent: one placement, under that feature
+            continue
+        # under every one of its areas; each placement is its own node (its `also` names the others) sharing one
+        # list of children, and the roll-up counts distinct tests, so a second placement adds nothing to a total
+        node["purposeless"] = sum(1 for c in node["children"] if c["kind"] == "check" and not c.get("purpose"))
+        homes = list(dict.fromkeys(features[feature_id]["areas"] or [features[feature_id]["area"]]))
+        for nth, area in enumerate(homes):
+            placement = node if nth == 0 else dict(node)
+            placement["also"] = [{"id": f"area:{a}", "title": area_nodes[a]["title"], "label": area_nodes[a]["title"]}
+                                 for a in homes if a != area]
+            area_nodes[area]["children"].append(placement)
     for area in area_nodes.values():
         if area["children"]:
             track["children"].append(area)
@@ -462,7 +487,10 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
                    "linked": sum(1 for c in checks.values() if c["features"]),
                    "with_purpose": sum(1 for c in checks.values() if c["with_purpose"]),
                    "unlinked": sum(len(g["children"]) for g in unlinked.values()),
-                   "bugs": track["bugs"]["total"], "bugs_failing": track["bugs"]["failing"]},
+                   "bugs": track["bugs"]["total"], "bugs_failing": track["bugs"]["failing"],
+                   "bug_tests_never_red": sum(1 for c in checks.values() if (c.get("red_first") or {}).get("never_red")),
+                   "bug_tests_changed_with_fix": sum(1 for c in checks.values()
+                                                     if (c.get("red_first") or {}).get("changed_with_fix"))},
         "results": str(out),
     }
 
@@ -476,9 +504,18 @@ def walk(node: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
 def gaps(tree: Mapping[str, Any]) -> dict[str, Any]:
     """The tree's gaps: features with no tests, and tests without a purpose (linked with none, or not linked)."""
 
-    features = [n for n in walk(tree["root"]) if n["kind"] == "feature"]
+    # a feature placed under two areas appears twice in the tree: each is listed once
+    features = list({n["id"]: n for n in walk(tree["root"]) if n["kind"] == "feature"}.values())
     no_tests = [{"id": n["feature"]["id"], "title": n["title"], "status": n["feature"]["status"],
                  "area": n["feature"]["area"]} for n in features if n["total"] == 0]
+    bug_checks = list({c["id"]: c for c in walk(tree["root"]) if c["kind"] == "check" and c.get("red_first")}.values())
+    never_red = [{"check": c["id"], "features": sorted(c.get("bugs") or {}), "state": c["state"],
+                  "bug": next(iter((c.get("bugs") or {}).values()), {}).get("bug")}
+                 for c in bug_checks if c["red_first"]["never_red"]]
+    changed = [{"check": c["id"], "features": sorted(c.get("bugs") or {}), "file": c.get("file"),
+                "red": (c["red_first"]["first_red"] or {}).get("sha"),
+                "green": (c["red_first"]["first_green"] or {}).get("sha")}
+               for c in bug_checks if c["red_first"]["changed_with_fix"]]
     linked_no_purpose = sorted({(c["feature"], c["id"]) for n in features for c in n["children"]
                                 if c["kind"] == "check" and not c.get("purpose")})
     unlinked = {n["suite"]: n["total"] for n in tree["root"]["children"] if n["kind"] == "unlinked"}
@@ -487,9 +524,11 @@ def gaps(tree: Mapping[str, Any]) -> dict[str, Any]:
     return {"features_without_tests": no_tests, "bugs_without_test": reported,
             "tests_without_purpose": {"linked": [{"feature": f, "check": c} for f, c in linked_no_purpose],
                                       "unlinked": unlinked},
+            "bug_tests_never_red": never_red, "bug_tests_changed_with_fix": changed,
             "counts": {"features": len(features), "features_without_tests": len(no_tests),
                        "linked_without_purpose": len(linked_no_purpose), "unlinked": sum(unlinked.values()),
-                       "bugs_without_test": len(reported)}}
+                       "bugs_without_test": len(reported), "bug_tests_never_red": len(never_red),
+                       "bug_tests_changed_with_fix": len(changed)}}
 
 
 def format_gaps(tree: Mapping[str, Any], verbose: bool = False) -> str:
@@ -514,6 +553,14 @@ def format_gaps(tree: Mapping[str, Any], verbose: bool = False) -> str:
     lines.append(f"\nBugs reported, no failing test yet ({counts['bugs_without_test']}):")
     for row in found["bugs_without_test"]:
         lines.append(f"  {row['feature']} · {row['reported']} · \"{row['bug']}\"" + (f" ({row['source']})" if row["source"] else ""))
+    lines.append(f"\nBug tests never seen red ({counts['bug_tests_never_red']}): no run has seen them fail, so nothing "
+                 "shows they catch the bug")
+    for row in found["bug_tests_never_red"]:
+        lines.append(f"  {', '.join(row['features'])} · {row['check']} · \"{row['bug']}\"")
+    lines.append(f"\nBug tests changed with the fix ({counts['bug_tests_changed_with_fix']}): the test file differs "
+                 "between its first red and its first green; check it wasn't weakened")
+    for row in found["bug_tests_changed_with_fix"]:
+        lines.append(f"  {', '.join(row['features'])} · {row['check']} · {row['file']} · red {row['red']} → green {row['green']}")
     if verbose:
         for group in tree["root"]["children"]:
             if group["kind"] == "unlinked":

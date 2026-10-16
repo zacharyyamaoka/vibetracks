@@ -4,12 +4,17 @@
     GET /spec/doc?track=<id>         -> vt-spec-tree/1 (vibetracks/spec/tree.py) plus ``run``, the re-run's status
     GET /spec/run?track=<id>         -> the re-run's status alone: {busy, current, last}
     GET /spec/log?track=<id>&run=<run_id> -> one suite run's log (text/plain), only a run the track's table lists
+    GET /spec/artifact?track=<id>&path=<run_id>/<test folder>/<file>
+                                     -> a file a test left behind (vibetracks/spec/artifacts.py), with Range (206) so
+                                        a video seeks; images, video and text inline, anything else (a Playwright
+                                        trace) as a download. ``path`` is relative to ``<results>/artifacts``.
 
 The page fetches them relative to itself (``../spec/doc?...``), like ``../kpi/...``. 404 for an unknown track or one
 that declares no ``vibe-spec``; 422 for a ``vibe-spec`` that cannot be used (the reason is in ``error``).
 
 The write is not here: ``POST /spec-run`` lives in clank/backend/server.py (mounts are GET only) and calls
-``start_run`` below, which starts ``python3 -m vibetracks spec run`` in the track's checkout and returns at once.
+``start_run`` below, which starts ``python3 -m vibetracks spec run`` in the track's checkout and returns at once,
+``--mode headless`` or ``--mode debug`` (the page's "Re-run with debug": screenshots, video and traces as well).
 One run at a time per server and per results directory (the runner's own lock also stops a run started from a
 terminal); the page polls ``/spec/doc`` while ``run.busy``.
 """
@@ -18,15 +23,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping
 
 from ..notes import parse_frontmatter
+from .artifacts import MODES, type_of
 from .config import KEY, SpecConfig, SpecError, read_spec
 from .run import is_busy, python_path
 from .tree import build_tree, read_jsonl
@@ -121,12 +128,14 @@ def run_status(track: str | None = None, config: SpecConfig | None = None) -> di
     return {"busy": current is not None or holder is not None, "current": current, "elsewhere": holder, "last": last}
 
 
-def start_run(config: SpecConfig, suites: list[str], target: str) -> dict[str, Any]:
+def start_run(config: SpecConfig, suites: list[str], target: str, mode: str = "headless") -> dict[str, Any]:
     """Start ``spec run`` for ``suites`` in the background; Busy when a run is going (here or from a terminal)."""
 
     global _CURRENT
     if target not in ("lane", "preview"):
         raise SpecError("target must be lane or preview")
+    if mode not in MODES:
+        raise SpecError(f"mode must be one of {', '.join(MODES)}")
     with _RUN_LOCK:
         if _CURRENT is not None:
             raise Busy(f"a spec run is already going: {', '.join(_CURRENT['suites'])} on {_CURRENT['track']}",
@@ -139,7 +148,7 @@ def start_run(config: SpecConfig, suites: list[str], target: str) -> dict[str, A
         stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
         log = logs / f"rerun-{stamp}.txt"
         command = [sys.executable, "-m", "vibetracks", "spec", "run", "--note", str(config.note), "--suite", *suites,
-                   "--target", target]
+                   "--target", target, "--mode", mode]
         env = dict(os.environ)
         env["PYTHONPATH"] = python_path(config.root)
         env.pop("VIBETRACKS_WORKSPACE", None)
@@ -148,7 +157,7 @@ def start_run(config: SpecConfig, suites: list[str], target: str) -> dict[str, A
             sink.flush()
             process = subprocess.Popen(command, cwd=str(config.root), env=env, stdout=sink, stderr=subprocess.STDOUT,
                                        stdin=subprocess.DEVNULL, start_new_session=True)
-        _CURRENT = {"track": config.track, "suites": list(suites), "target": target, "started_at": _now(),
+        _CURRENT = {"track": config.track, "suites": list(suites), "target": target, "mode": mode, "started_at": _now(),
                     "pid": process.pid, "log": str(log), "_started": time.time(), "_process": process}
         status = {k: v for k, v in _CURRENT.items() if not k.startswith("_")}
     threading.Thread(target=_wait, args=(config.track, process, log), daemon=True,
@@ -165,11 +174,52 @@ def _wait(track: str, process: subprocess.Popen, log: Path) -> None:
         tail = ""
     with _RUN_LOCK:
         current = _CURRENT or {}
-        _LAST[track] = {"suites": current.get("suites"), "target": current.get("target"),
+        _LAST[track] = {"suites": current.get("suites"), "target": current.get("target"), "mode": current.get("mode"),
                         "started_at": current.get("started_at"), "finished_at": _now(), "exit_code": code,
                         "duration_s": round(time.time() - current.get("_started", time.time()), 1),
                         "log": str(log), "tail": tail}
         _CURRENT = None
+
+
+# ------------------------------------------------------------------------------------------------ an artifact
+
+#: Shown in the page (an <img>, a <video>, a log in a <pre>); anything else is a download.
+INLINE = ("image/", "video/", "text/")
+
+
+def artifact(config: SpecConfig, raw: str, headers: Mapping[str, str]) -> Response:
+    """One file under ``<results>/artifacts``: refused when the path is absolute, has a ``..`` part, or resolves (a
+    symlink) outside that folder."""
+
+    from ..kpi.api import _stream, parse_range  # noqa: PLC0415 - the same Range reading as /media
+
+    pure = PurePosixPath(raw)
+    if not raw or pure.is_absolute() or ".." in pure.parts or "\\" in raw:
+        return _json(403, {"error": "path must be relative to the run's artifacts, without '..'"})
+    base = os.path.realpath(config.out / "artifacts")
+    real = os.path.realpath(os.path.join(base, *pure.parts))
+    if not real.startswith(base.rstrip(os.sep) + os.sep):
+        return _json(403, {"error": "path leaves the run's artifacts"})
+    if not os.path.isfile(real):
+        return _json(404, {"error": f"no artifact {raw!r}"})
+    kind = type_of(real)
+    inline = kind.startswith(INLINE)
+    out_headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+    if kind.startswith("text/"):
+        kind = "text/plain; charset=utf-8"           # a log is read, never rendered (no html from a test's folder)
+    if not inline:
+        name = re.sub(r'[^A-Za-z0-9._-]+', "-", os.path.basename(real))
+        out_headers["Content-Disposition"] = f'attachment; filename="{name}"'
+    out_headers["Content-Type"] = kind
+    size = os.path.getsize(real)
+    wanted = parse_range(next((v for k, v in (headers or {}).items() if k.lower() == "range"), None), size)
+    if wanted == "unsatisfiable":
+        return 416, {**out_headers, "Content-Range": f"bytes */{size}", "Content-Length": "0"}, [b""]
+    if wanted is None or size == 0:
+        return 200, {**out_headers, "Content-Length": str(size)}, _stream(real, 0, size - 1) if size else [b""]
+    start, end = wanted
+    return 206, {**out_headers, "Content-Range": f"bytes {start}-{end}/{size}", "Content-Length": str(end - start + 1)}, \
+        _stream(real, start, end)
 
 
 # ------------------------------------------------------------------------------------------------ the routes
@@ -180,7 +230,7 @@ def handle(method: str, subpath: str, query: Mapping[str, list[str]], headers: M
         return _json(501, {"error": "the /spec routes are read-only; a re-run is POST /spec-run"})
     if subpath in ("/tracks", "/tracks/"):
         return _json(200, {"tracks": sorted(spec_notes(space))})
-    if subpath not in ("/doc", "/run", "/log"):
+    if subpath not in ("/doc", "/run", "/log", "/artifact"):
         return _json(404, {"error": f"no spec route {subpath!r}"})
     track = _one(query, "track")
     if not track:
@@ -193,6 +243,8 @@ def handle(method: str, subpath: str, query: Mapping[str, list[str]], headers: M
         return _json(422, {"error": str(error)})
     if subpath == "/run":
         return _json(200, run_status(track, config))
+    if subpath == "/artifact":
+        return artifact(config, _one(query, "path"), headers)
     if subpath == "/log":
         run_id = _one(query, "run")
         row = next((r for r in read_jsonl(config.out / "runs_table.jsonl") if r.get("run_id") == run_id), None)
@@ -211,4 +263,4 @@ def handle(method: str, subpath: str, query: Mapping[str, list[str]], headers: M
     return _json(200, tree)
 
 
-__all__ = ["Busy", "config_of", "handle", "run_status", "spec_notes", "start_run"]
+__all__ = ["Busy", "artifact", "config_of", "handle", "run_status", "spec_notes", "start_run"]

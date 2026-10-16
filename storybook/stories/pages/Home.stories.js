@@ -1,6 +1,7 @@
 // views.js: the Home ledger in its four views (Rows, Table, Board, Cards) and the Display popover, with the
 // sidebar beside it, exactly as app.js renders the page.
 import { expect } from 'storybook/test';
+import { debugShot } from '../../lib/spec-debug.js';
 import { page, HOME } from '../_shared/page.js';
 import { PAGE, PHONE } from '../_shared/layers.js';
 
@@ -31,13 +32,14 @@ export default {
 export const Rows = {
   tags: ['proves:VT-017', 'proves:VT-018'],
   parameters: { proves: { 'VT-017': 'Rows draws one row per track on one grid: every row\'s State cell starts at the same x', 'VT-018': 'The Rows view lists every track of the fixture' } },
-  play: async ({ canvasElement }) => {
+  // debugShot: in a spec run's debug mode the story's screenshot goes to its test peek (storybook/lib/spec-debug.js)
+  play: debugShot(async ({ canvasElement }) => {
     const rows = canvasElement.querySelectorAll('[data-testid="vt-home-track"]');
     await expect(rows.length).toBe(tracksIn());
     // one grid: every row's State cell starts on the same pixel column
     const lefts = new Set([...canvasElement.querySelectorAll('[data-testid="vt-home-track"] .c-state')].map((c) => Math.round(c.getBoundingClientRect().left)));
     await expect(lefts.size).toBe(1);
-  },
+  }),
 };
 export const Table = { args: { view: 'table' } };
 export const Board = {

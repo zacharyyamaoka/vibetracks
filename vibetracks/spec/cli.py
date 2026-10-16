@@ -1,8 +1,10 @@
 """``python3 -m vibetracks spec ...``: run the checks, print the gaps, dump the tree (docs/peps/0007).
 
     python3 -m vibetracks spec run  [--suite python|clank|storybook|browser|all ...] [--target lane|preview|<url>]
+                                    [--mode headless|debug]
     python3 -m vibetracks spec gaps [-v] [--json]
     python3 -m vibetracks spec tree
+    python3 -m vibetracks spec brief VT-012
 
 The track is ``--track <id>`` in ``--workspace`` (default ``$VIBETRACKS_WORKSPACE``, else this checkout's
 ``workspace/``), or ``--note <path>``; with neither, the one track there whose note declares ``vibe-spec``.
@@ -19,6 +21,8 @@ from pathlib import Path
 
 from ..errors import VibeTracksError
 from .api import spec_notes
+from .artifacts import MODES
+from .brief import brief
 from .config import SpecConfig, SpecError, read_spec, select
 from .run import BUSY_EXIT, Busy, check_url, run_spec
 from .tree import build_tree, format_gaps, gaps
@@ -29,8 +33,11 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     verbs = spec.add_subparsers(dest="spec_command", required=True)
     for name, text in (("run", "Run suites headless and write the results (a vt-kpi/1 producer)"),
                        ("gaps", "Features with no checks, unlinked checks, done features without a green"),
-                       ("tree", "Print the feature tree (vt-spec-tree/1) as JSON")):
+                       ("tree", "Print the feature tree (vt-spec-tree/1) as JSON"),
+                       ("brief", "One feature's words, tests with purposes and last results, open bugs, and PEPs")):
         verb = verbs.add_parser(name, help=text)
+        if name == "brief":
+            verb.add_argument("feature", help="A feature id, such as VT-012")
         verb.add_argument("--track", help="Track id (default: the one track declaring vibe-spec)")
         verb.add_argument("--note", help="The track note itself, instead of --track")
         verb.add_argument("--workspace", help="Workspace (default: $VIBETRACKS_WORKSPACE, else <checkout>/workspace)")
@@ -38,6 +45,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
             verb.add_argument("--suite", nargs="+", default=["all"], help="Suite ids from the note's vibe-spec, or all")
             verb.add_argument("--target", default="lane",
                               help="lane (an ephemeral backend from this checkout), preview, or a loopback URL")
+            verb.add_argument("--mode", default="headless", choices=MODES,
+                              help="headless (the results), or debug: also screenshots, video and traces per test")
         if name == "gaps":
             verb.add_argument("-v", "--verbose", action="store_true", help="List every unlinked check")
             verb.add_argument("--json", action="store_true")
@@ -89,9 +98,10 @@ def run(args: argparse.Namespace) -> None:
                 check_url(args.target)
         except (SpecError, ValueError) as error:
             raise VibeTracksError(str(error)) from error
-        print(f"{config.track}: {', '.join(suites)} · target {args.target} · results {config.out}", flush=True)
+        print(f"{config.track}: {', '.join(suites)} · target {args.target} · mode {args.mode} · results {config.out}",
+              flush=True)
         try:
-            done = run_spec(config, suites, args.target, say=lambda text: print(text, flush=True))
+            done = run_spec(config, suites, args.target, say=lambda text: print(text, flush=True), mode=args.mode)
         except Busy as error:
             print(f"vibetracks: {error}", file=sys.stderr)
             raise SystemExit(BUSY_EXIT) from error
@@ -102,7 +112,12 @@ def run(args: argparse.Namespace) -> None:
               + (f"; problems: {'; '.join(problems)}" if problems else ""))
         return
     tree = build_tree(config)
-    if args.spec_command == "tree":
+    if args.spec_command == "brief":
+        try:
+            print(brief(config, args.feature.strip().upper(), tree))
+        except LookupError as error:
+            raise VibeTracksError(str(error)) from error
+    elif args.spec_command == "tree":
         print(json.dumps(tree, ensure_ascii=False, indent=1))
     elif args.json:
         print(json.dumps(gaps(tree), ensure_ascii=False, indent=1))

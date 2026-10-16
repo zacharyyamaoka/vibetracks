@@ -6,6 +6,7 @@
 // focus; the title opens, the chevron folds; every row can unfold. `variant` is the project model (sidebar.js
 // VT.SIDE_VARIANTS): v1 a project is a top-level row (its tracks one level deeper), v2 a quiet header, v3 v1 + a shelf.
 import { expect, userEvent } from 'storybook/test';
+import { debugShot } from '../../lib/spec-debug.js';
 import { live, until, fixtureSet, useFixture, chip } from '../_shared/parts.js';
 
 const NOW = '2026-10-09T12:00:00-07:00';
@@ -285,7 +286,8 @@ const renameGeometry = async ({ canvasElement }) => {
 // Regression checks (docs/peps/0007, "Bugs"; VT-012): the rename stories are the failing-first tests for Zach's Oct 16
 // report. The proves entries are plain literals on purpose: the spec runner reads them from this file's text.
 export const RenameProject = {
-  name: 'Rename a project', args: { renaming: 'project' }, play: renameGeometry, tags: ['proves:VT-012'],
+  // debugShot: in a spec run's debug mode the story's screenshot goes to its test peek (storybook/lib/spec-debug.js)
+  name: 'Rename a project', args: { renaming: 'project' }, play: debugShot(renameGeometry), tags: ['proves:VT-012'],
   parameters: { proves: { 'VT-012': {
     purpose: 'A project renamed in the sidebar keeps its input in its own 26 px row, with its tracks below it and not laid out over the input',
     bug: 'Renaming of project is glitching out', reported: '2026-10-16',

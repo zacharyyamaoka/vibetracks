@@ -22,6 +22,14 @@
 .vst-busy i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); animation: 1.2s ease-in-out infinite dframe-dot-blink; }
 .vst-problems { margin: 8px 0 0; padding-left: 18px; font-size: var(--fs-footnote); color: var(--warn-ink); }
 
+/* ------------------------------------------------------------------ the views (home.css .seg) and Flat's bar */
+.vst-views { margin: 0 0 8px; }
+.vst-flatbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 6px; font-size: var(--fs-footnote); }
+.vst-filter { flex: 1 1 220px; min-width: 0; max-width: 360px; height: 26px; padding: 0 8px; border-radius: var(--radius); border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-body); }
+.vst-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.vst-sort select { font: inherit; color: var(--ink-2); background: transparent; border: 1px solid var(--line); border-radius: var(--radius); height: 24px; }
+
 /* ------------------------------------------------------------------ the dot: pass, fail, not run yet, no tests */
 .vst-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; display: inline-block; }
 .vst-dot.pass { background: var(--success-ink); }
@@ -39,6 +47,12 @@
 .vst-row.k-track { color: var(--ink); font-weight: 600; }
 .vst-row.k-area { color: var(--ink); font-weight: 500; margin-top: 4px; }
 .vst-row.k-unlinked { color: var(--ink-2); font-style: normal; margin-top: 4px; }
+.vst-row.k-suite { color: var(--ink); font-weight: 500; margin-top: 4px; }
+.vst-row.k-file .vst-t { font: 12px/1.2 var(--mono); }
+/* a row placed under more than one parent: a quiet chip naming the others (it is counted once) */
+.vst-also, .vst-feats { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3);
+  font-size: var(--fs-caption); padding: 1px 6px; border-radius: 9px; background: var(--alpha-1); }
+.vst-feats { font-family: var(--mono); }
 .vst-row.k-check { min-height: 26px; }
 .vst-tw { flex: none; width: 16px; height: 18px; margin-right: -4px; display: inline-grid; place-items: center; border-radius: 3px; color: var(--ink-3);
   cursor: pointer; opacity: 0; transition: opacity .1s; }
@@ -70,6 +84,7 @@
 .vst-run:disabled { cursor: progress; color: var(--ink-3); }
 .vst-run:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
 .vst-row:hover .vst-run, .vst-row:focus-within .vst-run, .vst-row.k-track .vst-run { opacity: 1; }
+.vst-run.vst-dbg { padding: 0 6px; }
 @media (hover: none) { .vst-tw, .vst-run { opacity: 1; } .vst-run span { display: none; } }
 
 /* ------------------------------------------------------------------ the side peek's pages */
@@ -95,4 +110,18 @@
 .vsp-msg { max-height: 50vh; overflow: auto; margin: 8px 0; padding: 10px; border-radius: 6px; background: var(--alpha-1); font: 11.5px/1.45 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 .vsp-run, .vsp-foot { font-size: var(--fs-footnote); overflow-wrap: anywhere; }
-.vsp-run a { color: var(--accent-ink); }
+.vsp-run a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+/* red first (a note, never a state): never seen red, or red on X then green on Y; the weakened-test warning */
+.vsp-red { font-size: var(--fs-footnote); color: var(--ink-2); margin: 4px 0; }
+.vsp-warn { font-size: var(--fs-footnote); color: var(--warn-ink); margin: 6px 0; line-height: 1.45; }
+.vsp-warn b { font-weight: 600; }
+/* what the run kept: media in VT.media's grid, logs folded, a trace as a download with its local command, links */
+.vsp-art { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.vsp-log summary { cursor: pointer; font-size: var(--fs-footnote); color: var(--ink-2); padding: 2px 0; }
+.vsp-log pre { max-height: 40vh; overflow: auto; margin: 6px 0 0; padding: 10px; border-radius: 6px; background: var(--alpha-1); font: 11.5px/1.45 var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.vsp-trace { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-footnote); }
+.vsp-trace a, .vsp-links a, .vsp-file a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.vsp-trace code { display: block; padding: 6px 8px; border-radius: 6px; background: var(--alpha-1); user-select: all; }
+.vsp-links { margin: 0; padding-left: 18px; font-size: var(--fs-footnote); }
+.vsp-file, .vsp-none { font-size: var(--fs-footnote); margin: 2px 0; }

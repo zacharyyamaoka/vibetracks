@@ -1,6 +1,7 @@
 """``spec run``: run a track's suites headless, one result row per check, written as a vt-kpi/1 producer.
 
     python3 -m vibetracks spec run [--suite python|clank|storybook|browser|all ...] [--target lane|preview|<url>]
+                                   [--mode headless|debug]
 
 Each suite of the track's ``vibe-spec`` (vibetracks/spec/config.py) runs with a machine-readable reporter:
 
@@ -27,7 +28,16 @@ never claimed. The results directory (``SpecConfig.out``) is a vt-kpi/1 producer
   failed / skipped / checks / linked / with_purpose / duration_s;
 - ``items/<run_id>.jsonl``: one row per check (id, title, suite, file:line, features, each link's purpose and, for a regression
   check, the bug it guards, status, duration, message);
-- ``logs/<run_id>.txt``: the suite's own console output under its HEAD line.
+- ``logs/<run_id>.txt``: the suite's own console output under its HEAD line;
+- ``artifacts/<run_id>/``: what each test left behind, one folder per test (vibetracks/spec/artifacts.py), listed in
+  its item row as ``attachments`` and ``links`` (Allure's field names) and ``media`` (vt-kpi/1's, so the KPI
+  drill-down shows a test's screenshots and video too);
+- ``history.json``: each regression check's first red and first green (vibetracks/spec/history.py).
+
+``--mode debug`` (the page's "Re-run with debug") also records what a person needs to see a test run: the browser
+harnesses keep a Playwright trace and a video per context and a screenshot per check, and a story wrapped in
+``debugShot`` (storybook/lib/spec-debug.js) keeps a screenshot. Vitest keeps a screenshot of every failing story in
+either mode (``--attachmentsDir``). ``headless`` is the default.
 
 One run at a time per results directory: ``.lock`` is held (``fcntl.flock``) for the whole run; a second run exits
 75 and says who holds it.
@@ -38,6 +48,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -52,9 +63,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
+from . import artifacts, history
 from .collect import harness_features, harness_marks, story_marks, story_name
 from .config import SpecConfig, Suite
-from .tree import feature_index, head_of, latest_runs, read_jsonl, run_items
+from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_items
 
 LANE_PORT = 4494
 PREVIEW_URL = "http://127.0.0.1:4396/api/plugins/vibetracks/home/"
@@ -211,7 +223,18 @@ def _env(root: Path, extra: Iterable[tuple[str, str]] = ()) -> dict[str, str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = python_path(root)
     env.pop("VIBETRACKS_WORKSPACE", None)   # a test that reads it must see its own fixtures, not the server's
+    for name in (artifacts.ROOT_ENV, artifacts.DEBUG_ENV, "VITE_VT_SPEC_DEBUG", "VITE_VT_SPEC_ARTIFACTS"):
+        env.pop(name, None)                 # only this run's own, set by the caller
     env.update(dict(extra))
+    return env
+
+
+def _artifact_env(art: Path, debug: bool, vite: bool = False) -> list[tuple[str, str]]:
+    """Where a suite's tests keep their artifacts, and whether this is a debug run (vibetracks/spec/artifacts.py)."""
+
+    env = [(artifacts.ROOT_ENV, str(art))] + ([(artifacts.DEBUG_ENV, "1")] if debug else [])
+    if vite:   # a story reads import.meta.env, which Vite fills from VITE_* names only
+        env += [("VITE_VT_SPEC_ARTIFACTS", str(art))] + ([("VITE_VT_SPEC_DEBUG", "1")] if debug else [])
     return env
 
 
@@ -261,8 +284,10 @@ def _features(pairs: Iterable[Any]) -> tuple[list[str], dict[str, str], dict[str
 
 
 def _item(suite: Suite, native: str, title: str, file: str | None, line: int | None, pairs: Iterable[Any],
-          status: str, duration: float | None, message: str | None, holder: bool = False) -> dict[str, Any]:
+          status: str, duration: float | None, message: str | None, holder: bool = False,
+          kept: Mapping[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     features, purposes, bugs = _features(pairs)
+    kept = kept or {}
     row = {"schema": ITEM_SCHEMA, "item_id": f"{suite.id}:{native}", "title": title, "suite": suite.id,
            "file": file, "line": line, "features": features, "purposes": purposes,
            # a regression check carries the report it guards, per feature (docs/peps/0007, "Bugs")
@@ -273,24 +298,32 @@ def _item(suite: Suite, native: str, title: str, file: str | None, line: int | N
            "success": True if status == "pass" else False if status in ("fail", "error") else None,
            "ran": status != "skip", "failed": status in ("fail", "error"), "skipped": status == "skip",
            "duration_s": duration, "message": (message or None) and message[-MESSAGE_MAX:],
-           "failure_mode": status if status in ("fail", "error") else None, "facets": {"suite": suite.id}}
+           "failure_mode": status if status in ("fail", "error") else None, "facets": {"suite": suite.id},
+           # what the test left behind (vibetracks/spec/artifacts.py): Allure's attachments and links, vt-kpi/1's media
+           "attachments": list(kept.get("attachments") or []), "links": list(kept.get("links") or []),
+           "media": list(kept.get("media") or [])}
     if holder:
         row["holder"] = True
     return row
 
 
-def run_unittest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
+def _kept(art: Path, folder: str, extra: Iterable[Path] = ()) -> dict[str, list[dict[str, Any]]] | None:
+    return artifacts.collect(art, folder, extra) if art.is_dir() else None
+
+
+def run_unittest(suite: Suite, root: Path, log: Path, scratch: Path, art: Path,
+                 debug: bool = False) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
     out = scratch / f"{suite.id}.json"
     command = [sys.executable, "-m", "vibetracks.spec.unittest_json", "--start", suite.start or "tests",
                "--root", str(root), "--out", str(out)]
-    code, problem = _execute(command, root, _env(root), log, suite.timeout_s)
+    code, problem = _execute(command, root, _env(root, _artifact_env(art, debug)), log, suite.timeout_s)
     try:
         result = json.loads(out.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return [], None, code, problem or "the runner wrote no result (see the log)"
     items = [_item(suite, row["id"], row.get("title") or row["id"], row.get("file"), row.get("line"),
                    row.get("features") or [], row.get("status") or "error", row.get("duration_s"), row.get("message"),
-                   holder=bool(row.get("holder")))
+                   holder=bool(row.get("holder")), kept=_kept(art, artifacts.folder_for(row["id"])))
              for row in result.get("checks") or []]
     return items, (result.get("summary") or {}).get("tests_run"), code, problem
 
@@ -301,12 +334,23 @@ VITEST_STATUS = {"passed": "pass", "failed": "fail", "skipped": "skip", "pending
 def _sanitize(text: str) -> str:
     """Storybook's id sanitizer: lowercase, every run of other characters one '-'."""
 
-    import re  # noqa: PLC0415
-
     return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]", "-", text.lower())).strip("-")
 
 
-def run_vitest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
+def _failure_shots(art: Path) -> dict[tuple[str, str], Path]:
+    """Vitest's failure screenshots: ``<attachmentsDir>/failure-screenshots/<file name>/<full test name>.png``, every
+    non-word character of the name a '-' (@vitest/browser's tester)."""
+
+    found: dict[tuple[str, str], Path] = {}
+    base = art / "failure-screenshots"
+    if base.is_dir():
+        for path in base.glob("*/*.png"):
+            found[(path.parent.name, path.stem)] = path
+    return found
+
+
+def run_vitest(suite: Suite, root: Path, log: Path, scratch: Path, art: Path,
+               debug: bool = False) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
     package = root / (suite.dir or ".")
     binary = package / "node_modules/.bin/vitest"
     if not binary.exists():
@@ -314,9 +358,21 @@ def run_vitest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list
             sink.write(f"{binary} is missing: run `npm ci` in {package} first\n")
         return [], None, 127, f"{suite.dir}/node_modules is not installed (npm ci)"
     out = scratch / f"{suite.id}.json"
+    # WHY --attachmentsDir: Vitest's browser mode screenshots every failing test there (screenshotFailures is on by
+    # default in headless), so a red story shows what it looked like; a story's debug screenshot goes beside it.
+    # WHY inside the package first: Vite's server.fs boundary refuses a browser-mode write outside the package
+    # ("Access denied to …", measured Oct 16), so Vitest writes under node_modules/.cache and the files move after.
+    near = package / "node_modules" / ".cache" / "vt-spec" / art.name
     command = [str(binary), "run", *([f"--project={suite.project}"] if suite.project else []),
-               "--reporter=default", "--reporter=json", f"--outputFile.json={out}"]
-    code, problem = _execute(command, package, _env(root, suite.env), log, suite.timeout_s)
+               "--reporter=default", "--reporter=json", f"--outputFile.json={out}", f"--attachmentsDir={near}"]
+    try:
+        code, problem = _execute(command, package, _env(root, [*suite.env, *_artifact_env(near, debug, vite=True)]),
+                                 log, suite.timeout_s)
+    finally:
+        if near.is_dir():
+            for entry in near.iterdir():
+                shutil.move(str(entry), str(art / entry.name))
+            shutil.rmtree(near, ignore_errors=True)
     try:
         report = json.loads(out.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -324,6 +380,7 @@ def run_vitest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list
     items: list[dict[str, Any]] = []
     marks_cache: dict[str, dict[str, Any]] = {}
     marks_problems: list[str] = []
+    shots = _failure_shots(art)
     for result in report.get("testResults") or []:
         path = Path(result.get("name") or "")
         try:
@@ -351,10 +408,15 @@ def run_vitest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list
             native = f"{relative}::{story_id or assertion.get('fullName')}"
             features = (entry or {}).get("features") if entry else marks["file"]
             duration = assertion.get("duration")
+            names = [*(assertion.get("ancestorTitles") or []), assertion.get("title") or ""]
+            extra = [shots[key] for key in {(path.name, re.sub(r"\W", "-", joined, flags=re.ASCII))
+                                            for joined in (" > ".join(names), assertion.get("fullName") or "")}
+                     if key in shots]
             items.append(_item(suite, native, title, relative, (entry or {}).get("line"), features,
                                VITEST_STATUS.get(assertion.get("status"), "error"),
                                round(duration / 1000.0, 4) if isinstance(duration, (int, float)) else None,
-                               "\n".join(assertion.get("failureMessages") or []) or None))
+                               "\n".join(assertion.get("failureMessages") or []) or None,
+                               kept=_kept(art, story_id or artifacts.folder_for(native), extra)))
     return items, report.get("numTotalTests"), code, "; ".join(filter(None, [problem, *marks_problems])) or None
 
 
@@ -366,7 +428,8 @@ def _uv() -> str | None:
     return str(fallback) if fallback.exists() else None
 
 
-def run_harness(suite: Suite, root: Path, log: Path, scratch: Path, url: str) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
+def run_harness(suite: Suite, root: Path, log: Path, scratch: Path, url: str, art: Path,
+                debug: bool = False) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
     uv = _uv()
     if uv is None:
         return [], None, 127, "uv is not installed (the browser harnesses run under uv with Playwright)"
@@ -383,7 +446,7 @@ def run_harness(suite: Suite, root: Path, log: Path, scratch: Path, url: str) ->
         except ValueError as error:
             marks, problems = [], problems + [str(error)]
         command = [uv, "run", "--no-project", "--with", PLAYWRIGHT, "python", str(path), url, "--json", str(out)]
-        code, problem = _execute(command, root, _env(root), log, suite.timeout_s)
+        code, problem = _execute(command, root, _env(root, _artifact_env(art, debug)), log, suite.timeout_s)
         worst_code = worst_code or code
         try:
             report = json.loads(out.read_text(encoding="utf-8"))
@@ -398,10 +461,12 @@ def run_harness(suite: Suite, root: Path, log: Path, scratch: Path, url: str) ->
         for result in report.get("results") or []:
             name = str(result.get("name") or "")
             seen[name] = seen.get(name, 0) + 1
-            native = f"{stem}::{name}" + (f" #{seen[name]}" if seen[name] > 1 else "")
+            label = name + (f" #{seen[name]}" if seen[name] > 1 else "")
+            native = f"{stem}::{label}"
             ok = bool(result.get("ok"))
             items.append(_item(suite, native, name, relative, None, harness_features(marks, name),
-                               "pass" if ok else "fail", None, None if ok else (result.get("detail") or "failed")))
+                               "pass" if ok else "fail", None, None if ok else (result.get("detail") or "failed"),
+                               kept=_kept(art, f"{stem}/{artifacts.folder_for(label)}")))
             reported += 1
     return items, reported, worst_code, "; ".join(problems) or None
 
@@ -499,7 +564,8 @@ def series_points(config: SpecConfig, out: Path, t: str, target: str,
             if not item.get("ran"):
                 continue
             linked = [fid for fid in item.get("features") or [] if fid in live]
-            areas = {live[fid]["area"] for fid in linked}
+            # every area of every feature it proves, as a set: a test counts once per area, never twice in one
+            areas = {area for fid in linked for area in (live[fid]["areas"] or [OTHER_AREA])}
             for key, table in [(fid, by_feature) for fid in linked] + [(a, by_area) for a in areas]:
                 cell = table.setdefault(key, [0, 0])
                 cell[0] += 1 if item.get("success") else 0
@@ -526,13 +592,17 @@ def series_points(config: SpecConfig, out: Path, t: str, target: str,
 
 # ------------------------------------------------------------------------------------------------ the run
 
-def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=print) -> dict[str, Any]:
+def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=print,
+             mode: str = "headless") -> dict[str, Any]:
     """Run ``suites`` of ``config`` and write the producer files; returns ``{run_ids, rows, head}``."""
 
+    if mode not in artifacts.MODES:
+        raise ValueError(f"mode must be one of {', '.join(artifacts.MODES)}, not {mode!r}")
+    debug = mode == "debug"
     out = config.out
-    for sub in ("items", "logs"):
+    for sub in ("items", "logs", "artifacts"):
         (out / sub).mkdir(parents=True, exist_ok=True)
-    with held(out, f"spec run {' '.join(suites)} --target {target} in {config.root}"):
+    with held(out, f"spec run {' '.join(suites)} --target {target} --mode {mode} in {config.root}"):
         head = head_of(config.root)
         stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S")
         invocation = f"spec-{stamp}-{(head['sha'] or 'nohead')[:8]}"
@@ -557,17 +627,22 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
                 run_id = f"{invocation}-{suite_id}"
                 log = out / "logs" / f"{run_id}.txt"
                 log.write_text(f"{line}\nsuite {suite_id} ({suite.runner}) · target "
-                               f"{(url or 'headless') if suite.needs_target else 'headless'} · {config.root}\n",
-                               encoding="utf-8")
+                               f"{(url or 'headless') if suite.needs_target else 'headless'} · mode {mode} · "
+                               f"{config.root}\n", encoding="utf-8")
+                art = out / "artifacts" / run_id
+                art.mkdir(parents=True, exist_ok=True)
                 t = now_iso()
-                say(f"{suite_id}: running ({suite.runner})…")
+                say(f"{suite_id}: running ({suite.runner}{', debug' if debug else ''})…")
                 started = time.monotonic()
                 if suite.runner == "unittest":
-                    items, reported, code, problem = run_unittest(suite, config.root, log, scratch)
+                    items, reported, code, problem = run_unittest(suite, config.root, log, scratch, art, debug)
                 elif suite.runner == "vitest":
-                    items, reported, code, problem = run_vitest(suite, config.root, log, scratch)
+                    items, reported, code, problem = run_vitest(suite, config.root, log, scratch, art, debug)
                 else:
-                    items, reported, code, problem = run_harness(suite, config.root, log, scratch, url or "")
+                    items, reported, code, problem = run_harness(suite, config.root, log, scratch, url or "", art,
+                                                                 debug)
+                if not any(art.iterdir()):
+                    art.rmdir()                  # nothing kept: no empty folder per headless run
                 duration = round(time.monotonic() - started, 2)
                 item_path = out / "items" / f"{run_id}.jsonl"
                 # WHY failing first: the KPI drill-down (docs/peps/0005) lists a run's items in file order, so the
@@ -584,21 +659,26 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
                 row = {"schema": "vt-run/1", "run_id": run_id, "t": t,
                        "facets": {"suite": suite_id, "target": target_name if suite.needs_target else "headless",
                                   "sha": (head["sha"] or "")[:12] or None, "dirty": head["dirty"],
-                                  "branch": head["branch"], "lane": suite_id},
+                                  "branch": head["branch"], "lane": suite_id, "mode": mode},
                        "metrics": metrics,
                        "items": {"path": f"items/{run_id}.jsonl", "schema": ITEM_SCHEMA, "n": len(items)},
                        "head": head["sha"], "head_line": line, "log": f"logs/{run_id}.txt",
                        "exit_code": code, "reported": reported, "problem": problem,
-                       "url": url if suite.needs_target else None, "invocation": invocation}
+                       "url": url if suite.needs_target else None, "invocation": invocation, "mode": mode,
+                       "artifacts": f"artifacts/{run_id}" if art.is_dir() else None}
+                # red first (docs/peps/0007): a bug test's first red and first green, before the row joins the table
+                history.update(out, config.root, row, ordered, read_jsonl(out / "runs_table.jsonl"),
+                               lambda run: run_items(out, run))
                 _append(out / "runs_table.jsonl", [row])
                 rows.append(row)
                 say(f"{suite_id}: {metrics['passed']}/{metrics['run']} passed, {metrics['skipped']} skipped, "
                     f"{len(items)} checks (the suite reported {reported}) in {duration} s"
                     + (f" · {problem}" if problem else ""))
         _write_atomic(out / "kpi_catalog.json", json.dumps(catalog(config), ensure_ascii=False, indent=1))
+        artifacts.prune(out / "artifacts", keep=[run.get("run_id") for run in latest_runs(out, config.suites).values()])
         _append(out / "kpi_series.jsonl", series_points(config, out, now_iso(), target_name,
                                                         fresh=[row["run_id"] for row in rows]))
-    return {"invocation": invocation, "head": head, "head_line": line, "rows": rows, "out": str(out)}
+    return {"invocation": invocation, "head": head, "head_line": line, "rows": rows, "out": str(out), "mode": mode}
 
 
 __all__ = ["BUSY_EXIT", "Busy", "LANE_PORT", "PREVIEW_URL", "catalog", "head_line", "held", "is_busy",

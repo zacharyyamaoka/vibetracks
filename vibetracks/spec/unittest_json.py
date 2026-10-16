@@ -30,6 +30,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from . import artifacts
 from .marks import marks_of
 
 MESSAGE_MAX = 6000
@@ -101,9 +102,11 @@ class JsonResult(unittest.TextTestResult):
         super().startTest(test)
         self._started[test.id()] = time.perf_counter()
         self._row(test)
+        artifacts.begin(test.id())      # what attach() and link() write for (vibetracks/spec/artifacts.py)
 
     def stopTest(self, test: unittest.TestCase) -> None:
         super().stopTest(test)
+        artifacts.end()
         row = self._row(test)
         started = self._started.pop(test.id(), None)
         if started is not None:

@@ -24,9 +24,10 @@ Routes (Clank proxies ``/api/plugins/vibetracks/<rest>`` here, clank-workbench C
   the project's descriptor (``workspace/projects/*.vibetrack``), fenced on that file's revision (409), atomic, one
   line (``vibetracks.home.rename.rename_project``). 400 for a bad name or one another project already has, 404 for an
   unknown id. Answers ``{ok, id, name, revision}``; ``id`` is the project's new id (the slug of its new name).
-- ``POST /spec-run`` -> re-run a track's checks (docs/peps/0007): JSON ``{track, suite, target}`` (``Content-Type:
+- ``POST /spec-run`` -> re-run a track's checks (docs/peps/0007): JSON ``{track, suite, target, mode}`` (``Content-Type:
   application/json``, else 415), ids only: ``suite`` is a suite id, a list of them or ``all``, and must be in the
-  track note's ``vibe-spec`` (400 otherwise); ``target`` is ``lane`` (default) or ``preview``. The command each
+  track note's ``vibe-spec`` (400 otherwise); ``target`` is ``lane`` (default) or ``preview``; ``mode`` is
+  ``headless`` (default) or ``debug`` (also keeps screenshots, video and traces per test). The command each
   suite runs is fixed in ``vibetracks/spec/run.py``; the request can name a suite and nothing else. Starts ``python3
   -m vibetracks spec run`` in the track's checkout in the background and answers 202 ``{ok, run}`` at once; 409 while
   a run is going (one at a time); 404 for an unknown track or one with no ``vibe-spec``; 403 for a request from off
@@ -627,11 +628,14 @@ def make_handler(projection: Projection, workspace: Path | None = None):
                 return self._json(failure[0], {"error": failure[1]}, close=self.close_connection)
             if not isinstance(payload, dict):
                 return self._json(400, {"error": "the body must be a JSON object {track, suite, target}"})
-            extra = sorted(set(payload) - {"track", "suite", "target"})
+            extra = sorted(set(payload) - {"track", "suite", "target", "mode"})
             if extra:
-                return self._json(400, {"error": f"unknown field(s) {', '.join(extra)}: a re-run takes track, suite "
-                                                 "and target ids only"})
+                return self._json(400, {"error": f"unknown field(s) {', '.join(extra)}: a re-run takes track, suite, "
+                                                 "target and mode ids only"})
             track, suite, target = payload.get("track"), payload.get("suite", "all"), payload.get("target", "lane")
+            mode = payload.get("mode", "headless")
+            if mode not in ("headless", "debug"):
+                return self._json(400, {"error": "mode must be 'headless' or 'debug'"})
             if not isinstance(track, str) or not track.strip():
                 return self._json(400, {"error": "track is required"})
             if not (isinstance(suite, str) or (isinstance(suite, list) and suite and all(isinstance(s, str) for s in suite))):
@@ -653,10 +657,11 @@ def make_handler(projection: Projection, workspace: Path | None = None):
             except SpecError as error:
                 return self._json(400, {"error": str(error), "suites": list(config.suites)})
             try:
-                status = spec_api.start_run(config, suites, target)
+                status = spec_api.start_run(config, suites, target, mode)
             except spec_api.Busy as error:
                 return self._json(409, {"error": str(error), "run": spec_api.run_status(track, config)})
-            return self._json(202, {"ok": True, "track": track, "suites": suites, "target": target, "run": status})
+            return self._json(202, {"ok": True, "track": track, "suites": suites, "target": target, "mode": mode,
+                                    "run": status})
 
         def _route(self, head: bool) -> None:
             url = urlsplit(self.path)
