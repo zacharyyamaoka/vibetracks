@@ -1,0 +1,444 @@
+"""The feature tree, derived: track -> area -> feature -> check, every state computed from the latest runs.
+
+    build_tree(config) -> vt-spec-tree/1     (GET /spec/doc; ``python3 -m vibetracks spec tree``)
+    gaps(tree)         -> what is unproven     (``python3 -m vibetracks spec gaps``)
+
+Intent beside tests, joined by computed results (docs/peps/0007). Intent is the feature notes the track's
+``vibe-spec.features`` descriptor reads (``features/VT-*.md``: their ``vibe-description`` and first paragraph),
+placed under their first ``vibe-areas`` value and, when a note says ``vibe-parent: VT-0yy``, under that feature.
+The tests are each suite's latest run (``runs_table.jsonl`` and its item file, written by ``vibetracks.spec.run``),
+each under every feature its marker names, with the purpose its marker gives for that feature. Nothing here is stored
+or typed, and a feature's ``vibe-status`` is shown as it is, never reinterpreted. A test no marker links sits under
+"Unlinked checks · <suite>", so a coverage gap is shown, never hidden.
+
+States (Zach, Oct 16: "For now let's just say pass or fail the tests"):
+
+- A test: ``pass`` or ``fail`` (failed or errored) on its last run; ``notrun`` when it was skipped.
+- A node: ``fail`` when any test under it failed, else ``pass`` when any passed, else ``notrun`` (its tests have
+  not run yet), else ``notests`` (nothing links to it). Counts are passed / total over the distinct tests under it (a
+  test that proves two features counts once in their area).
+- Stale is a note, not a state: a test whose file changed since its run (the run's commit is not HEAD, or the file
+  was written after the run started) says "ran on <sha>, before the latest change" on its last-run line.
+
+``spec gaps`` lists features with no tests and tests without a purpose (linked with no purpose in words, or not
+linked at all).
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+from collections.abc import Iterable, Mapping
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from ..edits import read_note_exact
+from ..errors import VibeTracksError
+from ..notes import first_paragraph, parse_frontmatter
+from ..project import load_project
+from .config import SpecConfig
+
+SCHEMA = "vt-spec-tree/1"
+RANK = {"fail": 0, "pass": 1, "notrun": 2, "notests": 3}
+#: The words the page says for each state.
+STATE_WORDS = {"pass": "Pass", "fail": "Fail", "notrun": "Not run yet", "notests": "No tests"}
+OTHER_AREA = "other"
+MESSAGE_MAX = 6000
+INTENT_MAX = 900
+
+
+# ------------------------------------------------------------------------------------------------ the features
+
+_FEATURES: dict[str, tuple[tuple, dict[str, Any]]] = {}
+_LOCK = threading.Lock()
+
+
+def _stamp(folder: Path, descriptor: Path) -> tuple:
+    out = []
+    for path in [descriptor, *sorted(folder.glob("*.md"))] if folder.is_dir() else [descriptor]:
+        try:
+            out.append((str(path), path.stat().st_mtime_ns))
+        except OSError:
+            continue
+    return tuple(out)
+
+
+def feature_index(config: SpecConfig) -> dict[str, Any]:
+    """``{"areas": [{id, title, description}], "features": {id: {...}}, "problems": [...]}`` from the descriptor.
+
+    Cached on the notes' mtimes: the page polls the tree every 10 s."""
+
+    descriptor = config.features
+    try:
+        project = load_project(descriptor)
+    except VibeTracksError as error:
+        return {"areas": [], "features": {}, "problems": [f"cannot read {descriptor}: {error}"]}
+    stamp = _stamp(project.source, descriptor)
+    with _LOCK:
+        cached = _FEATURES.get(str(descriptor))
+    if cached and cached[0] == stamp:
+        return cached[1]
+    declared = dict(project.config.areas)
+    axes = {}
+    try:
+        from ..roadmap.projector.features import roadmap_axes  # noqa: PLC0415 - the axis titles, when declared
+
+        axes = roadmap_axes(descriptor)
+    except Exception:  # noqa: BLE001 - titles are a nicety; the area id stands in
+        axes = {}
+    features: dict[str, Any] = {}
+    problems: list[str] = [f"{p.get('path')}: {p.get('error')}" for p in project.problems]
+    for item in project.items:
+        try:
+            frontmatter = parse_frontmatter(read_note_exact(Path(item.absolute_path)))[0]
+        except (OSError, UnicodeDecodeError, VibeTracksError):
+            frontmatter = {}
+        parent = frontmatter.get("vibe-parent")
+        body = first_paragraph(item.body, limit=INTENT_MAX) if item.body else ""
+        features[item.id] = {
+            "id": item.id, "title": item.title, "status": item.status, "path": item.path,
+            "area": item.areas[0] if item.areas else OTHER_AREA, "areas": list(item.areas),
+            "parent": str(parent).strip() if isinstance(parent, str) and parent.strip() else None,
+            "description": item.description, "intent": body if body and body != item.description else "",
+            "review_packet": item.review_packet, "archived": item.status == "archived" or item.archived,
+            "priority": item.priority,
+        }
+    for feature in features.values():
+        if feature["parent"] and feature["parent"] not in features:
+            problems.append(f"{feature['path']}: vibe-parent {feature['parent']} is not a feature; shown under its area")
+            feature["parent"] = None
+    # WHY a cycle check: a vibe-parent loop would make a feature its own ancestor and the tree infinite
+    for feature in features.values():
+        seen, at = {feature["id"]}, feature["parent"]
+        while at:
+            if at in seen:
+                problems.append(f"{feature['path']}: vibe-parent cycle through {at}; shown under its area")
+                feature["parent"] = None
+                break
+            seen.add(at)
+            at = features[at]["parent"]
+    used = []
+    for feature in sorted(features.values(), key=lambda f: f["id"]):
+        if feature["area"] not in used:
+            used.append(feature["area"])
+    order = [area for area in declared if area in used] + sorted(area for area in used if area not in declared)
+    areas = [{"id": area, "title": axes.get(area) or area.replace("-", " ").capitalize(),
+              "description": declared.get(area) or ""} for area in order]
+    index = {"areas": areas, "features": features, "problems": problems, "title": project.title}
+    with _LOCK:
+        _FEATURES[str(descriptor)] = (stamp, index)
+    return index
+
+
+# ------------------------------------------------------------------------------------------------ the runs
+
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    try:
+        handle = path.open(encoding="utf-8")
+    except OSError:
+        return rows
+    with handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict):
+                rows.append(row)
+    return rows
+
+
+def latest_runs(out: Path, suites: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """The last row of ``runs_table.jsonl`` for each suite (the order the runner appended them)."""
+
+    wanted = set(suites)
+    latest: dict[str, dict[str, Any]] = {}
+    for row in read_jsonl(out / "runs_table.jsonl"):
+        suite = (row.get("facets") or {}).get("suite")
+        if suite in wanted:
+            latest[suite] = row
+    return latest
+
+
+def run_items(out: Path, run: Mapping[str, Any]) -> list[dict[str, Any]]:
+    spec = run.get("items") if isinstance(run.get("items"), Mapping) else {}
+    path = spec.get("path")
+    if not isinstance(path, str):
+        return []
+    resolved = (out / path).resolve()
+    if not resolved.is_relative_to(out.resolve()):
+        return []
+    return read_jsonl(resolved)
+
+
+# ------------------------------------------------------------------------------------------------ git
+
+def _git(root: Path, *args: str) -> str | None:
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def head_of(root: Path) -> dict[str, Any]:
+    """``{sha, short, dirty, branch}`` of the checkout now. ``dirty``: any tracked change or untracked file."""
+
+    sha = (_git(root, "rev-parse", "HEAD") or "").strip() or None
+    status = _git(root, "status", "--porcelain")
+    branch = (_git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip() or None
+    return {"sha": sha, "short": sha[:12] if sha else None, "dirty": bool(status and status.strip()),
+            "branch": branch}
+
+
+def changed_since(root: Path, sha: str | None) -> set[str] | None:
+    """Files that differ between ``sha`` and the working tree, plus untracked files; None when ``sha`` is unknown."""
+
+    if not sha or _git(root, "cat-file", "-e", f"{sha}^{{commit}}") is None:
+        return None
+    diff = _git(root, "diff", "--name-only", sha)
+    others = _git(root, "ls-files", "--others", "--exclude-standard")
+    if diff is None:
+        return None
+    return {line for line in (diff + "\n" + (others or "")).splitlines() if line}
+
+
+def _epoch(text: Any) -> float | None:
+    if not isinstance(text, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).timestamp()
+
+
+# ------------------------------------------------------------------------------------------------ the tree
+
+def _check_state(item: Mapping[str, Any]) -> str:
+    status = item.get("status")
+    if status in ("fail", "error"):
+        return "fail"
+    return "pass" if status == "pass" else "notrun"
+
+
+def worst(states: Iterable[str]) -> str:
+    """A parent's state from its children's: fail > pass > not run yet > no tests."""
+
+    return min(states, key=lambda s: RANK.get(s, len(RANK)), default="notests")
+
+
+def _node(node_id: str, kind: str, title: str, **extra: Any) -> dict[str, Any]:
+    return {"id": node_id, "kind": kind, "title": title, "state": "notests", "passed": 0, "total": 0, "suites": [],
+            "children": [], **extra}
+
+
+def _roll(node: dict[str, Any], checks: dict[str, dict[str, Any]]) -> set[str]:
+    """Fill ``node``'s state, counts, suites and last-run line from the distinct checks under it; returns their ids."""
+
+    if node["kind"] == "check":
+        return {node["id"]}
+    ids: set[str] = set()
+    for child in node["children"]:
+        ids |= _roll(child, checks)
+    mine = [checks[i] for i in ids]
+    node["state"] = worst(c["state"] for c in mine)
+    node["total"] = len(mine)
+    node["passed"] = sum(1 for c in mine if c["state"] == "pass")
+    node["failed"] = sum(1 for c in mine if c["state"] == "fail")
+    node["skipped"] = sum(1 for c in mine if c["state"] == "notrun")
+    node["stale"] = sum(1 for c in mine if c["stale"])
+    node["suites"] = sorted({c["suite"] for c in mine})
+    ran = sorted({(c["run_t"] or "", c["sha"] or "") for c in mine})
+    node["last_run"] = {"t": ran[-1][0] or None, "sha": ran[-1][1] or None} if ran else None
+    return ids
+
+
+def _stale(config: SpecConfig, file: str | None, changed: set[str] | None, same_head: bool,
+           started: float | None) -> bool:
+    if not file:
+        return False
+    if changed is None:
+        return True                    # the run's commit is not in this history
+    if file not in changed:
+        return False
+    if not same_head:
+        return True
+    try:
+        return started is not None and (config.root / file).stat().st_mtime > started
+    except OSError:
+        return True
+
+
+def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
+    """vt-spec-tree/1 for ``config``'s track: the tree, its suites' latest runs and the checkout's HEAD."""
+
+    out = config.out
+    index = feature_index(config)
+    features = index["features"]
+    head = head_of(config.root)
+    runs = latest_runs(out, config.suites)
+    checks: dict[str, dict[str, Any]] = {}
+    suites = []
+    for suite_id, suite in config.suites.items():
+        run = runs.get(suite_id)
+        if run is None:
+            suites.append({"id": suite_id, "title": suite.title, "runner": suite.runner, "state": "notrun", "run": None})
+            continue
+        facets = run.get("facets") or {}
+        sha = run.get("head") or facets.get("sha")
+        changed = changed_since(config.root, sha)
+        started = _epoch(run.get("t"))
+        same_head = bool(sha and head["sha"] and head["sha"].startswith(sha))
+        items = run_items(out, run)
+        for item in items:
+            status = item.get("status")
+            purposes = item.get("purposes") if isinstance(item.get("purposes"), dict) else {}
+            features_of = list(item.get("features") or [])
+            check = {
+                "id": item.get("item_id"), "kind": "check", "title": item.get("title") or item.get("item_id"),
+                "suite": suite_id, "file": item.get("file"), "line": item.get("line"), "status": status,
+                "state": _check_state(item),
+                "stale": _stale(config, item.get("file"), changed, same_head, started),
+                "features": features_of, "purposes": purposes,
+                "with_purpose": bool(features_of) and all(f in purposes for f in features_of),
+                "duration_s": item.get("duration_s"),
+                "message": (item.get("message") or "")[-MESSAGE_MAX:] if status != "pass" else None,
+                "run_id": run.get("run_id"), "sha": facets.get("sha"), "dirty": facets.get("dirty"),
+                "run_t": run.get("t"), "holder": bool(item.get("holder")),
+            }
+            if check["id"] is not None:
+                checks[check["id"]] = check
+        metrics = run.get("metrics") or {}
+        suites.append({"id": suite_id, "title": suite.title, "runner": suite.runner,
+                       "state": worst(c["state"] for c in checks.values() if c["suite"] == suite_id), "run": {
+            "run_id": run.get("run_id"), "t": run.get("t"), "sha": facets.get("sha"), "dirty": facets.get("dirty"),
+            "target": facets.get("target"), "branch": facets.get("branch"), "head_line": run.get("head_line"),
+            "exit_code": run.get("exit_code"), "problem": run.get("problem"), "reported": run.get("reported"),
+            "items": len(items), "metrics": metrics, "log": run.get("log"), "at_head": same_head,
+            "stale": sum(1 for c in checks.values() if c["suite"] == suite_id and c["stale"]),
+        }})
+
+    track = _node("track", "track", config.title or config.track)
+    area_nodes = {area["id"]: _node(f"area:{area['id']}", "area", area["title"], area=area["id"],
+                                    description=area["description"]) for area in index["areas"]}
+    feature_nodes: dict[str, dict[str, Any]] = {}
+    for feature in sorted(features.values(), key=lambda f: f["id"]):
+        if feature["archived"]:
+            continue
+        feature_nodes[feature["id"]] = _node(
+            f"feature:{feature['id']}", "feature", feature["title"],
+            feature={k: feature[k] for k in ("id", "status", "path", "area", "parent", "description", "intent",
+                                             "review_packet", "priority")})
+    unknown_features: dict[str, list[str]] = {}
+    unlinked: dict[str, dict[str, Any]] = {}
+    for check in checks.values():
+        placed = False
+        for feature_id in check["features"]:
+            node = feature_nodes.get(feature_id)
+            if node is None:
+                unknown_features.setdefault(feature_id, []).append(check["id"])
+                continue
+            # under a feature, a check carries its purpose for THAT feature (one check can serve two purposes)
+            node["children"].append(dict(check, feature=feature_id, purpose=check["purposes"].get(feature_id)))
+            placed = True
+        if not placed:
+            suite_id = check["suite"]
+            group = unlinked.get(suite_id)
+            if group is None:
+                group = unlinked[suite_id] = _node(f"unlinked:{suite_id}", "unlinked",
+                                                   f"Unlinked checks · {suite_id}", suite=suite_id)
+            group["children"].append(dict(check, purpose=None))
+    for feature_id, node in feature_nodes.items():
+        node["children"].sort(key=lambda c: (RANK.get(c["state"], 9), c["suite"], str(c["file"]), c.get("line") or 0))
+        parent = features[feature_id]["parent"]
+        if parent and parent in feature_nodes:
+            feature_nodes[parent]["children"].append(node)
+        else:
+            area_nodes[features[feature_id]["area"]]["children"].append(node)
+    for area in area_nodes.values():
+        if area["children"]:
+            track["children"].append(area)
+    for suite_id in config.suites:
+        if suite_id in unlinked:
+            unlinked[suite_id]["children"].sort(key=lambda c: (RANK.get(c["state"], 9), str(c["file"]), c.get("line") or 0))
+            track["children"].append(unlinked[suite_id])
+    _roll(track, checks)
+    for node in feature_nodes.values():
+        node["purposeless"] = sum(1 for c in node["children"] if c["kind"] == "check" and not c.get("purpose"))
+    problems = list(index["problems"]) + [
+        f"{len(ids)} check(s) name {feature_id}, which is not a feature note: "
+        + ", ".join(sorted(ids)[:3]) + ("…" if len(ids) > 3 else "")
+        for feature_id, ids in sorted(unknown_features.items())]
+    return {
+        "schema": SCHEMA, "track": config.track, "generated_at": now or datetime.now().astimezone().isoformat(timespec="seconds"),
+        "head": head, "root": track, "suites": suites, "problems": problems, "words": STATE_WORDS,
+        "counts": {"checks": len(checks), "passed": track["passed"], "failed": track["failed"],
+                   "skipped": track["skipped"], "stale": track["stale"], "features": len(feature_nodes),
+                   "features_with_checks": sum(1 for n in feature_nodes.values() if n["total"]),
+                   "linked": sum(1 for c in checks.values() if c["features"]),
+                   "with_purpose": sum(1 for c in checks.values() if c["with_purpose"]),
+                   "unlinked": sum(len(g["children"]) for g in unlinked.values())},
+        "results": str(out),
+    }
+
+
+def walk(node: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
+    yield node
+    for child in node.get("children") or []:
+        yield from walk(child)
+
+
+def gaps(tree: Mapping[str, Any]) -> dict[str, Any]:
+    """The tree's gaps: features with no tests, and tests without a purpose (linked with none, or not linked)."""
+
+    features = [n for n in walk(tree["root"]) if n["kind"] == "feature"]
+    no_tests = [{"id": n["feature"]["id"], "title": n["title"], "status": n["feature"]["status"],
+                 "area": n["feature"]["area"]} for n in features if n["total"] == 0]
+    linked_no_purpose = sorted({(c["feature"], c["id"]) for n in features for c in n["children"]
+                                if c["kind"] == "check" and not c.get("purpose")})
+    unlinked = {n["suite"]: n["total"] for n in tree["root"]["children"] if n["kind"] == "unlinked"}
+    return {"features_without_tests": no_tests,
+            "tests_without_purpose": {"linked": [{"feature": f, "check": c} for f, c in linked_no_purpose],
+                                      "unlinked": unlinked},
+            "counts": {"features": len(features), "features_without_tests": len(no_tests),
+                       "linked_without_purpose": len(linked_no_purpose), "unlinked": sum(unlinked.values())}}
+
+
+def format_gaps(tree: Mapping[str, Any], verbose: bool = False) -> str:
+    found = gaps(tree)
+    counts = found["counts"]
+    head = tree["head"]
+    totals = tree["counts"]
+    lines = [f"{tree['track']} · HEAD {head['short']}{' + dirty' if head['dirty'] else ''} · {totals['checks']} tests, "
+             f"{totals['passed']} passed, {totals['failed']} failed · {totals['features_with_checks']} of "
+             f"{totals['features']} features have tests"]
+    lines.append(f"\nFeatures with no tests ({counts['features_without_tests']}):")
+    by_area: dict[str, list[str]] = {}
+    for row in found["features_without_tests"]:
+        by_area.setdefault(row["area"], []).append(row["id"] + (" (done)" if row["status"] == "done" else ""))
+    lines += [f"  {area}: {', '.join(ids)}" for area, ids in by_area.items()]
+    unlinked = found["tests_without_purpose"]["unlinked"]
+    lines.append(f"\nTests without a purpose ({counts['linked_without_purpose'] + counts['unlinked']}): "
+                 f"{counts['linked_without_purpose']} linked with no purpose in words, {counts['unlinked']} not linked"
+                 + (f" ({', '.join(f'{suite} {n}' for suite, n in unlinked.items())})" if unlinked else ""))
+    for row in found["tests_without_purpose"]["linked"]:
+        lines.append(f"  {row['feature']} · {row['check']}")
+    if verbose:
+        for group in tree["root"]["children"]:
+            if group["kind"] == "unlinked":
+                lines += [f"  unlinked · {check['id']}  {check['file']}:{check['line']}" for check in group["children"]]
+    if tree.get("problems"):
+        lines.append("\nProblems:")
+        lines += [f"  {p}" for p in tree["problems"]]
+    return "\n".join(lines)
+
+
+__all__ = ["RANK", "SCHEMA", "STATE_WORDS", "build_tree", "changed_since", "feature_index", "format_gaps", "gaps",
+           "head_of", "latest_runs", "read_jsonl", "run_items", "walk", "worst"]

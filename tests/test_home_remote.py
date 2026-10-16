@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from vibetracks.home.compose import build_home
+from vibetracks.spec.marks import proves
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "home"
 NOW = datetime.fromisoformat("2026-10-09T12:00:00-07:00").timestamp()
@@ -149,12 +150,15 @@ class RemoteHome(unittest.TestCase):
         strip = lambda d: {k: v for k, v in d.items() if k != "sources"}  # noqa: E731 - timings differ run to run
         self.assertEqual(strip(plain), strip(none))
 
+    @proves("VT-068", purpose="A missing share folder reads as no other machines, never an error")
     def test_a_missing_share_folder_reads_as_no_other_machines(self) -> None:
         doc = self.build(share=self.root / "no-such-share")
         self.assertEqual(doc["remote"]["hosts"], [])
         self.assertEqual(self.remote_sessions(doc), {})
 
     # ------------------------------------------------------------------ other machines appear, labelled
+    @proves("VT-068",
+            purpose="Other machines are listed with their last sync and online or offline, and this machine is not one of them")
     def test_hosts_are_listed_with_their_last_sync(self) -> None:
         doc = self.build(share=self.share)
         hosts = {h["host"]: h for h in doc["remote"]["hosts"]}
@@ -165,6 +169,8 @@ class RemoteHome(unittest.TestCase):
         self.assertEqual(hosts["win-b"]["status"], "offline")
         self.assertEqual(sorted(doc["remote"]["this_machine"]), sorted(OWN))
 
+    @proves("VT-068",
+            purpose="A session on another machine joins its track as of its host's last report, and is never shown live")
     def test_remote_sessions_join_tracks_and_are_never_live(self) -> None:
         doc = self.build(share=self.share)
         tracks = self.tracks(doc)
@@ -183,6 +189,8 @@ class RemoteHome(unittest.TestCase):
         self.assertEqual((b["join"]["by"], b["state"]["word"], b["remote"]["current"]), ("branch", "idle", True))
         self.assertEqual(ts(b["remote"]["as_of"]), NOW - 120)
 
+    @proves("VT-068",
+            purpose="Only remote sessions reported recently count; an ended, quiet or offline-host session does not")
     def test_only_current_remote_sessions_count_and_reach_other(self) -> None:
         doc = self.build(share=self.share)
         remote = self.remote_sessions(doc)

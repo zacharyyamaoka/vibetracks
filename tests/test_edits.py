@@ -14,9 +14,12 @@ from vibetracks import (
 )
 from vibetracks.edits import replace_frontmatter_entry
 from vibetracks.notes import parse_frontmatter
+from vibetracks.spec.marks import proves
 
 
 class FrontmatterSpliceTests(unittest.TestCase):
+    @proves("VT-006",
+            purpose="A status flip on a BOM + CRLF note changes only the vibe-status line, and flipping it back gives the original bytes")
     def test_bom_crlf_and_delimiter_spaces_survive_byte_for_byte(self) -> None:
         # WHY (audit 2026-10-04, finding 8): the splicer rebuilt "---\\n" + yaml + "\\n---\\n", dropping all three.
         original = ("\ufeff---\r\ntitle: Keep  me\r\nvibe-status: ready\r\nlist:\r\n  - a\r\n\r\n  - b\r\n"

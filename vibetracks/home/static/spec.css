@@ -1,0 +1,89 @@
+/* The Spec tab (spec.js; docs/peps/0007): the computed feature tree and its side-peek pages. Tokens only
+   (tokens.css), so light, dark and a pinned theme follow the page. The row is Notion's: a 28 px line, the chevron in
+   the indent showing on hover, the status dot, the title, the counts on the right; the same anatomy as the sidebar's
+   tree (home.css .tw), kept separate here until the two converge. */
+
+.vst-tab { min-width: 0; }
+
+/* ------------------------------------------------------------------ the head */
+.vst-head { margin: 6px 0 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.vst-sum { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: var(--fs-body); }
+.vst-sum b { font-weight: 600; }
+.vst-sp { flex: 1 1 auto; min-width: 0; }
+.vst-headsha { font: 12px/1 var(--mono); }
+.vst-runall svg.i, .vst-run svg.i { width: 13px; height: 13px; }
+.vst-suites { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: var(--fs-footnote); }
+.vst-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.vst-chip b { font-weight: 500; color: var(--ink); }
+.vst-chip .faint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vst-prob { color: var(--danger-ink); }
+.vst-status { margin-top: 8px; font-size: var(--fs-footnote); }
+.vst-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.vst-busy i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); animation: 1.2s ease-in-out infinite dframe-dot-blink; }
+.vst-problems { margin: 8px 0 0; padding-left: 18px; font-size: var(--fs-footnote); color: var(--warn-ink); }
+
+/* ------------------------------------------------------------------ the dot: pass, fail, not run yet, no tests */
+.vst-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; display: inline-block; }
+.vst-dot.pass { background: var(--success-ink); }
+.vst-dot.fail { background: var(--danger); }
+.vst-dot.notrun { border: 1.5px solid var(--ink-3); }
+.vst-dot.notests { width: 8px; height: 2px; border-radius: 1px; background: var(--ink-3); opacity: .6; }
+.vst-dot.unknown { border: 1px dashed var(--ink-3); }
+
+/* ------------------------------------------------------------------ the tree */
+.vst { --ind: 18px; font-size: var(--fs-body); min-width: 0; }
+.vst-row { position: relative; display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 6px 0 calc(6px + var(--depth) * var(--ind));
+  border-radius: var(--radius); color: var(--ink-2); min-width: 0; }
+.vst-row:hover, .vst-row:focus-within { background: var(--hover); }
+.vst-row.sel { background: var(--selected); }
+.vst-row.k-track { color: var(--ink); font-weight: 600; }
+.vst-row.k-area { color: var(--ink); font-weight: 500; margin-top: 4px; }
+.vst-row.k-unlinked { color: var(--ink-2); font-style: normal; margin-top: 4px; }
+.vst-row.k-check { min-height: 26px; }
+.vst-tw { flex: none; width: 16px; height: 18px; margin-right: -4px; display: inline-grid; place-items: center; border-radius: 3px; color: var(--ink-3);
+  cursor: pointer; opacity: 0; transition: opacity .1s; }
+.vst-tw svg.i { width: 11px; height: 11px; transition: transform .1s; }
+.vst-tw.open svg.i { transform: rotate(90deg); }
+.vst-tw.none { cursor: default; }
+.vst-row:hover .vst-tw, .vst-row:focus-within .vst-tw, .vst-row[aria-expanded="false"] .vst-tw { opacity: 1; }
+.vst-tw:hover { background: var(--alpha-2); color: var(--ink); }
+.vst-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; color: inherit;
+  font: inherit; padding: 2px 0; border-radius: 3px; }
+.vst-t:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--alpha-3); text-underline-offset: 3px; }
+.vst-t:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vst-id { font: 11.5px/1 var(--mono); color: var(--ink-3); margin-right: 6px; font-weight: 400; }
+.vst-st, .vst-name { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-footnote); }
+.vst-gap { flex: none; color: var(--warn-ink); font-size: var(--fs-caption); font-style: normal; }
+.vst-ran { flex: 0 20 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-caption); font-style: italic; }
+.vst-n { flex: none; font: 12px/1 var(--mono); color: var(--ink-3); min-width: 44px; text-align: right; }
+.vst-n.fail { color: var(--danger-ink); }
+.vst-w { font-family: var(--font); font-size: var(--fs-footnote); }
+.vst-w.pass { color: var(--success-ink); }
+.vst-w.fail { color: var(--danger-ink); }
+.vst-run { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: var(--radius); color: var(--ink-2);
+  font-size: var(--fs-footnote); opacity: 0; transition: opacity .1s; }
+.vst-run:hover { background: var(--alpha-2); color: var(--ink); }
+.vst-run:disabled { cursor: progress; color: var(--ink-3); }
+.vst-run:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+.vst-row:hover .vst-run, .vst-row:focus-within .vst-run, .vst-row.k-track .vst-run { opacity: 1; }
+@media (hover: none) { .vst-tw, .vst-run { opacity: 1; } .vst-run span { display: none; } }
+
+/* ------------------------------------------------------------------ the side peek's pages */
+.vsp { padding: 4px 2px 18px; font-size: var(--fs-body); color: var(--ink); min-width: 0; }
+.vsp-kick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-footnote); margin: 6px 0; }
+.vsp-h { font-size: 18px; font-weight: 600; line-height: 1.3; margin: 4px 0 8px; }
+.vsp-h3 { font-size: var(--fs-body); font-weight: 600; margin: 16px 0 6px; }
+.vsp-intent { font-size: 14px; line-height: 1.5; margin: 6px 0; overflow-wrap: anywhere; }
+.vsp-intent2 { color: var(--ink-2); line-height: 1.5; margin: 6px 0; overflow-wrap: anywhere; }
+.vsp-tests { display: flex; flex-direction: column; gap: 2px; }
+.vsp-test { display: flex; align-items: flex-start; gap: 9px; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--radius); color: inherit; font: inherit; }
+.vsp-test:hover { background: var(--hover); }
+.vsp-test .vst-dot { margin-top: 6px; }
+.vsp-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vsp-purpose { line-height: 1.4; overflow-wrap: anywhere; }
+.vsp-meta { color: var(--ink-3); font-size: var(--fs-footnote); overflow-wrap: anywhere; }
+.vsp-where code, .vsp code { font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
+.vsp-msg { max-height: 50vh; overflow: auto; margin: 8px 0; padding: 10px; border-radius: 6px; background: var(--alpha-1); font: 11.5px/1.45 var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.vsp-run, .vsp-foot { font-size: var(--fs-footnote); overflow-wrap: anywhere; }
+.vsp-run a { color: var(--accent-ink); }

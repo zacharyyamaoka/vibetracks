@@ -17,6 +17,8 @@ export default {
 };
 
 export const Project = {
+  tags: ['proves:VT-036'],
+  parameters: { proves: { 'VT-036': 'The project page draws its north star and every track\'s leading KPI on one shared x axis' } },
   play: async ({ canvasElement }) => {
     await until(() => canvasElement.querySelector('[data-testid="vt-project-lagging"]'), 'the project chart');
     // one axis: every leading row's plot starts at the same x as the north star's

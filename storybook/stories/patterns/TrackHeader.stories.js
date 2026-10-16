@@ -43,6 +43,8 @@ export default {
 };
 
 export const Default = {
+  tags: ['proves:VT-024'],
+  parameters: { proves: { 'VT-024': 'A sub-track\'s page header walks its ancestry: Home / project / parent track / the track' } },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector('[data-testid="vt-track-crumb"]').textContent).toBe('Home / Fixture Robotics / Busy fixture / Claim fixture');
     const callout = canvasElement.querySelector('[data-testid="vt-track-needs"]');
@@ -66,6 +68,8 @@ export const NotMeasured = {
 export const Stale = { args: { word: 'stale', why: 'no agent entry or loop write for 32 h (stall rule 24 h)', health: 'red', lastAction: '2026-10-08T04:00:00-07:00' } };
 /** Refused declarations: each said in a banner, naming the note to fix. */
 export const Problems = {
+  tags: ['proves:VT-024'],
+  parameters: { proves: { 'VT-024': 'A refused vibe-parent is said in a banner that names the note to fix' } },
   args: { treeProblems: ['t-claim.md: vibe-parent t-gone is not a track; this track stands at top level'], fileProblems: ['t-claim.md: vibe-tabs[0] path \'notes.html\' must be an absolute path; skipped'] },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector('[data-testid="vt-track-tree-problem"]').textContent).toMatch(/vibe-parent t-gone/);

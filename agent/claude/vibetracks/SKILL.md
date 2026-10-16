@@ -55,6 +55,38 @@ nothing has moved. So:
 
 Unclaimed work and no work look identical from the outside.
 
+## Prove it with a test, and say what the test is for
+
+Prompts are loose; tests are not. When the track's note declares `vibe-spec`
+(its Spec tab: docs/peps/0007), the feature tree is built from tests, and you
+keep it growing as you work. Whenever you implement a feature, or take
+feedback on one:
+
+1. **Add or extend a test that proves it**, and link it to the feature with a
+   marker that says, in one plain sentence, the user-visible behaviour the
+   test's assertions verify — written from what the assertions check, never a
+   paraphrase of the feature title:
+   - Python: `from vibetracks.spec.marks import proves`, then
+     `@proves("VT-024", purpose="A sub-track's dot shows its own state; a worse child adds a pip")`
+     on the test (or its TestCase). `purpose` is required.
+   - Storybook: on the story, `tags: ['proves:VT-024']` and
+     `parameters: { proves: { 'VT-024': '<purpose>' } }`.
+   - A browser harness (`tests/browser/*.py`): a module-level
+     `PROVES = {"VT-024": ["<substring of the check names>"]}`; a check's name
+     is its purpose, so name checks as sentences.
+   Never link a test whose assertions do not check the feature, and never
+   write requirement text anywhere else: the words live beside the test.
+2. **Run it before you claim review:** `python3 -m vibetracks spec run`
+   (`--suite python` etc. for one suite; headless; `--target lane` starts its
+   own backend for the browser suite). Every run is stamped `HEAD <sha>;`, so
+   the green is proven at a commit. Put the run's HEAD line in the review
+   packet.
+3. **Look at the gaps:** `python3 -m vibetracks spec gaps` lists features with
+   no tests and tests without a purpose. Close the ones your work touches.
+
+The Spec tab's Re-run button runs the same command; there is nothing to type
+into a note — pass, fail and counts are computed from the run.
+
 ## Parallel tracks
 
 `vibetracks track` lists the lanes (features grouped by area tag).

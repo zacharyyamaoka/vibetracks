@@ -1,0 +1,592 @@
+"""``spec run``: run a track's suites headless, one result row per check, written as a vt-kpi/1 producer.
+
+    python3 -m vibetracks spec run [--suite python|clank|storybook|browser|all ...] [--target lane|preview|<url>]
+
+Each suite of the track's ``vibe-spec`` (vibetracks/spec/config.py) runs with a machine-readable reporter:
+
+- ``unittest``: ``python3 -m vibetracks.spec.unittest_json`` (the stock loader and text runner, plus one JSON row per
+  test; the same tests ``python3 -m unittest discover -s START`` runs);
+- ``vitest``: the package's own ``node_modules/.bin/vitest run --reporter=default --reporter=json`` (Storybook's
+  play tests through ``@storybook/addon-vitest``); a story's ``tags: ['proves:VT-024']`` are read from its file;
+- ``harness``: each browser harness under ``uv run --no-project --with playwright==1.55.0`` with ``--json``, against
+  the target page; its module-level ``PROVES`` is read with ``ast``.
+
+``--target lane`` (the default) starts an ephemeral home backend from this checkout on a free port (4494 first) for
+the browser suites and stops it after; ``preview`` points them at the Preview channel's home; a URL is used as given
+(loopback only). The headless suites ignore the target.
+
+Every suite run is stamped: its log's first line is ``HEAD <sha>;`` or ``HEAD <sha> + dirty;`` (the line
+vibetracks/roadmap/projector/evaluate.py reads), and its row carries the sha, so a green is proven at a commit,
+never claimed. The results directory (``SpecConfig.out``) is a vt-kpi/1 producer (docs/peps/0005):
+
+- ``kpi_catalog.json``: L0 ``checks_passing`` (Σ passed / Σ run over each suite's latest run; a skipped check is not
+  run), one L1 per suite and L1 ``checks_with_purpose``; facets ``suite``, ``area``, ``feature``;
+- ``kpi_series.jsonl``: per ``spec run``, the L0 point, the L1 points of the suites it ran and of tests with a
+  purpose, and L0 points sliced by ``feature`` and ``area``;
+- ``runs_table.jsonl``: one row per suite run, facets suite / target / sha / dirty, additive metrics run / passed /
+  failed / skipped / checks / linked / with_purpose / duration_s;
+- ``items/<run_id>.jsonl``: one row per check (id, title, suite, file:line, features and each link's purpose,
+  status, duration, message);
+- ``logs/<run_id>.txt``: the suite's own console output under its HEAD line.
+
+One run at a time per results directory: ``.lock`` is held (``fcntl.flock``) for the whole run; a second run exits
+75 and says who holds it.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from collections.abc import Iterable, Mapping
+from contextlib import ExitStack, contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Iterator
+
+from .collect import harness_features, harness_marks, story_marks, story_name
+from .config import SpecConfig, Suite
+from .tree import feature_index, head_of, latest_runs, read_jsonl, run_items
+
+LANE_PORT = 4494
+PREVIEW_URL = "http://127.0.0.1:4396/api/plugins/vibetracks/home/"
+#: Ports other services own on this machine: an ephemeral lane never takes one (vibetracks/CLAUDE.md lanes).
+RESERVED_PORTS = set(range(4390, 4398)) | {4487, 4491, 4492, 6126, 6140, 6141, 6142, 8775}
+BUSY_EXIT = 75
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+PLAYWRIGHT = "playwright==1.55.0"
+MESSAGE_MAX = 6000
+ITEM_SCHEMA = "vt-spec-check/1"
+
+
+class Busy(RuntimeError):
+    """Another run holds the results directory."""
+
+
+def python_path(root: Path) -> str:
+    """PYTHONPATH for a suite of ``root``: the checkout first (its own code is what runs), then the checkout this runner
+    lives in (so a checkout that is not Vibe Tracks itself can still import ``vibetracks.spec``), then the caller's."""
+
+    parts = [str(root), str(PACKAGE_ROOT)] + [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
+    return os.pathsep.join(dict.fromkeys(parts))
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def head_line(sha: str | None, dirty: bool) -> str:
+    return f"HEAD {sha or 'unknown'}{' + dirty' if dirty else ''};"
+
+
+# ------------------------------------------------------------------------------------------------ the lock
+
+@contextmanager
+def held(out: Path, what: str) -> Iterator[None]:
+    out.mkdir(parents=True, exist_ok=True)
+    handle = open(out / ".lock", "a+", encoding="utf-8")
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.seek(0)
+            raise Busy(f"another spec run holds {out / '.lock'}: {handle.read().strip() or 'unknown'}") from None
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"pid {os.getpid()} since {now_iso()}: {what}\n")
+        handle.flush()
+        yield
+    finally:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+
+def is_busy(out: Path) -> str | None:
+    """Who holds the results directory's lock right now (None when free). Takes and drops the lock to find out."""
+
+    path = out / ".lock"
+    if not path.exists():
+        return None
+    with open(path, "a+", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.seek(0)
+            return handle.read().strip() or "a spec run"
+        fcntl.flock(handle, fcntl.LOCK_UN)
+    return None
+
+
+# ------------------------------------------------------------------------------------------------ the target
+
+def _free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def lane_port(first: int = LANE_PORT) -> int:
+    for port in range(first, first + 40):
+        if port not in RESERVED_PORTS and _free(port):
+            return port
+    raise RuntimeError(f"no free port in {first}-{first + 39} for the ephemeral lane")
+
+
+def _get(url: str, timeout: float) -> int:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as answer:
+            answer.read()
+            return answer.status
+    except Exception:  # noqa: BLE001 - not up yet
+        return 0
+
+
+@contextmanager
+def lane_server(root: Path, log: Path, port: int | None = None) -> Iterator[str]:
+    """The home backend from ``root`` on a free port, its workspace ``root/workspace``; stopped by pid on exit."""
+
+    port = port or lane_port()
+    env = dict(os.environ, PYTHONPATH=python_path(root))
+    env.pop("VIBETRACKS_WORKSPACE", None)
+    with open(log, "a", encoding="utf-8") as sink:
+        sink.write(f"$ python3 clank/backend/server.py --port {port} --workspace {root / 'workspace'}\n")
+        sink.flush()
+        process = subprocess.Popen([sys.executable, str(root / "clank/backend/server.py"), "--port", str(port),
+                                    "--workspace", str(root / "workspace")], cwd=str(root), env=env, stdout=sink,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+    base = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline and _get(base + "/health", 2) != 200:
+            if process.poll() is not None:
+                raise RuntimeError(f"the lane backend exited ({process.returncode}); see {log}")
+            time.sleep(0.3)
+        # WHY wait for the document: the first read after a start indexes transcripts (~15 s cold); a harness that
+        # opens the page before it answers would measure a boot screen.
+        while time.monotonic() < deadline and _get(base + "/home/doc", 120) != 200:
+            if process.poll() is not None:
+                raise RuntimeError(f"the lane backend exited ({process.returncode}); see {log}")
+            time.sleep(1)
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"the lane backend on {port} did not answer /home/doc within 240 s")
+        yield f"{base}/home/"
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+
+def check_url(target: str) -> str:
+    """A ``--target`` URL from the command line: http(s) on a loopback host only."""
+
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    parts = urlsplit(target)
+    if parts.scheme not in ("http", "https") or parts.hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError(f"--target {target!r}: lane, preview, or an http URL on 127.0.0.1 / localhost")
+    return target
+
+
+# ------------------------------------------------------------------------------------------------ one suite
+
+def _env(root: Path, extra: Iterable[tuple[str, str]] = ()) -> dict[str, str]:
+    env = dict(os.environ)
+    env["PYTHONPATH"] = python_path(root)
+    env.pop("VIBETRACKS_WORKSPACE", None)   # a test that reads it must see its own fixtures, not the server's
+    env.update(dict(extra))
+    return env
+
+
+def _execute(command: list[str], cwd: Path, env: Mapping[str, str], log: Path, timeout: int) -> tuple[int, str | None]:
+    """Run ``command`` with its output appended to ``log``; (exit code, problem or None)."""
+
+    with open(log, "a", encoding="utf-8") as sink:
+        sink.write("$ " + " ".join(command) + f"\n  (in {cwd})\n")
+        sink.flush()
+        try:
+            process = subprocess.Popen(command, cwd=str(cwd), env=dict(env), stdout=sink, stderr=subprocess.STDOUT,
+                                       stdin=subprocess.DEVNULL, start_new_session=True)
+        except OSError as error:
+            sink.write(f"could not start: {error}\n")
+            return 127, f"could not start {command[0]}: {error.strerror or error}"
+        try:
+            code = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+            sink.write(f"\nTIMEOUT after {timeout} s\n")
+            return 124, f"timed out after {timeout} s"
+        sink.write(f"\nexit {code}\n")
+        return code, None
+
+
+def _features(pairs: Iterable[Any]) -> tuple[list[str], dict[str, str]]:
+    """``[[feature, purpose], ...]`` -> (the features in order, ``{feature: purpose}`` for those that have one)."""
+
+    features: list[str] = []
+    purposes: dict[str, str] = {}
+    for pair in pairs or []:
+        feature, purpose = (pair[0], pair[1] if len(pair) > 1 else None) if isinstance(pair, (list, tuple)) else (pair, None)
+        if feature not in features:
+            features.append(feature)
+        if isinstance(purpose, str) and purpose.strip() and feature not in purposes:
+            purposes[feature] = purpose.strip()
+    return features, purposes
+
+
+def _item(suite: Suite, native: str, title: str, file: str | None, line: int | None, pairs: Iterable[Any],
+          status: str, duration: float | None, message: str | None, holder: bool = False) -> dict[str, Any]:
+    features, purposes = _features(pairs)
+    row = {"schema": ITEM_SCHEMA, "item_id": f"{suite.id}:{native}", "title": title, "suite": suite.id,
+           "file": file, "line": line, "features": features, "purposes": purposes,
+           # a check "has its purpose" when it is linked and every link says, in words, what it verifies
+           "linked": bool(features), "with_purpose": bool(features) and all(f in purposes for f in features),
+           "status": status,
+           "success": True if status == "pass" else False if status in ("fail", "error") else None,
+           "ran": status != "skip", "failed": status in ("fail", "error"), "skipped": status == "skip",
+           "duration_s": duration, "message": (message or None) and message[-MESSAGE_MAX:],
+           "failure_mode": status if status in ("fail", "error") else None, "facets": {"suite": suite.id}}
+    if holder:
+        row["holder"] = True
+    return row
+
+
+def run_unittest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
+    out = scratch / f"{suite.id}.json"
+    command = [sys.executable, "-m", "vibetracks.spec.unittest_json", "--start", suite.start or "tests",
+               "--root", str(root), "--out", str(out)]
+    code, problem = _execute(command, root, _env(root), log, suite.timeout_s)
+    try:
+        result = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], None, code, problem or "the runner wrote no result (see the log)"
+    items = [_item(suite, row["id"], row.get("title") or row["id"], row.get("file"), row.get("line"),
+                   row.get("features") or [], row.get("status") or "error", row.get("duration_s"), row.get("message"),
+                   holder=bool(row.get("holder")))
+             for row in result.get("checks") or []]
+    return items, (result.get("summary") or {}).get("tests_run"), code, problem
+
+
+VITEST_STATUS = {"passed": "pass", "failed": "fail", "skipped": "skip", "pending": "skip", "todo": "skip"}
+
+
+def _sanitize(text: str) -> str:
+    """Storybook's id sanitizer: lowercase, every run of other characters one '-'."""
+
+    import re  # noqa: PLC0415
+
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]", "-", text.lower())).strip("-")
+
+
+def run_vitest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
+    package = root / (suite.dir or ".")
+    binary = package / "node_modules/.bin/vitest"
+    if not binary.exists():
+        with open(log, "a", encoding="utf-8") as sink:
+            sink.write(f"{binary} is missing: run `npm ci` in {package} first\n")
+        return [], None, 127, f"{suite.dir}/node_modules is not installed (npm ci)"
+    out = scratch / f"{suite.id}.json"
+    command = [str(binary), "run", *([f"--project={suite.project}"] if suite.project else []),
+               "--reporter=default", "--reporter=json", f"--outputFile.json={out}"]
+    code, problem = _execute(command, package, _env(root, suite.env), log, suite.timeout_s)
+    try:
+        report = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], None, code, problem or "vitest wrote no JSON report (see the log)"
+    items: list[dict[str, Any]] = []
+    marks_cache: dict[str, dict[str, Any]] = {}
+    for result in report.get("testResults") or []:
+        path = Path(result.get("name") or "")
+        try:
+            relative = path.resolve().relative_to(root).as_posix()
+        except ValueError:
+            relative = str(path)
+        if relative not in marks_cache:
+            try:
+                marks_cache[relative] = story_marks(path.read_text(encoding="utf-8"))
+            except OSError:
+                marks_cache[relative] = {"file": [], "stories": {}}
+        marks = marks_cache[relative]
+        by_id = {_sanitize(story_name(export)): (export, entry) for export, entry in marks["stories"].items()}
+        assertions = result.get("assertionResults") or []
+        if not assertions and result.get("status") == "failed":
+            items.append(_item(suite, f"{relative}::(file)", f"{path.name} did not load", relative, None, [],
+                               "error", None, result.get("message"), holder=True))
+        for assertion in assertions:
+            story_id = ((assertion.get("meta") or {}).get("storyId") or "")
+            export, entry = by_id.get(story_id.split("--", 1)[-1], (None, None))
+            title = assertion.get("title") or assertion.get("fullName") or story_id
+            native = f"{relative}::{story_id or assertion.get('fullName')}"
+            features = (entry or {}).get("features") if entry else marks["file"]
+            duration = assertion.get("duration")
+            items.append(_item(suite, native, title, relative, (entry or {}).get("line"), features,
+                               VITEST_STATUS.get(assertion.get("status"), "error"),
+                               round(duration / 1000.0, 4) if isinstance(duration, (int, float)) else None,
+                               "\n".join(assertion.get("failureMessages") or []) or None))
+    return items, report.get("numTotalTests"), code, problem
+
+
+def _uv() -> str | None:
+    found = shutil.which("uv")
+    if found:
+        return found
+    fallback = Path.home() / ".local/bin/uv"
+    return str(fallback) if fallback.exists() else None
+
+
+def run_harness(suite: Suite, root: Path, log: Path, scratch: Path, url: str) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
+    uv = _uv()
+    if uv is None:
+        return [], None, 127, "uv is not installed (the browser harnesses run under uv with Playwright)"
+    items: list[dict[str, Any]] = []
+    reported = 0
+    worst_code = 0
+    problems: list[str] = []
+    for relative in suite.files:
+        path = root / relative
+        stem = Path(relative).stem
+        out = scratch / f"{suite.id}-{stem}.json"
+        try:
+            marks = harness_marks(path)
+        except ValueError as error:
+            marks, problems = [], problems + [str(error)]
+        command = [uv, "run", "--no-project", "--with", PLAYWRIGHT, "python", str(path), url, "--json", str(out)]
+        code, problem = _execute(command, root, _env(root), log, suite.timeout_s)
+        worst_code = worst_code or code
+        try:
+            report = json.loads(out.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            text = log.read_text(encoding="utf-8", errors="replace")
+            skipped = next((line for line in reversed(text.splitlines()) if line.startswith(f"SKIP {stem}") or line.startswith("SKIP")), None)
+            status = "skip" if skipped and code == 0 else "error"
+            items.append(_item(suite, f"{stem}::(harness)", f"{stem} did not report", relative, None, [], status,
+                               None, skipped or problem or f"exit {code}: no --json report (see the log)", holder=True))
+            continue
+        seen: dict[str, int] = {}
+        for result in report.get("results") or []:
+            name = str(result.get("name") or "")
+            seen[name] = seen.get(name, 0) + 1
+            native = f"{stem}::{name}" + (f" #{seen[name]}" if seen[name] > 1 else "")
+            ok = bool(result.get("ok"))
+            items.append(_item(suite, native, name, relative, None, harness_features(marks, name),
+                               "pass" if ok else "fail", None, None if ok else (result.get("detail") or "failed")))
+            reported += 1
+    return items, reported, worst_code, "; ".join(problems) or None
+
+
+# ------------------------------------------------------------------------------------------------ the producer files
+
+def _append(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
+    with open(path, "a", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(tmp, path)
+
+
+def catalog(config: SpecConfig) -> dict[str, Any]:
+    """The producer's catalog: L0 ``checks_passing``; L1 each suite's passing share, and ``checks_with_purpose``."""
+
+    kpis = [{
+        "id": "checks_passing", "title": "Checks passing", "unit": "", "direction": "higher", "level": 0,
+        "parent": None, "target": 1.0, "computed_from": "runs", "scale": "linear", "format": "percent",
+        "description": f"Of the tests that ran in each suite's latest run, the share that passed. Every test is "
+                       f"{config.track}'s own; a test proves the features its marker names, for the purpose it says "
+                       "(docs/peps/0007).",
+        "formula": "Σ passed / Σ run over the latest run of each suite (a skipped test is not run)",
+        "facets": ["suite", "area", "feature"],
+        "aggregate": {"op": "ratio", "num": "passed", "den": "run", "times": 1, "stratify_by": None},
+    }]
+    for suite in config.suites.values():
+        kpis.append({
+            "id": f"passing_{suite.id}", "title": f"{suite.title} passing", "unit": "", "direction": "higher",
+            "level": 1, "parent": "checks_passing", "target": 1.0, "computed_from": "runs", "scale": "linear",
+            "format": "percent", "description": f"Passed / run in the latest run of the {suite.id} suite ({suite.runner}).",
+            "formula": f"passed / run, suite {suite.id}", "facets": ["suite"],
+        })
+    kpis.append({
+        "id": "checks_with_purpose", "title": "Tests with a purpose", "unit": "", "direction": "higher", "level": 1,
+        "parent": "checks_passing", "target": None, "computed_from": "runs", "scale": "linear", "format": "percent",
+        "description": "The share of tests linked to a feature with the test's purpose in words beside it "
+                       "(@proves(..., purpose=), a story's parameters.proves, a harness check's own name). An unlinked "
+                       "test, or a link with no purpose, does not count.",
+        "formula": "Σ with_purpose / Σ checks over the latest run of each suite",
+        "facets": ["suite"],
+        "aggregate": {"op": "ratio", "num": "with_purpose", "den": "checks", "times": 1, "stratify_by": None},
+    })
+    return {"schema": "vt-kpi-catalog/1", "unit_of_iteration": "run", "title": f"{config.track} tests (spec run)",
+            "kpis": kpis, "gates": [],
+            "item_metrics": {"run": "ran", "passed": "success", "failed": "failed", "skipped": "skipped",
+                             "checks": "1", "with_purpose": "with_purpose"},
+            "marks": {"shape_by": "lane", "legend": {"filled": "clean tree", "hollow": "dirty tree (a claim)"}}}
+
+
+def _ratio(good: int, total: int) -> float | None:
+    return good / total if total else None
+
+
+def series_points(config: SpecConfig, out: Path, t: str, target: str,
+                  fresh: Iterable[str] | None = None) -> list[dict[str, Any]]:
+    """The L0 point, the L1 points (tests with a purpose, and each suite run in this invocation: ``fresh`` run ids,
+    default all) and the L0 sliced by feature and area, all over each suite's latest run."""
+
+    latest = latest_runs(out, config.suites)
+    if not latest:
+        return []
+    index = feature_index(config)
+    live = {fid: f for fid, f in index["features"].items() if not f["archived"]}
+    passed = ran = checks = with_purpose = 0
+    dirty = False
+    shas = set()
+    suite_points: list[dict[str, Any]] = []
+    by_feature: dict[str, list[int]] = {}
+    by_area: dict[str, list[int]] = {}
+    for suite_id, run in latest.items():
+        metrics = run.get("metrics") or {}
+        facets = run.get("facets") or {}
+        passed += int(metrics.get("passed") or 0)
+        ran += int(metrics.get("run") or 0)
+        checks += int(metrics.get("checks") or 0)
+        with_purpose += int(metrics.get("with_purpose") or 0)
+        dirty = dirty or bool(facets.get("dirty"))
+        shas.add(facets.get("sha"))
+        # WHY only the suites run now: the series is append-only, and a suite not re-run already has its point
+        if fresh is None or run.get("run_id") in set(fresh):
+            suite_points.append({"schema": "vt-kpi-point/1", "kpi": f"passing_{suite_id}", "t": run.get("t"),
+                                 "value": _ratio(int(metrics.get("passed") or 0), int(metrics.get("run") or 0)),
+                                 "n": int(metrics.get("run") or 0),
+                                 "status": "estimate" if facets.get("dirty") else "measured",
+                                 "labels": {"lane": suite_id, "target": facets.get("target")},
+                                 "source": {"code_sha": facets.get("sha"), "run_ids": [run.get("run_id")]}})
+        for item in run_items(out, run):
+            if not item.get("ran"):
+                continue
+            linked = [fid for fid in item.get("features") or [] if fid in live]
+            areas = {live[fid]["area"] for fid in linked}
+            for key, table in [(fid, by_feature) for fid in linked] + [(a, by_area) for a in areas]:
+                cell = table.setdefault(key, [0, 0])
+                cell[0] += 1 if item.get("success") else 0
+                cell[1] += 1
+    source = {"code_sha": ",".join(sorted(s for s in shas if s)) or None,
+              "run_ids": [run.get("run_id") for run in latest.values()], "dirty": dirty}
+    labels = {"lane": "spec", "target": target}
+    status = "estimate" if dirty else "measured"
+
+    def point(kpi: str, value: float | None, n: int, slice_: dict[str, str] | None = None) -> dict[str, Any]:
+        row = {"schema": "vt-kpi-point/1", "kpi": kpi, "t": t, "value": value, "n": n, "status": status,
+               "labels": labels, "source": source}
+        if slice_:
+            row["slice"] = slice_
+        return row
+
+    points = [point("checks_passing", _ratio(passed, ran), ran), *suite_points,
+              point("checks_with_purpose", _ratio(with_purpose, checks), checks)]
+    for facet, table in (("feature", by_feature), ("area", by_area)):
+        for key, (good, total) in sorted(table.items()):
+            points.append(point("checks_passing", _ratio(good, total), total, {facet: key}))
+    return points
+
+
+# ------------------------------------------------------------------------------------------------ the run
+
+def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=print) -> dict[str, Any]:
+    """Run ``suites`` of ``config`` and write the producer files; returns ``{run_ids, rows, head}``."""
+
+    out = config.out
+    for sub in ("items", "logs"):
+        (out / sub).mkdir(parents=True, exist_ok=True)
+    with held(out, f"spec run {' '.join(suites)} --target {target} in {config.root}"):
+        head = head_of(config.root)
+        stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S")
+        invocation = f"spec-{stamp}-{(head['sha'] or 'nohead')[:8]}"
+        line = head_line(head["sha"], head["dirty"])
+        rows: list[dict[str, Any]] = []
+        needs_page = any(config.suites[s].needs_target for s in suites)
+        target_name = target if target in ("lane", "preview") else "url"
+        server_log = out / "logs" / f"{invocation}-lane.txt"
+        with tempfile.TemporaryDirectory(prefix="vt-spec-") as scratch_dir, ExitStack() as stack:
+            scratch = Path(scratch_dir)
+            url = None
+            if needs_page:
+                if target == "lane":
+                    server_log.write_text(line + "\n", encoding="utf-8")
+                    stack.callback(say, "lane backend stopped")
+                    url = stack.enter_context(lane_server(config.root, server_log))
+                    say(f"lane backend up: {url}")
+                else:
+                    url = PREVIEW_URL if target == "preview" else check_url(target)
+            for suite_id in suites:
+                suite = config.suites[suite_id]
+                run_id = f"{invocation}-{suite_id}"
+                log = out / "logs" / f"{run_id}.txt"
+                log.write_text(f"{line}\nsuite {suite_id} ({suite.runner}) · target "
+                               f"{(url or 'headless') if suite.needs_target else 'headless'} · {config.root}\n",
+                               encoding="utf-8")
+                t = now_iso()
+                say(f"{suite_id}: running ({suite.runner})…")
+                started = time.monotonic()
+                if suite.runner == "unittest":
+                    items, reported, code, problem = run_unittest(suite, config.root, log, scratch)
+                elif suite.runner == "vitest":
+                    items, reported, code, problem = run_vitest(suite, config.root, log, scratch)
+                else:
+                    items, reported, code, problem = run_harness(suite, config.root, log, scratch, url or "")
+                duration = round(time.monotonic() - started, 2)
+                item_path = out / "items" / f"{run_id}.jsonl"
+                _write_atomic(item_path, "".join(json.dumps(i, ensure_ascii=False, separators=(",", ":")) + "\n"
+                                                 for i in items))
+                metrics = {"run": sum(1 for i in items if i["ran"]),
+                           "passed": sum(1 for i in items if i["status"] == "pass"),
+                           "failed": sum(1 for i in items if i["failed"]),
+                           "skipped": sum(1 for i in items if i["skipped"]), "checks": len(items),
+                           "linked": sum(1 for i in items if i["linked"]),
+                           "with_purpose": sum(1 for i in items if i["with_purpose"]), "duration_s": duration}
+                row = {"schema": "vt-run/1", "run_id": run_id, "t": t,
+                       "facets": {"suite": suite_id, "target": target_name if suite.needs_target else "headless",
+                                  "sha": (head["sha"] or "")[:12] or None, "dirty": head["dirty"],
+                                  "branch": head["branch"], "lane": suite_id},
+                       "metrics": metrics,
+                       "items": {"path": f"items/{run_id}.jsonl", "schema": ITEM_SCHEMA, "n": len(items)},
+                       "head": head["sha"], "head_line": line, "log": f"logs/{run_id}.txt",
+                       "exit_code": code, "reported": reported, "problem": problem,
+                       "url": url if suite.needs_target else None, "invocation": invocation}
+                _append(out / "runs_table.jsonl", [row])
+                rows.append(row)
+                say(f"{suite_id}: {metrics['passed']}/{metrics['run']} passed, {metrics['skipped']} skipped, "
+                    f"{len(items)} checks (the suite reported {reported}) in {duration} s"
+                    + (f" · {problem}" if problem else ""))
+        _write_atomic(out / "kpi_catalog.json", json.dumps(catalog(config), ensure_ascii=False, indent=1))
+        _append(out / "kpi_series.jsonl", series_points(config, out, now_iso(), target_name,
+                                                        fresh=[row["run_id"] for row in rows]))
+    return {"invocation": invocation, "head": head, "head_line": line, "rows": rows, "out": str(out)}
+
+
+__all__ = ["BUSY_EXIT", "Busy", "LANE_PORT", "PREVIEW_URL", "catalog", "head_line", "held", "is_busy",
+           "lane_server", "read_jsonl", "run_spec", "series_points"]
