@@ -86,7 +86,7 @@
       // under a feature a test reads as its purpose; its name follows, muted
       const purpose = n.purpose || '';
       title = purpose ? esc(purpose) : esc(n.title);
-      sub = `<span class="vst-name" title="${esc(n.id)}">${purpose ? esc(n.title) + ' · ' : ''}${esc(n.suite)}${n.file ? ` · ${esc(String(n.file).split('/').pop())}${n.line ? ':' + esc(n.line) : ''}` : ''}</span>`;
+      sub = `<span class="vst-name" title="${esc(n.id)}">${purpose && purpose !== n.title ? esc(n.title) + ' · ' : ''}${esc(n.suite)}${n.file ? ` · ${esc(String(n.file).split('/').pop())}${n.line ? ':' + esc(n.line) : ''}` : ''}</span>`;
       if (n.feature && !purpose) note = '<span class="vst-gap" title="the marker names this feature but says no purpose">no purpose</span>';
     } else {
       title = esc(n.title);

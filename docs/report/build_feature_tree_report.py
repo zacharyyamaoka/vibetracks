@@ -21,7 +21,7 @@ from pathlib import Path
 
 SHOTS = {
     "tree": ("spec-1440-dark.png", "The Spec tab on the Vibe Tracks track, 1440 dark: the head (tests passing, HEAD, one chip per suite with its last run), then area → feature, folded features with passed/total, \"No tests\" in words where nothing links."),
-    "unfolded": ("a2-tree-before.png", "VT-024 unfolded: under a feature, each test reads as its purpose, its name and file after it. (Taken on the scratch commit, before its re-run.)"),
+    "unfolded": ("unfolded.png", "VT-018 and VT-024 unfolded: under a feature, each test reads as its purpose, then its name, suite and file. A browser check is named in a sentence, so its name is its purpose."),
     "peek": ("a2-peek-check.png", "Click a test: the side peek leads with its purpose, then file:line, its result and the run it came from (HEAD sha), with the run's log one click away."),
     "feature_peek": ("feature-peek.png", "Click a feature: its own words (vibe-description, then its first paragraph), then each test with its purpose, pass or fail, and the sha it ran on."),
     "running": ("a3-running.png", "Re-run on VT-024: its suites run in the background; the head says what is running and for how long, every Re-run is disabled until it ends."),
@@ -79,10 +79,10 @@ table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px
 """
 
 
-def jpeg_data_uri(path: Path, width: int = 1280) -> str:
+def jpeg_data_uri(path: Path, width: int = 1040) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "x.jpg"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-vf", f"scale='min({width},iw)':-2", "-q:v", "5",
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-vf", f"scale='min({width},iw)':-2", "-q:v", "8",
                         str(out)], check=True)
         return "data:image/jpeg;base64," + base64.b64encode(out.read_bytes()).decode()
 
@@ -103,6 +103,7 @@ def walk(node: dict):
 
 def mapping(tree: dict, why: dict[str, str]) -> str:
     rows = []
+    shown = None  # the why is said once per feature, then ″ (ditto)
     for node in walk(tree["root"]):
         if node.get("kind") != "feature":
             continue
@@ -110,7 +111,8 @@ def mapping(tree: dict, why: dict[str, str]) -> str:
         for check in node["children"]:
             if check.get("kind") != "check":
                 continue
-            reason = why.get(f"{fid}|{check.get('file')}") or why.get(fid) or ""
+            reason = (why.get(f"{fid}|{check.get('file')}") or why.get(fid) or "") if fid != shown else "″"
+            shown = fid
             state = check.get("state")
             rows.append(f"<tr><td><b>{html.escape(fid)}</b><br><span class=mut>{html.escape(node['title'])}</span></td>"
                         f"<td><code>{html.escape(check.get('title') or '')}</code><br><span class=mut>{html.escape(str(check.get('file')))}"
@@ -130,7 +132,7 @@ def build(assets: Path, out: Path) -> None:
     gaps = html.escape((assets / "gaps.txt").read_text())
     stock = "".join(f"<tr><td>{html.escape(a)}</td><td>{html.escape(b)}</td><td>{html.escape(c)}</td><td>{html.escape(d)}</td></tr>"
                     for a, b, c, d in STOCK)
-    numbers = "".join(f"<div><b>{html.escape(str(v))}</b><span class=mut>{html.escape(k)}</span></div>" for k, v in sections["numbers"])
+    numbers = "".join(f"<div><b>{html.escape(str(value))}</b><span class=mut>{html.escape(label)}</span></div>" for value, label in sections["numbers"])
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Feature Tree</title><style>{CSS}</style></head><body><main>
 <h1>The feature tree</h1>
