@@ -52,6 +52,8 @@ DEBUG_ENV = "VT_SPEC_DEBUG"
 MANIFEST = "vt-artifacts.json"
 #: The modes a run can have; a debug run also records screenshots, video and traces (docs/peps/0007).
 MODES = ("headless", "debug")
+#: Names for files a writer that cannot keep a manifest leaves (storybook/lib/spec-debug.js).
+KNOWN = {"story.png": "Screenshot of the story"}
 
 mimetypes.add_type("video/webm", ".webm")
 mimetypes.add_type("text/plain", ".log")
@@ -189,7 +191,9 @@ def collect(run_dir: Path, folder: str, extra: Iterable[Path] = ()) -> dict[str,
     for path in [*files, *extra]:
         key = str(path.resolve())
         if key not in named and _inside(run_dir, path) and path.is_file():
-            named[key] = {"name": path.name, "type": type_of(path), "path": path}
+            name = "Screenshot at the failure" if path.parent.parent.name == "failure-screenshots" \
+                else KNOWN.get(path.name, path.name)
+            named[key] = {"name": name, "type": type_of(path), "path": path}
     base = run_dir.parent                     # <results>/artifacts
     for entry in named.values():
         source = PurePosixPath(entry["path"].resolve().relative_to(base.resolve()).as_posix())
