@@ -3,6 +3,8 @@
 // its last-run line instead of changing colour. Synthetic data only (this repo is public).
 import { expect } from 'storybook/test';
 import '@home/spec.css';
+import '@home/media.css';
+import '@home/media.js';
 import '@home/spec.js';
 import { PART, frame } from '../_shared/parts.js';
 import { PHONE } from '../_shared/layers.js';
@@ -138,6 +140,127 @@ export const Regressions = {
     await expect(rowOf(canvasElement, 'feature:DM-2').querySelector('[data-testid="vt-spec-bugs"]').textContent).toBe('1 bug · 1 still failing');
     await expect(rowOf(canvasElement, 'unit:d').querySelector('[data-testid="vt-spec-bug"]')).toBeNull();
     await expect(rowOf(canvasElement, 'feature:DM-1').querySelector('[data-testid="vt-spec-bugs"]')).toBeNull();
+  },
+};
+// ------------------------------------------------------------------ views (docs/peps/0007, "Views and debug runs")
+/** One test under two features, one feature under two areas: each placement says "also under …" and every count is
+ *  over distinct tests, so the track still counts 7 tests, not 9. */
+function shared() {
+  const root = tree();
+  const home = root.children[0];
+  const both = check('g', 'test_rename_keeps_rows', 'pass', 'A rename keeps the row on the grid', { feature: 'DM-1' });
+  both.features = ['DM-1', 'DM-2'];
+  both.purposes = { 'DM-1': 'A rename keeps the row on the grid', 'DM-2': 'A rename keeps its row' };
+  home.children[0].children.push(Object.assign({}, both, { feature: 'DM-1', also: [{ id: 'feature:DM-2', title: 'Rename in place', label: 'DM-2' }] }));
+  home.children[1].children.push(Object.assign({}, both, { feature: 'DM-2', purpose: 'A rename keeps its row', also: [{ id: 'feature:DM-1', title: 'Rows on one grid', label: 'DM-1' }] }));
+  const writes = feature('DM-6', 'Shared rows', 'ready', [check('h', 'test_shared_rows', 'pass', 'Shared rows read the same in both areas', { feature: 'DM-6' })]);
+  root.children[0].children.push(Object.assign({}, writes, { also: [{ id: 'area:data', title: 'Data / Backend', label: 'Data / Backend' }] }));
+  root.children[1].children.push(Object.assign({}, writes, { also: [{ id: 'area:home', title: 'Home', label: 'Home' }] }));
+  roll(root);
+  return root;
+}
+const SUITES = [{ id: 'unit', title: 'Unit checks' }];
+const distinctRows = (root) => new Set(rows(root).filter((r) => r.dataset.kind === 'check').map((r) => r.dataset.node));
+export const AlsoUnder = {
+  name: 'Also under',
+  args: { root: shared(), open: { ...OPEN_ALL, 'feature:DM-6': true } },
+  play: async ({ canvasElement }) => {
+    const chips = [...canvasElement.querySelectorAll('[data-testid="vt-spec-also"]')].map((c) => c.textContent);
+    await expect(chips).toEqual(['also under DM-2', 'also under DM-1', 'also under Data / Backend', 'also under Home']);
+    // the test under DM-1 and DM-2 is drawn twice and counted once; DM-6 is drawn in both areas and counted once
+    await expect(rowOf(canvasElement, 'track').querySelector('.vst-n').textContent).toBe('6/8');
+    await expect(Number(rowOf(canvasElement, 'track').querySelector('.vst-n').textContent.split('/')[1])).toBe(distinctRows(canvasElement).size);
+  },
+};
+/** Flat: every test once (a test under two features is one row), with a filter and a sort; the count is the run's. */
+export const Flat = {
+  args: { root: shared(), view: 'flat' },
+  play: async ({ canvasElement }) => {
+    const list = canvasElement.querySelector('[data-testid="vt-spec-tree"]');
+    await expect(list.dataset.view).toBe('flat');
+    await expect(rows(canvasElement).length).toBe(8);
+    await expect(canvasElement.querySelector('[data-testid="vt-spec-flat-count"]').textContent).toBe('8 tests');
+    await expect(rows(canvasElement)[0].dataset.state).toBe('fail');
+    const both = rowOf(canvasElement, 'unit:g');
+    await expect(both.querySelector('.vst-feats').textContent).toBe('DM-1 · DM-2');
+  },
+};
+export const FlatFiltered = {
+  name: 'Flat · filtered',
+  args: { root: shared(), view: 'flat', filter: 'rename', sort: 'name' },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('[data-testid="vt-spec-flat-count"]').textContent).toBe('3 of 8 tests');
+    await expect(rows(canvasElement).map((r) => r.dataset.node).sort()).toEqual(['unit:c', 'unit:d', 'unit:g']);
+    await expect(canvasElement.querySelector('[data-testid="vt-spec-sort"]').value).toBe('name');
+  },
+};
+/** By suite / file: the same distinct tests grouped by where they live, never by a folder of features. */
+export const BySuiteFile = {
+  name: 'By suite / file',
+  args: { root: shared(), view: 'suite', suites: SUITES, open: { 'file:unit:tests/test_home.py': true } },
+  play: async ({ canvasElement }) => {
+    await expect(rowOf(canvasElement, 'suite:unit').querySelector('.vst-t').textContent).toBe('Unit checks');
+    await expect(rowOf(canvasElement, 'suite:unit').querySelector('.vst-n').textContent).toBe('6/8');
+    await expect(rowOf(canvasElement, 'file:unit:tests/test_home.py').dataset.state).toBe('fail');
+    await expect(distinctRows(canvasElement).size).toBe(8);
+  },
+};
+/** Failing first: the tree with every level ordered fail, not run yet, pass, no tests; failing branches open. */
+export const FailingFirst = {
+  name: 'Failing first',
+  args: { root: tree(), view: 'failing', open: {} },
+  play: async ({ canvasElement }) => {
+    const features = rows(canvasElement).filter((r) => r.dataset.kind === 'feature').map((r) => r.dataset.node);
+    await expect(features.slice(0, 3)).toEqual(['feature:DM-2', 'feature:DM-5', 'feature:DM-1']);
+    await expect(rowOf(canvasElement, 'feature:DM-2').getAttribute('aria-expanded')).toBe('true');
+    await expect(rowOf(canvasElement, 'feature:DM-1').getAttribute('aria-expanded')).toBe('false');
+  },
+};
+/** The four views, as the Spec tab shows them above the tree. */
+export const ViewSwitch = {
+  name: 'View switch',
+  render: () => frame(window.VT.ui.specViews('flat')),
+  play: async ({ canvasElement }) => {
+    const pressed = [...canvasElement.querySelectorAll('[data-testid="vt-spec-view"]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
+    await expect(pressed).toEqual([['By feature', 'false'], ['Flat', 'true'], ['By suite / file', 'false'], ['Failing first', 'false']]);
+  },
+};
+/** Every row offers Re-run and Re-run with debug. */
+export const DebugRerun = {
+  name: 'Re-run with debug',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(canvasElement, 'feature:DM-2');
+    await expect(row.querySelector('[data-testid="vt-spec-rerun"]').dataset.mode).toBe('headless');
+    await expect(row.querySelector('[data-testid="vt-spec-rerun-debug"]').dataset.mode).toBe('debug');
+    await expect(row.querySelector('[data-testid="vt-spec-rerun-debug"]').getAttribute('aria-label')).toBe('Re-run unit with debug');
+  },
+};
+/** A debug run's test peek: its pictures and video in the media grid, its log folded, the trace as a download with
+ *  the command that opens it locally, its links; a bug test never seen red says so. Synthetic files: the thumbnails
+ *  show "couldn't load" here, since Storybook serves no /spec/artifact. */
+export const TestPeekDebug = {
+  name: 'Test peek · a debug run',
+  render: () => {
+    const c = Object.assign(check('c', 'test_rename_keeps_the_old_title', 'pass', 'A failed write keeps the old title', {
+      feature: 'DM-2', bug: { bug: 'Renaming a title lost what I typed', reported: '2026-10-16', source: 'chat' } }), {
+      mode: 'debug', features: ['DM-2'],
+      red_first: { never_red: true, changed_with_fix: false, first_red: null, first_green: null },
+      attachments: [
+        { name: 'Screenshot at the check', source: 'spec-x-browser/home_b2/check-1/screenshot.png', type: 'image/png' },
+        { name: 'Video of the context', source: 'spec-x-browser/home_b2/_contexts/1/page.webm', type: 'video/webm' },
+        { name: 'Playwright trace', source: 'spec-x-browser/home_b2/_contexts/1/trace.zip', type: 'application/zip' },
+        { name: 'server log', source: 'spec-x-python/t/server-log.txt', type: 'text/plain' }],
+      links: [{ name: 'PEP 0007', url: 'https://github.com/zacharyyamaoka/vibetracks/blob/main/docs/peps/0007-feature-tree-computed-spec.md', type: 'link' }] });
+    return frame(window.VT.spec.checkBody(c, 'demo', '/home/me/.local/share/vibetracks/spec/demo'), { width: 560 });
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('[data-testid="vt-spec-peek-never-red"]').textContent).toMatch(/^Never seen red\./);
+    await expect(canvasElement.querySelectorAll('[data-testid="vt-spec-peek-media"] .vt-media-tile').length).toBe(2);
+    await expect(canvasElement.querySelector('[data-testid="vt-spec-peek-trace-link"]').hasAttribute('download')).toBe(true);
+    await expect(canvasElement.querySelector('[data-testid="vt-spec-peek-trace-cmd"]').textContent)
+      .toBe('npx playwright show-trace /home/me/.local/share/vibetracks/spec/demo/artifacts/spec-x-browser/home_b2/_contexts/1/trace.zip');
+    await expect(canvasElement.querySelector('[data-testid="vt-spec-peek-log"]').open).toBe(false);
+    await expect(canvasElement.querySelector('[data-testid="vt-spec-peek-link"]').rel).toBe('noopener noreferrer');
   },
 };
 export const LongText = { name: 'Long text', args: { root: tree({ long: true }) } };

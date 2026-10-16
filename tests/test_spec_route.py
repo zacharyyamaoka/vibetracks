@@ -21,6 +21,8 @@ from unittest import mock
 
 # WHY the module and not its names: a TestCase class imported by name would be collected and run again here.
 import test_spec_tree as fixture
+from vibetracks.spec.artifacts import attach, link
+from vibetracks.spec.marks import proves
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -107,12 +109,24 @@ class SpecRouteTest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(self.post({"track": "demo", "suite": {"cmd": "x"}})[0], 400)
 
+    @proves("VT-058", purpose="The re-run route refuses anything but ids (a command, a URL as the target, an unknown "
+                              "mode) with 400 before anything runs")
     def test_only_ids_reach_the_runner(self) -> None:
         status, body = self.post({"track": "demo", "suite": "unit", "command": "sh -c x"})
         self.assertEqual(status, 400)
         self.assertIn("ids only", body["error"])
+        refusals = [("command", status, body)]
         status, body = self.post({"track": "demo", "suite": "unit", "target": "http://evil.example.com/"})
         self.assertEqual(status, 400)
+        refusals.append(("URL target", status, body))
+        status, body = self.post({"track": "demo", "suite": "unit", "mode": "sh -c x"})
+        self.assertEqual(status, 400)
+        self.assertIn("mode", body["error"])
+        refusals.append(("mode", status, body))
+        # what a reader of this test's peek sees (vibetracks/spec/artifacts.py; nothing outside a spec run)
+        attach("refusals", "\n".join(f"{what}: {code} {json.dumps(answer)}" for what, code, answer in refusals))
+        link("PEP 0007 · one-click re-run is a fenced write",
+             "https://github.com/zacharyyamaoka/vibetracks/blob/main/docs/peps/0007-feature-tree-computed-spec.md")
 
     def test_unknown_track_or_one_without_vibe_spec_is_404(self) -> None:
         self.assertEqual(self.post({"track": "nope", "suite": "unit"})[0], 404)
@@ -131,6 +145,8 @@ class SpecRouteTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/spec/log?track=demo&run=nope")[0], 404)
 
     # ---------------------------------------------------------------- one run, one at a time
+    @proves("VT-058", purpose="An accepted re-run answers 202 at once, a second is refused with 409 while it runs, "
+                              "and its result lands in the tree stamped with HEAD")
     def test_an_accepted_run_is_one_at_a_time_and_lands_in_the_tree(self) -> None:
         with mock.patch.dict(os.environ, {"SPEC_DEMO_SLOW": "2"}):
             status, body = self.post({"track": "demo", "suite": ["unit"], "target": "lane"},
@@ -154,6 +170,9 @@ class SpecRouteTest(unittest.TestCase):
         status, log = self.request("GET", f"/spec/log?track=demo&run={suite['run']['run_id']}")
         self.assertEqual(status, 200)
         self.assertTrue(log["text"].startswith(f"HEAD {head};"))
+        attach("the fixture run's log", log["text"])
+        link("PEP 0007 · every run is stamped",
+             "https://github.com/zacharyyamaoka/vibetracks/blob/main/docs/peps/0007-feature-tree-computed-spec.md")
 
 
 if __name__ == "__main__":

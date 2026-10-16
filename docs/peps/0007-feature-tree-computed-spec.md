@@ -115,3 +115,46 @@ handled the way a feature is, with a red step first and no tracker:
    find the boundary and sweep siblings; fix; `spec run` green; the review packet shows red → green with both shas.
    A regression test is never deleted or weakened. A feature request is the same path minus the red step.
 
+
+## Views and debug runs (addendum, Oct 16)
+
+Zach: "in each feature there's an option to run in headless mode vs with debug outputs, and then the results can appear
+so you can see them when you click on a given test. Those results can be quite media rich, or even link to external
+URIs." And: "we allow them to appear multiple times ... One view is completely flat, one view is organized as you have
+done it now ... if you allow multiple entries, you can get double counting." The lane also takes the first three steps
+of Proposal E in the Oct 16 process research ("the tree is the spec; intake fills it").
+
+1. **Placement without double counting.** A feature sits under every one of its `vibe-areas` (a `vibe-parent` feature
+   stays one placement, under its parent); a test under every feature it proves. A row placed twice wears a quiet
+   "also under …" chip. Every roll-up counts distinct tests (`_roll` unions ids), and the KPI's area slices count a
+   test once per area (`series_points`), so a second placement never adds to a total.
+2. **Four views** of the same tests, a segmented control on the Spec tab, remembered per viewer (localStorage): By
+   feature, Flat (every test once, with a filter and a sort), By suite / file, and Failing first (the tree, each level
+   ordered fail → not run yet → pass → no tests, failing branches open). The views are derived in the page from the
+   one vt-spec-tree/1 document; nothing new is stored.
+3. **`spec run --mode headless|debug`.** Each Spec-tab row has Re-run and Re-run with debug; `POST /spec-run` takes an
+   allowlisted `mode` beside its ids. Every suite run gets `<results>/artifacts/<run_id>/`, one folder per test
+   (vibetracks/spec/artifacts.py). Debug sets `VT_SPEC_DEBUG=1` (`VITE_VT_SPEC_DEBUG=1` for Storybook): a browser
+   harness keeps a Playwright trace and a video per context and a screenshot per check (`spec_debug(stem)` in the
+   harness); a story wrapped in `debugShot` (storybook/lib/spec-debug.js) keeps its screenshot; Vitest keeps a
+   screenshot of every failing story in either mode (`--attachmentsDir`). A Python test keeps a log or a picture with
+   `attach()` and a URL with `link()`, in either mode; both do nothing outside a run.
+4. **The result format is ours, in Allure's field names.** Each item row gains `attachments: [{name, source, type}]`
+   and `links: [{name, url, type}]` (Allure's test-result fields) and vt-kpi/1's `media: [{kind, path, caption}]` (0005),
+   so the KPI drill-down shows a test's images and video with no change to `vibetracks/kpi`. WHY not Allure itself
+   (allure-pytest, allure-playwright, allure-vitest): one more runtime dependency per runner and a second result file
+   beside ours, for a viewer we do not use; the field names keep the door open.
+5. **`GET /spec/artifact?track=&path=`** inside the `/spec` mount serves one file under `<results>/artifacts` (Range
+   for video; images, video and text inline, text always as `text/plain`; anything else, a trace included, as a
+   download). It refuses an absolute path, a `..` part, or a path that resolves outside (a symlink). The peek shows a
+   trace as a download plus the exact local `npx playwright show-trace <path>`; a trace is never uploaded.
+6. **Red first.** `history.json` keeps each bug test's first red and first green, each with its run, sha and a hash of
+   the test file as it ran. A bug test with no red says **never seen red** (the row, the peek, `spec gaps`); when the
+   file's hash differs between red and green the peek and `spec gaps` say **test changed with the fix — check it
+   wasn't weakened**. WHY a hash and not `git diff`: the red may have run on a dirty tree or a scratch commit. A history
+   seeded from older runs has no hash, so that verdict stays undecided rather than guessed. Notes, never states.
+7. **`spec brief VT-0xx`** prints one feature's words, its tests with purposes and last results, its open 🐞 reports and
+   the PEPs that mention it: the context pack an agent reads first (the `vibetracks` skill's "Intake").
+
+Rejected: a new state for "never seen red" or "debug" (states stay pass, fail, not run yet, no tests); re-running one
+test (a suite's latest run still defines its set of tests); uploading traces anywhere.

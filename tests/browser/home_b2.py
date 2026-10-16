@@ -47,9 +47,36 @@ results: list[dict] = []
 failures = 0
 
 
+def spec_debug(stem: str):
+    """The spec runner's debug hooks (vibetracks/spec/artifacts.py; docs/peps/0007): under `spec run --mode debug`, a
+    Playwright trace and a video per context and a screenshot per check; otherwise every call does nothing. Loaded by
+    its path because this harness runs under `uv run --no-project`, without the package's dependencies."""
+
+    import importlib.util  # noqa: PLC0415
+
+    class Off:
+        def wrap(self, browser):
+            return browser
+
+        def check(self, name: str) -> None:
+            pass
+
+    try:
+        found = importlib.util.spec_from_file_location("vt_spec_artifacts", Path(__file__).resolve().parents[2] / "vibetracks/spec/artifacts.py")
+        module = importlib.util.module_from_spec(found)
+        found.loader.exec_module(module)
+        return module.Harness(stem)
+    except Exception:  # noqa: BLE001 - debug hooks never stop a harness
+        return Off()
+
+
+DEBUG = spec_debug("home_b2")
+
+
 def check(ok: bool, name: str, detail: str = "") -> None:
     global failures
     results.append({"ok": bool(ok), "name": name, "detail": detail})
+    DEBUG.check(name)
     print(f"{'ok  ' if ok else 'FAIL'} {name}{(' · ' + detail) if detail else ''}", flush=True)
     if not ok:
         failures += 1
@@ -153,7 +180,7 @@ def main(argv: list[str]) -> int:
 
     measured: dict = {}
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=chrome, headless=True)
+        browser = DEBUG.wrap(pw.chromium.launch(executable_path=chrome, headless=True))
         try:
             for scheme in ("dark", "light"):
                 ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme=scheme)
