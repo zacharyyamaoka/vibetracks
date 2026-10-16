@@ -95,3 +95,23 @@ nothing is typed but the words beside each test.
   a page ever reaches a shell.
 - **Re-running one test.** v1 runs whole suites: a suite's latest run defines its set of tests, so a partial run would
   hide the rest.
+
+## Bugs (addendum, Oct 16)
+
+Zach: "bugs, through what they define doesn't work, end up defining what we DO want it to look like." A reported bug is
+handled the way a feature is, with a red step first and no tracker:
+
+1. A **regression check** is a linked check with a bug: `@proves("VT-012", purpose=…, bug="<his words>",
+   reported="YYYY-MM-DD", source="<note path#heading, or chat>")`, or a story's `parameters.proves` entry as an
+   object `{ purpose, bug, reported, source }`. `bug` requires `reported` and `source`; the mark refuses without them.
+2. It adds no state: a regression check is pass or fail. Its row wears a small bug glyph; its peek leads with
+   "Reported Oct 16: “…” (source)", then the purpose, then pass or fail and the run's sha.
+3. A feature with any says "N bugs · M still failing": distinct reports (one report guarded by three checks is one),
+   failing while any of its checks fails.
+4. A bug **reported but not reproduced yet** is a `> [!quote] 🐞 Bug — YYYY-MM-DD` callout in the feature note's body
+   (his words in quotes, then `Source:`). `spec gaps` lists it as "reported, no failing test yet" until a regression
+   check on that feature carries the same words (case, spacing, quote marks and a final full stop ignored).
+5. The agent's procedure (the `vibetracks` skill): find the feature; reproduce as a failing test and keep the red sha;
+   find the boundary and sweep siblings; fix; `spec run` green; the review packet shows red → green with both shas.
+   A regression test is never deleted or weakened. A feature request is the same path minus the red step.
+

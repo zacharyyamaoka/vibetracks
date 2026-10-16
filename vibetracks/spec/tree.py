@@ -21,12 +21,18 @@ States (Zach, Oct 16: "For now let's just say pass or fail the tests"):
   was written after the run started) says "ran on <sha>, before the latest change" on its last-run line.
 
 ``spec gaps`` lists features with no tests and tests without a purpose (linked with no purpose in words, or not
-linked at all).
+linked at all), and bugs reported in a feature note (a ``> [!quote] 🐞 Bug — YYYY-MM-DD`` callout) that no regression
+check carries yet.
+
+Bugs (docs/peps/0007, "Bugs"): a check linked with ``bug=`` is a *regression check*. Its link carries the report; a
+feature node counts the distinct reports under it (``bugs: {total, failing}``, a report failing while any of its
+checks fails). No new state, no tracker: the test is the record.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import threading
 from collections.abc import Iterable, Mapping
@@ -47,6 +53,43 @@ STATE_WORDS = {"pass": "Pass", "fail": "Fail", "notrun": "Not run yet", "notests
 OTHER_AREA = "other"
 MESSAGE_MAX = 6000
 INTENT_MAX = 900
+
+
+# ------------------------------------------------------------------------------------------------ bug reports
+
+BUG_HEAD = re.compile(r"^>[ \t]*\[!quote\][+-]?[ \t]*🐞[ \t]*Bug[ \t]*[—–-][ \t]*(\d{4}-\d{2}-\d{2})[ \t]*$", re.M)
+BUG_SOURCE = re.compile(r"^source\s*:\s*(.+)$", re.I)
+QUOTE_MARKS = "\"'“”‘’ \t"
+
+
+def bug_key(text: Any) -> str:
+    """A bug's words compared across a callout and a check's ``bug=``: case, spacing and quote marks do not matter."""
+
+    return " ".join(str(text or "").strip(QUOTE_MARKS).split()).casefold().rstrip(".")
+
+
+def bug_reports(body: str) -> list[dict[str, str]]:
+    """The ``> [!quote] 🐞 Bug — YYYY-MM-DD`` callouts in a feature note's body: ``{reported, bug, source}`` each.
+
+    The callout holds Zach's words (in quotes) and, on a ``Source:`` line, where he said it (a wikilink or a path)."""
+
+    reports: list[dict[str, str]] = []
+    lines = body.splitlines()
+    for head in BUG_HEAD.finditer(body):
+        start = body.count("\n", 0, head.start()) + 1
+        words: list[str] = []
+        source = ""
+        for line in lines[start:]:
+            if not line.startswith(">"):
+                break
+            text = line[1:].strip()
+            found = BUG_SOURCE.match(text)
+            if found:
+                source = found.group(1).strip()
+            elif text:
+                words.append(text)
+        reports.append({"reported": head.group(1), "bug": " ".join(words).strip(QUOTE_MARKS), "source": source})
+    return reports
 
 
 # ------------------------------------------------------------------------------------------------ the features
@@ -103,7 +146,7 @@ def feature_index(config: SpecConfig) -> dict[str, Any]:
             "parent": str(parent).strip() if isinstance(parent, str) and parent.strip() else None,
             "description": item.description, "intent": body if body and body != item.description else "",
             "review_packet": item.review_packet, "archived": item.status == "archived" or item.archived,
-            "priority": item.priority,
+            "priority": item.priority, "bug_reports": bug_reports(item.body or ""),
         }
     for feature in features.values():
         if feature["parent"] and feature["parent"] not in features:
@@ -260,6 +303,30 @@ def _roll(node: dict[str, Any], checks: dict[str, dict[str, Any]]) -> set[str]:
     return ids
 
 
+def _bug_states(node: dict[str, Any]) -> dict[tuple[str, str], bool]:
+    """``{(bug words, reported): still failing}`` for the distinct reports guarded by the checks under ``node``."""
+
+    if node["kind"] == "check":
+        bug = node.get("bug")
+        return {(bug_key(bug["bug"]), bug["reported"]): node["state"] == "fail"} if bug else {}
+    found: dict[tuple[str, str], bool] = {}
+    for child in node["children"]:
+        for key, failing in _bug_states(child).items():
+            found[key] = found.get(key, False) or failing
+    return found
+
+
+def _roll_bugs(node: dict[str, Any]) -> None:
+    """Fill ``bugs: {total, failing}`` on every non-check node: one report guarded by three checks counts once."""
+
+    if node["kind"] == "check":
+        return
+    for child in node["children"]:
+        _roll_bugs(child)
+    states = _bug_states(node)
+    node["bugs"] = {"total": len(states), "failing": sum(1 for failing in states.values() if failing)}
+
+
 def _stale(config: SpecConfig, file: str | None, changed: set[str] | None, same_head: bool,
            started: float | None) -> bool:
     if not file:
@@ -307,6 +374,7 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
                 "state": _check_state(item),
                 "stale": _stale(config, item.get("file"), changed, same_head, started),
                 "features": features_of, "purposes": purposes,
+                "bugs": item.get("bugs") if isinstance(item.get("bugs"), dict) else {},
                 "with_purpose": bool(features_of) and all(f in purposes for f in features_of),
                 "duration_s": item.get("duration_s"),
                 "message": (item.get("message") or "")[-MESSAGE_MAX:] if status != "pass" else None,
@@ -334,8 +402,10 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
             continue
         feature_nodes[feature["id"]] = _node(
             f"feature:{feature['id']}", "feature", feature["title"],
-            feature={k: feature[k] for k in ("id", "status", "path", "area", "parent", "description", "intent",
-                                             "review_packet", "priority")})
+            feature={**{k: feature[k] for k in ("id", "status", "path", "area", "parent", "description", "intent",
+                                                "review_packet", "priority")},
+                     # copies: ``guarded`` is this tree's fact, and the feature index is cached across trees
+                     "bug_reports": [dict(report) for report in feature["bug_reports"]]})
     unknown_features: dict[str, list[str]] = {}
     unlinked: dict[str, dict[str, Any]] = {}
     for check in checks.values():
@@ -346,7 +416,8 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
                 unknown_features.setdefault(feature_id, []).append(check["id"])
                 continue
             # under a feature, a check carries its purpose for THAT feature (one check can serve two purposes)
-            node["children"].append(dict(check, feature=feature_id, purpose=check["purposes"].get(feature_id)))
+            node["children"].append(dict(check, feature=feature_id, purpose=check["purposes"].get(feature_id),
+                                         bug=check["bugs"].get(feature_id)))
             placed = True
         if not placed:
             suite_id = check["suite"]
@@ -354,7 +425,12 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
             if group is None:
                 group = unlinked[suite_id] = _node(f"unlinked:{suite_id}", "unlinked",
                                                    f"Unlinked checks · {suite_id}", suite=suite_id)
-            group["children"].append(dict(check, purpose=None))
+            group["children"].append(dict(check, purpose=None, bug=None))
+    for node in feature_nodes.values():
+        # a reported bug is guarded once a regression check on this feature carries its words
+        guarded = {bug_key(c["bug"]["bug"]) for c in node["children"] if c["kind"] == "check" and c.get("bug")}
+        for report in node["feature"]["bug_reports"]:
+            report["guarded"] = bug_key(report["bug"]) in guarded
     for feature_id, node in feature_nodes.items():
         node["children"].sort(key=lambda c: (RANK.get(c["state"], 9), c["suite"], str(c["file"]), c.get("line") or 0))
         parent = features[feature_id]["parent"]
@@ -370,6 +446,7 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
             unlinked[suite_id]["children"].sort(key=lambda c: (RANK.get(c["state"], 9), str(c["file"]), c.get("line") or 0))
             track["children"].append(unlinked[suite_id])
     _roll(track, checks)
+    _roll_bugs(track)
     for node in feature_nodes.values():
         node["purposeless"] = sum(1 for c in node["children"] if c["kind"] == "check" and not c.get("purpose"))
     problems = list(index["problems"]) + [
@@ -384,7 +461,8 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
                    "features_with_checks": sum(1 for n in feature_nodes.values() if n["total"]),
                    "linked": sum(1 for c in checks.values() if c["features"]),
                    "with_purpose": sum(1 for c in checks.values() if c["with_purpose"]),
-                   "unlinked": sum(len(g["children"]) for g in unlinked.values())},
+                   "unlinked": sum(len(g["children"]) for g in unlinked.values()),
+                   "bugs": track["bugs"]["total"], "bugs_failing": track["bugs"]["failing"]},
         "results": str(out),
     }
 
@@ -404,11 +482,14 @@ def gaps(tree: Mapping[str, Any]) -> dict[str, Any]:
     linked_no_purpose = sorted({(c["feature"], c["id"]) for n in features for c in n["children"]
                                 if c["kind"] == "check" and not c.get("purpose")})
     unlinked = {n["suite"]: n["total"] for n in tree["root"]["children"] if n["kind"] == "unlinked"}
-    return {"features_without_tests": no_tests,
+    reported = [{"feature": n["feature"]["id"], **report} for n in features
+                for report in n["feature"].get("bug_reports") or [] if not report.get("guarded")]
+    return {"features_without_tests": no_tests, "bugs_without_test": reported,
             "tests_without_purpose": {"linked": [{"feature": f, "check": c} for f, c in linked_no_purpose],
                                       "unlinked": unlinked},
             "counts": {"features": len(features), "features_without_tests": len(no_tests),
-                       "linked_without_purpose": len(linked_no_purpose), "unlinked": sum(unlinked.values())}}
+                       "linked_without_purpose": len(linked_no_purpose), "unlinked": sum(unlinked.values()),
+                       "bugs_without_test": len(reported)}}
 
 
 def format_gaps(tree: Mapping[str, Any], verbose: bool = False) -> str:
@@ -430,6 +511,9 @@ def format_gaps(tree: Mapping[str, Any], verbose: bool = False) -> str:
                  + (f" ({', '.join(f'{suite} {n}' for suite, n in unlinked.items())})" if unlinked else ""))
     for row in found["tests_without_purpose"]["linked"]:
         lines.append(f"  {row['feature']} · {row['check']}")
+    lines.append(f"\nBugs reported, no failing test yet ({counts['bugs_without_test']}):")
+    for row in found["bugs_without_test"]:
+        lines.append(f"  {row['feature']} · {row['reported']} · \"{row['bug']}\"" + (f" ({row['source']})" if row["source"] else ""))
     if verbose:
         for group in tree["root"]["children"]:
             if group["kind"] == "unlinked":
@@ -440,5 +524,5 @@ def format_gaps(tree: Mapping[str, Any], verbose: bool = False) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["RANK", "SCHEMA", "STATE_WORDS", "build_tree", "changed_since", "feature_index", "format_gaps", "gaps",
+__all__ = ["RANK", "SCHEMA", "STATE_WORDS", "bug_key", "bug_reports", "build_tree", "changed_since", "feature_index", "format_gaps", "gaps",
            "head_of", "latest_runs", "read_jsonl", "run_items", "walk", "worst"]

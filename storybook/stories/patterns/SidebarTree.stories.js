@@ -282,9 +282,32 @@ const renameGeometry = async ({ canvasElement }) => {
   await expect(Math.round(next.getBoundingClientRect().top - b.top)).toBe(28);
   window.VT.editing = null;
 };
-export const RenameProject = { name: 'Rename a project', args: { renaming: 'project' }, play: renameGeometry };
-export const RenameProjectHeader = { name: 'Rename a project · v2 header', args: { renaming: 'project', variant: 'v2' }, play: renameGeometry };
-export const RenameTrack = { name: 'Rename a track', args: { renaming: 'track' }, play: renameGeometry };
+// Regression checks (docs/peps/0007, "Bugs"; VT-012): the rename stories are the failing-first tests for Zach's Oct 16
+// report. The proves entries are plain literals on purpose: the spec runner reads them from this file's text.
+export const RenameProject = {
+  name: 'Rename a project', args: { renaming: 'project' }, play: renameGeometry, tags: ['proves:VT-012'],
+  parameters: { proves: { 'VT-012': {
+    purpose: 'A project renamed in the sidebar keeps its input in its own 26 px row, with its tracks below it and not laid out over the input',
+    bug: 'Renaming of project is glitching out', reported: '2026-10-16',
+    source: '/home/bam/zach_brain/Sources/Daily Notes/Daily Note - Oct 16 2026.md#Bottom Up',
+  } } },
+};
+export const RenameProjectHeader = {
+  name: 'Rename a project · v2 header', args: { renaming: 'project', variant: 'v2' }, play: renameGeometry, tags: ['proves:VT-012'],
+  parameters: { proves: { 'VT-012': {
+    purpose: 'A project header (v2) renamed in the sidebar keeps its input in its own 26 px row, with its tracks below it and not laid out over the input',
+    bug: 'Renaming of project is glitching out', reported: '2026-10-16',
+    source: '/home/bam/zach_brain/Sources/Daily Notes/Daily Note - Oct 16 2026.md#Bottom Up',
+  } } },
+};
+export const RenameTrack = {
+  name: 'Rename a track', args: { renaming: 'track' }, play: renameGeometry, tags: ['proves:VT-012'],
+  parameters: { proves: { 'VT-012': {
+    purpose: 'A track renamed in the sidebar keeps its input in its own 26 px row, with the next row 28 px below',
+    bug: 'Renaming of project is glitching out', reported: '2026-10-16',
+    source: '/home/bam/zach_brain/Sources/Daily Notes/Daily Note - Oct 16 2026.md#Bottom Up',
+  } } },
+};
 
 /** v1 · a project is a top-level row: its dot is its tracks' worst own dot, and it says how many it rolled up. */
 export const ProjectAsRow = {

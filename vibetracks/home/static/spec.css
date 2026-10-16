@@ -55,6 +55,10 @@
 .vst-st, .vst-name { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-footnote); }
 .vst-gap { flex: none; color: var(--warn-ink); font-size: var(--fs-caption); font-style: normal; }
 .vst-ran { flex: 0 0 auto; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-caption); font-style: italic; }
+/* a regression check: a small bug glyph in the ink of a quiet note; it adds no state colour (pass / fail only) */
+.vst-bug, .vst-bugs { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: var(--fs-caption); }
+.vst-bug .i, .vst-bugs .i, .vsp-bug .i, .vsp-bug-line .i { width: 13px; height: 13px; flex: none; }
+.vst-bugs.fail { color: var(--danger-ink); }
 .vst-n { flex: none; font: 12px/1 var(--mono); color: var(--ink-3); min-width: 44px; text-align: right; }
 .vst-n.fail { color: var(--danger-ink); }
 .vst-w { font-family: var(--font); font-size: var(--fs-footnote); }
@@ -75,6 +79,11 @@
 .vsp-h3 { font-size: var(--fs-body); font-weight: 600; margin: 16px 0 6px; }
 .vsp-intent { font-size: 14px; line-height: 1.5; margin: 6px 0; overflow-wrap: anywhere; }
 .vsp-intent2 { color: var(--ink-2); line-height: 1.5; margin: 6px 0; overflow-wrap: anywhere; }
+.vsp-bug, .vsp-bug-line { display: flex; align-items: flex-start; gap: 7px; margin: 6px 0; line-height: 1.45; overflow-wrap: anywhere; }
+.vsp-bug { font-size: 14px; padding: 8px 10px; border-radius: 6px; background: var(--alpha-1); }
+.vsp-bug .i, .vsp-bug-line .i { margin-top: 2px; color: var(--ink-3); }
+.vsp-bug-line { font-size: var(--fs-footnote); color: var(--ink-2); margin: 0; }
+.vsp-reports { display: flex; flex-direction: column; gap: 4px; }
 .vsp-tests { display: flex; flex-direction: column; gap: 2px; }
 .vsp-test { display: flex; align-items: flex-start; gap: 9px; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--radius); color: inherit; font: inherit; }
 .vsp-test:hover { background: var(--hover); }

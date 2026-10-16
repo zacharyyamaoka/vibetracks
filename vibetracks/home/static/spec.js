@@ -22,6 +22,10 @@
                                       opens the side peek), the counts on the right, Re-run on hover. It is its own
                                       tree, not sidebar.js's (another lane is rebuilding that); same row anatomy, so the
                                       two can converge.
+   BUGS (docs/peps/0007, "Bugs"): a test linked with a `bug` is a regression check; a small bug glyph marks its row
+   (no new state colour), its peek leads with "Reported Oct 16: '...' (source)", and a feature that has any says
+   "N bugs · M still failing" beside its counts. A bug reported in a feature note with no regression check yet is listed
+   in that feature's peek ("Reported, no failing test yet").
    The side peek (vt-peek.js): `feature:<VT-id>` reads like a live PRD (the feature's own words, then each test with
    its purpose and pass / fail); `check:<test id>` leads with its purpose, then file:line, message and run. */
 (function () {
@@ -32,6 +36,12 @@
   const WORD = { pass: 'Pass', fail: 'Fail', notrun: 'Not run yet', notests: 'No tests' };
   const CARET = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
   const RERUN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>';
+  const BUG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 2 1.9 1.9M14.1 3.9 16 2M9 7.1v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6zM12 20v-9M6.5 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M21 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>';
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  /** 2026-10-16 -> "Oct 16" (read from the text: a date has no time zone to shift it). */
+  const day = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}` : String(iso || ''); };
+  /** The report a regression check guards, in the reporter's words: "Reported Oct 16: “…” (source)". */
+  const reportLine = (b) => `Reported ${day(b.reported)}: “${b.bug}”${b.source ? ` (${b.source})` : ''}`;
   const short = (sha) => (sha ? String(sha).slice(0, 7) : '');
 
   // ------------------------------------------------------------------ the part
@@ -91,6 +101,10 @@
     } else {
       title = esc(n.title);
     }
+    const bugMark = kind === 'check' && n.bug
+      ? `<span class="vst-bug" data-testid="vt-spec-bug" role="img" aria-label="Regression check for a reported bug" title="${esc(reportLine(n.bug))}">${BUG}</span>` : '';
+    const bugs = kind === 'feature' && n.bugs && n.bugs.total
+      ? `<span class="vst-bugs${n.bugs.failing ? ' fail' : ''}" data-testid="vt-spec-bugs" title="Reported bugs guarded by a regression check under this feature">${BUG}${n.bugs.total} ${n.bugs.total === 1 ? 'bug' : 'bugs'} · ${n.bugs.failing} still failing</span>` : '';
     const ran = lastRun(n);
     if (ran) note += `<span class="vst-ran" data-testid="vt-spec-stale" title="${esc(ran)}">${esc(ran)}</span>`;
     const suites = n.kind === 'check' ? [n.suite] : (n.suites || []);
@@ -104,7 +118,7 @@
       : `<button class="vst-t" data-act="specfold" data-id="${esc(n.id)}" title="${esc(n.description || n.title)}">${title}</button>`;
     const stateTitle = `${WORD[n.state] || n.state}${n.total ? ` · ${n.passed}/${n.total} passed` : ''}`;
     return `<div class="vst-row k-${kind}${selected === n.id ? ' sel' : ''}" role="treeitem" aria-level="${depth + 1}"${nkids ? ` aria-expanded="${opened}"` : ''} data-node="${esc(n.id)}" data-kind="${kind}" data-state="${esc(n.state)}" data-testid="vt-spec-row" style="--depth:${depth}">`
-      + `${caret}${stateDot(n.state, stateTitle)}${label}${sub}${note}<span class="vst-sp"></span>${run}${counts}</div>`;
+      + `${caret}${stateDot(n.state, stateTitle)}${bugMark}${label}${sub}${note}<span class="vst-sp"></span>${run}${bugs}${counts}</div>`;
   }
 
   // ------------------------------------------------------------------ the tab
@@ -162,7 +176,7 @@
     const writable = !(VT.doc && VT.doc.capabilities && VT.doc.capabilities.rename === false);
     return `<section class="vst-head" data-testid="vt-spec-head">
       <div class="vst-sum">${stateDot(root.state, WORD[root.state])}<b data-testid="vt-spec-total">${c.passed || 0} of ${c.checks || 0} tests pass</b>
-        <span class="faint">${c.failed ? `${c.failed} failing · ` : ''}${c.features_with_checks || 0} of ${c.features || 0} features have tests · ${c.unlinked || 0} unlinked</span>
+        <span class="faint">${c.failed ? `${c.failed} failing · ` : ''}${c.features_with_checks || 0} of ${c.features || 0} features have tests · ${c.unlinked || 0} unlinked${c.bugs ? ` · ${c.bugs} ${c.bugs === 1 ? 'bug' : 'bugs'} guarded, ${c.bugs_failing || 0} still failing` : ''}</span>
         <span class="vst-sp"></span>
         <span class="vst-headsha faint" data-testid="vt-spec-headsha" title="${esc(h.sha || '')}">HEAD ${esc(short(h.sha))}${h.dirty ? ' + dirty' : ''}${h.branch ? ` · ${esc(h.branch)}` : ''}</span>
         ${writable ? `<button class="btn vst-runall" data-act="specrun" data-suites="all" data-testid="vt-spec-rerun-all" ${busy ? 'disabled' : ''}>${RERUN}Re-run all</button>` : ''}</div>
@@ -289,6 +303,7 @@
   function testLine(c, withPurpose) {
     const where = c.file ? `${c.file}${c.line ? ':' + c.line : ''}` : '';
     return `<button class="vsp-test" data-peek-check="${esc(c.id)}" data-testid="vt-spec-peek-test">${stateDot(c.state)}<span class="vsp-tx">`
+      + `${c.bug ? `<span class="vsp-bug-line" data-testid="vt-spec-peek-bug-line">${BUG}${esc(reportLine(c.bug))}</span>` : ''}`
       + `${withPurpose ? `<span class="vsp-purpose">${c.purpose ? esc(c.purpose) : '<i class="vst-gap">no purpose in words</i>'}</span>` : ''}`
       + `<span class="vsp-meta">${esc(c.title)} · ${esc(c.suite)}${where ? ` · ${esc(where)}` : ''} · ${esc(WORD[c.state] || c.state)}${c.run_id ? ` · ran on ${esc(short(c.sha))}${c.stale ? ', before the latest change' : ''}` : ''}</span></span></button>`;
   }
@@ -301,6 +316,9 @@
       <h2 class="vsp-h">${esc(n.title)}</h2>
       ${f.description ? `<p class="vsp-intent" data-testid="vt-spec-peek-intent">${esc(f.description)}</p>` : ''}
       ${f.intent ? `<p class="vsp-intent2">${esc(f.intent)}</p>` : ''}
+      ${(f.bug_reports || []).filter((r) => !r.guarded).length ? `<h3 class="vsp-h3">Reported, no failing test yet</h3>
+        <div class="vsp-reports" data-testid="vt-spec-peek-unreproduced">${f.bug_reports.filter((r) => !r.guarded).map((r) => `<p class="vsp-bug-line">${BUG}${esc(reportLine(r))}</p>`).join('')}</div>
+        <p class="faint">Write the failing test first: <code>@proves("${esc(f.id)}", purpose="…", bug="…", reported="${esc(f.bug_reports.find((r) => !r.guarded).reported)}", source="…")</code>.</p>` : ''}
       <h3 class="vsp-h3">Tests <span class="faint">· each with the purpose its marker gives</span></h3>
       ${tests.length ? `<div class="vsp-tests">${tests.map((c) => testLine(c, true)).join('')}</div>` : '<p class="faint">No test proves this yet. Add one with <code>@proves("' + esc(f.id) + '", purpose="…")</code> and run <code>python3 -m vibetracks spec run</code>.</p>'}
       <p class="vsp-foot faint">${esc(f.path)}${f.review_packet ? ` · review packet ${esc(f.review_packet)}` : ''}</p></article>`;
@@ -309,7 +327,9 @@
     const purposes = Object.entries(c.purposes || {});
     const unpurposed = (c.features || []).filter((f) => !(c.purposes || {})[f]);
     const where = c.file ? `${c.file}${c.line ? ':' + c.line : ''}` : '(no file)';
+    const reports = Object.entries(c.bugs || {});
     return `<article class="vsp" data-testid="vt-spec-peek-check">
+      ${reports.map(([f, b]) => `<p class="vsp-bug" data-testid="vt-spec-peek-bug">${BUG}<span><span class="vst-id">${esc(f)}</span>${esc(reportLine(b))}</span></p>`).join('')}
       ${purposes.length ? purposes.map(([f, p]) => `<p class="vsp-intent" data-testid="vt-spec-peek-purpose"><span class="vst-id">${esc(f)}</span>${esc(p)}</p>`).join('') : '<p class="vsp-intent faint">No purpose: no marker links this test to a feature.</p>'}
       ${unpurposed.map((f) => `<p class="vsp-intent faint"><span class="vst-id">${esc(f)}</span>linked with no purpose in words</p>`).join('')}
       <div class="vsp-kick">${stateDot(c.state)}<b data-testid="vt-spec-peek-state">${esc(WORD[c.state] || c.state)}</b><span class="faint">${esc(c.title)}</span></div>
