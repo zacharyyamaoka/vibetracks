@@ -20,7 +20,8 @@ import tempfile
 from pathlib import Path
 
 SHOTS = {
-    "tree": ("a2-tree-before.png", "The Spec tab on the Vibe Tracks track, 1440 dark: the head (tests passing, HEAD, one chip per suite with its last run), then area → feature → test. VT-024 is unfolded: under a feature, each test reads as its purpose."),
+    "tree": ("spec-1440-dark.png", "The Spec tab on the Vibe Tracks track, 1440 dark: the head (tests passing, HEAD, one chip per suite with its last run), then area → feature, folded features with passed/total, \"No tests\" in words where nothing links."),
+    "unfolded": ("a2-tree-before.png", "VT-024 unfolded: under a feature, each test reads as its purpose, its name and file after it. (Taken on the scratch commit, before its re-run.)"),
     "peek": ("a2-peek-check.png", "Click a test: the side peek leads with its purpose, then file:line, its result and the run it came from (HEAD sha), with the run's log one click away."),
     "feature_peek": ("feature-peek.png", "Click a feature: its own words (vibe-description, then its first paragraph), then each test with its purpose, pass or fail, and the sha it ran on."),
     "running": ("a3-running.png", "Re-run on VT-024: its suites run in the background; the head says what is running and for how long, every Re-run is disabled until it ends."),
@@ -139,7 +140,7 @@ def build(assets: Path, out: Path) -> None:
 <figure><img src="{gif}" alt="The same flow as a GIF"><figcaption>The same flow as a GIF (smaller, for previews that do not play video).</figcaption></figure></div>
 <h2>Measured</h2><div class="kv">{numbers}</div>{sections['acceptance']}
 <h2>What you see</h2><div class="grid">{figure('tree', uris)}{figure('peek', uris)}</div>
-<div class="grid">{figure('feature_peek', uris)}{figure('notests', uris)}</div>
+<div class="grid">{figure('unfolded', uris)}{figure('feature_peek', uris)}</div><div class="grid">{figure('notests', uris)}</div>
 <h3>One click: re-run, red, revert, green</h3><div class="grid">{figure('running', uris)}{figure('red', uris)}{figure('green', uris)}</div>
 <h3>Stale is a note, not a colour</h3><div class="grid">{figure('stale', uris)}</div>
 <h3>The same results as KPIs (vt-kpi/1)</h3><div class="grid">{figure('kpi', uris)}{figure('drill', uris)}</div>
