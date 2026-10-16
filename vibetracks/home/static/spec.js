@@ -27,7 +27,21 @@
    "N bugs · M still failing" beside its counts. A bug reported in a feature note with no regression check yet is listed
    in that feature's peek ("Reported, no failing test yet").
    The side peek (vt-peek.js): `feature:<VT-id>` reads like a live PRD (the feature's own words, then each test with
-   its purpose and pass / fail); `check:<test id>` leads with its purpose, then file:line, message and run. */
+   its purpose and pass / fail); `check:<test id>` leads with its purpose, then file:line, message and run.
+
+   VIEWS (docs/peps/0007, "Views and debug runs"). Zach, Oct 16: "We don't use the folder structure, which is rigid, but
+   we allow them to appear multiple times ... One view is completely flat, one view is organized as you have done it
+   now ... One issue: if you allow multiple entries, you can get double counting." A small segmented control picks one
+   of four views of the same tests, remembered in localStorage: By feature (the tree; a feature sits under each of its
+   areas), Flat (every test once, with a filter and a sort), By suite / file, and Failing first (the tree, each level
+   ordered fail → not run yet → pass → no tests, failing branches open). A row placed under more than one parent says
+   "also under …"; every count is over distinct tests, so a second placement never adds to a total.
+
+   DEBUG RUNS. Every row has Re-run and Re-run with debug (POST ../spec-run with mode: 'debug'): the browser harnesses
+   then keep a screenshot per check, a video and a Playwright trace, and backfilled stories and tests keep theirs
+   (vibetracks/spec/artifacts.py). A test's peek shows its images and video in VT.media's grid and lightbox, its text
+   logs folded, a trace as a download with the exact `npx playwright show-trace <path>` to run locally (a trace is never
+   uploaded anywhere), and its links. Files come from GET ../spec/artifact?track=&path=. */
 (function () {
   'use strict';
   const VT = (window.VT = window.VT || {});
@@ -37,6 +51,19 @@
   const CARET = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
   const RERUN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>';
   const BUG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 2 1.9 1.9M14.1 3.9 16 2M9 7.1v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6zM12 20v-9M6.5 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M21 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>';
+  const DEBUG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10.5 20 7.5v9l-5-3z"/><rect x="3" y="6.5" width="12" height="11" rx="2"/></svg>';
+  /** The four views of the same tests (the Spec tab's segmented control). */
+  const VIEWS = [['feature', 'By feature'], ['flat', 'Flat'], ['suite', 'By suite / file'], ['failing', 'Failing first']];
+  const SORTS = {
+    state: ['Failing first', (a, b) => (RANK[a.state] - RANK[b.state]) || bySuite(a, b)],
+    name: ['Name', (a, b) => String(label(a)).localeCompare(String(label(b))) || bySuite(a, b)],
+    suite: ['Suite and file', (a, b) => bySuite(a, b)],
+  };
+  const RANK = { fail: 0, notrun: 1, pass: 2, notests: 3 };
+  const bySuite = (a, b) => String(a.suite).localeCompare(String(b.suite)) || String(a.file || '').localeCompare(String(b.file || ''))
+    || ((a.line || 0) - (b.line || 0)) || String(a.title).localeCompare(String(b.title));
+  /** A test's words: its purpose (the first, in a flat list) or, with none, its name. */
+  const label = (c) => c.purpose || Object.values(c.purposes || {})[0] || c.title;
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   /** 2026-10-16 -> "Oct 16" (read from the text: a date has no time zone to shift it). */
   const day = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}` : String(iso || ''); };
@@ -45,13 +72,69 @@
   const short = (sha) => (sha ? String(sha).slice(0, 7) : '');
 
   // ------------------------------------------------------------------ the part
-  /** Open unless toggled: the track and its areas start open; features, tests and unlinked groups start folded. */
-  const defaultOpen = (n) => n.kind === 'track' || n.kind === 'area';
-  const isOpen = (n, open) => (open && Object.prototype.hasOwnProperty.call(open, n.id) ? !!open[n.id] : defaultOpen(n));
+  /** Open unless toggled: the track and its areas (and a suite) start open; features, tests and unlinked groups start
+   *  folded. In Failing first every branch with a failure starts open too. */
+  const defaultOpen = (n, view) => n.kind === 'track' || n.kind === 'area' || n.kind === 'suite'
+    || (view === 'failing' && n.kind !== 'check' && n.state === 'fail');
+  const isOpen = (n, open, view) => (open && Object.prototype.hasOwnProperty.call(open, n.id) ? !!open[n.id] : defaultOpen(n, view));
+
+  /** Every distinct test under a node, once each: a test placed under two features (or a feature under two areas) is
+   *  one test. The first placement is kept (its purpose is the one for that feature; `purposes` has them all). */
+  function distinctChecks(root) {
+    const seen = new Map();
+    (function walk(n) {
+      if (!n) return;
+      if (n.kind === 'check') { if (!seen.has(n.id)) seen.set(n.id, n); return; }
+      (n.children || []).forEach(walk);
+    })(root);
+    return [...seen.values()];
+  }
+  /** A group's state and counts from its distinct tests (the same rule as tree.py's roll-up). */
+  function rollup(node, checks) {
+    const states = checks.map((c) => c.state);
+    node.state = ['fail', 'pass', 'notrun'].find((s) => states.includes(s)) || 'notests';
+    node.total = checks.length;
+    node.passed = states.filter((s) => s === 'pass').length;
+    node.failed = states.filter((s) => s === 'fail').length;
+    node.skipped = states.filter((s) => s === 'notrun').length;
+    node.stale = checks.filter((c) => c.stale).length;
+    node.suites = [...new Set(checks.map((c) => c.suite))];
+    return node;
+  }
+  /** By suite / file: suite -> file -> test, built from the distinct tests (never from the folders on disk). */
+  function suiteTree(root, suites) {
+    const titles = Object.fromEntries((suites || []).map((s) => [s.id, s.title]));
+    const groups = new Map();
+    for (const c of distinctChecks(root)) {
+      const files = groups.get(c.suite) || groups.set(c.suite, new Map()).get(c.suite);
+      const file = c.file || '(no file)';
+      (files.get(file) || files.set(file, []).get(file)).push(Object.assign({}, c, { purpose: label(c), also: [] }));
+    }
+    const order = (suites || []).map((s) => s.id).filter((id) => groups.has(id)).concat([...groups.keys()].filter((id) => !titles[id]));
+    const out = { id: 'suites', kind: 'track', title: 'Every suite', children: [] };
+    for (const id of order) {
+      const files = [...groups.get(id).entries()].sort((a, b) => a[0].localeCompare(b[0]));
+      const suite = { id: `suite:${id}`, kind: 'suite', title: titles[id] || id, children: files.map(([file, list]) => rollup(
+        { id: `file:${id}:${file}`, kind: 'file', title: file, children: list.sort(bySuite) }, list)) };
+      out.children.push(rollup(suite, [].concat(...files.map((f) => f[1]))));
+    }
+    return rollup(out, distinctChecks(root));
+  }
+  /** Failing first: the same tree, each level ordered fail → not run yet → pass → no tests (a copy; the doc is kept). */
+  function failingFirst(n) {
+    if (n.kind === 'check') return n;
+    const kids = (n.children || []).map(failingFirst);
+    kids.sort((a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9));
+    return Object.assign({}, n, { children: kids });
+  }
 
   /**
    * @typedef {Object} SpecTreeProps
    * @property {Object|null} root      vt-spec-tree/1 `root` (track -> area -> feature -> check); null: still reading
+   * @property {'feature'|'flat'|'suite'|'failing'} [view='feature'] which view of the tests
+   * @property {Array<{id:string,title:string}>} [suites] the doc's suites (By suite / file names them)
+   * @property {string} [filter]       Flat: only tests whose words, name, feature, suite or file contain this
+   * @property {'state'|'name'|'suite'} [sort='state'] Flat: the order
    * @property {Object<string, boolean>} [open] node id -> open, over the default (track and areas open)
    * @property {boolean} [busy]        a run is going: Re-run buttons are disabled
    * @property {boolean} [canRun=true] whether Re-run is offered at all (the hub serves no writes)
@@ -60,19 +143,35 @@
    */
   /** The feature tree: one row per node in Notion's anatomy, children under an open parent.
    *  @param {SpecTreeProps} props */
-  VT.ui.specTree = ({ root = null, open = {}, busy = false, canRun = true, selected = null, error = '' } = {}) => {
+  VT.ui.specTree = ({ root = null, view = 'feature', suites = [], filter = '', sort = 'state', open = {}, busy = false, canRun = true,
+    selected = null, error = '' } = {}) => {
     if (error) return `<p class="pg-p"><span class="unk pg-wrap" data-testid="vt-spec-error">The feature tree could not be read: ${esc(error)}</span></p>`;
     if (!root) return '<p class="faint pg-p" data-testid="vt-spec-reading">Reading the feature tree…</p>';
+    const opts = { busy, canRun, selected };
+    if (view === 'flat') {
+      const all = distinctChecks(root);
+      const q = String(filter || '').trim().toLowerCase();
+      const hay = (c) => [c.title, c.id, c.suite, c.file, WORD[c.state], ...(c.features || []), ...Object.values(c.purposes || {})].join(' ').toLowerCase();
+      const shown = (q ? all.filter((c) => hay(c).includes(q)) : all.slice()).sort((SORTS[sort] || SORTS.state)[1]);
+      return `<div class="vst-flatbar"><input type="search" class="vst-filter" data-spec-filter data-testid="vt-spec-filter" value="${esc(filter)}" placeholder="Filter tests" aria-label="Filter tests" autocomplete="off" spellcheck="false">`
+        + `<label class="vst-sort faint">Sort <select data-spec-sort data-testid="vt-spec-sort">${Object.entries(SORTS).map(([k, [name]]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>`
+        + `<span class="faint" data-testid="vt-spec-flat-count">${q ? `${shown.length} of ${all.length}` : all.length} tests</span></div>`
+        + `<div class="vst vst-flat" role="list" aria-label="Every test" data-testid="vt-spec-tree" data-view="flat">${shown.map((c) => row(Object.assign({}, c, { purpose: label(c), also: [] }), 0, 0, false, opts, true)).join('')}</div>`;
+    }
+    const top = view === 'suite' ? suiteTree(root, suites) : view === 'failing' ? failingFirst(root) : root;
     const rows = [];
     const walk = (n, depth) => {
       const kids = n.children || [];
-      const opened = kids.length > 0 && isOpen(n, open);
-      rows.push(row(n, depth, kids.length, opened, { busy, canRun, selected }));
+      const opened = kids.length > 0 && isOpen(n, open, view);
+      rows.push(row(n, depth, kids.length, opened, opts));
       if (opened) kids.forEach((c) => walk(c, depth + 1));
     };
-    walk(root, 0);
-    return `<div class="vst" role="tree" aria-label="Feature tree" data-testid="vt-spec-tree">${rows.join('')}</div>`;
+    walk(top, 0);
+    return `<div class="vst" role="tree" aria-label="${view === 'suite' ? 'Tests by suite and file' : 'Feature tree'}" data-testid="vt-spec-tree" data-view="${esc(view)}">${rows.join('')}</div>`;
   };
+  /** The segmented control over the tree: the four views, the current one pressed. */
+  VT.ui.specViews = (view = 'feature') => `<div class="seg vst-views" role="group" aria-label="View the tests" data-testid="vt-spec-views">${VIEWS.map(([id, name]) =>
+    `<button type="button" class="${id === view ? 'on' : ''}" data-act="specview" data-view="${id}" data-testid="vt-spec-view" aria-pressed="${id === view}">${esc(name)}</button>`).join('')}</div>`;
 
   function stateDot(state, title) {
     const word = WORD[state] || 'unknown';
@@ -85,7 +184,20 @@
     const lr = n.last_run || {};
     return `ran on ${short(lr.sha)}, before the latest change`;
   }
-  function row(n, depth, nkids, opened, { busy, canRun, selected }) {
+  /** "also under …": a row placed under more than one parent names the others (it is still one test or feature). */
+  function alsoChip(n) {
+    const also = n.also || [];
+    if (!also.length) return '';
+    const names = also.map((a) => a.label || a.title);
+    return `<span class="vst-also" data-testid="vt-spec-also" title="${esc(`Also under ${also.map((a) => a.title).join(', ')}; counted once`)}">also under ${esc(names.join(', '))}</span>`;
+  }
+  function runButtons(suites, busy) {
+    const what = esc(suites.join(', '));
+    const off = busy ? ' disabled' : '';
+    return `<button class="vst-run" data-act="specrun" data-mode="headless" data-suites="${esc(suites.join(','))}" data-testid="vt-spec-rerun"${off} title="Re-run ${what}${busy ? ' (a run is going)' : ''}" aria-label="Re-run ${what}">${RERUN}<span>Re-run</span></button>`
+      + `<button class="vst-run vst-dbg" data-act="specrun" data-mode="debug" data-suites="${esc(suites.join(','))}" data-testid="vt-spec-rerun-debug"${off} title="Re-run ${what} with debug: a screenshot per check, video and a trace${busy ? ' (a run is going)' : ''}" aria-label="Re-run ${what} with debug">${DEBUG}<span>Debug</span></button>`;
+  }
+  function row(n, depth, nkids, opened, { busy, canRun, selected }, flat = false) {
     const kind = n.kind;
     const caret = nkids ? `<span class="vst-tw${opened ? ' open' : ''}" data-act="specfold" data-id="${esc(n.id)}" data-testid="vt-spec-fold" role="button" aria-label="${opened ? 'Fold' : 'Unfold'}" title="${opened ? 'Fold' : 'Unfold'} (← →)">${CARET}</span>` : '<span class="vst-tw none" aria-hidden="true"></span>';
     let title, sub = '', note = '';
@@ -98,6 +210,8 @@
       title = purpose ? esc(purpose) : esc(n.title);
       sub = `<span class="vst-name" title="${esc(n.id)}">${purpose && purpose !== n.title ? esc(n.title) + ' · ' : ''}${esc(n.suite)}${n.file ? ` · ${esc(String(n.file).split('/').pop())}${n.line ? ':' + esc(n.line) : ''}` : ''}</span>`;
       if (n.feature && !purpose) note = '<span class="vst-gap" title="the marker names this feature but says no purpose">no purpose</span>';
+      if (n.red_first && n.red_first.never_red) note += '<span class="vst-gap" data-testid="vt-spec-never-red" title="No run has seen this bug test fail, so nothing shows it catches the bug">never seen red</span>';
+      if (flat && (n.features || []).length) note += `<span class="vst-feats" title="${esc(`Proves ${n.features.join(', ')}`)}">${esc(n.features.join(' · '))}</span>`;
     } else {
       title = esc(n.title);
     }
@@ -107,9 +221,9 @@
       ? `<span class="vst-bugs${n.bugs.failing ? ' fail' : ''}" data-testid="vt-spec-bugs" title="Reported bugs guarded by a regression check under this feature">${BUG}${n.bugs.total} ${n.bugs.total === 1 ? 'bug' : 'bugs'} · ${n.bugs.failing} still failing</span>` : '';
     const ran = lastRun(n);
     if (ran) note += `<span class="vst-ran" data-testid="vt-spec-stale" title="${esc(ran)}">${esc(ran)}</span>`;
+    note += alsoChip(n);
     const suites = n.kind === 'check' ? [n.suite] : (n.suites || []);
-    const run = canRun && suites.length
-      ? `<button class="vst-run" data-act="specrun" data-suites="${esc(suites.join(','))}" data-testid="vt-spec-rerun" ${busy ? 'disabled' : ''} title="Re-run ${esc(suites.join(', '))}${busy ? ' (a run is going)' : ''}" aria-label="Re-run ${esc(suites.join(', '))}">${RERUN}<span>Re-run</span></button>` : '';
+    const run = canRun && suites.length ? runButtons(suites, busy) : '';
     const counts = kind === 'check'
       ? `<span class="vst-n vst-w ${esc(n.state)}">${esc(WORD[n.state] || n.state)}</span>`
       : `<span class="vst-n${n.failed ? ' fail' : ''}${n.total ? '' : ' vst-w'}" title="${n.passed} of ${n.total} tests passed${n.failed ? `, ${n.failed} failed` : ''}${n.skipped ? `, ${n.skipped} not run` : ''}">${n.total ? `${n.passed}/${n.total}` : esc(WORD[n.state] || '')}</span>`;
@@ -117,7 +231,8 @@
     const label = opens ? `<button class="vst-t" data-act="specopen" data-id="${esc(n.id)}" data-kind="${kind}" title="${esc(n.kind === 'check' ? (n.purpose || n.title) : n.title)} · open">${title}</button>`
       : `<button class="vst-t" data-act="specfold" data-id="${esc(n.id)}" title="${esc(n.description || n.title)}">${title}</button>`;
     const stateTitle = `${WORD[n.state] || n.state}${n.total ? ` · ${n.passed}/${n.total} passed` : ''}`;
-    return `<div class="vst-row k-${kind}${selected === n.id ? ' sel' : ''}" role="treeitem" aria-level="${depth + 1}"${nkids ? ` aria-expanded="${opened}"` : ''} data-node="${esc(n.id)}" data-kind="${kind}" data-state="${esc(n.state)}" data-testid="vt-spec-row" style="--depth:${depth}">`
+    const role = flat ? 'role="listitem"' : `role="treeitem" aria-level="${depth + 1}"`;
+    return `<div class="vst-row k-${kind}${selected === n.id ? ' sel' : ''}" ${role}${nkids ? ` aria-expanded="${opened}"` : ''} data-node="${esc(n.id)}" data-kind="${kind}" data-state="${esc(n.state)}" data-testid="vt-spec-row" style="--depth:${depth}">`
       + `${caret}${stateDot(n.state, stateTitle)}${bugMark}${label}${sub}${note}<span class="vst-sp"></span>${run}${bugs}${counts}</div>`;
   }
 
@@ -127,6 +242,15 @@
   let openByTrack = {};
   try { openByTrack = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { openByTrack = {}; }
   const saveOpen = () => { try { localStorage.setItem(STORE, JSON.stringify(openByTrack)); } catch (e) { /* private window */ } };
+  // the view and the Flat sort are remembered (a per-viewer convenience); the filter lives only as long as the page
+  const VIEW_STORE = 'vt-spec-view';
+  let look = { view: 'feature', sort: 'state' };
+  try { look = Object.assign(look, JSON.parse(localStorage.getItem(VIEW_STORE) || '{}') || {}); } catch (e) { /* private window */ }
+  if (!VIEWS.some(([id]) => id === look.view)) look.view = 'feature';
+  if (!SORTS[look.sort]) look.sort = 'state';
+  const saveLook = () => { try { localStorage.setItem(VIEW_STORE, JSON.stringify({ view: look.view, sort: look.sort })); } catch (e) { /* private window */ } };
+  let filterText = '';
+  let filterCaret = null;   // [start, end] while the filter had focus: a re-render puts the caret back
   const posted = {};      // track -> {at, suites}: a re-run this page asked for, until the tree shows it finished
   let pollTimer = null;
   let focusId = null;     // the row whose title had focus: a re-render puts focus back on it
@@ -157,7 +281,7 @@
     const stale = r.stale ? ` · ${r.stale} ran before the latest change` : '';
     const problem = r.problem ? `<span class="vst-prob" title="${esc(r.problem)}">${esc(r.problem)}</span>` : '';
     return `<span class="vst-chip" data-testid="vt-spec-suite" data-suite="${esc(s.id)}" data-sha="${esc(short(r.sha))}" data-run="${esc(r.run_id)}" title="${esc(`${r.head_line || ''} · run ${r.run_id} · target ${r.target} · the suite reported ${r.reported == null ? 'no count' : r.reported}`)}">${stateDot(s.state)}<b>${esc(s.title)}</b>`
-      + `<span class="vst-n${m.failed ? ' fail' : ''}">${m.passed || 0}/${r.items}</span><span class="faint">${esc(ago(r.t))} ${esc(where)}${esc(stale)}</span>${problem}</span>`;
+      + `<span class="vst-n${m.failed ? ' fail' : ''}">${m.passed || 0}/${r.items}</span><span class="faint">${esc(ago(r.t))} ${esc(where)}${r.mode === 'debug' ? ' · debug' : ''}${esc(stale)}</span>${problem}</span>`;
   }
   function head(t, doc, busy) {
     const c = doc.counts || {};
@@ -168,18 +292,21 @@
     const last = run.last;
     let status = '';
     if (busy) {
-      const what = cur ? `${cur.suites.join(', ')} on ${cur.target}` : (posted[t.id] ? posted[t.id].suites.join(', ') : 'a run');
+      const mode = cur ? cur.mode : posted[t.id] && posted[t.id].mode;
+      const what = (cur ? `${cur.suites.join(', ')} on ${cur.target}` : (posted[t.id] ? posted[t.id].suites.join(', ') : 'a run'))
+        + (mode === 'debug' ? ' with debug' : '');
       status = `<span class="vst-busy" data-testid="vt-spec-busy" role="status"><i></i>Running ${esc(what)}${cur && cur.elapsed_s != null ? ` · ${Math.round(cur.elapsed_s)} s` : ''}${run.elsewhere ? ` · ${esc(run.elsewhere)}` : ''}</span>`;
     } else if (last) {
-      status = `<span class="faint" data-testid="vt-spec-last">Last re-run from here: ${esc((last.suites || []).join(', '))}, ${last.exit_code === 0 ? 'finished' : `exit ${esc(last.exit_code)}`} in ${esc(last.duration_s)} s</span>`;
+      status = `<span class="faint" data-testid="vt-spec-last">Last re-run from here: ${esc((last.suites || []).join(', '))}${last.mode === 'debug' ? ' with debug' : ''}, ${last.exit_code === 0 ? 'finished' : `exit ${esc(last.exit_code)}`} in ${esc(last.duration_s)} s</span>`;
     }
     const writable = !(VT.doc && VT.doc.capabilities && VT.doc.capabilities.rename === false);
     return `<section class="vst-head" data-testid="vt-spec-head">
       <div class="vst-sum">${stateDot(root.state, WORD[root.state])}<b data-testid="vt-spec-total">${c.passed || 0} of ${c.checks || 0} tests pass</b>
-        <span class="faint">${c.failed ? `${c.failed} failing · ` : ''}${c.features_with_checks || 0} of ${c.features || 0} features have tests · ${c.unlinked || 0} unlinked${c.bugs ? ` · ${c.bugs} ${c.bugs === 1 ? 'bug' : 'bugs'} guarded, ${c.bugs_failing || 0} still failing` : ''}</span>
+        <span class="faint">${c.failed ? `${c.failed} failing · ` : ''}${c.features_with_checks || 0} of ${c.features || 0} features have tests · ${c.unlinked || 0} unlinked${c.bugs ? ` · ${c.bugs} ${c.bugs === 1 ? 'bug' : 'bugs'} guarded, ${c.bugs_failing || 0} still failing` : ''}${c.bug_tests_never_red ? ` · <span data-testid="vt-spec-never-red-count" title="Bug tests no run has seen fail: nothing shows they catch their bug yet">${c.bug_tests_never_red} bug ${c.bug_tests_never_red === 1 ? 'test' : 'tests'} never seen red</span>` : ''}${c.bug_tests_changed_with_fix ? ` · ${c.bug_tests_changed_with_fix} changed with the fix` : ''}</span>
         <span class="vst-sp"></span>
         <span class="vst-headsha faint" data-testid="vt-spec-headsha" title="${esc(h.sha || '')}">HEAD ${esc(short(h.sha))}${h.dirty ? ' + dirty' : ''}${h.branch ? ` · ${esc(h.branch)}` : ''}</span>
-        ${writable ? `<button class="btn vst-runall" data-act="specrun" data-suites="all" data-testid="vt-spec-rerun-all" ${busy ? 'disabled' : ''}>${RERUN}Re-run all</button>` : ''}</div>
+        ${writable ? `<button class="btn vst-runall" data-act="specrun" data-mode="headless" data-suites="all" data-testid="vt-spec-rerun-all" ${busy ? 'disabled' : ''}>${RERUN}Re-run all</button>`
+          + `<button class="btn vst-runall" data-act="specrun" data-mode="debug" data-suites="all" data-testid="vt-spec-rerun-all-debug" ${busy ? 'disabled' : ''} title="Re-run every suite with debug: a screenshot per check, video and a trace">${DEBUG}With debug</button>` : ''}</div>
       <div class="vst-suites">${(doc.suites || []).map((s) => suiteChip(s, h)).join('')}</div>
       ${status ? `<div class="vst-status">${status}</div>` : ''}
       ${(doc.problems || []).length ? `<ul class="vst-problems" data-testid="vt-spec-problems">${doc.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
@@ -221,8 +348,9 @@
       const selected = peek.length ? (peek[peek.length - 1].type === 'feature' ? `feature:${peek[peek.length - 1].id}` : peek[peek.length - 1].id) : null;
       if (!doc) return VT.ui.specTree({ error: e.error || '' });
       const writable = !(VT.doc && VT.doc.capabilities && VT.doc.capabilities.rename === false);
-      return `<div class="vst-tab" data-testid="vt-spec-tab" data-busy="${busy ? 1 : 0}" data-head="${esc(short((doc.head || {}).sha))}">${head(t, doc, busy)}
-        ${VT.ui.specTree({ root: doc.root, open, busy, canRun: writable, selected })}
+      return `<div class="vst-tab" data-testid="vt-spec-tab" data-busy="${busy ? 1 : 0}" data-head="${esc(short((doc.head || {}).sha))}" data-view="${esc(look.view)}">${head(t, doc, busy)}
+        ${VT.ui.specViews(look.view)}
+        ${VT.ui.specTree({ root: doc.root, view: look.view, suites: doc.suites, filter: filterText, sort: look.sort, open, busy, canRun: writable, selected })}
         <p class="pg-note">Derived, never typed: features are the track's feature notes, tests link to them by a marker beside the test with its purpose (<code>@proves</code>, a story's <code>parameters.proves</code>, a harness's <code>PROVES</code>), and every state is the suite's latest run · results <span title="${esc(doc.results)}">${esc(String(doc.results).split('/').slice(-2).join('/'))}</span> · tree read ${esc(ago(doc.generated_at))}</p></div>`;
     },
     after(main, t) {
@@ -237,8 +365,16 @@
         const el = main.querySelector(`.vst-row[data-node="${CSS.escape(focusId)}"] .vst-t`);
         if (el && document.activeElement !== el) el.focus({ preventScroll: true });
       }
+      if (filterCaret) {
+        // WHY: the page re-renders every 10 s and on each keystroke; typing must not lose the field or the caret
+        const input = main.querySelector('[data-spec-filter]');
+        if (input && document.activeElement !== input) { input.focus({ preventScroll: true }); input.setSelectionRange(filterCaret[0], filterCaret[1]); }
+      }
     },
-    find, findCheck, docUrl, WORD,
+    find, findCheck, docUrl, WORD, distinctChecks, VIEWS,
+    /** The test peek's body (a pure part, for Storybook): purpose, result, red first, and what the run kept. */
+    checkBody: (c, track, results) => checkBody(c, track, results),
+    view: () => look.view,
   };
 
   // ------------------------------------------------------------------ actions
@@ -262,15 +398,22 @@
       else VT.peek.open([{ type: 'check', id }]);
       return false;
     },
+    specview(el) {
+      if (!VIEWS.some(([id]) => id === el.dataset.view)) return false;
+      look.view = el.dataset.view;
+      saveLook();
+      return true;
+    },
     specrun(el) {
       const track = trackOfRoute();
       if (!track || el.disabled) return false;
       const raw = el.dataset.suites || 'all';
       const suites = raw === 'all' ? 'all' : raw.split(',').filter(Boolean);
-      posted[track] = { at: Date.now(), seen: false, suites: raw === 'all' ? ['every suite'] : suites };
+      const mode = el.dataset.mode === 'debug' ? 'debug' : 'headless';
+      posted[track] = { at: Date.now(), seen: false, suites: raw === 'all' ? ['every suite'] : suites, mode };
       el.disabled = true;
       fetch('../spec-run', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ track, suite: suites, target: 'lane' }) })
+        body: JSON.stringify({ track, suite: suites, target: 'lane', mode }) })
         .then(async (r) => {
           const body = await r.json().catch(() => ({}));
           if (r.status === 409) { VT.toast && VT.toast(`A run is already going: ${body.error || ''}`); }
@@ -297,6 +440,23 @@
   document.addEventListener('focusin', (ev) => {
     const r = ev.target && ev.target.closest ? ev.target.closest('.vst-row') : null;
     focusId = r && ev.target.classList.contains('vst-t') ? r.dataset.node : null;
+    if (!(ev.target && ev.target.matches && ev.target.matches('[data-spec-filter]'))) filterCaret = null;
+  });
+  // Flat: the filter and the sort (outside the click actions: they are fields)
+  document.addEventListener('input', (ev) => {
+    if (!ev.target.matches || !ev.target.matches('[data-spec-filter]')) return;
+    filterText = ev.target.value;
+    filterCaret = [ev.target.selectionStart, ev.target.selectionEnd];
+    VT.render();
+  });
+  // leaving the field (a click elsewhere, Esc) ends the caret's hold, so a later re-render never takes focus back
+  document.addEventListener('pointerdown', (ev) => { if (!(ev.target.matches && ev.target.matches('[data-spec-filter]'))) filterCaret = null; }, true);
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' || ev.key === 'Tab') filterCaret = null; }, true);
+  document.addEventListener('change', (ev) => {
+    if (!ev.target.matches || !ev.target.matches('[data-spec-sort]') || !SORTS[ev.target.value]) return;
+    look.sort = ev.target.value;
+    saveLook();
+    VT.render();
   });
 
   // ------------------------------------------------------------------ the side peek
@@ -305,7 +465,47 @@
     return `<button class="vsp-test" data-peek-check="${esc(c.id)}" data-testid="vt-spec-peek-test">${stateDot(c.state)}<span class="vsp-tx">`
       + `${c.bug ? `<span class="vsp-bug-line" data-testid="vt-spec-peek-bug-line">${BUG}${esc(reportLine(c.bug))}</span>` : ''}`
       + `${withPurpose ? `<span class="vsp-purpose">${c.purpose ? esc(c.purpose) : '<i class="vst-gap">no purpose in words</i>'}</span>` : ''}`
-      + `<span class="vsp-meta">${esc(c.title)} · ${esc(c.suite)}${where ? ` · ${esc(where)}` : ''} · ${esc(WORD[c.state] || c.state)}${c.run_id ? ` · ran on ${esc(short(c.sha))}${c.stale ? ', before the latest change' : ''}` : ''}</span></span></button>`;
+      + `<span class="vsp-meta">${esc(c.title)} · ${esc(c.suite)}${where ? ` · ${esc(where)}` : ''} · ${esc(WORD[c.state] || c.state)}${c.run_id ? ` · ran on ${esc(short(c.sha))}${c.stale ? ', before the latest change' : ''}` : ''}`
+      + `${c.red_first && c.red_first.never_red ? ' · <span class="vst-gap">never seen red</span>' : ''}${c.red_first && c.red_first.changed_with_fix ? ' · <span class="vst-gap">test changed with the fix</span>' : ''}</span></span></button>`;
+  }
+  /** A bug test's red-first record (vibetracks/spec/history.py): never seen red, or red on X then green on Y, and a
+   *  warning when the test file changed between the two. A note, never a state. */
+  function redFirst(c) {
+    const r = c.red_first;
+    if (!r) return '';
+    const stamp = (s) => `${esc(short(s.sha))}${s.dirty ? ' + dirty' : ''} (${esc(ago(s.t))})`;
+    const parts = [];
+    if (r.never_red) parts.push('<p class="vsp-warn" data-testid="vt-spec-peek-never-red"><b>Never seen red.</b> No run has seen this bug test fail, so nothing shows it catches the bug. Run it on the commit before the fix and keep the red.</p>');
+    else parts.push(`<p class="vsp-red" data-testid="vt-spec-peek-red-first">Red first on ${stamp(r.first_red)}${r.first_green ? ` · first green on ${stamp(r.first_green)}` : ' · not green yet'}</p>`);
+    if (r.changed_with_fix) parts.push('<p class="vsp-warn" data-testid="vt-spec-peek-changed">Test changed with the fix — check it wasn\'t weakened: the test file differs between its first red and its first green.</p>');
+    return parts.join('');
+  }
+  const artifactUrl = (track, source) => `../spec/artifact?track=${encodeURIComponent(track)}&path=${encodeURIComponent(source)}`;
+  /** What the test left behind in its run (vibetracks/spec/artifacts.py): images and video in VT.media's grid (the
+   *  lightbox opens from it), text logs folded, a Playwright trace as a download plus the command that opens it
+   *  locally, and links. */
+  function artifactsBody(c, track, results) {
+    const files = c.attachments || [];
+    const links = c.links || [];
+    if (!files.length && !links.length) {
+      return c.run_id ? `<p class="faint vsp-none" data-testid="vt-spec-peek-no-artifacts">${c.mode === 'debug' ? 'This debug run kept nothing for this test.' : 'Nothing kept in this run. Re-run with debug for screenshots, video and a trace.'}</p>` : '';
+    }
+    const visual = files.filter((a) => /^(image|video)\//.test(a.type));
+    const media = visual.map((a) => ({ kind: a.type.split('/')[0], url: artifactUrl(track, a.source), caption: a.name }));
+    const logs = files.filter((a) => /^text\//.test(a.type));
+    const traces = files.filter((a) => /trace/i.test(a.name) && /\.zip$/i.test(a.source));
+    const others = files.filter((a) => !visual.includes(a) && !logs.includes(a) && !traces.includes(a));
+    const host = (url) => { try { return new URL(url).hostname; } catch (e) { return ''; } };
+    const where = (a) => `${String(results || '').replace(/\/$/, '')}/artifacts/${a.source}`;
+    return `<h3 class="vsp-h3">From this run <span class="faint">· ${esc(c.mode === 'debug' ? 'a debug run' : 'a headless run')}</span></h3>
+      <div class="vsp-art" data-testid="vt-spec-peek-artifacts">
+      ${media.length && VT.media ? `<div data-testid="vt-spec-peek-media">${VT.media.thumbs(media, { size: 148, max: 12 })}</div>` : ''}
+      ${logs.map((a) => `<details class="vsp-log" data-testid="vt-spec-peek-log"><summary>${esc(a.name)}</summary><pre data-src="${esc(artifactUrl(track, a.source))}">Reading…</pre></details>`).join('')}
+      ${traces.map((a) => `<div class="vsp-trace" data-testid="vt-spec-peek-trace"><a href="${esc(artifactUrl(track, a.source))}" download data-testid="vt-spec-peek-trace-link">Download the Playwright trace</a>
+        <span class="faint">Open it locally (it never leaves this machine):</span><code data-testid="vt-spec-peek-trace-cmd">npx playwright show-trace ${esc(where(a))}</code></div>`).join('')}
+      ${others.map((a) => `<p class="vsp-file"><a href="${esc(artifactUrl(track, a.source))}" download>${esc(a.name)}</a> <span class="faint">${esc(a.type)}</span></p>`).join('')}
+      ${links.length ? `<ul class="vsp-links" data-testid="vt-spec-peek-links">${links.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" data-testid="vt-spec-peek-link">${esc(l.name)}</a> <span class="faint">${esc(l.type && l.type !== 'link' ? l.type : host(l.url))}</span></li>`).join('')}</ul>` : ''}
+      </div>`;
   }
   function featureBody(n, track) {
     const f = n.feature;
@@ -323,20 +523,32 @@
       ${tests.length ? `<div class="vsp-tests">${tests.map((c) => testLine(c, true)).join('')}</div>` : '<p class="faint">No test proves this yet. Add one with <code>@proves("' + esc(f.id) + '", purpose="…")</code> and run <code>python3 -m vibetracks spec run</code>.</p>'}
       <p class="vsp-foot faint">${esc(f.path)}${f.review_packet ? ` · review packet ${esc(f.review_packet)}` : ''}</p></article>`;
   }
-  function checkBody(c, track) {
+  function checkBody(c, track, results) {
     const purposes = Object.entries(c.purposes || {});
     const unpurposed = (c.features || []).filter((f) => !(c.purposes || {})[f]);
     const where = c.file ? `${c.file}${c.line ? ':' + c.line : ''}` : '(no file)';
     const reports = Object.entries(c.bugs || {});
     return `<article class="vsp" data-testid="vt-spec-peek-check">
       ${reports.map(([f, b]) => `<p class="vsp-bug" data-testid="vt-spec-peek-bug">${BUG}<span><span class="vst-id">${esc(f)}</span>${esc(reportLine(b))}</span></p>`).join('')}
+      ${redFirst(c)}
       ${purposes.length ? purposes.map(([f, p]) => `<p class="vsp-intent" data-testid="vt-spec-peek-purpose"><span class="vst-id">${esc(f)}</span>${esc(p)}</p>`).join('') : '<p class="vsp-intent faint">No purpose: no marker links this test to a feature.</p>'}
       ${unpurposed.map((f) => `<p class="vsp-intent faint"><span class="vst-id">${esc(f)}</span>linked with no purpose in words</p>`).join('')}
       <div class="vsp-kick">${stateDot(c.state)}<b data-testid="vt-spec-peek-state">${esc(WORD[c.state] || c.state)}</b><span class="faint">${esc(c.title)}</span></div>
       <p class="vsp-where"><code data-testid="vt-spec-peek-where">${esc(where)}</code> · ${esc(c.suite)}${c.duration_s != null ? ` · ${esc(c.duration_s)} s` : ''}</p>
       ${c.message ? `<pre class="vsp-msg" data-testid="vt-spec-peek-message">${esc(c.message)}</pre>` : ''}
       <p class="vsp-run faint" data-testid="vt-spec-peek-run">Run ${esc(c.run_id || '—')} · HEAD ${esc(short(c.sha))}${c.dirty ? ' + dirty' : ''} · ${esc(ago(c.run_t))}${c.stale ? ' · ran before the latest change to this file' : ''}
-        ${c.run_id ? ` · <a href="../spec/log?track=${encodeURIComponent(track)}&run=${encodeURIComponent(c.run_id)}" target="_blank" rel="noopener">the run's log</a>` : ''}</p></article>`;
+        ${c.run_id ? ` · <a href="../spec/log?track=${encodeURIComponent(track)}&run=${encodeURIComponent(c.run_id)}" target="_blank" rel="noopener">the run's log</a>` : ''}</p>
+      ${artifactsBody(c, track, results)}</article>`;
+  }
+  /** A folded log is read when it is unfolded, and shown as text (never rendered). */
+  function readLog(details) {
+    const pre = details.querySelector('pre[data-src]');
+    if (!details.open || !pre || pre.dataset.read) return;
+    pre.dataset.read = '1';
+    fetch(pre.dataset.src, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((text) => { pre.textContent = text.length > 200000 ? `…${text.slice(-200000)}` : text || '(empty)'; })
+      .catch((err) => { pre.textContent = `Couldn't read it: ${err && err.message ? err.message : err}`; });
   }
   function register() {
     if (!VT.peek || typeof VT.peek.register !== 'function') return;
@@ -354,17 +566,20 @@
       const d = doc(ctx);
       const seg = stack[stack.length - 1];
       if (!d) { body.innerHTML = '<p class="vtc-peek-msg">Reading the feature tree…</p>'; return; }
-      const key = `${seg.type}:${seg.id}:${d.generated_at}`;
-      if (body.dataset.specKey === key) return;   // keep-alive: same node, same tree read
+      const c = seg.type === 'feature' ? null : findCheck(d.root, seg.id);
+      // WHY a test's key is its run, not the tree read: an unfolded log or a playing video must survive the 10 s poll
+      const key = c ? `check:${seg.id}:${c.run_id}:${c.state}:${(c.attachments || []).length}:${JSON.stringify(c.red_first || null)}`
+        : `${seg.type}:${seg.id}:${d.generated_at}`;
+      if (body.dataset.specKey === key) return;   // keep-alive: same node, same read
       body.dataset.specKey = key;
       if (seg.type === 'feature') {
         const n = find(d.root, `feature:${seg.id}`);
         body.innerHTML = n ? featureBody(n, ctx.route.id) : `<p class="vtc-peek-msg">No feature ${esc(seg.id)} in this track's tree.</p>`;
       } else {
-        const c = findCheck(d.root, seg.id);
-        body.innerHTML = c ? checkBody(c, ctx.route.id) : `<p class="vtc-peek-msg">No test ${esc(seg.id)} in the latest runs.</p>`;
+        body.innerHTML = c ? checkBody(c, ctx.route.id, d.results) : `<p class="vtc-peek-msg">No test ${esc(seg.id)} in the latest runs.</p>`;
       }
       body.querySelectorAll('[data-peek-check]').forEach((b) => b.addEventListener('click', () => VT.peek.push({ type: 'check', id: b.dataset.peekCheck })));
+      body.querySelectorAll('details.vsp-log').forEach((x) => x.addEventListener('toggle', () => readLog(x)));
     };
     const available = (stack, ctx) => !!(ctx.route && ctx.route.name === 'track' && ctx.route.id);
     VT.peek.register('feature', { available, crumbs, mount });
