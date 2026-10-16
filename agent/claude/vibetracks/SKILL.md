@@ -55,6 +55,73 @@ nothing has moved. So:
 
 Unclaimed work and no work look identical from the outside.
 
+## Prove it with a test, and say what the test is for
+
+Prompts are loose; tests are not. When the track's note declares `vibe-spec`
+(its Spec tab: docs/peps/0007), the feature tree is built from tests, and you
+keep it growing as you work. Whenever you implement a feature, or take
+feedback on one:
+
+1. **Add or extend a test that proves it**, and link it to the feature with a
+   marker that says, in one plain sentence, the user-visible behaviour the
+   test's assertions verify — written from what the assertions check, never a
+   paraphrase of the feature title:
+   - Python: `from vibetracks.spec.marks import proves`, then
+     `@proves("VT-024", purpose="A sub-track's dot shows its own state; a worse child adds a pip")`
+     on the test (or its TestCase). `purpose` is required.
+   - Storybook: on the story, `tags: ['proves:VT-024']` and
+     `parameters: { proves: { 'VT-024': '<purpose>' } }`.
+   - A browser harness (`tests/browser/*.py`): a module-level
+     `PROVES = {"VT-024": ["<substring of the check names>"]}`; a check's name
+     is its purpose, so name checks as sentences.
+   Never link a test whose assertions do not check the feature, and never
+   write requirement text anywhere else: the words live beside the test.
+2. **Run it before you claim review:** `python3 -m vibetracks spec run`
+   (`--suite python` etc. for one suite; headless; `--target lane` starts its
+   own backend for the browser suite). Every run is stamped `HEAD <sha>;`, so
+   the green is proven at a commit. Put the run's HEAD line in the review
+   packet.
+3. **Look at the gaps:** `python3 -m vibetracks spec gaps` lists features with
+   no tests and tests without a purpose. Close the ones your work touches.
+
+The Spec tab's Re-run button runs the same command; there is nothing to type
+into a note — pass, fail and counts are computed from the run.
+
+## When Zach reports a bug
+
+A bug is a failing test first, tied to the feature it breaks. What does not
+work defines what we do want, and the test keeps it that way forever
+(docs/peps/0007, "Bugs"). No tracker, no FR text: the test is the record.
+
+1. **Find the feature it breaks** (`vibetracks inspect`, or grep `features/`).
+   If none fits, say so in one line and use the nearest.
+2. **Reproduce it as a failing test first**, linked with his report in his
+   words: Python `@proves("VT-012", purpose="…", bug="<his words>",
+   reported="YYYY-MM-DD", source="<note path#heading, or chat>")`; Storybook
+   `parameters: { proves: { 'VT-012': { purpose, bug, reported, source } } }`
+   written as literals. Run `python3 -m vibetracks spec run` on the current
+   HEAD and keep the red sha: the test must fail for the reason he gave.
+3. **Find the boundary that allowed it**, sweep the sibling paths and legacy
+   data, and add tests for those too (each a regression check with the same
+   `bug=`).
+4. **Fix.**
+5. **`spec run` green**, on the fixing commit.
+6. **The review packet shows red → green with both shas.**
+
+Never delete or weaken a regression test, and never edit its `bug=` words. If
+you cannot reproduce it yet, write a callout in the affected feature note's
+body and say what is missing (the access, the data, the steps):
+
+```
+> [!quote] 🐞 Bug — 2026-10-16
+> "Renaming of project is glitching out"
+> Source: [[Daily Note - Oct 16 2026#Bottom Up]]
+```
+
+`python3 -m vibetracks spec gaps` lists it as "reported, no failing test yet"
+until a regression check carries the same words. A feature request takes the
+same path minus the red step: a test with a purpose, then build.
+
 ## Parallel tracks
 
 `vibetracks track` lists the lanes (features grouped by area tag).

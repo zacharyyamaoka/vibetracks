@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 
 from vibetracks.home.compose import build_home
+from vibetracks.spec.marks import proves
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "home"
 NOW = datetime.fromisoformat("2026-10-09T12:00:00-07:00").timestamp()
@@ -81,17 +82,22 @@ class CodexProjectsTest(unittest.TestCase):
     def unpinned(self, project: dict) -> set[str]:
         return {s["id"] for s in project["sessions_unpinned"]}
 
+    @proves("VT-035",
+            purpose="A project lists every folder of its roots, and a one-folder project with no name takes the folder's name")
     def test_roots_and_default_name(self) -> None:
         projects = self.projects(self.build())
         self.assertEqual([r["path"] for r in projects["Fixture Robotics"]["roots"]], ["/home/fix/main", "/home/fix/prusa"])
         self.assertIn("solo-repo", projects, "one root and no name: the project takes the folder's name")
         self.assertEqual(projects["solo-repo"]["tracks"], [])
 
+    @proves("VT-035", purpose="A session working in a project's second folder is listed under that project")
     def test_session_in_a_secondary_folder_lands_under_the_project(self) -> None:
         projects = self.projects(self.build())
         self.assertIn(PRUSA, self.unpinned(projects["Fixture Robotics"]),
                       "the prusa session's cwd is the project's second root")
 
+    @proves("VT-035",
+            purpose="A folder two projects share shows its session under both, and the session is listed once in other sessions")
     def test_a_folder_in_two_projects_shows_the_session_under_both(self) -> None:
         doc = self.build()
         projects = self.projects(doc)

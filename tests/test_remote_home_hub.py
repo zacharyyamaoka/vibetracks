@@ -30,6 +30,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from vibetracks.remote import hub
+from vibetracks.spec.marks import proves
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "home"
 
@@ -78,6 +79,7 @@ class HubServesTheHome(unittest.TestCase):
         finally:
             conn.close()
 
+    @proves("VT-069", purpose="The hub's root redirects to the home page, which it serves with its scripts")
     def test_root_goes_to_the_home(self) -> None:
         status, headers, _ = self.request("GET", "/")
         self.assertIn(status, (301, 302, 303, 307, 308))
@@ -90,6 +92,8 @@ class HubServesTheHome(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("javascript", headers["content-type"])
 
+    @proves("VT-069",
+            purpose="The hub's home document lists the other machines and their sessions, with renames and Clank links off")
     def test_the_home_document_carries_the_other_machines(self) -> None:
         status, _, body = self.request("GET", "/home/doc")
         self.assertEqual(status, 200, body[:300])
@@ -115,6 +119,7 @@ class HubServesTheHome(unittest.TestCase):
         status, _, body = self.request("GET", "/api/state")
         self.assertEqual(status, 200)
 
+    @proves("VT-069", purpose="The hub refuses a rename write and a request for another Host")
     def test_no_writes_and_the_host_guard_holds(self) -> None:
         status, _, _ = self.request("POST", "/tracks/t-stale/title", json.dumps({"title": "x", "revision": "y"}).encode(),
                                     {"Content-Type": "application/json"})

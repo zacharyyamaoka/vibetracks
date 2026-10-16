@@ -1,7 +1,8 @@
 /* Vibe Tracks home · Track page (B2, 2026-10-09): GET track?id= (vibetracks-home-track/1) beside the home doc, the
    roadmap projector's document (../roadmap/doc?track=, 404 when the track has none) and one audit file at a time
    (audit?track=&name=, text/plain). Standard tabs, the same on every track: Overview (the README, every soft KPI side
-   by side, hard gates, the rung ladder), Results (only with vibe-kpi: the pivot over the run table, results.js),
+   by side, hard gates, the rung ladder), Results (only with vibe-kpi: the pivot over the run table, results.js), Spec
+   (only with vibe-spec: the computed feature tree, spec.js, docs/peps/0007),
    Activity (a read-only timeline), Agents (every session the join matched, with its Open links) and Auditor (each
    audit round, its file one click away). Then the note's own tabs (vibe-tabs, at most six): its self-contained HTML in
    a sandboxed iframe (docs/peps/0006, "Tabs"). The tab is in the URL (?tab=); the tab list is a keyboard tablist
@@ -12,7 +13,7 @@
   const VT = window.VT;
   const esc = VT.esc;
   const S = VT.S;
-  const STANDARD = ['overview', 'results', 'activity', 'agents', 'auditor'];
+  const STANDARD = ['overview', 'results', 'spec', 'activity', 'agents', 'auditor'];
   const W = { kcard: 200, vtkmini: 420 };   // the KPI card sparkline and the L0 mini chart widths, measured after each render
   const openAudits = new Set();             // audit rounds expanded on this visit (by file name)
 
@@ -530,14 +531,14 @@
   };
 
   // ------------------------------------------------------------------ the page
-  const TAB_LABEL = { overview: 'Overview', results: 'Results', activity: 'Activity', agents: 'Agents', auditor: 'Auditor' };
+  const TAB_LABEL = { overview: 'Overview', results: 'Results', spec: 'Spec', activity: 'Activity', agents: 'Agents', auditor: 'Auditor' };
   /** The header's props from the home document's track and the track document. */
   function header(t, d, tab) {
     const p = VT.projectOf(t) || (d && d.project) || {};
     const n = t.needs_you || {};
     const live = t.sessions.filter((s) => s.live || (s.remote && s.remote.current)).length;
     const rounds = d && d.audits ? (d.audits.rounds || []).length : null;
-    const note = { agents: `${live} live`, auditor: rounds == null ? '' : plural(rounds, 'round') };
+    const note = { agents: `${live} live`, auditor: rounds == null ? '' : plural(rounds, 'round'), spec: VT.spec ? VT.spec.note(t.id) : null };
     const tabs = tabsFor(d).map((k) => {
       const custom = customOf(d, k);
       return custom ? { id: k, label: custom.title, title: custom.path, custom: true } : { id: k, label: TAB_LABEL[k], note: note[k] == null ? null : note[k] };
@@ -569,10 +570,12 @@
     const m = CUSTOM.exec(k || '');
     return m && d && d.files ? (d.files.tabs || []).find((x) => x.i === +m[1]) || null : null;
   }
-  /** The tabs of this track, in order: the standard ones (Results only with vibe-kpi), then the note's own. */
+  /** The tabs of this track, in order: the standard ones (Results only with vibe-kpi, Spec only with vibe-spec:
+      docs/peps/0007), then the note's own. */
   function tabsFor(d) {
     const files = (d && d.files) || {};
-    return STANDARD.filter((k) => k !== 'results' || files.kpi).concat((files.tabs || []).map((x) => `custom-${x.i}`));
+    const spec = !!(VT.spec && d && d.track && VT.spec.declares(d.track.id));
+    return STANDARD.filter((k) => (k !== 'results' || files.kpi) && (k !== 'spec' || spec)).concat((files.tabs || []).map((x) => `custom-${x.i}`));
   }
   /** The tab to show: the URL's, else the last standard tab opened, else Overview; one this track lacks is Overview.
       Before the track document arrives (it says which tabs exist) the asked-for tab stands. */
@@ -638,6 +641,7 @@
       let body;
       if (!d) body = e.error ? `<div class="banner">The track document could not be read: ${esc(e.error)}</div>` : '<p class="faint pg-p">Reading KPIs, activity and audits…</p>';
       else if (tab === 'results') body = VT.results ? VT.results.tab(t, d) : '';
+      else if (tab === 'spec') body = VT.spec ? VT.spec.tab(t, d) : '';
       else if (CUSTOM.test(tab)) body = customTab(t, d, tab);
       else if (tab === 'activity') body = activity(t, d);
       else if (tab === 'agents') body = VT.ui.agentsTable({ sessions: t.sessions, agents: d.agents });
@@ -654,6 +658,7 @@
       if (t && tab === 'results' && VT.results) VT.results.after(t, d);
       else if (t && VT.results && tab === 'overview') VT.results.prefetch(t, d);
       if (t && CUSTOM.test(tab)) mountCustom(t, d, tab);
+      if (t && tab === 'spec' && VT.spec) VT.spec.after(main, t, d);
       if (VT.readme) VT.readme.after(main);
       // preventScroll: a poll's re-render must never pull a reader who scrolled down back up to the tabs
       if (refocusTab) { refocusTab = false; const b = main.querySelector('.pg-tabs [aria-selected="true"]'); if (b) b.focus({ preventScroll: true }); }

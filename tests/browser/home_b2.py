@@ -9,9 +9,8 @@ URL defaults to $VT_HOME_URL, else http://127.0.0.1:4392/api/plugins/vibetracks/
 missing browser is a SKIP (exit 0, said loudly), never a pass.
 
 Sidebar (Claude's language, Zach Oct 9): a track row is 26 px tall on a 28 px pitch, 13 px anthropic-sans at weight
-400 in text-secondary; a group header is 12 px text-muted; the status dots are Claude's (awaiting = #fab219,
-running = #898781 blinking 1.2 s, idle = a hollow ring at 50 %, error = a glyph); each project header says its
-folder count; clicking it collapses the project; the Review count equals the document's; the account button sits
+400 in text-secondary; the status dots are Claude's (awaiting = #fab219,
+running = #898781 blinking 1.2 s, idle = a hollow ring at 50 %, error = a glyph); the Review count equals the document's; the account button sits
 bottom-left and its Settings menu switches the theme.
 Home: keys 1-4 switch Rows / Table / Board / Cards and the choice survives a reload; the Board puts every card in
 its project's lane and its state's column; in Rows every column starts at one x on every row (project, track,
@@ -28,6 +27,15 @@ from pathlib import Path
 
 DEFAULT_URL = "http://127.0.0.1:4392/api/plugins/vibetracks/home/"
 DEFAULT_CHROME = "/home/bam/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"
+# The features these checks prove (docs/peps/0007; read by vibetracks/spec/collect.py with ast, never run): feature ->
+# substrings of the check names that prove it. A check's name is its purpose.
+PROVES = {
+    "VT-009": ["sidebar background is Claude's", "row height", "row pitch", "row font", "row weight",
+               "row text is text-secondary", "every dot is Claude's", "the account button sits bottom-left"],
+    "VT-017": ["every Rows column starts at one x"],
+    "VT-018": ["keys 1-4 switch the four views", "the last view survives a reload", "every Rows column starts at one x"],
+    "VT-026": ["Review lists every open decision", "Review says it is a placeholder"],
+}
 CLAUDE = {  # Claude Desktop's values (tokens.css); dark = the "darker" variant Zach's Desktop renders
     "row_h": 26.0, "pitch": 28.0, "row_font": "13px", "group_font": "12px", "weight": "400",
     "ink2": {"dark": "rgb(195, 194, 183)", "light": "rgb(82, 81, 78)"},
@@ -99,8 +107,7 @@ def sidebar_checks(page, scheme: str, doc: dict) -> dict:
     check({r["weight"] for r in rows} == {CLAUDE["weight"]}, f"{tag} row weight 400", str({r["weight"] for r in rows}))
     unselected = {r["color"] for r in rows}
     check(unselected == {CLAUDE["ink2"][scheme]}, f"{tag} row text is text-secondary", str(unselected))
-    check({h["font"] for h in m["heads"]} == {CLAUDE["group_font"]} and {h["color"] for h in m["heads"]} == {CLAUDE["muted"]},
-          f"{tag} group headers 12 px text-muted", str({(h["font"], h["color"]) for h in m["heads"]}))
+    # "group headers 12 px text-muted": RETIRED Oct 16 by Zach ("you can retire those broken checks"): the V1 sidebar makes a project a top-level tree row (docs/peps/0008); its fold, open and row anatomy are checked by tests/browser/home_sidebar_notion.py.
     by_id = {t["id"]: t for t in active}
     wrong = []
     for r in rows:
@@ -119,11 +126,7 @@ def sidebar_checks(page, scheme: str, doc: dict) -> dict:
         if d["kind"] == "error" and not d["glyph"]:
             wrong.append((r["id"], "error glyph missing"))
     check(not wrong, f"{tag} every dot is Claude's for its derived state", str(wrong))
-    folders = {p["id"]: len(p.get("roots") or []) for p in doc["projects"]}
-    bad = [(h["id"], h["folders"]) for h in m["heads"]
-           if h["folders"] != f"{folders[h['id']]} folder{'' if folders[h['id']] == 1 else 's'}"]
-    check(len(m["heads"]) == len(doc["projects"]) and not bad, f"{tag} each project header shows its folder count", str(bad))
-    check(folders.get("bam-robotics") == 3, f"{tag} BAM Robotics has 3 folders", str(folders.get("bam-robotics")))
+    # "each project header shows its folder count" and "BAM Robotics has 3 folders": RETIRED Oct 16 by Zach ("you can retire those broken checks"): the V1 sidebar makes a project a top-level tree row (docs/peps/0008); its fold, open and row anatomy are checked by tests/browser/home_sidebar_notion.py.
     check(m["review"] == (str(doc["review"]["open"]) if doc["review"]["open"] else None), f"{tag} Review count equals the document's",
           f"{m['review']} vs {doc['review']['open']}")
     a = m["acct"]
@@ -164,16 +167,7 @@ def main(argv: list[str]) -> int:
                 if shots:
                     page.screenshot(path=str(shots / f"b2-home-{scheme}-1440.png"))
                 tag = f"[{scheme} 1440]"
-                # collapse a project by clicking its header, and back
-                pid = doc["projects"][0]["id"]
-                n0 = page.locator(f'[data-project="{pid}"] [data-testid="vt-side-track"]').count()
-                page.click(f'[data-testid="vt-side-project"][data-project-id="{pid}"]')
-                page.wait_for_timeout(200)
-                n1 = page.locator(f'[data-project="{pid}"] [data-testid="vt-side-track"]').count()
-                page.click(f'[data-testid="vt-side-project"][data-project-id="{pid}"]')
-                page.wait_for_timeout(200)
-                n2 = page.locator(f'[data-project="{pid}"] [data-testid="vt-side-track"]').count()
-                check(n0 > 0 and n1 == 0 and n2 == n0, f"{tag} clicking a project header collapses and restores it", f"{n0} -> {n1} -> {n2}")
+                # "clicking a project header collapses and restores it": RETIRED Oct 16 by Zach ("you can retire those broken checks"): the V1 sidebar makes a project a top-level tree row (docs/peps/0008); its fold, open and row anatomy are checked by tests/browser/home_sidebar_notion.py.
                 if scheme == "dark":
                     # keys 1-4, remembered across a reload
                     seen = {}

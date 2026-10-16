@@ -91,20 +91,13 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .sgh-go { flex: none; width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: var(--radius); color: var(--ink-3); opacity: .7; }
 .sgh-go svg.i { width: 13px; height: 13px; }
 .sgh-go:hover, .sgh-go.sel { background: var(--side-hover); color: var(--ink); opacity: 1; }
-/* nested tracks (docs/peps/0005): each level steps the row in by --tree-ind; a parent's caret follows its name, shown on
-   hover and while folded, exactly like a project header's (Claude's convention here, so nothing new to learn) */
+/* nested tracks (docs/peps/0005): each level steps the row in by --tree-ind; the fold chevron lives in the leading slot
+   (Notion's row, below) */
 :root { --tree-ind: 14px; }
 .srow.tnode { padding-left: calc(var(--row-px) + var(--tree-ind) * var(--depth, 0)); }
-.srow.tnode .t { flex: 0 1 auto; }
 .srow.tnode .meta { margin-left: auto; }
 .srow.tnode.muted { opacity: .6; }
 .srow.tnode:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.tw { flex: none; width: 14px; height: 16px; display: inline-grid; place-items: center; color: var(--ink-3); border-radius: 3px; cursor: pointer;
-  opacity: 0; transition: opacity .1s; }
-.tw svg.i { width: 11px; height: 11px; }
-.tw.open svg.i { transform: rotate(90deg); }
-.srow.tnode:hover .tw, .srow.tnode:focus-visible .tw, .tw:not(.open) { opacity: 1; }
-.tw:hover { color: var(--ink); background: var(--alpha-2); }
 .sd.tgroup { position: relative; color: var(--ink-3); }
 .sd.tgroup svg.i { width: 15px; height: 15px; }
 /* a group's subtree state rides on its folder as Claude's own dot (or warning glyph), small, at the corner */
@@ -125,6 +118,52 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .sd > .pip.running { background: var(--ink-3); }
 .sd > .pip.ready { background: var(--accent); }
 .sd > .pip.idle { background: none; border: 1px solid var(--ink-3); }
+/* Notion's row (sidebar.js, Zach Oct 16): the status dot and, on hover or keyboard focus, the fold chevron share ONE
+   leading slot (same x, same y, the 28 px Claude slot); the title opens, the chevron folds; `···` on the right holds the
+   row's actions. Row height, type and indentation stay Claude's (26 px, 13 px, --tree-ind). */
+.lead-slot { position: relative; flex: none; display: inline-grid; place-items: center; width: var(--leading-slot); height: 16px; }
+.lead-slot > .sd { transition: opacity .08s; }
+.lchev { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; display: grid; place-items: center;
+  border-radius: 4px; color: var(--ink-3); opacity: 0; cursor: pointer; transition: opacity .08s; }
+.lchev svg.i { width: 12px; height: 12px; transition: transform .12s; }
+.lchev.open svg.i { transform: rotate(90deg); }
+.lchev:hover { background: var(--alpha-2); color: var(--ink); }
+.nrow:hover .lchev, .nrow:focus-visible .lchev, .nrow.menu-open .lchev { opacity: 1; }
+/* only where the chevron can take its place: a row being renamed keeps its dot */
+.nrow:not(.editing):hover .lead-slot > .sd, .nrow:focus-visible .lead-slot > .sd, .nrow.menu-open .lead-slot > .sd { opacity: 0; }
+.srow.nrow .t { flex: 1 1 auto; }
+.more { flex: none; display: none; width: 20px; height: 20px; place-items: center; border-radius: 4px; color: var(--ink-3); cursor: pointer; }
+.more svg.i { width: 16px; height: 16px; stroke-width: 2.6; }
+.more:hover { background: var(--alpha-2); color: var(--ink); }
+.nrow:hover .more, .nrow:focus-visible .more, .nrow.menu-open .more,
+.sgh-row:hover .more, .sgh-row.menu-open .more { display: inline-grid; }
+.sgh-row .more { margin-right: 4px; }
+.srow.nrow.menu-open { background: var(--side-hover); }
+/* v1 · a project is a top-level row: the same anatomy, its name a little heavier; projects follow one another like
+   Notion's top-level pages, with a breath between them */
+.srow.prow { font-weight: 500; }
+.sgroup.v1 { margin-top: 6px; }
+.sgroup.v1:first-child { margin-top: 0; }
+.srow.sind, .srow.sub { padding-left: calc(var(--row-px) + var(--tree-ind) * var(--depth, 0)); }
+.srow.sub { color: var(--ink-3); font-size: var(--fs-footnote); }
+.srow.sub:hover { background: none; }
+/* v3 · the "Needs you" shelf (Notion's Favorites): a muted label, then one row per track waiting on Zach */
+.shelf-sec { margin: 2px 0 10px; }
+.slabel { display: flex; align-items: center; gap: 8px; height: var(--row-h); padding: 0 var(--row-px) 0 calc(var(--row-px) + var(--label-inset));
+  color: var(--ink-3); font-size: var(--group-font); }
+.slabel .fc { opacity: .8; font-variant-numeric: tabular-nums; }
+/* the `···` menu, opened beside its row */
+.menu.rowmenu { min-width: 0; }
+.rowmenu .mi { width: 100%; }
+.rowmenu .mi:hover { background: var(--hover); }
+.rowmenu .mi .sd { color: var(--ink-3); }
+.rowmenu .mi.faint { color: var(--ink-3); padding-left: 8px; }
+/* the temporary prototype switch (sidebar.js): bottom-right, stacked above the Stable/Preview chip's corner */
+.vt-variant { position: fixed; right: 12px; bottom: 56px; z-index: 55; display: flex; align-items: center; height: 28px; padding: 0 4px 0 10px;
+  background: var(--surface); color: var(--ink-3); border-radius: 8px; box-shadow: var(--shadow); font: 12px/1 var(--font); }
+.vt-variant label { display: flex; align-items: center; gap: 6px; }
+.vt-variant select { font: inherit; color: var(--ink); background: transparent; border: 0; height: 24px; padding: 0 2px; cursor: pointer; max-width: 190px; }
+.vt-variant select:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
 /* the account button: 28 px, avatar, 13 px name text-secondary with a muted suffix */
 .side-foot { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); margin: 6px calc(-1 * var(--side-inset)) 0; padding: 8px var(--side-inset) 0; }
 .acct { display: flex; align-items: center; gap: var(--row-gap); height: var(--foot-btn-h); max-width: 100%; padding: 0 8px 0 var(--row-px); border-radius: var(--radius); color: var(--ink-2); font-size: var(--row-font); white-space: nowrap; }
@@ -337,6 +376,7 @@ a.agn:hover { color: var(--ink); text-decoration: underline; }
   .side-resize { display: none; }
   .side { position: fixed; left: 0; top: 0; bottom: 0; height: auto; width: min(300px, 86vw); transform: translateX(-105%); transition: transform .18s ease; box-shadow: var(--shadow); }
   .vlm.drawer .side { transform: none; }
+  .vt-variant { z-index: 30; }   /* under the open drawer and its scrim: the drawer's rows stay clear */
   .vlm.drawer .scrim { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .25); z-index: 35; }
   .topbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px 0; min-width: 0; }
   .page, .page.wide { padding: 10px 16px 48px; }

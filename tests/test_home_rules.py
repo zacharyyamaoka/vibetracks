@@ -25,6 +25,7 @@ import yaml
 
 from vibetracks.activity.derive import parse_reset
 from vibetracks.home.compose import build_home
+from vibetracks.spec.marks import proves
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "home"
 NOW = datetime.fromisoformat("2026-10-09T12:00:00-07:00").timestamp()
@@ -92,6 +93,7 @@ class RuleOrderTest(Fixture):
         self.assertEqual(set(tracks_of(doc)), {"t-waiting", "t-ratelimit", "t-stale", "t-busy", "t-openask",
                                                "t-subagent", "t-claim"})
 
+    @proves("VT-054", purpose="A session whose status file says waiting makes its track read Needs you")
     def test_waiting_session_reads_needs_you(self) -> None:
         track = tracks_of(self.build())["t-waiting"]
         self.assertEqual(track["state"]["word"], "needs_you", track["state"])
@@ -101,6 +103,8 @@ class RuleOrderTest(Fixture):
         self.set_status(1001, "busy")
         self.assertEqual(tracks_of(self.build())["t-waiting"]["state"]["word"], "working")
 
+    @proves("VT-054",
+            purpose="A transcript ending in a rate-limit card makes the track read Error, with the reset time the card gives")
     def test_trailing_rate_limit_error_reads_error_with_its_reset_time(self) -> None:
         track = tracks_of(self.build())["t-ratelimit"]
         self.assertEqual(track["state"]["word"], "error", track["state"])
@@ -109,12 +113,15 @@ class RuleOrderTest(Fixture):
         self.assertIn("resets", track["state"]["why"])
         self.assertEqual(ts(track["last_error"]["ts"]), ts("2026-10-09T11:20:00-07:00"))
 
+    @proves("VT-054", purpose="A track whose last transcript action is older than its stall rule reads Stale")
     def test_quiet_past_the_stall_rule_reads_stale(self) -> None:
         track = tracks_of(self.build())["t-stale"]
         self.assertEqual(track["state"]["word"], "stale", track["state"])
         self.assertEqual(ts(track["last_action"]["ts"]), ts("2026-10-08T06:00:00-07:00"),
                          "the subagent whose own branch matches t-stale's rule must not count here")
 
+    @proves("VT-054",
+            purpose="A busy session makes its track read Working, with the last action taken from its transcript")
     def test_busy_session_reads_working(self) -> None:
         track = tracks_of(self.build())["t-busy"]
         self.assertEqual(track["state"]["word"], "working", track["state"])
@@ -124,6 +131,8 @@ class RuleOrderTest(Fixture):
         self.set_status(1004, "idle")
         self.assertEqual(tracks_of(self.build())["t-busy"]["state"]["word"], "idle")
 
+    @proves("VT-054",
+            purpose="An open question in a transcript makes the track read Needs you even after a newer action; an answered one does not")
     def test_open_question_outranks_a_newer_action(self) -> None:
         track = tracks_of(self.build())["t-openask"]
         self.assertEqual(track["state"]["word"], "needs_you", track["state"])
@@ -167,6 +176,8 @@ class ClaimTest(Fixture):
         set_frontmatter(self.note(), "vibe-status", "running")
         self.assertEqual(tracks_of(self.build())["t-claim"]["state"]["word"], "stale")
 
+    @proves("VT-054",
+            purpose="A vibe-state or vibe-health typed into a track note never changes the derived state word or health")
     def test_other_claims_change_nothing(self) -> None:
         set_frontmatter(self.note(), "vibe-status", "running")
         set_frontmatter(self.note(), "vibe-state", "working")
@@ -191,6 +202,7 @@ class ClaimTest(Fixture):
 class LiveSessionsFixtureTest(Fixture):
     """Check 1 on the fixtures: every live session file is on the page exactly once; dead ones are not."""
 
+    @proves("VT-054", purpose="Every live session file is on the home exactly once, and dead ones are not")
     def test_live_sessions_are_exactly_the_alive_files(self) -> None:
         doc = self.build()
         shown = live_on_page(doc)

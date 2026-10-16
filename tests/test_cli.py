@@ -11,9 +11,12 @@ import unittest
 from vibetracks.cli import discover_descriptor, main
 from vibetracks.errors import VibeTracksError
 from vibetracks.scaffold import init_project
+from vibetracks.spec.marks import proves
 
 
 class ScaffoldTests(unittest.TestCase):
+    @proves("VT-002",
+            purpose="init writes Project.vibetrack, features/ with a starter VT-001 note and reports/, and refuses to run twice")
     def test_init_creates_vibetrack_descriptor_and_starter_feature(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             descriptor = init_project(raw, title="My Robot")
@@ -90,6 +93,8 @@ class CliCommandTests(unittest.TestCase):
             main(list(argv))
         return stream.getvalue()
 
+    @proves("VT-002",
+            purpose="new, status, comment and inspect --json round-trip through the CLI: the id, status, dependency, comment and area come back")
     def test_new_status_comment_inspect_round_trip(self) -> None:
         output = self.run_cli(
             "new", "Wire the encoder", "--area", "hardware", "--depends-on", "VT-001"

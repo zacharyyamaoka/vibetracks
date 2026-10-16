@@ -13,6 +13,7 @@ from pathlib import Path
 from vibetracks.dashboard import registry
 from vibetracks.errors import RevisionConflict, UnknownFeature, VibeTracksError
 from vibetracks.notes import first_paragraph, note_revision
+from vibetracks.spec.marks import proves
 
 REPO = Path(__file__).resolve().parents[1]
 WORKSPACE = REPO / "workspace"
@@ -62,6 +63,8 @@ class Workspace:
 class RealRegistryTest(unittest.TestCase):
     """The checked-in workspace: the five tracks Zach named, in his order."""
 
+    @proves("VT-055",
+            purpose="The checked-in registry reads one note per work track, in order, each with its adapter, roadmap and purpose")
     def test_five_tracks_in_order_with_their_fields(self) -> None:
         tracks = registry.load_registry(WORKSPACE)
         self.assertEqual([t.id for t in tracks], ["kinsim", "rig", "grasping", "detection", "pyblocks"])
@@ -106,6 +109,8 @@ class ParsingTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.ws.cleanup()
 
+    @proves("VT-055",
+            purpose="Track notes sort by priority; a bad id, a duplicate id, a bad priority or a missing title is named as a problem")
     def test_order_status_and_problems(self) -> None:
         self.ws = Workspace({
             "b.md": note("b-track", "B", priority=2),

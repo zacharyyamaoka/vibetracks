@@ -20,6 +20,7 @@ from vibetracks.roadmap import api
 from vibetracks.roadmap.projector.features import project_features
 from vibetracks.roadmap.projector.files import ProjectionError
 from vibetracks.roadmap.projector.validate import validate
+from vibetracks.spec.marks import proves
 
 WORKSPACE = Path(__file__).resolve().parents[1] / "workspace"
 NOW = "2026-10-09T12:00:00+00:00"
@@ -95,6 +96,8 @@ class FeaturesRepo(unittest.TestCase):
 
 
 class ProjectionTests(FeaturesRepo):
+    @proves("VT-042",
+            purpose="A done feature note reads done only when its commits landed in this history; otherwise claimed or stale")
     def test_a_done_note_is_done_only_when_its_commits_landed_in_this_history(self) -> None:
         self.write("DM-1 - Landed", note("DM-1", "Landed", "done", ["data"], commits=[self.landed[:8]]))
         self.write("DM-2 - Unproven", note("DM-2", "Unproven", "done", ["data"]))
@@ -116,6 +119,7 @@ class ProjectionTests(FeaturesRepo):
         self.assertEqual([self.rung(document, f"DM-{n}")["status"] for n in range(1, 6)],
                          ["partial", "partial", "missing", "missing", "missing"])
 
+    @proves("VT-042", purpose="The roadmap's frontier is the scheduled feature whose prerequisites are all done")
     def test_the_frontier_is_unblocked_scheduled_work(self) -> None:
         self.write("DM-1 - Base", note("DM-1", "Base", "done", ["data"], commits=[self.landed]))
         self.write("DM-2 - Next", note("DM-2", "Next", "ready", ["home"], depends=["DM-1 - Base"]))
@@ -132,6 +136,8 @@ class ProjectionTests(FeaturesRepo):
         self.write("DM-2 - Claimed", note("DM-2", "Claimed", "done", ["data"], depends=["DM-1 - Open"], commits=[self.landed]))
         self.assertEqual(self.rung(self.project(), "DM-2")["status"], "partial")
 
+    @proves("VT-042",
+            purpose="Feature notes are grouped under the descriptor's axes, each on its first listed area that is an axis, else Other")
     def test_axes_follow_the_descriptor_and_the_first_listed_axis_area(self) -> None:
         self.write("DM-1 - Two", note("DM-1", "Two", "ready", ["legacy", "data", "home"]))
         self.write("DM-2 - None", note("DM-2", "None", "ready", ["legacy"]))
@@ -228,6 +234,8 @@ class RouteTests(FeaturesRepo):
         status, _headers, chunks = api.handle("GET", "/doc", {"track": [track]}, {})
         return status, json.loads(b"".join(chunks))
 
+    @proves("VT-042",
+            purpose="An activity track note that names the features projector gets its repo's feature notes as its roadmap at /roadmap/doc")
     def test_an_activity_note_names_the_features_projector(self) -> None:
         projector, sources = api.projector_for("demo")
         self.assertEqual(projector.name, "features")

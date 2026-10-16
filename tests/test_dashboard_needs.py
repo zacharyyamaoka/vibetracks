@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from vibetracks.dashboard import needs
+from vibetracks.spec.marks import proves
 
 REPO = Path(__file__).resolve().parents[1]
 WORKSPACE = REPO / "workspace"
@@ -99,6 +100,8 @@ class NeedsTest(unittest.TestCase):
     def by_id(self, doc):
         return {it["local_id"]: it for it in doc["items"]}
 
+    @proves("VT-056",
+            purpose="A loop's question reaches /needs with its title, context, recommendation, default, blocks and options word for word")
     def test_every_source_field_survives_verbatim(self) -> None:
         doc = self.kinsim()
         self.assertEqual(doc["schema"], "vibetracks-needs/1")
@@ -124,6 +127,8 @@ class NeedsTest(unittest.TestCase):
         self.assertEqual(evidence["path"], str(self.fx.kinsim_dir / "research" / "w3-belt.md"))
         self.assertTrue(Path(evidence["path"]).is_absolute())
 
+    @proves("VT-056",
+            purpose="Whether a question's default is in effect, and so whether it still blocks, is computed, never read from the loop")
     def test_default_state_is_computed_not_trusted(self) -> None:
         items = self.by_id(self.kinsim())
         self.assertEqual(items["T11"]["status"], "open")
@@ -135,6 +140,7 @@ class NeedsTest(unittest.TestCase):
         self.assertEqual(items["T12"]["default"]["state"], "none")
         self.assertEqual(items["T12"]["default"]["applies"]["unit"], "never")
 
+    @proves("VT-056", purpose="Questions are ordered blocking first, then those with no default, then waiting")
     def test_order_blocking_first_then_by_when_default_fires(self) -> None:
         groups = [(it["local_id"], it["group"]) for it in self.kinsim()["items"]]
         self.assertEqual(groups[0], ("T47", "blocking"))
@@ -230,6 +236,8 @@ class RouteTest(unittest.TestCase):
                                              workspace=WORKSPACE)
         return status, headers, b"".join(body)
 
+    @proves("VT-056",
+            purpose="/needs answers one track's document, or every registry track's in registry order with their titles")
     def test_one_track_and_all(self) -> None:
         status, headers, body = self.get("", track="kinsim")
         self.assertEqual(status, 200)

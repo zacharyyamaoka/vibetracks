@@ -24,6 +24,7 @@ from pathlib import Path
 
 from vibetracks.home import compose, detail
 from vibetracks.home.compose import build_home
+from vibetracks.spec.marks import proves
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "home"
 NOW = datetime.fromisoformat("2026-10-09T12:00:00-07:00").timestamp()
@@ -79,6 +80,8 @@ class DetailTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    @proves("VT-041",
+            purpose="The track page lists soft KPIs north star first and hard gates apart, and an unmeasured gate is unknown, never a pass")
     def test_soft_kpis_and_hard_gates_are_separate(self) -> None:
         page = detail.build_track(self.doc, self.last, "t-claim")
         self.assertEqual(page["schema"], "vibetracks-home-track/1")
@@ -94,6 +97,8 @@ class DetailTest(unittest.TestCase):
         rungs = page["kpis"]["soft"][0]
         self.assertEqual([p["date"] for p in rungs["series"]], ["2026-10-05", "2026-10-07", None])
 
+    @proves("VT-041",
+            purpose="The Auditor section lists only the track's own audit rounds, each with its verdict, tone, model and effort")
     def test_audits_come_from_the_globs_with_verdict_and_model(self) -> None:
         page = detail.build_track(self.doc, self.last, "t-claim")
         rounds = {r["name"]: r for r in page["audits"]["rounds"]}
@@ -116,6 +121,8 @@ class DetailTest(unittest.TestCase):
         self.assertTrue(page["audits"]["unknown"])
         self.assertEqual(page["kpis"]["unknown"], "no KPI adapter yet")
 
+    @proves("VT-041",
+            purpose="The activity timeline runs newest first, every event names its source file, and audits appear in it")
     def test_timeline_newest_first_with_sources(self) -> None:
         page = detail.build_track(self.doc, self.last, "t-claim")
         stamps = [e["ts"] for e in page["timeline"]]
@@ -124,6 +131,9 @@ class DetailTest(unittest.TestCase):
         self.assertTrue(all("source" in e for e in page["timeline"]))
         self.assertIn("audit", {e["kind"] for e in page["timeline"]})
 
+    @proves("VT-036",
+            purpose="A project page has a north star slot over a 7-day axis and one leading KPI row per track, unknown where none is reported")
+    @proves("VT-038", purpose="A project that declares no north star shows it as unknown, never a value")
     def test_project_without_north_star_is_unknown(self) -> None:
         page = detail.build_project(self.doc, self.last, "fixture-robotics")
         self.assertEqual(page["schema"], "vibetracks-home-project/1")

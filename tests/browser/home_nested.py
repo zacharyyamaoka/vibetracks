@@ -153,7 +153,7 @@ def main(argv: list[str]) -> int:
                 open_drawer(page, phone)
                 side = by_id(page.evaluate(SIDE_ROWS))
                 measured[f"sidebar-{width}"] = side
-                check(all(r["role"] == "treeitem" for r in side.values()) and side["nest-c"]["level"] == "3",
+                check(all(r["role"] == "treeitem" for r in side.values()) and side["nest-c"]["level"] == "4",  # WHY 4: the V1 sidebar (docs/peps/0008) puts the project row at level 1
                       f"{tag} sidebar rows are tree items with their level", f"Charlie aria-level {side['nest-c']['level']}")
                 # a. indentation per level
                 indent_checks(side, tag, "sidebar")

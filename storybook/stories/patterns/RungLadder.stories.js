@@ -62,6 +62,8 @@ export default {
 };
 
 export const Default = {
+  tags: ['proves:VT-041'],
+  parameters: { proves: { 'VT-041': 'The rung ladder draws every rung, rings the frontier, and never draws a claimed rung as proven' } },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelectorAll('[data-testid="vt-rung"]').length).toBe(DEFAULT.rungs.length);
     // the frontier is ringed, and a claimed rung keeps its own colour (never drawn as proven)
