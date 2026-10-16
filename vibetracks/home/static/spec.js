@@ -69,10 +69,8 @@
     return `<span class="vst-dot ${esc(state || 'unknown')}" role="img" aria-label="${esc(word)}" title="${esc(title || word)}"></span>`;
   }
   function lastRun(n) {
-    if (n.kind === 'check') {
-      if (!n.run_id) return '';
-      return n.stale ? `ran on ${short(n.sha)}, before the latest change` : `ran on ${short(n.sha)}${n.dirty ? ' + dirty' : ''}`;
-    }
+    // only said when it matters: the run is older than a change to the file (the peek always names the run)
+    if (n.kind === 'check') return n.run_id && n.stale ? `ran on ${short(n.sha)}, before the latest change` : '';
     if (!n.stale) return '';
     const lr = n.last_run || {};
     return `ran on ${short(lr.sha)}, before the latest change`;

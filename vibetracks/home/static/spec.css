@@ -54,7 +54,7 @@
 .vst-id { font: 11.5px/1 var(--mono); color: var(--ink-3); margin-right: 6px; font-weight: 400; }
 .vst-st, .vst-name { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-footnote); }
 .vst-gap { flex: none; color: var(--warn-ink); font-size: var(--fs-caption); font-style: normal; }
-.vst-ran { flex: 0 20 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-caption); font-style: italic; }
+.vst-ran { flex: 0 0 auto; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-caption); font-style: italic; }
 .vst-n { flex: none; font: 12px/1 var(--mono); color: var(--ink-3); min-width: 44px; text-align: right; }
 .vst-n.fail { color: var(--danger-ink); }
 .vst-w { font-family: var(--font); font-size: var(--fs-footnote); }
