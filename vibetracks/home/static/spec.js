@@ -144,7 +144,7 @@
     const where = r.at_head ? `on HEAD ${short(r.sha)}${r.dirty ? ' + dirty' : ''}` : `on ${short(r.sha)}${r.dirty ? ' + dirty' : ''}`;
     const stale = r.stale ? ` · ${r.stale} ran before the latest change` : '';
     const problem = r.problem ? `<span class="vst-prob" title="${esc(r.problem)}">${esc(r.problem)}</span>` : '';
-    return `<span class="vst-chip" data-testid="vt-spec-suite" data-suite="${esc(s.id)}" title="${esc(`${r.head_line || ''} · run ${r.run_id} · target ${r.target} · the suite reported ${r.reported == null ? 'no count' : r.reported}`)}">${stateDot(s.state)}<b>${esc(s.title)}</b>`
+    return `<span class="vst-chip" data-testid="vt-spec-suite" data-suite="${esc(s.id)}" data-sha="${esc(short(r.sha))}" data-run="${esc(r.run_id)}" title="${esc(`${r.head_line || ''} · run ${r.run_id} · target ${r.target} · the suite reported ${r.reported == null ? 'no count' : r.reported}`)}">${stateDot(s.state)}<b>${esc(s.title)}</b>`
       + `<span class="vst-n${m.failed ? ' fail' : ''}">${m.passed || 0}/${r.items}</span><span class="faint">${esc(ago(r.t))} ${esc(where)}${esc(stale)}</span>${problem}</span>`;
   }
   function head(t, doc, busy) {
@@ -195,6 +195,7 @@
     },
     /** The tab's note in the tab list: passed / total, once the tree has been read. */
     note(trackId) {
+      if (!VT.spec.declares(trackId)) return null;   // never ask a track with no vibe-spec (a 404 on every page)
       const e = VT.load(docUrl(trackId), 10000);
       const c = e.data && e.data.counts;
       return c ? `${c.passed}/${c.checks}` : null;
