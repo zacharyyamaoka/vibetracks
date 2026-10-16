@@ -25,8 +25,8 @@ never claimed. The results directory (``SpecConfig.out``) is a vt-kpi/1 producer
   purpose, and L0 points sliced by ``feature`` and ``area``;
 - ``runs_table.jsonl``: one row per suite run, facets suite / target / sha / dirty, additive metrics run / passed /
   failed / skipped / checks / linked / with_purpose / duration_s;
-- ``items/<run_id>.jsonl``: one row per check (id, title, suite, file:line, features and each link's purpose,
-  status, duration, message);
+- ``items/<run_id>.jsonl``: one row per check (id, title, suite, file:line, features, each link's purpose and, for a regression
+  check, the bug it guards, status, duration, message);
 - ``logs/<run_id>.txt``: the suite's own console output under its HEAD line.
 
 One run at a time per results directory: ``.lock`` is held (``fcntl.flock``) for the whole run; a second run exits
@@ -242,25 +242,31 @@ def _execute(command: list[str], cwd: Path, env: Mapping[str, str], log: Path, t
         return code, None
 
 
-def _features(pairs: Iterable[Any]) -> tuple[list[str], dict[str, str]]:
-    """``[[feature, purpose], ...]`` -> (the features in order, ``{feature: purpose}`` for those that have one)."""
+def _features(pairs: Iterable[Any]) -> tuple[list[str], dict[str, str], dict[str, dict[str, str]]]:
+    """``[[feature, purpose, bug?], ...]`` -> (the features in order, ``{feature: purpose}`` for those that have one,
+    ``{feature: {bug, reported, source}}`` for those a reported bug links the check to)."""
 
     features: list[str] = []
     purposes: dict[str, str] = {}
+    bugs: dict[str, dict[str, str]] = {}
     for pair in pairs or []:
-        feature, purpose = (pair[0], pair[1] if len(pair) > 1 else None) if isinstance(pair, (list, tuple)) else (pair, None)
+        feature, purpose, bug = (tuple(pair) + (None, None))[:3] if isinstance(pair, (list, tuple)) else (pair, None, None)
         if feature not in features:
             features.append(feature)
         if isinstance(purpose, str) and purpose.strip() and feature not in purposes:
             purposes[feature] = purpose.strip()
-    return features, purposes
+        if isinstance(bug, dict) and bug.get("bug") and feature not in bugs:
+            bugs[feature] = {key: str(bug.get(key) or "") for key in ("bug", "reported", "source")}
+    return features, purposes, bugs
 
 
 def _item(suite: Suite, native: str, title: str, file: str | None, line: int | None, pairs: Iterable[Any],
           status: str, duration: float | None, message: str | None, holder: bool = False) -> dict[str, Any]:
-    features, purposes = _features(pairs)
+    features, purposes, bugs = _features(pairs)
     row = {"schema": ITEM_SCHEMA, "item_id": f"{suite.id}:{native}", "title": title, "suite": suite.id,
            "file": file, "line": line, "features": features, "purposes": purposes,
+           # a regression check carries the report it guards, per feature (docs/peps/0007, "Bugs")
+           "bugs": bugs,
            # a check "has its purpose" when it is linked and every link says, in words, what it verifies
            "linked": bool(features), "with_purpose": bool(features) and all(f in purposes for f in features),
            "status": status,
@@ -317,6 +323,7 @@ def run_vitest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list
         return [], None, code, problem or "vitest wrote no JSON report (see the log)"
     items: list[dict[str, Any]] = []
     marks_cache: dict[str, dict[str, Any]] = {}
+    marks_problems: list[str] = []
     for result in report.get("testResults") or []:
         path = Path(result.get("name") or "")
         try:
@@ -328,6 +335,9 @@ def run_vitest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list
                 marks_cache[relative] = story_marks(path.read_text(encoding="utf-8"))
             except OSError:
                 marks_cache[relative] = {"file": [], "stories": {}}
+            except ValueError as error:   # a bug= mark missing its reported/source: said, never silently dropped
+                marks_cache[relative] = {"file": [], "stories": {}}
+                marks_problems.append(f"{relative}: {error}")
         marks = marks_cache[relative]
         by_id = {_sanitize(story_name(export)): (export, entry) for export, entry in marks["stories"].items()}
         assertions = result.get("assertionResults") or []
@@ -345,7 +355,7 @@ def run_vitest(suite: Suite, root: Path, log: Path, scratch: Path) -> tuple[list
                                VITEST_STATUS.get(assertion.get("status"), "error"),
                                round(duration / 1000.0, 4) if isinstance(duration, (int, float)) else None,
                                "\n".join(assertion.get("failureMessages") or []) or None))
-    return items, report.get("numTotalTests"), code, problem
+    return items, report.get("numTotalTests"), code, "; ".join(filter(None, [problem, *marks_problems])) or None
 
 
 def _uv() -> str | None:

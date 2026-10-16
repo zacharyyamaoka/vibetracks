@@ -8,6 +8,13 @@
         parameters: { proves: { 'VT-024': 'A refused vibe-parent is named in a banner with the note to fix' } },
       };
 
+  A regression check (a story that guards a reported bug) gives the entry as an object beside the string form:
+
+      parameters: { proves: { 'VT-012': { purpose: '...', bug: 'Renaming of project is glitching out',
+                                          reported: '2026-10-16', source: 'chat' } } },
+
+  ``bug`` requires ``reported`` (YYYY-MM-DD) and ``source``; a mark without them raises ValueError.
+
   A ``proves:VT-0xx`` tag with no ``parameters.proves`` entry links the story without a purpose (a gap the tree
   shows). Read from the story file's text: a story file imports the page's browser code, so it cannot be imported
   here, and both are plain literals by convention.
@@ -26,12 +33,14 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .marks import FEATURE_ID
+from .marks import FEATURE_ID, bug_record
 
 TAG = re.compile(r"""['"]proves:([A-Z][A-Z0-9]*-\d+)['"]""")
 TAGS = re.compile(r"\btags\s*:\s*\[([^\]]*)\]")
 PROVES_PARAM = re.compile(r"\bproves\s*:\s*\{")
-ENTRY = re.compile(r"""(['"])([A-Z][A-Z0-9]*-\d+)\1\s*:\s*(['"`])((?:\\.|(?!\3)[^\\])*)\3""", re.S)
+KEY = re.compile(r"""(['"])([A-Z][A-Z0-9]*-\d+)\1\s*:\s*""")
+QUOTED = re.compile(r"""(['"`])((?:\\.|(?!\1)[^\\])*)\1""", re.S)
+FIELD = re.compile(r"""\b(purpose|bug|reported|source)\s*:\s*(['"`])((?:\\.|(?!\2)[^\\])*)\2""", re.S)
 EXPORT = re.compile(r"^export\s+const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=", re.M)
 DEFAULT = re.compile(r"^export\s+default\b", re.M)
 NAME = re.compile(r"""\bname\s*:\s*(['"])((?:\\.|(?!\1).)*)\1""")
@@ -48,27 +57,63 @@ def _unescape(text: str) -> str:
     return re.sub(r"\\(.)", r"\1", text)
 
 
-def _links(block: str) -> list[list[Any]]:
-    """``[[feature, purpose or None], ...]`` named by a block's ``parameters.proves`` and ``tags``."""
+def _close(text: str, opening: int) -> int:
+    """The index of the ``}`` that closes the ``{`` at ``opening`` (skipping quoted strings); len(text) when unclosed."""
 
-    out: dict[str, str | None] = {}
+    depth, quote, index = 0, None, opening
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\":
+                index += 1
+            elif char == quote:
+                quote = None
+        elif char in "'\"`":
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return len(text)
+
+
+def _links(block: str) -> list[list[Any]]:
+    """``[[feature, purpose or None], ...]`` named by a block's ``parameters.proves`` and ``tags``; a regression check's
+    entry is ``[feature, purpose, {bug, reported, source}]``."""
+
+    out: dict[str, list[Any]] = {}
     for opening in PROVES_PARAM.finditer(block):
-        depth, end = 0, len(block)
-        for index in range(opening.end() - 1, len(block)):
-            if block[index] == "{":
-                depth += 1
-            elif block[index] == "}":
-                depth -= 1
-                if depth == 0:
-                    end = index
-                    break
-        for entry in ENTRY.finditer(block[opening.end():end]):
-            purpose = " ".join(_unescape(entry.group(4)).split())
-            out[entry.group(2)] = purpose or out.get(entry.group(2))
+        end = _close(block, opening.end() - 1)
+        body = block[opening.end():end]
+        at = 0
+        while True:
+            key = KEY.search(body, at)
+            if key is None:
+                break
+            feature, rest = key.group(2), key.end()
+            purpose, bug = None, None
+            if body[rest:rest + 1] == "{":
+                stop = _close(body, rest)
+                fields = {m.group(1): " ".join(_unescape(m.group(3)).split()) for m in FIELD.finditer(body[rest + 1:stop])}
+                purpose = fields.get("purpose") or None
+                bug = bug_record(fields.get("bug"), fields.get("reported"), fields.get("source"), f"proves {feature}")
+                at = stop + 1
+            else:
+                quoted = QUOTED.match(body, rest)
+                if quoted is None:
+                    at = rest
+                    continue
+                purpose = " ".join(_unescape(quoted.group(2)).split()) or None
+                at = quoted.end()
+            held = out.get(feature)
+            out[feature] = [feature, purpose or (held[1] if held else None)] + ([bug] if bug else held[2:] if held else [])
     for found in TAGS.finditer(block):
         for feature in TAG.findall(found.group(1)):
-            out.setdefault(feature, None)
-    return [[feature, purpose] for feature, purpose in out.items()]
+            out.setdefault(feature, [feature, None])
+    return list(out.values())
 
 
 def story_marks(text: str) -> dict[str, Any]:
@@ -91,13 +136,14 @@ def story_marks(text: str) -> dict[str, Any]:
         head = block.split("{", 2)
         story_level = "{".join(head[:2]) if len(head) > 2 else block
         mine = _links(block)
-        merged = {feature: purpose for feature, purpose in file_links}
-        for feature, purpose in mine:
-            merged[feature] = purpose or merged.get(feature)
+        merged = {link[0]: link for link in file_links}
+        for link in mine:
+            held = merged.get(link[0])
+            merged[link[0]] = [link[0], link[1] or (held[1] if held else None)] + (link[2:] or (held[2:] if held else []))
         stories[match.group(1)] = {
             "name": named.group(2) if named and named.start() < len(story_level) else story_name(match.group(1)),
             "line": text.count("\n", 0, match.start()) + 1,
-            "features": [[feature, purpose] for feature, purpose in merged.items()],
+            "features": list(merged.values()),
         }
     return {"file": file_links, "stories": stories}
 

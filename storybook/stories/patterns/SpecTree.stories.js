@@ -13,6 +13,8 @@ const check = (id, title, state, purpose, extra = {}) => ({
   stale: !!extra.stale, purpose, purposes: purpose ? { [extra.feature || 'DM-1']: purpose } : {},
   run_id: 'spec-20261016T120000-0a1b2c3d-unit', sha: '0a1b2c3d4e5f', dirty: false, run_t: '2026-10-16T12:00:00-07:00',
   message: state === 'fail' ? 'AssertionError: 2 != 3' : null, children: [],
+  // a regression check carries the report it guards (docs/peps/0007, "Bugs"): per feature, and on the row it under that feature
+  bugs: extra.bug ? { [extra.feature || 'DM-1']: extra.bug } : {}, bug: extra.bug || null,
 });
 function roll(n) {
   if (n.kind === 'check') return [n];
@@ -26,12 +28,16 @@ function roll(n) {
   n.skipped = uniq.filter((c) => c.state === 'notrun').length;
   n.stale = uniq.filter((c) => c.stale).length;
   n.suites = [...new Set(uniq.map((c) => c.suite))];
+  // distinct reports under the node; one report guarded by several checks counts once, failing while any of them fails
+  const reports = new Map();
+  for (const c of uniq) if (c.bug) reports.set(c.bug.bug, (reports.get(c.bug.bug) || false) || c.state === 'fail');
+  n.bugs = { total: reports.size, failing: [...reports.values()].filter(Boolean).length };
   n.last_run = uniq.length ? { t: '2026-10-16T12:00:00-07:00', sha: '0a1b2c3d4e5f' } : null;
   return uniq;
 }
 const feature = (id, title, status, children) => ({ id: `feature:${id}`, kind: 'feature', title, children,
   feature: { id, status, path: `features/${id} - ${title}.md`, area: 'home', description: `${title}.`, intent: '' } });
-function tree({ stale = false, long = false, empty = false } = {}) {
+function tree({ stale = false, long = false, empty = false, regression = false } = {}) {
   const t = long ? ' when the page is narrow and the reviewer has opened every group at once, on a slow machine' : '';
   const root = { id: 'track', kind: 'track', title: 'Demo track', children: [
     { id: 'area:home', kind: 'area', title: 'Home', children: [
@@ -39,7 +45,8 @@ function tree({ stale = false, long = false, empty = false } = {}) {
         check('a', 'test_rows_share_one_x', 'pass', `Every row's State cell starts at the same x${t}`, { stale }),
         check('b', 'test_rows_survive_a_reload', 'pass', 'The view survives a reload', { stale })]),
       feature('DM-2', 'Rename in place', 'review', empty ? [] : [
-        check('c', 'test_rename_keeps_the_old_title', 'fail', 'A failed write keeps the old title', { feature: 'DM-2' }),
+        check('c', 'test_rename_keeps_the_old_title', 'fail', 'A failed write keeps the old title', { feature: 'DM-2',
+          bug: regression ? { bug: 'Renaming a title lost what I typed', reported: '2026-10-16', source: 'chat' } : null }),
         check('d', 'test_rename_round_trip', 'pass', 'Enter saves the new title through the fence', { feature: 'DM-2' })]),
       feature('DM-5', 'Phone drawer', 'backlog', empty ? [] : [check('e', 'test_drawer', 'notrun', 'The drawer opens at 390 px', { feature: 'DM-5' })]),
     ] },
@@ -118,6 +125,19 @@ export const Busy = {
   args: { busy: true },
   play: async ({ canvasElement }) => {
     await expect([...canvasElement.querySelectorAll('[data-testid="vt-spec-rerun"]')].every((b) => b.disabled)).toBe(true);
+  },
+};
+/** A regression check: a small bug glyph on its row (no new state colour), and its feature counts "N bugs · M still failing". */
+export const Regressions = {
+  args: { root: tree({ regression: true }) },
+  play: async ({ canvasElement }) => {
+    const test = rowOf(canvasElement, 'unit:c');
+    await expect(test.querySelector('[data-testid="vt-spec-bug"]')).not.toBeNull();
+    await expect(test.querySelector('[data-testid="vt-spec-bug"]').title).toBe('Reported Oct 16: “Renaming a title lost what I typed” (chat)');
+    await expect(test.dataset.state).toBe('fail');
+    await expect(rowOf(canvasElement, 'feature:DM-2').querySelector('[data-testid="vt-spec-bugs"]').textContent).toBe('1 bug · 1 still failing');
+    await expect(rowOf(canvasElement, 'unit:d').querySelector('[data-testid="vt-spec-bug"]')).toBeNull();
+    await expect(rowOf(canvasElement, 'feature:DM-1').querySelector('[data-testid="vt-spec-bugs"]')).toBeNull();
   },
 };
 export const LongText = { name: 'Long text', args: { root: tree({ long: true }) } };
