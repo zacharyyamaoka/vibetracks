@@ -110,7 +110,7 @@ parameters: {{ proves: {{ 'VT-012': {{ purpose: '…', bug: '…', reported: '20
 <li><b>Done and proved:</b> marks and validation, the tree and peek, the callout and <code>spec gaps</code>, the skill procedure, PEP addendum; the rename bug red → green with both shas above.</li>
 <li><b>Left:</b> browser harnesses' <code>PROVES</code> have no bug form yet (a harness check's name is its purpose; add <code>bug</code> when a harness guards a report).</li>
 <li><b>Needs you:</b> whether a callout's words must equal a check's <code>bug=</code> (my default: yes, ignoring case, spacing, quote marks and a final full stop; the match is per feature).</li>
-<li><b>Deliberately not done:</b> no tracker, no new colour, no FR text; <code>sidebar.js</code> untouched on the lane (the red proof lives on a deleted scratch branch); nothing merged or pushed.</li>
+<li><b>Deliberately not done:</b> no tracker, no new colour, no FR text; <code>sidebar.js</code> untouched on the lane (the red proof is one commit on a scratch branch, <code>scratch/bug-intake-red-proof</code>, there to be deleted); nothing merged or pushed.</li>
 </ul>
 </main></body></html>"""
     out.parent.mkdir(parents=True, exist_ok=True)
