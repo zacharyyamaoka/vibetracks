@@ -1,0 +1,23 @@
+import { Meta, Unstyled } from '@storybook/addon-docs/blocks';
+import { ColorTokens, TokenIndex } from './blocks.js';
+
+<Meta title="Foundations/Color" />
+
+# Color
+
+The colours are **Claude Desktop's own tokens**, copied from its stylesheets (`vibetracks/home/static/tokens.css`), plus
+the data-visualisation steps in `viz.css`. Do not retune them by eye: change them only from a new extraction.
+
+Colour is for exceptions. Most of the page is ink on a surface; blue means new or ready, amber means it waits on you,
+red is an error. Colour is never the only signal: a word or a glyph always says the same thing.
+
+Every value below is **read live** from the loaded CSS. Each token shows three swatches: **Now** (the token itself, so
+it follows the Theme toolbar), and its pinned **Light** and **Dark** values.
+
+<ColorTokens />
+
+## Token index
+
+Every custom property the stylesheets declare on `:root`, colour or not, with its value now and in each theme.
+
+<Unstyled><TokenIndex /></Unstyled>

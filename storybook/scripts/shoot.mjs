@@ -3,7 +3,7 @@
 // pass/fail gate is `npm test`.
 //
 //   node /home/bam/vibetracks-storybook/storybook/scripts/shoot.mjs --out /home/bam/vibetracks/reports/media/<name>/shots
-//   node …/shoot.mjs --only viz-map --themes dark          (a subset)
+//   node …/shoot.mjs --only patterns-map --themes dark          (a subset)
 //
 // It serves storybook-static on a free 127.0.0.1 port of its own and stops it when done.
 import { chromium } from 'playwright';

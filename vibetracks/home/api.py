@@ -139,11 +139,19 @@ def _wants_html(headers: Mapping[str, str]) -> bool:
 
 def _static(name: str) -> tuple[int, dict[str, str], Iterable[bytes]]:
     allowed = {path.name: path for path in STATIC.iterdir() if path.is_file()} if STATIC.is_dir() else {}
+    # Vendored libraries: static/vendor/<lib>/<file>, the files that are there and nothing else (no "..", no deeper).
+    vendor = STATIC / "vendor"
+    if vendor.is_dir():
+        allowed.update({f"vendor/{lib.name}/{path.name}": path for lib in vendor.iterdir() if lib.is_dir()
+                        for path in lib.iterdir() if path.is_file()})
     path = allowed.get(name)
     if path is None or path.suffix not in TYPES:
         return _json(404, {"error": f"no page file {name!r}"})
     body = path.read_bytes()
-    return 200, {"Content-Type": TYPES[path.suffix], "Content-Length": str(len(body)), "Cache-Control": "no-cache"}, [body]
+    # WHY a day for vendor files: a pinned library never changes under its name (a new version is a new file), and
+    # ECharts is 715 KB the page would otherwise re-read on every load.
+    cache = "max-age=86400" if name.startswith("vendor/") else "no-cache"
+    return 200, {"Content-Type": TYPES[path.suffix], "Content-Length": str(len(body)), "Cache-Control": cache}, [body]
 
 
 def _font(name: str) -> tuple[int, dict[str, str], Iterable[bytes]]:

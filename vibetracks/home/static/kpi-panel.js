@@ -3,8 +3,9 @@
    project page I want to see those"). Loop activity (packages, audits, hours, disk) stays one click deeper.
 
    A PART, not an island: VT.ui.kpiPanel(spec, opts) -> HTML string, like the home's own helpers, so it survives the
-   home's whole-page re-render. Needs core.js (VT.esc, VT.sparkline) and viz.css. Built in the storyboard
-   (storybook/stories/viz/KpiPanel.stories.js); the project page does not show it yet (wiring is the next step).
+   home's whole-page re-render. Needs core.js (VT.esc, VT.ui.sparkline) and viz.css. VT.ui.kpiTile(kpi) is one tile on its
+   own. Built in the storyboard (storybook/stories/patterns/ProjectKpiPanel.stories.js, components/KpiTile.stories.js);
+   the project page does not show it yet (wiring is the next step).
 
    spec (vibetracks-project-kpis/0, a file a model or a ledger writes; Vibe Tracks only renders it):
      { title, subtitle?, as_of?, illustrative?: bool, groups: [{ id, label, note?, kpis: [kpi] }], foot? }
@@ -53,11 +54,13 @@
     return out.length ? `<div class="kp-basis">${out.join('')}</div>` : '';
   }
   function sparkHtml(k) {
-    const s = (k.series || []).map((p, i) => ({ x: i, y: p.value == null ? null : p.value }));
-    if (s.filter((p) => p.y != null).length < 2 || !VT.sparkline) return '';
+    const values = (k.series || []).map((p) => (p.value == null ? null : p.value));
+    if (values.filter((v) => v != null).length < 2 || !(VT.ui && VT.ui.sparkline)) return '';
     const tv = k.target && typeof k.target.value === 'number' ? k.target.value : null;
-    return `<div class="kp-spark" title="${esc(`${s.length} readings${k.series.some((p) => p.value == null) ? ', gaps are readings not taken' : ''}`)}">${VT.sparkline(s, { w: 200, h: 30, target: tv })}</div>`;
+    return `<div class="kp-spark" title="${esc(`${values.length} readings${k.series.some((p) => p.value == null) ? ', gaps are readings not taken' : ''}`)}">${VT.ui.sparkline({ values, width: 200, height: 30, target: tv })}</div>`;
   }
+  /** One KPI as a tile (vibetracks-project-kpis/0's kpi, the header above): the number, its basis, a trend from two
+   *  readings, the target and direction, and what to record when it is not measured yet. */
   function tile(k) {
     const dir = k.better === 'lower' ? '↓ lower is better' : k.better === 'higher' ? '↑ higher is better' : '';
     const target = k.target ? `target ${k.target.label || text(k.target.value, k.unit)}` : '';
@@ -88,6 +91,7 @@
   }
 
   VT.ui = VT.ui || {};
+  VT.ui.kpiTile = tile;
   VT.ui.kpiPanel = kpiPanel;
   VT.ui.kpiText = text;
 })();

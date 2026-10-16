@@ -2,8 +2,8 @@
    want to support in vibe tracks should be a map … ideally we get the map working once and then we can reuse it".
 
    A framework-free custom element (an "island": it keeps a WebGL map, so it is not a string part). The same file runs
-   in the vanilla home (as <script type="module">), in Storybook (storybook/stories/viz) and in React 19 (Clank),
-   which passes an object `spec` to a custom element as a property.
+   in the vanilla home (as <script type="module">), in Storybook (storybook/stories/patterns/Map.stories.js and
+   MapRealInput.stories.js) and in React 19 (Clank), which passes an object `spec` to a custom element as a property.
 
    ENGINE: MapLibre GL JS 6 (BSD-3, no key, no tiles here: a calm thematic map on the card surface). It is loaded
    lazily with import('maplibre-gl'), so the HOST maps that specifier: Vite resolves it (Storybook), the vanilla home

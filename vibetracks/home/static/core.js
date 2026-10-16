@@ -81,12 +81,8 @@
     flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/>',
   };
   VT.P = P;
-  VT.ic = (k, cls) => `<svg class="i${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${P[k] || ''}</svg>`;
   // Phosphor-style warning triangle, Claude's error glyph in the status slot.
   const WARN = '<svg viewBox="0 0 256 256" aria-hidden="true"><path d="M236.8 188.09 149.35 36.22a24.76 24.76 0 0 0-42.7 0L19.2 188.09a23.51 23.51 0 0 0 0 23.72A24.35 24.35 0 0 0 40.55 224h174.9a24.35 24.35 0 0 0 21.33-12.19 23.51 23.51 0 0 0 .02-23.72ZM120 104a8 8 0 0 1 16 0v40a8 8 0 0 1-16 0Zm8 88a12 12 0 1 1 12-12 12 12 0 0 1-12 12Z"/></svg>';
-
-  /** Claude's status slot: kind is awaiting | running | ready | idle | error | done. */
-  VT.sd = (kind, title) => `<span class="sd ${kind}" data-dot="${kind}"${title ? ` title="${VT.esc(title)}"` : ''}>${kind === 'error' ? WARN : '<i></i>'}</span>`;
 
   VT.secondsSince = (iso) => (iso ? Math.max(0, (Date.now() - Date.parse(iso)) / 1000) : null);
   VT.dur = (s) => {
@@ -115,11 +111,6 @@
     const d = new Date(iso);
     return isNaN(d) ? '' : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   };
-  VT.ageBadge = (s, title) => {
-    if (s == null) return '';
-    const cls = s >= 86400 ? 'a2' : s >= 7200 ? 'a1' : '';
-    return `<span class="age ${cls}" title="${VT.esc(title || 'waiting ' + VT.dur(s))}">${VT.ic('clock')}${VT.short(s)}</span>`;
-  };
 
   // ------------------------------------------------------------------ the document's words
   VT.RANK = { needs_you: 0, error: 1, stale: 2, working: 3, idle: 4, done: 5, archived: 6 };
@@ -131,9 +122,11 @@
   VT.findTrack = (id) => VT.tracks().find((t) => t.id === id) || null;
   VT.findProject = (id) => (VT.doc ? VT.doc.projects.find((p) => p.id === id) : null) || null;
   VT.projectOf = (t) => (VT.doc ? VT.doc.projects.find((p) => p.tracks.includes(t)) : null);
-  VT.needAge = (t) => {
+  /** How long the oldest decision on a track has waited, seconds (null: no recorded time). `doc` is the home document
+   *  the track came from (its generated_at dates oldest_age_s); VT.doc when left out. */
+  VT.needAge = (t, doc) => {
     const n = t.needs_you, parts = [];
-    if (n.oldest_age_s != null) parts.push(n.oldest_age_s + (Date.now() - Date.parse(VT.doc.generated_at)) / 1000);
+    if (n.oldest_age_s != null) parts.push(n.oldest_age_s + (Date.now() - Date.parse((doc || VT.doc).generated_at)) / 1000);
     for (const q of n.open_questions || []) parts.push(VT.secondsSince(q.ts));
     for (const s of t.sessions) if (s.live && s.status === 'waiting' && s.status_since) parts.push(VT.secondsSince(s.status_since));
     return parts.length ? Math.max(...parts) : null;
@@ -141,8 +134,9 @@
   VT.needCount = (t) => (t.needs_you.open || 0) + (t.needs_you.open_questions || []).length + (t.needs_you.waiting_sessions || 0);
   VT.liveCount = (t) => t.sessions.filter((s) => s.live).length;
 
-  /** The dot a track wears in the sidebar and lists, Claude's meanings: awaiting > error > running > ready > idle. */
-  VT.trackDot = (t) => {
+  /** The dot a track wears in the sidebar and lists, Claude's meanings: awaiting > error > running > ready > idle.
+   *  `seenAt(id)` is when this viewer last opened the track (VT.seenAt when left out): "ready" is new since then. */
+  VT.trackDot = (t, seenAt) => {
     const w = t.state.word;
     if (w === 'needs_you') return 'awaiting';
     if (w === 'error') return 'error';
@@ -150,7 +144,7 @@
     // (B2's contract, tests/browser/home_b2.py); the "as of" lives on its sessions' still dots and in its why.
     if (w === 'working') return 'running';
     if (w === 'done' || w === 'archived') return 'done';
-    const last = t.last_action ? Date.parse(t.last_action.ts) : 0, at = VT.seenAt(t.id);
+    const last = t.last_action ? Date.parse(t.last_action.ts) : 0, at = (seenAt || VT.seenAt)(t.id);
     if (last && at && last > at) return 'ready';
     return 'idle';
   };
@@ -170,25 +164,21 @@
   /** The machines a track runs on, besides this one (sources supplied there, or a current session). */
   VT.hostChips = (t) => (t.hosts || []).map((h) => `<span class="hostchip ${h.status === 'online' ? '' : 'old'}" data-testid="vt-host-chip" title="${VT.esc(`runs on ${h.host} (${h.via.join(' and ')}) · ${h.host} last synced ${h.last_sync ? VT.ago(h.last_sync) : 'never'} (${h.status})`)}">${VT.esc(h.host)}</span>`).join('');
   VT.dotTitle = (t) => `${VT.WORD[t.state.word] || t.state.word}: ${t.state.why}`;
-  VT.health = (c) => `<span class="hl ${c}">${VT.ic(c)}${VT.HEALTH[c]}</span>`;
-  VT.stateWord = (t, opts) => {
-    const w = t.state.word;
-    if (w === 'needs_you') {
-      const inner = `${VT.sd('awaiting')}${VT.WORD[w]} · ${VT.needCount(t)}`;
-      const href = `#/review?track=${encodeURIComponent(t.id)}`;
-      const word = (opts && opts.plain) ? `<span class="stw needs_you">${inner}</span>`
-        : `<a class="stw needs_you needs" href="${href}" title="${VT.esc(t.state.why)} · open Review">${inner}</a>`;
-      return word + ' ' + VT.ageBadge(VT.needAge(t), t.needs_you.unknown_ages ? `${t.needs_you.unknown_ages} question(s) have no recorded ask time` : null);
-    }
-    return `<span class="stw ${w}" title="${VT.esc(t.state.why)}">${VT.sd(VT.trackDot(t))}${VT.WORD[w]}</span>`;
-  };
+  /** A track's state as VT.ui.stateWord's props. The page derives the count, the wait and the dot from the documents
+   *  (the home document's clock, this viewer's "seen" times), so the part itself reads nothing. */
+  VT.stateProps = (t, doc) => ({
+    word: t.state.word, why: t.state.why, dot: VT.trackDot(t), needCount: VT.needCount(t),
+    waitingSeconds: t.state.word === 'needs_you' ? VT.needAge(t, doc) : null,
+    waitTitle: t.needs_you && t.needs_you.unknown_ages ? `${t.needs_you.unknown_ages} question(s) have no recorded ask time` : null,
+    href: `#/review?track=${encodeURIComponent(t.id)}`,
+  });
 
   /** How to open a session: Claude Desktop's own deep link (the handoff URI), Remote Control, or the resume command. */
   VT.openLinks = (s) => {
     const out = [];
-    if (s.open && s.open.desktop) out.push(`<a class="openag" data-testid="vt-open-desktop" href="${VT.esc(s.open.desktop)}" title="Claude Desktop's own link for this session (${VT.esc(s.open.desktop)}). The system handler gives claude:// links to your primary Desktop profile; this session is on ${VT.esc(s.account)}.">${VT.ic('open')}Open</a>`);
-    if (s.open && s.open.remote_control) out.push(`<a class="openag" href="${VT.esc(s.open.remote_control)}" target="_blank" rel="noopener" title="Remote Control: this session on claude.ai${s.remote ? ' (on ' + VT.esc(s.remote.host) + ')' : ''}">${VT.ic('open')}${s.remote && s.remote.demo ? 'Demo link' : 'Web'}</a>`);
-    if (s.open && s.open.resume && !s.live) out.push(`<button class="openag" data-act="copy" data-text="${VT.esc(s.open.resume)}" title="${VT.esc(s.open.resume)}">${VT.ic('copy')}Resume</button>`);
+    if (s.open && s.open.desktop) out.push(`<a class="openag" data-testid="vt-open-desktop" href="${VT.esc(s.open.desktop)}" title="Claude Desktop's own link for this session (${VT.esc(s.open.desktop)}). The system handler gives claude:// links to your primary Desktop profile; this session is on ${VT.esc(s.account)}.">${VT.ui.icon({ name: 'open' })}Open</a>`);
+    if (s.open && s.open.remote_control) out.push(`<a class="openag" href="${VT.esc(s.open.remote_control)}" target="_blank" rel="noopener" title="Remote Control: this session on claude.ai${s.remote ? ' (on ' + VT.esc(s.remote.host) + ')' : ''}">${VT.ui.icon({ name: 'open' })}${s.remote && s.remote.demo ? 'Demo link' : 'Web'}</a>`);
+    if (s.open && s.open.resume && !s.live) out.push(`<button class="openag" data-act="copy" data-text="${VT.esc(s.open.resume)}" title="${VT.esc(s.open.resume)}">${VT.ui.icon({ name: 'copy' })}Resume</button>`);
     if (!out.length) out.push(s.remote
       ? `<span class="openag none" title="on ${VT.esc(s.remote.host)}: its card has no Remote Control link (remoteControlAtStartup off there)">no link</span>`
       : `<span class="openag none" title="live in ${VT.esc(s.entrypoint || 'Claude Code')} with no Desktop id or Remote Control link; resuming a live session could fork it">no link</span>`);
@@ -198,30 +188,139 @@
   /** The one Open a dense row has room for: the Desktop's deep link, else Remote Control, else the resume command. */
   VT.openPrimary = (s) => {
     const o = s.open || {};
-    if (o.desktop) return `<a class="openag" data-testid="vt-open-desktop" href="${VT.esc(o.desktop)}" title="Open in Claude Desktop (${VT.esc(o.desktop)}); claude:// links go to your primary Desktop profile, this session is on ${VT.esc(s.account)}">${VT.ic('open')}Open</a>`;
-    if (o.remote_control) return `<a class="openag" href="${VT.esc(o.remote_control)}" target="_blank" rel="noopener" title="Remote Control: this session on claude.ai">${VT.ic('open')}Open</a>`;
+    if (o.desktop) return `<a class="openag" data-testid="vt-open-desktop" href="${VT.esc(o.desktop)}" title="Open in Claude Desktop (${VT.esc(o.desktop)}); claude:// links go to your primary Desktop profile, this session is on ${VT.esc(s.account)}">${VT.ui.icon({ name: 'open' })}Open</a>`;
+    if (o.remote_control) return `<a class="openag" href="${VT.esc(o.remote_control)}" target="_blank" rel="noopener" title="Remote Control: this session on claude.ai">${VT.ui.icon({ name: 'open' })}Open</a>`;
     return VT.openLinks(s);
   };
 
-  /** An inline SVG sparkline over points [{x: number, y: number|null}], y may be null (unmeasured: a gap). */
-  VT.sparkline = (points, o) => {
-    o = Object.assign({ w: 120, h: 28, pad: 2, target: null, xmin: null, xmax: null, cls: '' }, o || {});
+  // ------------------------------------------------------------------ components (VT.ui): props -> HTML string
+  // The page's primitives (docs/peps/0005, "Component conventions"; Storybook's Components layer). Each is a pure
+  // function of its props: no reads of VT.doc, VT.S, localStorage or fetch, so a story renders it from args and the
+  // home's whole-page re-render can call it every 10 s. Safe defaults: a missing prop renders the "unknown" state,
+  // and a kind the part does not know renders a labelled fallback, never an empty slot.
+  VT.ui = VT.ui || {};
+  const esc = VT.esc;
+
+  /**
+   * @typedef {Object} IconProps
+   * @property {string} name   a key of VT.P (an unknown name draws a dashed placeholder square, named in data-icon-missing)
+   * @property {number} [size] px; the home draws 15 (svg.i)
+   * @property {string} [cls]  extra classes
+   */
+  /** A 24-unit stroke icon in currentColor; decoration (aria-hidden): the word beside it carries the meaning.
+   *  @param {IconProps} props */
+  VT.ui.icon = ({ name, size, cls } = {}) => {
+    const known = Object.prototype.hasOwnProperty.call(P, name);
+    const style = size != null ? ` style="width:${+size}px;height:${+size}px"` : '';
+    const body = known ? P[name] : '<rect x="5" y="5" width="14" height="14" rx="3" stroke-dasharray="2.5 2.5"/>';
+    return `<svg class="i${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true"${known ? '' : ` data-icon-missing="${esc(name)}"`}${style}>${body}</svg>`;
+  };
+
+  /** The kinds a status slot knows (tokens.css, "Claude's status dots"). */
+  VT.DOTS = ['awaiting', 'running', 'ready', 'idle', 'error', 'done', 'asof'];
+  /**
+   * @typedef {Object} StatusDotProps
+   * @property {'awaiting'|'running'|'ready'|'idle'|'error'|'done'|'asof'} kind  any other kind renders "?" with its name
+   * @property {string} [title] hover text: the derived state's reason
+   */
+  /** Claude's status slot, the one dot every track and session row leads with.
+   *  @param {StatusDotProps} props */
+  VT.ui.statusDot = ({ kind, title } = {}) => {
+    if (!VT.DOTS.includes(kind)) {
+      const said = title || `unknown status${kind ? `: ${kind}` : ''}`;
+      return `<span class="sd unknown" data-dot="unknown"${kind ? ` data-kind="${esc(kind)}"` : ''} role="img" aria-label="${esc(said)}" title="${esc(said)}"><b aria-hidden="true">?</b></span>`;
+    }
+    return `<span class="sd ${kind}" data-dot="${kind}"${title ? ` title="${esc(title)}"` : ''}>${kind === 'error' ? WARN : '<i></i>'}</span>`;
+  };
+
+  /**
+   * @typedef {Object} AgeBadgeProps
+   * @property {number|null} seconds how long it has waited; null (unknown) renders nothing, never "0m"
+   * @property {string} [title]      hover text; "waiting <duration>" when left out
+   */
+  /** How long something has waited: a clock and a short duration, heavier after 2 h and again after a day.
+   *  @param {AgeBadgeProps} props */
+  VT.ui.ageBadge = ({ seconds, title } = {}) => {
+    if (seconds == null || !isFinite(seconds)) return '';
+    const cls = seconds >= 86400 ? 'a2' : seconds >= 7200 ? 'a1' : '';
+    return `<span class="age ${cls}" title="${esc(title || 'waiting ' + VT.dur(seconds))}">${VT.ui.icon({ name: 'clock' })}${VT.short(seconds)}</span>`;
+  };
+
+  /**
+   * @typedef {Object} HealthProps
+   * @property {'green'|'yellow'|'red'|'none'} color track.health.color; any other value reads "unknown"
+   */
+  /** A track's health word with its icon: On track, At risk, Off track, or a dash when no rule applies.
+   *  @param {HealthProps} props */
+  VT.ui.health = ({ color } = {}) => (Object.prototype.hasOwnProperty.call(VT.HEALTH, color)
+    ? `<span class="hl ${color}">${VT.ui.icon({ name: color })}${VT.HEALTH[color]}</span>`
+    : `<span class="hl none" title="${esc(`health "${color == null ? '' : color}" is not one this page knows`)}">${VT.ui.icon({ name: 'none' })}unknown</span>`);
+
+  /**
+   * @typedef {Object} StateWordProps
+   * @property {string} word             track.state.word (VT.WORD's keys); any other word reads "unknown"
+   * @property {string} [why]            track.state.why, on hover
+   * @property {string} [dot]            the status slot's kind (VT.trackDot); needs_you is always "awaiting"
+   * @property {number} [needCount]      decisions waiting (needs_you only)
+   * @property {number|null} [waitingSeconds] the oldest one's age (needs_you only); null: no badge
+   * @property {string|null} [waitTitle] the age badge's hover text
+   * @property {string} [href]           where "Needs you" links (Review, filtered to the track)
+   * @property {boolean} [plain]         no link (where a link would be wrong)
+   */
+  /** A track's derived state in one word, its dot first; "Needs you" links to Review and says how many and how long.
+   *  VT.stateProps(track) derives the props from a home-document track.
+   *  @param {StateWordProps} props */
+  VT.ui.stateWord = ({ word, why, dot, needCount, waitingSeconds, waitTitle, href, plain } = {}) => {
+    if (word === 'needs_you') {
+      const inner = `${VT.ui.statusDot({ kind: 'awaiting' })}${VT.WORD[word]} · ${needCount == null ? 'unknown' : needCount}`;
+      const shown = plain || !href ? `<span class="stw needs_you">${inner}</span>`
+        : `<a class="stw needs_you needs" href="${esc(href)}" title="${esc(why)} · open Review">${inner}</a>`;
+      return shown + ' ' + VT.ui.ageBadge({ seconds: waitingSeconds, title: waitTitle || null });
+    }
+    const known = Object.prototype.hasOwnProperty.call(VT.WORD, word);
+    const title = why || (known ? '' : `state "${word == null ? '' : word}" is not one this page knows`);
+    return `<span class="stw ${esc(word)}" title="${esc(title)}">${VT.ui.statusDot({ kind: dot || (known ? 'idle' : 'unknown') })}${known ? VT.WORD[word] : 'unknown'}</span>`;
+  };
+
+  /**
+   * @typedef {Object} SparklineProps
+   * @property {(number|null)[]} values readings in order; null is a reading not taken (a gap, never a zero)
+   * @property {number|null} [target]   a dashed hairline at this value
+   * @property {number} [width=120]     px
+   * @property {number} [height=28]     px
+   * @property {string} [label]         the accessible name: with it the SVG is role="img", without it aria-hidden (its host labels it)
+   * @property {'higher'|'lower'} [better] which way is better: a faint band on that side of the target
+   * @property {boolean} [stale]        the last reading is old: its dot is drawn hollow
+   * @property {string} [cls]           extra classes
+   */
+  /** A trend without axes: the readings, a hairline for the target, a dot on the last reading. No reading at all draws
+   *  a dashed rule, never a line at 0.
+   *  @param {SparklineProps} props */
+  VT.ui.sparkline = ({ values, target = null, width = 120, height = 28, label, better, stale, cls = '' } = {}) => {
+    const w = width, h = height, pad = 2;
+    const points = (values || []).map((y, x) => ({ x, y }));
     const pts = points.filter((p) => p.y != null && isFinite(p.y));
-    if (!pts.length) return `<svg class="spark ${o.cls}" width="${o.w}" height="${o.h}" viewBox="0 0 ${o.w} ${o.h}" aria-hidden="true"><line x1="0" x2="${o.w}" y1="${o.h / 2}" y2="${o.h / 2}" class="spark-none"/></svg>`;
-    const xs = points.map((p) => p.x), ys = pts.map((p) => p.y).concat(o.target != null ? [o.target] : []);
-    const x0 = o.xmin != null ? o.xmin : Math.min(...xs), x1 = o.xmax != null ? o.xmax : Math.max(...xs);
+    const klass = `spark ${cls}${stale ? (cls ? ' ' : '') + 'stale' : ''}`;
+    const named = label ? `${label}${better === 'higher' || better === 'lower' ? ` · ${better} is better` : ''}${stale ? ' · the last reading is stale' : ''}` : '';
+    const a11y = label ? ` role="img" aria-label="${esc(named)}"` : ' aria-hidden="true"';
+    if (!pts.length) return `<svg class="${klass}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"${a11y}><line x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}" class="spark-none"/></svg>`;
+    const xs = points.map((p) => p.x), ys = pts.map((p) => p.y).concat(target != null ? [target] : []);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs);
     let y0 = Math.min(...ys), y1 = Math.max(...ys);
     if (y0 === y1) { y0 -= 1; y1 += 1; }
-    const X = (x) => o.pad + (x1 === x0 ? (o.w - 2 * o.pad) / 2 : ((x - x0) / (x1 - x0)) * (o.w - 2 * o.pad));
-    const Y = (y) => o.h - o.pad - ((y - y0) / (y1 - y0)) * (o.h - 2 * o.pad);
+    const X = (x) => pad + (x1 === x0 ? (w - 2 * pad) / 2 : ((x - x0) / (x1 - x0)) * (w - 2 * pad));
+    const Y = (y) => h - pad - ((y - y0) / (y1 - y0)) * (h - 2 * pad);
     let d = '', pen = false;
     for (const p of points) {
       if (p.y == null || !isFinite(p.y)) { pen = false; continue; }
       d += `${pen ? 'L' : 'M'}${X(p.x).toFixed(1)} ${Y(p.y).toFixed(1)} `; pen = true;
     }
     const last = pts[pts.length - 1];
-    const tgt = o.target != null ? `<line class="spark-target" x1="0" x2="${o.w}" y1="${Y(o.target).toFixed(1)}" y2="${Y(o.target).toFixed(1)}"/>` : '';
-    return `<svg class="spark ${o.cls}" width="${o.w}" height="${o.h}" viewBox="0 0 ${o.w} ${o.h}" aria-hidden="true">${tgt}<path d="${d}"/><circle cx="${X(last.x).toFixed(1)}" cy="${Y(last.y).toFixed(1)}" r="2"/></svg>`;
+    const ty = target != null ? Y(target) : null;
+    const band = ty != null && (better === 'higher' || better === 'lower')
+      ? `<rect class="spark-better" x="0" width="${w}" y="${better === 'higher' ? 0 : ty.toFixed(1)}" height="${(better === 'higher' ? ty : h - ty).toFixed(1)}"/>` : '';
+    const tgt = ty != null ? `<line class="spark-target" x1="0" x2="${w}" y1="${ty.toFixed(1)}" y2="${ty.toFixed(1)}"/>` : '';
+    return `<svg class="${klass}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"${a11y}>${band}${tgt}<path d="${d}"/><circle${stale ? ' class="spark-stale"' : ''} cx="${X(last.x).toFixed(1)}" cy="${Y(last.y).toFixed(1)}" r="2"/></svg>`;
   };
 
   // ------------------------------------------------------------------ fetch cache (detail documents, needs, roadmap)

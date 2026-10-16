@@ -48,10 +48,19 @@ function homeFonts() {
 }
 
 export default {
-  stories: ['../stories/**/*.stories.js'],
+  // Foundations are MDX docs pages; every other layer is CSF (docs/peps/0005 "Component conventions").
+  stories: ['../stories/**/*.mdx', '../stories/**/*.stories.js'],
   framework: { name: '@storybook/html-vite', options: {} },
-  addons: ['@storybook/addon-a11y', '@storybook/addon-vitest'],
-  core: { disableTelemetry: true },
+  addons: ['@storybook/addon-docs', '@storybook/addon-a11y', '@storybook/addon-vitest'],
+  // WHY config, not CSS: a design-system catalogue is not a Storybook tutorial; these are Storybook's own switches.
+  core: { disableTelemetry: true, disableWhatsNewNotifications: true },
+  features: { sidebarOnboardingChecklist: false, menuOnboardingChecklist: false, changeDetection: false },
+  // The brand mark (assets/vibetracks.svg, the dock icon) is served as-is, never copied into this package.
+  staticDirs: [{ from: '../../assets', to: '/brand' }],
+  // The manager wears the home's face too: Anthropic Sans from the same /font/ route the preview uses (absent: system-ui).
+  managerHead: (head) => `${head}<style>
+    @font-face { font-family: "anthropic-sans"; src: url("./font/anthropic-sans.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
+  </style>`,
   // Optional: show the React Clank plugin's Storybook in the same sidebar (only when it runs; a dead ref is an error).
   refs: process.env.VT_SB_REFS === '1' ? { clank: { title: 'Clank plugin (React)', url: 'http://127.0.0.1:6006' } } : {},
   async viteFinal(config) {

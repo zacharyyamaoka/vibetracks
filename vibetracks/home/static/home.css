@@ -91,6 +91,40 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .sgh-go { flex: none; width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: var(--radius); color: var(--ink-3); opacity: .7; }
 .sgh-go svg.i { width: 13px; height: 13px; }
 .sgh-go:hover, .sgh-go.sel { background: var(--side-hover); color: var(--ink); opacity: 1; }
+/* nested tracks (docs/peps/0005): each level steps the row in by --tree-ind; a parent's caret follows its name, shown on
+   hover and while folded, exactly like a project header's (Claude's convention here, so nothing new to learn) */
+:root { --tree-ind: 14px; }
+.srow.tnode { padding-left: calc(var(--row-px) + var(--tree-ind) * var(--depth, 0)); }
+.srow.tnode .t { flex: 0 1 auto; }
+.srow.tnode .meta { margin-left: auto; }
+.srow.tnode.muted { opacity: .6; }
+.srow.tnode:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tw { flex: none; width: 14px; height: 16px; display: inline-grid; place-items: center; color: var(--ink-3); border-radius: 3px; cursor: pointer;
+  opacity: 0; transition: opacity .1s; }
+.tw svg.i { width: 11px; height: 11px; }
+.tw.open svg.i { transform: rotate(90deg); }
+.srow.tnode:hover .tw, .srow.tnode:focus-visible .tw, .tw:not(.open) { opacity: 1; }
+.tw:hover { color: var(--ink); background: var(--alpha-2); }
+.sd.tgroup { position: relative; color: var(--ink-3); }
+.sd.tgroup svg.i { width: 15px; height: 15px; }
+/* a group's subtree state rides on its folder as Claude's own dot (or warning glyph), small, at the corner */
+.sd.tgroup .badge { position: absolute; width: 10px; height: 10px; right: 2px; bottom: -2px; display: grid; place-items: center; border-radius: 50%; background: var(--side); }
+.sd.tgroup .badge .sd { width: 10px; height: 10px; }
+.sd.tgroup .badge .sd.error svg { width: 9px; height: 9px; }
+.tr .sd.tgroup, .card .sd.tgroup { width: 16px; }
+.tr .sd.tgroup .badge, .card .sd.tgroup .badge { right: -2px; background: var(--page); }
+/* the roll-up pip: a parent's dot is always its own state; when a sub-track is worse, a 6 px pip in that state's colour
+   (the dots' own tokens) sits at the dot's lower right, ringed in the surface it sits on so the two stay apart */
+.sd:has(> .pip) { position: relative; }
+.sd > .pip { position: absolute; left: calc(50% + 1px); top: calc(50% + 1px); width: 6px; height: 6px; border-radius: 50%; box-sizing: border-box;
+  box-shadow: 0 0 0 1px var(--pip-ring, var(--page)); pointer-events: auto; }
+.srow .sd > .pip { --pip-ring: var(--side); }
+.card .sd > .pip, .pcard .sd > .pip { --pip-ring: var(--surface); }
+.sd > .pip.awaiting { background: var(--warn); }
+.sd > .pip.error { background: var(--warn-ink); }
+.sd > .pip.running { background: var(--ink-3); }
+.sd > .pip.ready { background: var(--accent); }
+.sd > .pip.idle { background: none; border: 1px solid var(--ink-3); }
 /* the account button: 28 px, avatar, 13 px name text-secondary with a muted suffix */
 .side-foot { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); margin: 6px calc(-1 * var(--side-inset)) 0; padding: 8px var(--side-inset) 0; }
 .acct { display: flex; align-items: center; gap: var(--row-gap); height: var(--foot-btn-h); max-width: 100%; padding: 0 8px 0 var(--row-px); border-radius: var(--radius); color: var(--ink-2); font-size: var(--row-font); white-space: nowrap; }
@@ -145,6 +179,8 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .spark circle { fill: var(--ink); }
 .spark .spark-target { stroke: var(--ink-3); stroke-dasharray: 2 3; stroke-width: 1; }
 .spark .spark-none { stroke: var(--line); stroke-dasharray: 2 3; }
+.spark .spark-better { fill: var(--success-ink); opacity: .07; }     /* props.better: the side of the target that is better */
+.spark circle.spark-stale { fill: none; stroke: var(--ink-3); stroke-width: 1.2; }   /* props.stale: an old last reading */
 
 /* ================================================================== toolbar + buttons */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 12px; }
@@ -322,3 +358,9 @@ a.agn:hover { color: var(--ink); text-decoration: underline; }
   .acctmenu { left: 8px; width: min(280px, calc(100vw - 16px)); }
   .crumb { display: none; }
 }
+
+/* ================================================================== nested tracks in Rows / Board / Cards (docs/peps/0005) */
+.subn { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; margin-left: 6px; border-radius: 4px; background: var(--alpha-1);
+  color: var(--ink-3); font-size: var(--fs-caption); font-weight: 400; white-space: nowrap; flex: none; vertical-align: 1px; }
+.tfold { display: inline-grid; place-items: center; margin-left: 6px; color: var(--ink-3); flex: none; }
+.tfold svg.i { width: 13px; height: 13px; }

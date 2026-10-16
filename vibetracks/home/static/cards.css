@@ -1,0 +1,38 @@
+/* VT.cards (cards.js): the hover card for an entity name, Fusion-360 style (title, chip, 2-4 sentences, one image).
+   Tokens only (tokens.css), so light, dark and a pinned theme follow the page. */
+[data-entity] { cursor: help; text-decoration: underline dotted color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.vtc-card { position: fixed; z-index: 1000; box-sizing: border-box; max-width: calc(100vw - 16px);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow); border-radius: 8px; overflow: hidden;
+  font: var(--fs-body)/1.45 var(--font); }
+.vtc-card[hidden] { display: none; }
+/* WHY reset: the card is often opened from an entity name that wears a dotted underline (and, in full screen, lives
+   inside the pivot); none of that may reach the card's own text (the summary rendered underlined, Oct 14). */
+.vtc-card, .vtc-card * { text-decoration: none; }
+/* WHY a fixed 16:10 box: the image arrives after the card is placed; a reserved box means nothing below it moves. */
+.vtc-media { aspect-ratio: 16 / 10; background: var(--alpha-1); border-bottom: 1px solid var(--line); }
+.vtc-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.vtc-body { padding: 10px 12px 10px; }
+.vtc-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.vtc-title { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.vtc-chip { flex: none; margin-left: auto; font-size: var(--fs-caption); line-height: 18px; padding: 0 7px; border-radius: 999px;
+  color: var(--ink-2); background: var(--alpha-1); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
+.vtc-family { font-size: var(--fs-footnote); color: var(--ink-2); margin-top: 1px; }
+/* WHY a clamp: catalog summaries run to ~460 characters; past six lines the ellipsis shows and the full text is in the
+   title (and on the page, one click away), never silently cut. */
+.vtc-sum { margin: 6px 0 0; color: var(--ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.vtc-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1px 10px; margin: 8px 0 0; font-size: var(--fs-footnote); }
+.vtc-facts > div { display: contents; }
+.vtc-facts dt { color: var(--ink-2); }
+.vtc-facts dd { margin: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vtc-sum.vtc-none { font-style: italic; }
+.vtc-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.vtc-id { font: var(--fs-caption)/16px var(--mono); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vtc-open { margin-left: auto; flex: none; color: var(--accent-ink); font: inherit; font-weight: 500; border: 0; background: none;
+  cursor: pointer; border-radius: 4px; padding: 1px 4px; }
+.vtc-card .vtc-open:hover { background: var(--hover); text-decoration: underline; }
+.vtc-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The sandboxed page frame (VT.cards.pageFrame), wherever a host mounts it; the peek's "page" view mounts it whole. */
+.vtc-peek-msg { color: var(--ink-2); margin: 0; }
+.vtc-frame { display: block; width: 100%; height: 100%; min-height: 320px; border: 0; background: #fff; border-radius: var(--radius); }
+@media (prefers-reduced-motion: no-preference) { .vtc-card:not([hidden]) { animation: vtc-in .12s ease-out; } }
+@keyframes vtc-in { from { opacity: 0; transform: translateY(2px); } }

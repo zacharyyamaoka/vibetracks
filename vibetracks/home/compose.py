@@ -34,9 +34,9 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import quote
 
 from ..activity import harness
-from ..activity.derive import GAP_S, LABELS, Facts, health_of, track_state
+from ..activity.derive import GAP_S, LABELS, WORDS, Facts, health_of, track_state
 from ..activity.join import SessionRules, match, parse_rules
-from ..dashboard.registry import find_registry, read_registry
+from ..dashboard.registry import find_registry, parent_id, read_registry
 from ..descriptor import load_descriptor
 from ..edits import read_note_exact
 from ..notes import first_paragraph, note_revision, parse_frontmatter
@@ -75,6 +75,10 @@ class HomeTrack:
     revision: str | None = None
     #: the registry's ``vibe-sources`` keys (adapter tracks): which machine supplies them names the track's hosts
     sources: list[str] = field(default_factory=list)
+    #: ``vibe-parent`` once resolve_tree has checked it: an existing track and no cycle, else None (top level)
+    parent: str | None = None
+    #: the note declares KPIs of its own (``vibe-kpi``, docs/peps/0005): a parent with them is never a group
+    own_kpi: bool = False
 
 
 # ------------------------------------------------------------------------------------------------ the notes
@@ -179,6 +183,14 @@ def read_tracks_uncached(workspace: str | os.PathLike[str]) -> tuple[list[HomeTr
             return own[key]
         return activity.get(track_id, ({}, "", None))[0].get(key)
 
+    def activity_parent(track_id: str) -> str | None:
+        """``vibe-parent`` of an activity note (the registry parses a work track's own)."""
+        _front, _body, note = activity[track_id]
+        parent, problem = parent_id(_front.get("vibe-parent"))
+        if problem:
+            problems.append({"path": note.name, "error": problem})
+        return parent
+
     def build(track_id: str, frontmatter: dict, body: str, path: Path, kind: str, *, title: str, status: str,
               priority: int | None, adapter: str | None, stall: float, purpose: str) -> HomeTrack:
         rules = parse_rules(track_id, home_key(track_id, "vibe-sessions"))
@@ -192,6 +204,7 @@ def read_tracks_uncached(workspace: str | os.PathLike[str]) -> tuple[list[HomeTr
                           note_path=str(path), problems=list(rules.problems), revision=revisions.get(str(path)))
         for text in rules.problems:
             problems.append({"path": path.name, "error": text})
+        track.own_kpi = home_key(track_id, "vibe-kpi") is not None
         return track
 
     out: list[HomeTrack] = []
@@ -201,6 +214,9 @@ def read_tracks_uncached(workspace: str | os.PathLike[str]) -> tuple[list[HomeTr
                          status=work_track.status, priority=work_track.priority, adapter=work_track.adapter,
                          stall=work_track.stall_hours, purpose=work_track.purpose))
         out[-1].sources = [str(key) for key in work_track.sources or []]
+        out[-1].parent = work_track.parent
+        if work_track.parent is None and work_track.id in activity:
+            out[-1].parent = activity_parent(work_track.id)
     seen = {track.id for track in out}
     for track_id, (frontmatter, body, path) in activity.items():
         if track_id in seen:
@@ -211,8 +227,131 @@ def read_tracks_uncached(workspace: str | os.PathLike[str]) -> tuple[list[HomeTr
         out.append(build(track_id, frontmatter, body, path, "activity", title=title, status=status,
                          priority=_priority(frontmatter.get("vibe-priority")), adapter=None, stall=DEFAULT_STALL_HOURS,
                          purpose=first_paragraph(body, limit=None, raw=True)))
+        out[-1].parent = activity_parent(track_id)
     out.sort(key=lambda t: (t.priority is None, t.priority or 0, t.id))
+    problems += resolve_tree(out)
     return out, problems, registry.descriptor
+
+
+# ------------------------------------------------------------------------------------------------ nested tracks
+
+
+def resolve_tree(tracks: list[HomeTrack]) -> list[dict[str, str]]:
+    """Checks every ``vibe-parent`` (docs/peps/0005, "Nested tracks") and returns the problems; a refused one is set to
+    None, so that track sits at top level and the page says which note is wrong.
+
+    Refused: a parent id no track has, and every track on a cycle (A -> B -> A; a track naming itself is a cycle of
+    one). A track whose chain only runs INTO a cycle keeps its parent: once the cycle's tracks are top level, it hangs
+    under one of them. Each step is a lookup and every track is walked at most once per start, so a cycle never loops.
+    """
+
+    by_id = {track.id: track for track in tracks}
+    problems: list[dict[str, str]] = []
+
+    def refuse(track: HomeTrack, text: str) -> None:
+        track.problems.append(text)
+        problems.append({"path": Path(track.note_path).name, "error": text})
+
+    for track in tracks:
+        if track.parent is not None and track.parent not in by_id:
+            refuse(track, f"vibe-parent {track.parent!r} names no track; shown at top level")
+            track.parent = None
+    on_cycle: dict[str, list[str]] = {}
+    for track in tracks:
+        chain: list[str] = []
+        node: HomeTrack | None = track
+        while node is not None and node.id not in chain and node.id not in on_cycle:
+            chain.append(node.id)
+            node = by_id.get(node.parent) if node.parent is not None else None
+        if node is not None and node.id in chain:      # the walk came back to itself: chain[from node:] is a cycle
+            loop = chain[chain.index(node.id):]
+            for member in loop:
+                on_cycle[member] = loop
+    for track_id, loop in on_cycle.items():
+        track = by_id[track_id]
+        refuse(track, f"vibe-parent {track.parent!r} makes a cycle ({' -> '.join(loop + loop[:1])}); shown at top level")
+        track.parent = None
+    return problems
+
+
+def _ancestors(track_id: str, parents: Mapping[str, str | None]) -> list[str]:
+    """The ids above ``track_id``, the top-level one first (resolve_tree has broken every cycle)."""
+
+    out: list[str] = []
+    node = parents.get(track_id)
+    while node is not None and node not in out:
+        out.append(node)
+        node = parents.get(node)
+    return out[::-1]
+
+
+def nest(track_docs: list[dict[str, Any]], tracks: list[HomeTrack]) -> list[dict[str, str]]:
+    """Adds ``tree`` and ``rollup`` to every track document and returns the problems it met.
+
+    ``tree``: ``parent`` (checked), ``children`` (direct sub-track ids, in row order), ``ancestors`` (top-level id
+    first), ``depth`` and ``group`` (a parent with nothing of its own: no KPI adapter, no ``vibe-kpi``, no session
+    rule, no loop file; the page draws it as a folder, docs/peps/0005: "one concept, not two").
+
+    ``rollup``: the worst state among the track and every descendant (derive.WORDS is the severity order: needs_you
+    first, archived last), which track it comes from, and the counts summed over the same tracks. WHY a group's own
+    state is left out: it has nothing of its own to observe, so its derived "stale" would paint every folder red.
+
+    A child with no ``vibe-project`` takes its parent's; a child whose project differs is refused and stays top level
+    in its own project (the tree is drawn inside one project).
+    """
+
+    by_id = {doc["id"]: doc for doc in track_docs}
+    home = {track.id: track for track in tracks}
+    parents = {doc["id"]: home[doc["id"]].parent if doc["id"] in home else None for doc in track_docs}
+    problems: list[dict[str, str]] = []
+    for doc in sorted(track_docs, key=lambda d: len(_ancestors(d["id"], parents))):   # parents before children
+        parent = parents.get(doc["id"])
+        if parent is None:
+            continue
+        above = by_id[parent]["project"]
+        if doc["project"] is None:
+            doc["project"] = above
+        elif doc["project"] != above:
+            text = (f"vibe-parent {parent!r} is in project {above or 'No project'!r}, this track in {doc['project']!r}; "
+                    "shown at top level")
+            doc["problems"] = list(doc["problems"]) + [text]     # WHY a copy: the list is the cached HomeTrack's
+            problems.append({"path": Path(doc["provenance"]["note"]).name, "error": text})
+            parents[doc["id"]] = None
+    children: dict[str, list[str]] = {doc["id"]: [] for doc in track_docs}
+    for doc in track_docs:
+        if parents.get(doc["id"]) is not None:
+            children[parents[doc["id"]]].append(doc["id"])
+
+    def below(track_id: str) -> list[str]:
+        out: list[str] = []
+        for child in children[track_id]:
+            out += [child] + below(child)
+        return out
+
+    rank = {word: i for i, word in enumerate(WORDS)}
+    hrank = {"red": 0, "yellow": 1, "green": 2, "none": 3}
+    for doc in track_docs:
+        track = home.get(doc["id"])
+        own = track is None or track.kind == "adapter" or track.own_kpi or not track.rules.empty or bool(track.loop_files)
+        group = bool(children[doc["id"]]) and not own
+        descendants = below(doc["id"])
+        members = ([] if group else [doc]) + [by_id[i] for i in descendants]
+        members = members or [doc]
+        worst = min(members, key=lambda d: rank.get(d["state"]["word"], len(rank)))
+        active = [d for d in members if d["state"]["word"] not in PERSON_STATUSES]
+        doc["tree"] = {"parent": parents.get(doc["id"]), "children": list(children[doc["id"]]),
+                       "ancestors": _ancestors(doc["id"], parents), "depth": len(_ancestors(doc["id"], parents)),
+                       "group": group, "descendants": len(descendants)}
+        doc["rollup"] = {
+            "word": worst["state"]["word"], "from": worst["id"],
+            "health": min((d["health"]["color"] for d in members), key=lambda c: hrank.get(c, 4)),
+            "words": {word: sum(1 for d in active if d["state"]["word"] == word) for word in WORDS[:5]},
+            "needs_you": {"open": sum(d["needs_you"]["open"] or 0 for d in active),
+                          "blocking": sum(d["needs_you"]["blocking"] or 0 for d in active)},
+            "sessions_live": sum(1 for d in members for s in d["sessions"] if s["live"]),
+            "worked": {"h24_s": sum(d["worked"]["h24_s"] for d in members), "d7_s": sum(d["worked"]["d7_s"] for d in members)},
+        }
+    return problems
 
 
 # ------------------------------------------------------------------------------------------------ live inputs
@@ -772,6 +911,7 @@ def build_home(workspace: str | os.PathLike[str], *, claude_homes: Iterable[str 
         owner = resolve(descriptors, doc["project"])
         if owner is not None:
             doc["project"] = owner.name
+    problems += nest(track_docs, tracks)
     # Session -> project (Codex model): an unpinned live session (no track rule matched it) belongs to EVERY project
     # whose roots hold its cwd; a pinned one belongs to its track's project only, and stays under its track.
     other = []
@@ -805,7 +945,8 @@ def build_home(workspace: str | os.PathLike[str], *, claude_homes: Iterable[str 
                                                        kv[0].casefold()))
     for position, (name, group) in enumerate(ordered):
         mine = group["tracks"]
-        active = [t for t in mine if t["state"]["word"] not in PERSON_STATUSES]
+        # WHY no group: a folder of tracks has no state of its own (nest), so it never counts as a stale track
+        active = [t for t in mine if t["state"]["word"] not in PERSON_STATUSES and not t["tree"]["group"]]
         colors = [t["health"]["color"] for t in active]
         health = "red" if "red" in colors else "yellow" if "yellow" in colors else "green" if colors else "none"
         targets = sorted((t["target"], t["id"]) for t in active if t["target"])
@@ -832,7 +973,7 @@ def build_home(workspace: str | os.PathLike[str], *, claude_homes: Iterable[str 
             "tracks": mine,
         })
 
-    active = [t for t in track_docs if t["state"]["word"] not in PERSON_STATUSES]
+    active = [t for t in track_docs if t["state"]["word"] not in PERSON_STATUSES and not t["tree"]["group"]]
     live_entries = [s for t in track_docs for s in t["sessions"] if s["live"]]
     review_items = sorted(((t["needs_you"]["blocking"] or 0, t["needs_you"]["oldest_age_s"] or 0, t) for t in active
                            if t["needs_you"]["open"]), key=lambda x: (-x[0], -x[1]))

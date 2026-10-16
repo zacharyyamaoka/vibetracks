@@ -1,0 +1,170 @@
+{
+ "schema": "vt-kpi-catalog/1",
+ "unit_of_iteration": "run",
+ "title": "Synthetic grasp bench (fixture)",
+ "kpis": [
+  {
+   "id": "sppm",
+   "title": "Successful picks per minute",
+   "unit": "picks/min",
+   "direction": "higher",
+   "level": 0,
+   "parent": null,
+   "target": null,
+   "computed_from": "runs",
+   "scale": "linear",
+   "description": "Sequential success rate over computation time; one pick per computation, no robot travel.",
+   "formula": "60 × success_rate / compute_mean_s",
+   "facets": [
+    "env",
+    "tier",
+    "object_class"
+   ],
+   "aggregate": {
+    "op": "quotient",
+    "num": "success_rate",
+    "den": "compute_mean_s",
+    "times": 60
+   },
+   "reference": {
+    "primary": "M1.oracle_exact",
+    "is_bound": false,
+    "models": {
+     "M1.oracle_exact": "exact grasps from ground truth",
+     "M1.oracle": "the labels as published"
+    },
+    "meaning": "the oracle's own number, drawn for scale: not a bound"
+   },
+   "reference_lines": [
+    {
+     "value": 30.0,
+     "label": "one robot at a 2 s cycle"
+    }
+   ]
+  },
+  {
+   "id": "success_rate",
+   "title": "Grasp success rate",
+   "unit": "",
+   "direction": "higher",
+   "level": 1,
+   "parent": "sppm",
+   "target": 0.8,
+   "computed_from": "runs",
+   "scale": "linear",
+   "format": "percent",
+   "description": "Successful grasps over attempts, the mean over environments (each env weighs the same).",
+   "formula": "mean over env of Σ successes / Σ attempts",
+   "facets": [
+    "env",
+    "tier",
+    "object_class"
+   ],
+   "aggregate": {
+    "op": "ratio",
+    "num": "successes",
+    "den": "attempts",
+    "times": 1,
+    "stratify_by": "env"
+   },
+   "reference": {
+    "primary": "M1.oracle_exact",
+    "is_bound": true,
+    "models": {
+     "M1.oracle_exact": "exact grasps from ground truth",
+     "M1.oracle": "the labels as published"
+    },
+    "meaning": "the success ceiling"
+   }
+  },
+  {
+   "id": "compute_mean_s",
+   "title": "Grasp computation time",
+   "unit": "s",
+   "direction": "lower",
+   "level": 1,
+   "parent": "sppm",
+   "target": null,
+   "computed_from": "runs",
+   "scale": "linear",
+   "description": "Mean time to compute one grasp.",
+   "formula": "Σ compute_s / Σ attempts",
+   "facets": [
+    "env",
+    "tier",
+    "object_class"
+   ],
+   "aggregate": {
+    "op": "ratio",
+    "num": "compute_s_sum",
+    "den": "attempts",
+    "times": 1,
+    "stratify_by": null
+   },
+   "reference": {
+    "primary": "M1.oracle_exact",
+    "is_bound": false,
+    "models": {
+     "M1.oracle_exact": "exact grasps from ground truth",
+     "M1.oracle": "the labels as published"
+    },
+    "meaning": "the oracle's own number, drawn for scale: not a bound"
+   },
+   "reference_lines": [
+    {
+     "value": 600.0,
+     "label": "a person sorting by hand"
+    }
+   ]
+  },
+  {
+   "id": "compute_p95_s",
+   "title": "Computation time p95",
+   "unit": "s",
+   "direction": "lower",
+   "level": 1,
+   "parent": "compute_mean_s",
+   "target": null,
+   "computed_from": "items",
+   "scale": "linear",
+   "description": "95th percentile of per-item computation time (no aggregate: shown as emitted).",
+   "formula": "p95 of item compute_s",
+   "facets": [],
+   "reference": {
+    "primary": "M1.oracle_exact",
+    "is_bound": false,
+    "models": {
+     "M1.oracle_exact": "exact grasps from ground truth",
+     "M1.oracle": "the labels as published"
+    },
+    "meaning": "the oracle's own number, drawn for scale: not a bound"
+   }
+  }
+ ],
+ "gates": [
+  {
+   "id": "gate.success_floor",
+   "title": "Success rate ≥ 55 %",
+   "bound": {
+    "op": ">=",
+    "value": 0.55
+   },
+   "applies_to": "success_rate",
+   "description": "Below this the picks are not worth timing."
+  }
+ ],
+ "links": {
+  "run": "https://example.invalid/bench/#/runs/{run_id}",
+  "item": "https://example.invalid/bench/#/runs/{run_id}/items/{item_id}"
+ },
+ "item_metrics": {
+  "attempts": "1",
+  "successes": "success",
+  "compute_s_sum": "compute_s"
+ },
+ "facet_catalogs": {
+  "model": "models_catalog.json",
+  "env": "envs_catalog.json"
+ },
+ "media_roots": []
+}

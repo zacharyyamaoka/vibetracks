@@ -1,0 +1,28 @@
+/* <vt-peek> · the side peek (vt-peek.js). Side: 52 % of the viewport, held between 45 % and 60 %, the page visible and
+   usable beside it (Notion's side peek). Full: the whole viewport. Under 761 px it is always full. Colours from
+   tokens.css only. */
+vt-peek { position: fixed; z-index: 60; top: 0; right: 0; bottom: 0; width: 52vw; min-width: 45vw; max-width: 60vw;
+  display: flex; flex-direction: column; background: var(--page); color: var(--ink); font: var(--fs-body)/1.5 var(--font);
+  box-shadow: -1px 0 0 var(--line), -12px 0 32px rgba(0, 0, 0, .10); outline: none; }
+vt-peek[hidden] { display: none; }
+vt-peek[data-mode="full"] { width: 100vw; min-width: 0; max-width: none; box-shadow: none; }
+/* WHY every rule below is scoped to vt-peek's own children: <vt-pivot> (pivot.css) uses .vtp-bar and .vtp-btn too, and
+   both sheets load on the home; unscoped, the peek's 44 px bar and 30 px square buttons squeezed the pivot toolbar. */
+vt-peek > .vtp-bar { flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; height: 44px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); background: var(--page); }
+.vtp-crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: hidden; font-size: var(--fs-footnote); }
+.vtp-crumb { flex: 0 1 auto; min-width: 2.5em; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); padding: 2px 6px; border-radius: 5px; }
+button.vtp-crumb:hover { background: var(--hover); color: var(--ink); }
+.vtp-crumb.here { color: var(--ink); font-weight: 600; flex-shrink: 0; max-width: 260px; }
+.vtp-sep { color: var(--ink-3); flex: none; }
+vt-peek > .vtp-bar > .vtp-btn { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 6px; color: var(--ink-2); }
+vt-peek > .vtp-bar > .vtp-btn:hover { background: var(--hover); color: var(--ink); }
+vt-peek > .vtp-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 20px 48px; }
+vt-peek[data-mode="full"] > .vtp-body { padding: 20px max(24px, calc((100vw - 1240px) / 2)) 64px; }
+@media (max-width: 760px) {
+  vt-peek, vt-peek[data-mode="side"] { width: 100vw; min-width: 0; max-width: none; box-shadow: none; }
+  vt-peek > .vtp-bar > .vtp-size { display: none; }
+  vt-peek > .vtp-body { padding: 12px 14px 40px; }
+  .vtp-crumb { max-width: 120px; }
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) vt-peek { box-shadow: -1px 0 0 var(--line), -12px 0 32px rgba(0, 0, 0, .5); } }
+:root[data-theme="dark"] vt-peek { box-shadow: -1px 0 0 var(--line), -12px 0 32px rgba(0, 0, 0, .5); }

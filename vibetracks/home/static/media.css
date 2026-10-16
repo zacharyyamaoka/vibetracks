@@ -1,0 +1,67 @@
+/* Vibe Tracks home · media (media.js, docs/peps/0005 "Media is first-class"): the thumbnail grid and the lightbox.
+   Colours come only from tokens.css, so light, dark and a pinned theme follow the page. Self-contained resets: the
+   grid also renders outside the home (Storybook, a drill-down in another page). */
+
+/* ---- the grid: equal fixed-aspect boxes, so the layout never moves while images arrive */
+.vt-media-grid { display: grid; gap: 10px 8px; grid-template-columns: repeat(auto-fill, minmax(min(var(--vt-media-size, 132px), 100%), 1fr)); }
+.vt-media-none { display: block; color: var(--ink-2); font-size: var(--fs-footnote, 12px); }
+.vt-media-tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: zoom-in; border-radius: 8px; }
+.vt-media-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vt-media-box { position: relative; display: grid; place-items: center; align-content: center; gap: 2px; width: 100%;
+  aspect-ratio: var(--vt-media-aspect, 4 / 3); overflow: hidden; border-radius: 6px; background: var(--alpha-1);
+  box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); }
+.vt-media-tile:hover .vt-media-box { box-shadow: inset 0 0 0 1px var(--alpha-3); }
+/* WHY contain: an authored image is shown whole in its box, never cropped to fill it (truthful rendering). */
+.vt-media-box img, .vt-media-box video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.vt-media-box svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.vt-media-play { position: absolute; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.vt-media-play svg { width: 14px; height: 14px; margin-left: 2px; }
+/* one line of caption, ellipsis; the full text is the tile's title and the lightbox caption */
+.vt-media-cap { display: block; height: 16px; font-size: var(--fs-footnote, 12px); line-height: 16px; color: var(--ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt-media-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.vt-media-tile { position: relative; }
+.vt-media-kind { font-size: var(--fs-caption, 11px); letter-spacing: .04em; text-transform: uppercase; }
+.vt-media-other { cursor: pointer; }
+.vt-media-more .vt-media-box { font-size: var(--fs-footnote, 12px); }
+.vt-media-count { font-size: 18px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.vt-media-broken { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; padding: 0 8px; text-align: center;
+  font-size: var(--fs-footnote, 12px); color: var(--ink-2); }
+.vt-media-tile[data-state="error"] { cursor: zoom-in; }
+
+/* ---- the lightbox: a native modal <dialog> in the top layer, over the whole viewport */
+dialog.vt-lightbox { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; overflow: hidden; box-sizing: border-box; color: var(--ink);
+  background: var(--page); font: var(--fs-body, 13px)/1.5 var(--font, system-ui); }
+dialog.vt-lightbox[open] { display: flex; flex-direction: column; }
+dialog.vt-lightbox::backdrop { background: rgba(0, 0, 0, .4); }
+.vt-lightbox *, .vt-lightbox *::before, .vt-lightbox *::after { box-sizing: border-box; }
+.vt-lb-bar { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 10px 12px 8px; }
+.vt-lb-counter { flex: none; padding: 6px 6px 0 2px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* the full caption, wrapped (never clipped); a very long one scrolls inside a few lines */
+.vt-lb-caption { flex: 1; min-width: 0; margin: 0; padding-top: 6px; max-height: 5.5em; overflow: auto; overflow-wrap: anywhere; }
+.vt-lb-btn { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; margin: 0; padding: 0; border: 0;
+  border-radius: 6px; background: none; color: var(--ink-2); cursor: pointer; text-decoration: none; }
+.vt-lb-btn:hover { background: var(--hover, var(--alpha-1)); color: var(--ink); }
+.vt-lb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vt-lb-btn[hidden] { display: none; }
+.vt-lb-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.vt-lb-body { flex: 1; min-height: 0; display: flex; align-items: center; gap: 4px; padding: 0 8px 12px; }
+.vt-lb-nav { width: 36px; height: 48px; }
+.vt-lb-stage { position: relative; flex: 1; min-width: 0; align-self: stretch; overflow: hidden; touch-action: none; }
+.vt-lb-img { position: absolute; inset: 0; margin: auto; max-width: none; user-select: none; -webkit-user-drag: none;
+  transform-origin: center; cursor: zoom-in; border-radius: 2px; }
+.vt-lb-stage[data-zoomed="1"] .vt-lb-img { cursor: grab; }
+.vt-lb-stage[data-zoomed="1"] .vt-lb-img:active { cursor: grabbing; }
+.vt-lb-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; border-radius: 2px; }
+.vt-lb-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 16px; text-align: center; color: var(--ink-2); overflow-wrap: anywhere; }
+.vt-lb-msg svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.vt-lb-msg a { color: var(--accent-ink); text-decoration: underline; }
+@media (max-width: 600px) {
+  .vt-lb-bar { padding: 8px 8px 6px; }
+  .vt-lb-body { padding: 0 2px 8px; gap: 0; }
+  .vt-lb-nav { width: 30px; }
+}

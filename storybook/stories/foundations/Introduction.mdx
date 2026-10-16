@@ -1,0 +1,57 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Foundations/Introduction" />
+
+# Vibe Tracks
+
+Vibe Tracks shows what your agents are doing and whether the work is getting anywhere.
+A **project** holds **tracks**; agents work on tracks; a track reports **KPIs** from its runs.
+Every state word, colour and number on the page is **derived** from files the agents and loops write, never typed in by hand.
+A value nobody measured reads "not measured yet", never 0. Something the page could not observe reads "unknown".
+The home is a plain static page (`vibetracks/home/static/`); this catalogue renders those same files, unchanged.
+
+## The four layers
+
+Each layer is built only from the layers above it. The sidebar follows the same order.
+
+<table className="vt-tokens">
+  <thead><tr><th>Layer</th><th>What lives there</th><th>Canvas</th></tr></thead>
+  <tbody>
+    <tr><td><b>Foundations</b></td><td>Tokens and rules: colour, type, spacing, elevation and motion, the status language, data. Docs pages, no components.</td><td>Docs</td></tr>
+    <tr><td><b>Components</b></td><td>The smallest parts, each one function: status dot, sparkline, state word, health, age badge, icon, KPI tile.</td><td>Centred on a framed stage</td></tr>
+    <tr><td><b>Patterns</b></td><td>Parts made of components: KPI cards, hard gates, rung ladder, timeline, sidebar, map, project KPI panel.</td><td>Padded</td></tr>
+    <tr><td><b>Pages</b></td><td>Whole pages over a fixture: Home, Track, Project, Review.</td><td>Full window</td></tr>
+  </tbody>
+</table>
+
+Every component and pattern carries the same set of states, so you can compare them at a glance:
+**Default**, **Not measured** (null), **Stale**, **Long text** and **Phone · 390**. Each has a Docs tab with its props
+and controls; the toolbar switches **Theme** (system, light, dark: the home's own setting), **Data** (synthetic or a real
+capture) and the **viewport** (390, 768, 1440).
+
+## Adding a component
+
+1. Find the stock part first (a Storybook block, a library, a home helper that already exists). Build only what is missing.
+2. Write the part in `vibetracks/home/static/` as a pure function, data in and an HTML string out. Use a custom element
+   (an "island", like `<vt-map>`) only for something stateful or WebGL.
+3. Add `storybook/stories/<layer>/<Name>.stories.js`: the title `Components/<Name>` (sentence case), `tags: ['autodocs']`,
+   an `argTypes` entry for every prop, and the five states. See [Writing a story](?path=/docs/foundations-writing-a-story--docs).
+4. Add play tests for what the part promises: measured, never assumed. Run `npm test`.
+5. Then wire the same file into the home.
+
+## Public repo, synthetic data
+
+This repository is public. Only **synthetic** fixtures are committed (`storybook/fixtures/synthetic/`, built by the home's
+own code from `tests/fixtures/home`). A **real** capture from your running home stays on your machine
+(`storybook/fixtures/real/`, gitignored), and so does any local overlay (`fixtures/local/`). A story never writes:
+every request a page makes is answered from the fixture set, and anything other than a GET is refused.
+See [Data and fixtures](?path=/docs/foundations-data-and-fixtures--docs).
+
+## Gates
+
+`npm test` renders every story in headless Chromium, runs every play test, and fails on any accessibility violation
+(axe at `error`). The existing home pages and their parts report contrast findings without failing, because the muted
+ink they flag is Claude Desktop's own token, copied on purpose. New components keep the gate.
+
+The structure follows IBM Carbon's Storybook (Getting started, then Elements, Components and Patterns, each component with
+an overview page and a playground), in Vibe Tracks' own calmer look.

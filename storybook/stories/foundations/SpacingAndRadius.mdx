@@ -1,0 +1,23 @@
+import { Meta, Unstyled } from '@storybook/addon-docs/blocks';
+import { SpacingScale, Radii } from './blocks.js';
+
+<Meta title="Foundations/Spacing and radius" />
+
+# Spacing and radius
+
+The geometry is Claude Desktop's sidebar at its default density: 26 px rows on a 28 px pitch, a 28 px status slot in
+front of the text. Inside parts, gaps are small steps (2, 4, 6, 8, 10, 14 px); the page itself is 22 px from the top and
+36 px from the sides, with a 1080 px reading width (1240 px on wide pages).
+
+## Geometry tokens
+
+Read live from `tokens.css` and `home.css`.
+
+<Unstyled><SpacingScale /></Unstyled>
+
+## Corner radius
+
+Measured from the real parts. Small controls use 4 px, the token is 6 px, inputs and notes 8 px, cards and the map
+10 px, tags and chips are pills.
+
+<Unstyled><Radii /></Unstyled>

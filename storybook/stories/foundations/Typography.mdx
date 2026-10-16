@@ -1,0 +1,29 @@
+import { Meta, Unstyled } from '@storybook/addon-docs/blocks';
+import { TokenTypeset, TypeSpecimens } from './blocks.js';
+
+<Meta title="Foundations/Typography" />
+
+# Typography
+
+One face, **Anthropic Sans** (Claude Desktop's), falling back to the system UI font when it is not on the machine.
+Body text is 13 px. Hierarchy comes from weight (400, 500, 600) and ink (primary, secondary, muted) more than from size.
+Numbers use tabular figures (`.num`) so columns line up.
+
+## The type tokens
+
+`--fs-caption`, `--fs-footnote` and `--fs-body`, read live from `tokens.css`.
+
+<TokenTypeset />
+
+## The scale in use
+
+Each line is rendered with the home's real element and class; size, line height, weight and family are measured from
+the browser, not written here.
+
+<Unstyled><TypeSpecimens /></Unstyled>
+
+## Rules
+
+- **Sentence case** everywhere: titles, buttons, column heads.
+- **Words over numbers that lie.** "not measured yet" is italic muted ink; it is never a 0 or a dash in a value slot.
+- **Truncate with an ellipsis and keep the full text one step away** (a tooltip, a wider column). Never clip silently.

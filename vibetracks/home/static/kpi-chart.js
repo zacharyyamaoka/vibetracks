@@ -1,0 +1,1232 @@
+/* Vibe Tracks · KPI progress chart and drill-down (2026-10-14; docs/peps/0005 "Runs in, KPIs out").
+   Zach, Oct 14: "the top level KPIs its like weights and biases and stuff its just graphs this can be standard across
+   everything" · "I would like the option to drill down if I click the KPI chart ... see what runs, items etc are
+   associated with the different points" · "It really gives you this feeling like you are iteratively improving".
+
+   One renderer for every track whose note says `vibe-kpi` (GET ../kpi/doc?track=; 404 = none, and the track page keeps
+   its adapter tiles). Three parts:
+
+   - VT.kpi.section(track): the track Overview's KPI head, a string part (it survives the 10 s re-render): the L0 tile,
+     larger, with a small progress chart (plain SVG, the ruckig pattern), and the L1 tiles beside it. A click opens the
+     side peek (vt-peek.js) at that KPI.
+   - <vt-kpi-progress>: the island. "How we got here" (bam_ruckig's report, renderHistory()) on Apache ECharts 6.1
+     (vendor/echarts, loaded lazily): one panel per KPI stacked on a shared x (run order or time), a marker per point,
+     shape by lane (circle, square, triangle, diamond), filled = measured / sealed, hollow = estimate / stand-in (or the
+     catalog's marks.hollow_by: ruckig's quick tier), a thin line joining a lane's points, the latest point in blue
+     with its value at the right, gates and targets as dashed reference lines, the oracle (labels.role "reference") as
+     a dotted reference line and never a mark, a bench_version change as a separator, events in two label rows placed by
+     measured width, out-of-range points as "↑ value" at the panel top (catalog display.clip), log scale where
+     declared, a crosshair tooltip listing every panel, drag-to-zoom and a slider. It keeps its ECharts instance and
+     its zoom across data updates and redraws only when the data, the options, the theme or the width changed.
+   - <vt-kpi-drilldown>: the peek's KPI view: Track › KPI › point › run › item, each level one crumb (the hash holds the
+     stack, so Back and refresh work). KPI: the focused panel larger with the other L0/L1 panels under it, presets
+     7 d / 30 d / all, run order ↔ time, slice-by facet (GET ../kpi/slice, a breakdown table), the formula line and a
+     table of every point. Point: value, CI, n, status, commit, champion, event, and exactly its source.run_ids
+     (GET ../kpi/runs). Run: its items (GET ../kpi/items) with media thumbnails (VT.media.thumbs when lane M's viewer
+     is loaded, else plain links). Item: its media, fields and the producer's own deep link (catalog links.item).
+
+   Truthful rendering: null is "not measured", never 0; authored text is escaped, never clipped without an ellipsis
+   and its full value on hover. Model and env values are wrapped as <span data-entity="model:…"> for the hover cards.
+
+   Lane K2 (docs/peps/0005, "Addendum (lane K2)"), from real grasping data:
+   - The y-domain is the measured points plus the gates, target and static reference_lines within 3× their span; the
+     oracle never stretches it (grasping's computes in tens of seconds against sub-second data). A line outside the domain is an edge label
+     ("↑ oracle 40 s"). The oracle line follows the catalog's reference.primary model, says "ceiling (oracle)" only
+     when reference.is_bound, sits at its latest value and steps only where that model's value changed.
+   - A run strip under each panel (the doc's activity): every finished run a small mark, shape by lane, hollow when
+     not counted; a click or a brush across it lists those runs in the peek (Track › KPI › runs › run › item). Drawn
+     only when the runs are not already the points (ruckig's are).
+   - "Moving slices" in the peek: the producer's slice series that moved inside the window; one click slices by it.
+   - The doc is polled with If-None-Match: an unchanged doc is a 304 with no body. */
+(function () {
+  'use strict';
+  const VT = (window.VT = window.VT || {});
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const DAY = 86400000;
+  const SHAPES = ['circle', 'square', 'triangle', 'diamond'];
+  const EC_SYMBOL = { circle: 'circle', square: 'rect', triangle: 'triangle', diamond: 'diamond' };
+  const HOLLOW_STATUS = new Set(['estimate', 'stand-in']);
+  const OPS = { '>=': '≥', '<=': '≤', '>': '>', '<': '<' };
+  const ECHARTS_URL = 'static/vendor/echarts/echarts.common.min.js';
+  const K = (VT.kpi = VT.kpi || {});
+
+  // ================================================================== numbers, times, words
+  const ms = (t) => { const v = Date.parse(t); return isNaN(v) ? null : v; };
+  const num = (v) => typeof v === 'number' && isFinite(v);
+  function fmt(v, kpi) {
+    if (!num(v)) return 'not measured';
+    if (kpi && kpi.format === 'percent') return (v * 100).toFixed(Math.abs(v) >= 0.995 ? 0 : 1) + ' %';
+    const a = Math.abs(v);
+    const d = a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : a >= 0.01 ? 3 : 4;
+    return v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: d });
+  }
+  const withUnit = (v, kpi) => (num(v) && kpi && kpi.unit && kpi.format !== 'percent' ? `${fmt(v, kpi)} ${kpi.unit}` : fmt(v, kpi));
+  function signed(v, kpi) {
+    if (!num(v)) return '';
+    if (kpi && kpi.format === 'percent') return (v >= 0 ? '+' : '−') + (Math.abs(v) * 100).toFixed(1) + ' pts';
+    return (v >= 0 ? '+' : '−') + fmt(Math.abs(v), kpi);
+  }
+  const when = (t) => { const d = new Date(t); return isNaN(d) ? String(t || '') : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+  const day = (t) => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+  const better = (kpi) => (kpi && (kpi.direction === 'lower' || kpi.direction === 'min') ? 'lower' : 'higher');
+  const isRef = (p) => (p.labels || {}).role === 'reference';
+  const whole = (p) => !p.slice || !Object.keys(p.slice).length;
+  const entity = (facet, value) => (value == null ? '<span class="unk-big">none</span>'
+    : `<span class="vtk-ent" data-entity="${esc(facet)}:${esc(value)}" title="${esc(value)}">${esc(value)}</span>`);
+  const ENTITY_FACETS = new Set(['model', 'env']);
+  const facetValue = (facet, value) => (ENTITY_FACETS.has(facet) ? entity(facet, value) : `<span title="${esc(value)}">${esc(value == null ? 'none' : value)}</span>`);
+
+  // ================================================================== the doc
+  K.docUrl = (trackId) => `../kpi/doc?track=${encodeURIComponent(trackId)}`;
+  const docs = {};
+  /** The cached doc, VT.load's entry shape; 30 s, so a poll re-reads it every third time. WHY its own loader (lane K2):
+   *  grasping's doc is ~1.8 MB, so a re-read sends If-None-Match and an unchanged doc answers 304 with no body; only a
+   *  changed doc (or a changed error) re-renders the page. */
+  K.load = (trackId) => {
+    const url = K.docUrl(trackId);
+    const e = docs[url] || (docs[url] = { data: null, error: null, at: 0, inflight: false, status: null, etag: null });
+    if (!e.inflight && (!e.at || Date.now() - e.at > 30000)) {
+      e.inflight = true;
+      const headers = { Accept: 'application/json' };
+      if (e.data && e.etag) headers['If-None-Match'] = e.etag;
+      let changed = false;
+      fetch(url, { headers, cache: 'no-store' })
+        .then(async (r) => {
+          if (r.status === 304) { changed = e.error != null; e.error = null; return; }
+          e.status = r.status;
+          const body = await r.json().catch(() => null);
+          if (!r.ok) throw new Error((body && (body.detail || body.error)) || `HTTP ${r.status}`);
+          e.data = body; e.error = null; e.etag = r.headers.get('ETag'); changed = true;
+        })
+        .catch((err) => { const msg = err && err.message ? err.message : String(err); changed = changed || msg !== e.error; e.error = msg; })
+        .finally(() => { e.inflight = false; e.at = Date.now(); if (changed && VT.render) VT.render(); });
+    }
+    return e;
+  };
+  // The Refresh action (VT.invalidate) reaches this cache as it reached VT.load's.
+  if (typeof VT.invalidate === 'function' && !VT.invalidate.kpi) {
+    const invalidate = VT.invalidate;
+    VT.invalidate = Object.assign((prefix) => { invalidate(prefix); for (const k of Object.keys(docs)) if (k.startsWith(prefix)) docs[k].at = 0; }, { kpi: true });
+  }
+  K.kpisOf = (doc) => (doc.catalog.kpis || []).filter((k) => k && k.id);
+  K.byId = (doc) => { const o = {}; K.kpisOf(doc).forEach((k) => { o[k.id] = k; }); return o; };
+  /** Whether /kpi/slice can recompute the KPI (its aggregate, and a quotient's two KPIs', exist): no 422 asked for. */
+  K.hasAggregate = function hasAggregate(doc, id, depth) {
+    const k = K.byId(doc)[id], a = k && k.aggregate;
+    if (!a || (depth || 0) > 8) return false;
+    if (a.op === 'ratio') return true;
+    return a.op === 'quotient' && hasAggregate(doc, a.num, (depth || 0) + 1) && hasAggregate(doc, a.den, (depth || 0) + 1);
+  };
+  K.headline = (doc) => {
+    const list = K.kpisOf(doc);
+    const l0 = list.filter((k) => k.level === 0);
+    const l1 = list.filter((k) => k.level === 1);
+    return { l0, l1, panels: l0.concat(l1).map((k) => k.id) };
+  };
+
+  /** Everything a panel draws, from the doc: one shared x (builds), per-panel points, references, gates, events. */
+  K.model = function model(doc, panelIds, opts) {
+    opts = Object.assign({ window: 'all', x: 'run', focus: panelIds[0] }, opts || {});
+    const kpis = K.byId(doc);
+    const marks = doc.catalog.marks || {};
+    const shapeBy = marks.shape_by || 'lane';
+    const hollowBy = marks.hollow_by || null;
+    const gates = (doc.catalog.gates || []).filter((g) => g && g.bound && num(g.bound.value));
+    const series = (doc.series || []).filter((p) => whole(p) && panelIds.includes(p.kpi)).slice()
+      .sort((a, b) => (ms(a.t) || 0) - (ms(b.t) || 0));
+    const marked = series.filter((p) => !isRef(p));
+    const lanes = [];
+    for (const p of marked) {
+      const lane = String((p.labels || {})[shapeBy] == null ? 'all' : p.labels[shapeBy]);
+      if (!lanes.includes(lane)) lanes.push(lane);
+    }
+    const shapeOf = (lane) => SHAPES[Math.max(0, lanes.indexOf(lane)) % SHAPES.length];
+    const focusPts = marked.filter((p) => p.kpi === opts.focus);
+    const latestMs = Math.max(...(focusPts.length ? focusPts : marked).map((p) => ms(p.t) || 0), 0);
+    const cut = opts.window === '7d' ? latestMs - 7 * DAY : opts.window === '30d' ? latestMs - 30 * DAY : -Infinity;
+    const inWin = (p) => (ms(p.t) || 0) >= cut;
+    const builds = [...new Set(marked.filter(inWin).map((p) => p.t))].sort((a, b) => ms(a) - ms(b));
+    const index = {};
+    builds.forEach((t, i) => { index[t] = i; });
+    const xOf = (t) => (opts.x === 'time' ? ms(t) : index[t]);
+    const hollow = (p) => HOLLOW_STATUS.has(p.status) || !!(hollowBy && (hollowBy.values || []).includes((p.labels || {})[hollowBy.label]));
+    const panels = panelIds.map((id) => {
+      const kpi = kpis[id] || { id, title: id };
+      const all = marked.filter((p) => p.kpi === id);
+      const last = all[all.length - 1] || null;
+      const pts = all.filter(inWin).map((p) => {
+        const lane = String((p.labels || {})[shapeBy] == null ? 'all' : p.labels[shapeBy]);
+        return { p, t: p.t, x: xOf(p.t), b: index[p.t], v: num(p.value) ? p.value : null, lane, shape: shapeOf(lane), hollow: hollow(p), latest: p === last };
+      });
+      const refAll = series.filter((p) => p.kpi === id && isRef(p) && num(p.value));
+      const reference = kpi.reference || {};
+      return {
+        id, kpi, pts, refs: K.refLine(kpi, refAll), refAll, last,
+        bound: reference.is_bound === true,
+        // WHY "oracle" unless the catalog says it bounds: grasping's oracle is slow, so on SPPM it is no ceiling (Zach's
+        // producer, Oct 14: "this line is NOT an upper bound here").
+        refWord: reference.is_bound === true ? 'ceiling (oracle)' : 'oracle',
+        lines: (kpi.reference_lines || []).filter((l) => l && num(l.value)),
+        gates: gates.filter((g) => g.applies_to === id),
+        target: num(kpi.target) ? kpi.target : kpi.target && num(kpi.target.value) ? kpi.target.value : null,
+        log: kpi.scale === 'log', clip: kpi.display && Array.isArray(kpi.display.clip) ? kpi.display.clip : null,
+      };
+    });
+    // Events (labels.event) and bench changes, one per build, read from the focused KPI first.
+    const atBuild = {};
+    for (const p of marked) if (index[p.t] != null) (atBuild[p.t] = atBuild[p.t] || []).push(p);
+    const order = (list) => list.slice().sort((a, b) => (a.kpi === opts.focus ? -1 : 0) - (b.kpi === opts.focus ? -1 : 0));
+    const events = [], benches = [];
+    let prevBench = null;
+    builds.forEach((t, i) => {
+      const here = order(atBuild[t] || []);
+      const ev = here.find((p) => (p.labels || {}).event);
+      if (ev) events.push({ t, x: xOf(t), b: i, label: String(ev.labels.event), latest: i === builds.length - 1 });
+      // WHY whole-bench points only (marked is whole(p) && !isRef(p)): a {bench_version: …} slice (grasping's sealed
+      // header reading) is a slice value, and the oracle is no build; neither may draw a bench separator (lane K2).
+      const bench = (here.find((p) => (p.source || {}).bench_version) || {}).source;
+      const v = bench ? bench.bench_version : null;
+      if (v && prevBench && v !== prevBench) benches.push({ t, b: i, x: opts.x === 'time' ? xOf(t) : i - 0.5, label: `bench ${v}` });
+      if (v) prevBench = v;
+    });
+    // The run strip (lane K2): every run with a time, unless the runs are already the points (ruckig: a run is a build).
+    const pointMs = new Set(marked.map((p) => ms(p.t)));
+    const activity = (doc.activity || []).filter((r) => r && ms(r.t) != null);
+    const strip = activity.some((r) => !pointMs.has(ms(r.t)));
+    const runLanes = lanes.slice();
+    const runs = strip ? activity.filter(inWin).map((r) => {
+      const lane = r.lane == null ? 'none' : String(r.lane);
+      if (!runLanes.includes(lane)) runLanes.push(lane);
+      return { id: r.run_id, t: r.t, lane, hollow: r.counted === false };
+    }) : [];
+    const B = builds.map(ms), runMs = runs.map((r) => ms(r.t));
+    const span = [Math.min(...runMs, ...B), Math.max(...runMs, ...B)];
+    runs.forEach((r, k) => { r.shape = SHAPES[runLanes.indexOf(r.lane) % SHAPES.length]; r.x = opts.x === 'time' ? runMs[k] : runX(runMs[k], B, span); });
+    return { kpis, panels, builds, lanes, shapeOf, events, benches, opts, latestMs, cut, legend: marks.legend || null, strip, runs, runLanes };
+  };
+
+  /** A run's x in run order: its place by time between the neighbouring builds (before the first build and after the
+   *  last, spread over the half step the axis keeps there). */
+  function runX(v, B, [lo, hi]) {
+    const n = B.length;
+    if (!n) return hi === lo ? 0 : -0.45 + 0.9 * (v - lo) / (hi - lo);
+    if (v <= B[0]) return B[0] === lo ? 0 : -0.45 * (B[0] - v) / (B[0] - lo);
+    if (v >= B[n - 1]) return hi === B[n - 1] ? n - 1 : n - 1 + 0.45 * (v - B[n - 1]) / (hi - B[n - 1]);
+    let i = 0;
+    while (i < n - 2 && v >= B[i + 1]) i++;
+    return i + (B[i + 1] === B[i] ? 0 : (v - B[i]) / (B[i + 1] - B[i]));
+  }
+
+  /** The reference line's points: the catalog's reference.primary model, else the latest point's model, so two oracles
+   *  emitted at every build (grasping: M1.oracle_exact and M1.oracle) never zig-zag into one line. */
+  K.refLine = function refLine(kpi, refs) {
+    if (!refs.length) return [];
+    const primary = kpi && kpi.reference && kpi.reference.primary;
+    const model = primary && refs.some((p) => (p.labels || {}).model === primary) ? primary : (refs[refs.length - 1].labels || {}).model;
+    return refs.filter((p) => (p.labels || {}).model === model);
+  };
+
+  /** A panel's y-domain before padding (lane K2): its measured points, then its gates, target and static reference lines
+   *  within 3× the points' span of them (log panels measure in log space). The oracle never widens it: grasping's
+   *  computes in tens of seconds against sub-second data, and a line outside the domain is an edge label instead. */
+  K.domain = function domain(p) {
+    const ok = (v) => num(v) && (!p.log || v > 0);
+    const L = (v) => (p.log ? Math.log(v) : v);
+    const vals = p.pts.map((q) => q.v).filter(ok);
+    const extra = p.gates.map((g) => g.bound.value).concat(p.target != null ? [p.target] : [], p.lines.map((l) => l.value)).filter(ok);
+    if (!vals.length) {
+      const all = extra.concat(p.refs.length ? [p.refs[p.refs.length - 1].value] : []).filter(ok);
+      return all.length ? { lo: Math.min(...all), hi: Math.max(...all) } : { lo: 0, hi: 1 };
+    }
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const span = L(hi) - L(lo) || Math.abs(L(hi)) * 0.1 || 1;
+    const a = L(lo) - 3 * span, b = L(hi) + 3 * span;
+    for (const v of extra) if (L(v) >= a && L(v) <= b) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    return { lo, hi };
+  };
+
+  /** What a panel draws beside its points, given the drawn y range [ymin, ymax]: the oracle (its latest value, steps
+   *  where it changed) and the static lines inside the range, and an edge label for each one outside it. */
+  K.frameLines = function frameLines(p, ymin, ymax) {
+    const inside = (v) => v >= ymin - 1e-12 && v <= ymax + 1e-12;
+    const out = { ref: null, lines: [], edges: [] };
+    const ref = p.refs[p.refs.length - 1];
+    if (ref) {
+      const text = `${p.refWord} ${withUnit(ref.value, p.kpi)}`;
+      if (inside(ref.value)) out.ref = { value: ref.value, text };
+      else out.edges.push({ kind: 'ref', top: ref.value > ymax, text: `${ref.value > ymax ? '↑' : '↓'} ${text}` });
+    }
+    for (const l of p.lines) {
+      const text = `${l.label || 'reference'} · ${withUnit(l.value, p.kpi)}`;
+      if (inside(l.value)) out.lines.push({ value: l.value, text, label: l.label || 'reference' });
+      else out.edges.push({ kind: 'line', top: l.value > ymax, text: `${l.value > ymax ? '↑' : '↓'} ${text}` });
+    }
+    return out;
+  };
+
+  /** Which end of a panel an edge label hangs at: the end with fewer marks under where the label would sit, the right
+   *  on a tie (the gate and target labels sit at the left). Marks are {fx, fy}, fractions of the plot's width and
+   *  height (fy 1 = the top); wide is the label's width as a fraction of the plot's. */
+  function edgeSide(marks, top, wide) {
+    const near = (q) => (top ? q.fy > 0.8 : q.fy < 0.2);
+    const reach = Math.min(0.5, (wide || 0.2) + 0.05);
+    const left = marks.filter((q) => near(q) && q.fx < reach).length, right = marks.filter((q) => near(q) && q.fx > 1 - reach).length;
+    return left < right ? 'left' : 'right';
+  }
+
+  /** The reference's history for the tooltip: per model, each value it took and since when. */
+  K.refHistory = function refHistory(p) {
+    const byModel = {};
+    for (const r of p.refAll) {
+      const model = (r.labels || {}).model || 'oracle';
+      const list = byModel[model] || (byModel[model] = []);
+      if (!list.length || list[list.length - 1].value !== r.value) list.push({ value: r.value, t: r.t });
+    }
+    return Object.keys(byModel).map((model) => ({ model, steps: byModel[model] }));
+  };
+
+  // ================================================================== the Overview's KPI head (a string part)
+  function markerSvg(shape, x, y, cls) {
+    if (shape === 'square') return `<rect x="${(x - 3.2).toFixed(1)}" y="${(y - 3.2).toFixed(1)}" width="6.4" height="6.4" class="${cls}"/>`;
+    if (shape === 'triangle') return `<path d="M${x.toFixed(1)},${(y - 4.2).toFixed(1)}l4,7.2h-8z" class="${cls}"/>`;
+    if (shape === 'diamond') return `<path d="M${x.toFixed(1)},${(y - 4.4).toFixed(1)}l4.4,4.4l-4.4,4.4l-4.4,-4.4z" class="${cls}"/>`;
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" class="${cls}"/>`;
+  }
+  /** The small progress chart: the ruckig pattern in plain SVG (no library: it is redrawn on every poll). */
+  K.miniSvg = function miniSvg(doc, kpiId, w, h) {
+    const m = K.model(doc, [kpiId], { window: 'all', x: 'run', focus: kpiId });
+    const panel = m.panels[0];
+    const pts = panel.pts.filter((q) => q.v != null && (!panel.log || q.v > 0));
+    const n = Math.max(1, m.builds.length);
+    const pad = { l: 4, r: 52, t: 8, b: 6 };
+    if (!pts.length) return `<svg class="vtk-mini-svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="not measured yet"><text x="${w / 2}" y="${h / 2}" text-anchor="middle" class="vtk-t3">not measured yet</text></svg>`;
+    let { lo, hi } = K.domain(panel);
+    if (panel.clip) { hi = Math.min(hi, panel.clip[1]); lo = Math.min(lo, panel.clip[0]); }
+    const L = (v) => (panel.log ? Math.log(Math.max(v, 1e-12)) : v);
+    let a = L(lo), b = L(hi);
+    if (a === b) { a -= 1; b += 1; }
+    const span = b - a; a -= span * 0.08; b += span * 0.08;
+    const X = (i) => pad.l + (n <= 1 ? 0.5 : i / (n - 1)) * (w - pad.l - pad.r);
+    const Y = (v) => pad.t + (1 - (L(Math.min(v, hi)) - a) / (b - a)) * (h - pad.t - pad.b);
+    const unL = (u) => (panel.log ? Math.exp(u) : u);
+    const fl = K.frameLines(panel, unL(a), unL(b));
+    let out = '';
+    for (const g of panel.gates) out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(g.bound.value).toFixed(1)}" y2="${Y(g.bound.value).toFixed(1)}" class="vtk-gate"/>`;
+    for (const l of fl.lines) out += `<g><title>${esc(l.text)}</title><line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(l.value).toFixed(1)}" y2="${Y(l.value).toFixed(1)}" class="vtk-refline"/><text x="${pad.l + 2}" y="${(Y(l.value) - 3).toFixed(1)}" class="vtk-t3">${esc(l.text)}</text></g>`;
+    if (fl.ref) out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(fl.ref.value).toFixed(1)}" y2="${Y(fl.ref.value).toFixed(1)}" class="vtk-ref"/><text x="${w - pad.r + 4}" y="${(Y(fl.ref.value) + 3).toFixed(1)}" class="vtk-t3"><title>${esc(fl.ref.text)}</title>${esc(panel.refWord.replace(' (oracle)', ''))}</text>`;
+    // a line outside the domain: an edge label hanging from the top (↑) or standing on the bottom (↓), like "↑ 1.56"
+    const marks = pts.map((q) => ({ fx: (X(q.b) - pad.l) / (w - pad.l - pad.r), fy: 1 - (Y(q.v) - pad.t) / (h - pad.t - pad.b) }));
+    const stack = {};
+    for (const e of fl.edges) {
+      const side = edgeSide(marks, e.top, (e.text.length * 5.6) / Math.max(1, w - pad.l - pad.r));
+      const k = (stack[`${side}${e.top}`] = (stack[`${side}${e.top}`] || 0) + 1) - 1;
+      const y = e.top ? pad.t + 9 + 12 * k : h - pad.b - 3 - 12 * k;
+      out += `<text x="${side === 'left' ? pad.l + 2 : w - pad.r - 2}" y="${y.toFixed(1)}" text-anchor="${side === 'left' ? 'start' : 'end'}" class="vtk-t3 vtk-edge" data-edge="${e.kind}">${esc(e.text)}</text>`;
+    }
+    for (const lane of m.lanes) {
+      const line = pts.filter((q) => q.lane === lane).map((q) => `${X(q.b).toFixed(1)},${Y(q.v).toFixed(1)}`);
+      if (line.length > 1) out += `<polyline points="${line.join(' ')}" class="vtk-lane"/>`;
+    }
+    for (const q of pts) out += markerSvg(q.shape, X(q.b), Y(q.v), `vtk-mk${q.hollow ? ' hollow' : ''}${q.latest ? ' latest' : ''}`);
+    const last = pts.find((q) => q.latest);
+    if (last) out += `<text x="${(X(last.b) + 7).toFixed(1)}" y="${(Y(last.v) + 4).toFixed(1)}" class="vtk-t1">${esc(fmt(last.v, panel.kpi))}</text>`;
+    return `<svg class="vtk-mini-svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(panel.kpi.title || kpiId)}: ${pts.length} points, latest ${esc(fmt(last ? last.v : null, panel.kpi))}">${out}</svg>`;
+  };
+
+  function deltaHtml(s, kpi) {
+    if (!s || !num(s.change)) return '';
+    if (s.change === 0) return '<span class="vtk-delta" title="the same as the previous build">no change</span>';
+    const good = s.change === 0 ? '' : (s.change > 0) === (better(kpi) === 'higher') ? ' up' : ' down';
+    return `<span class="vtk-delta${good}" title="change since the previous build">${esc(signed(s.change, kpi))}</span>`;
+  }
+  function tileValue(s, kpi) {
+    const v = s && s.latest ? s.latest.value : null;
+    if (!num(v)) return '<span class="unk-big">not measured</span>';
+    const unit = kpi.unit && kpi.format !== 'percent' ? `<span class="vtk-unit">${esc(kpi.unit)}</span>` : '';
+    const hollow = s.latest && HOLLOW_STATUS.has(s.latest.status) ? ` <span class="vtk-status" title="${esc(s.latest.status)}: a hollow mark">${esc(s.latest.status)}</span>` : '';
+    return `<b>${esc(fmt(v, kpi))}</b>${unit}${hollow}`;
+  }
+  /** The KPI head of the track Overview, or null when the track has no vibe-kpi (404) or it is still being read. */
+  K.section = function section(t, width) {
+    const e = K.load(t.id);
+    if (!e.data) {
+      if (e.error && e.status !== 404) return { html: `<p class="pg-note" data-testid="vtk-error">The track's KPI producer could not be read: ${esc(e.error)}. The adapter's tiles follow.</p>`, ok: false };
+      return null;
+    }
+    const doc = e.data, h = K.headline(doc), sum = doc.summary || {};
+    if (!h.l0.length && !h.l1.length) return null;
+    const lead = h.l0[0] || h.l1[0];
+    const rest = (h.l0.length ? h.l0.slice(1) : h.l1.slice(1)).concat(h.l0.length ? h.l1 : []);
+    const ls = sum[lead.id] || {};
+    const runs = ls.latest && ls.latest.n_runs ? ` · computed from ${ls.latest.n_runs} run${ls.latest.n_runs === 1 ? '' : 's'}` : '';
+    const best = ls.best ? `best ${esc(fmt(ls.best.value, lead))}` : 'no best yet';
+    const w = Math.max(220, Math.min(560, Math.round(width || 420)));
+    const l0 = `<button class="vtk-tile vtk-l0" data-act="kpiopen" data-id="${esc(lead.id)}" data-testid="vtk-l0" data-kpi-id="${esc(lead.id)}" title="${esc((lead.title || lead.id) + '\n' + (lead.description || '') + '\nClick: open the drill-down')}">
+      <span class="vtk-tl"><span class="ell">${esc(lead.title || lead.id)}</span><span class="pg-tag" title="the track's headline KPI">L0</span></span>
+      <span class="vtk-tv">${tileValue(ls, lead)} ${deltaHtml(ls, lead)}</span>
+      <span class="vtk-mini" data-testid="vtk-mini" data-pgw="vtkmini">${K.miniSvg(doc, lead.id, w, 150)}</span>
+      <span class="vtk-tf"><span>${best}${runs}${ls.latest && ls.latest.t ? ' · ' + esc(day(ls.latest.t)) : ''}</span><span class="vtk-formula" title="${esc(lead.formula || '')}">${esc(lead.formula || '')}</span></span></button>`;
+    const l1 = rest.map((k) => {
+      const s = sum[k.id] || {};
+      const pts = (doc.series || []).filter((p) => p.kpi === k.id && whole(p) && !isRef(p));
+      const spark = VT.ui && VT.ui.sparkline ? VT.ui.sparkline({ values: pts.map((p) => (num(p.value) ? p.value : null)), width: 120, height: 26 }) : '';
+      return `<button class="vtk-tile vtk-l1" data-act="kpiopen" data-id="${esc(k.id)}" data-testid="vtk-l1" data-kpi-id="${esc(k.id)}" title="${esc((k.title || k.id) + '\n' + (k.description || ''))}">
+        <span class="vtk-tl"><span class="ell">${esc(k.title || k.id)}</span></span>
+        <span class="vtk-tv sm">${tileValue(s, k)} ${deltaHtml(s, k)}</span>
+        <span class="vtk-spark">${spark}</span></button>`;
+    }).join('');
+    // Gates: the latest evaluation of each, pass / fail, never averaged in.
+    const gates = (doc.catalog.gates || []).map((g) => {
+      const evs = (doc.series || []).filter((p) => p.kpi === g.id && whole(p));
+      const lastEv = evs[evs.length - 1];
+      const pass = lastEv ? lastEv.pass : undefined;
+      const mark = pass === true ? '✓' : pass === false ? '✗' : '○';
+      return evs.length ? `<span class="vtk-gatechip p-${pass === true ? 'true' : pass === false ? 'false' : 'unknown'}" title="${esc((g.description || '') + (lastEv ? '\nlatest ' + when(lastEv.t) : ''))}">${mark} ${esc(g.title || g.id)}</span>` : '';
+    }).join('');
+    const html = `<div class="vtk-head" data-testid="vtk-head">${l0}<div class="vtk-l1s">${l1}</div></div>${gates ? `<div class="vtk-gates" data-testid="vtk-gates">${gates}</div>` : ''}
+      <p class="pg-note">Computed from the producer's runs, never entered (${esc((doc.sources || []).map((s) => s.kind).join(', ') || 'vt-kpi/1')}). Filled marks are measured, hollow ones ${esc(doc.catalog.marks && doc.catalog.marks.legend ? doc.catalog.marks.legend.hollow : 'estimates or stand-ins')}; blue is the latest. Click a chart to drill down.</p>`;
+    return { html, ok: true, doc };
+  };
+
+  // ================================================================== ECharts, lazily
+  let echartsPromise = null;
+  K.echarts = function loadEcharts() {
+    if (window.echarts) return Promise.resolve(window.echarts);
+    if (!echartsPromise) {
+      echartsPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = ECHARTS_URL;
+        s.onload = () => (window.echarts ? resolve(window.echarts) : reject(new Error('echarts did not load')));
+        s.onerror = () => { echartsPromise = null; reject(new Error(`could not load ${ECHARTS_URL}`)); };
+        document.head.appendChild(s);
+      });
+    }
+    return echartsPromise;
+  };
+
+  function theme(el) {
+    const cs = getComputedStyle(el);
+    const v = (name, fb) => (cs.getPropertyValue(name) || '').trim() || fb;
+    return { ink: v('--ink', '#0b0b0b'), ink2: v('--ink-2', '#52514e'), ink3: v('--ink-3', '#898781'), line: v('--line', 'rgba(11,11,11,.1)'),
+      alpha1: v('--alpha-1', 'rgba(11,11,11,.05)'), surface: v('--surface', '#fff'), page: v('--page', '#fcfcfb'), accent: v('--accent', '#2a78d6'),
+      font: (cs.fontFamily || 'system-ui') };
+  }
+
+  // ================================================================== <vt-kpi-progress>
+  /* Properties: doc (vt-kpi-doc/1), options {panels: [kpi ids], focus, window: '7d'|'30d'|'all', x: 'run'|'time',
+     focusHeight, panelHeight}. Methods: update(doc, options), resetZoom(). Events (bubbling): vtk-point {kpi, t, id},
+     vtk-zoom {zoomed}. State for checks: data-state loading|ready|error, data-points (JSON: kpi -> points drawn),
+     data-zoomed, el.chart (the ECharts instance), el.model. */
+  class VtKpiProgress extends HTMLElement {
+    constructor() {
+      super();
+      this._doc = null; this._opts = {}; this._key = ''; this._zoom = null; this.chart = null; this.model = null;
+    }
+    connectedCallback() {
+      if (!this._host) {
+        this._host = document.createElement('div');
+        this._host.className = 'vtk-canvas';
+        this.appendChild(this._host);
+        this.dataset.state = 'loading';
+        this._ro = new ResizeObserver(() => { if (this.chart && this._host.clientWidth > 0) this._draw(false); });
+        this._ro.observe(this._host);
+        this._mo = new MutationObserver(() => this._draw(false));
+        this._mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+        this._mq = window.matchMedia('(prefers-color-scheme: dark)');
+        this._mqf = () => this._draw(false);
+        this._mq.addEventListener('change', this._mqf);
+        // the run strip (lane K2): capture-phase, so a press on a strip never reaches ECharts' drag-to-zoom
+        this._host.addEventListener('pointerdown', (e) => this._stripDown(e), true);
+        const inStrip = (e) => { const b = this._host.getBoundingClientRect(); return this._stripAt(e.clientX - b.left, e.clientY - b.top); };
+        for (const type of ['mousedown', 'click', 'dblclick']) this._host.addEventListener(type, (e) => { if (inStrip(e) >= 0) e.stopPropagation(); }, true);
+        this._host.addEventListener('pointermove', (e) => { const b = this._host.getBoundingClientRect(); this._hover = { g: this._stripAt(e.clientX - b.left, e.clientY - b.top), x: e.clientX - b.left }; }, true);
+      }
+      this._draw(false);
+    }
+    update(doc, opts) {
+      this._doc = doc;
+      const prev = this._opts;
+      this._opts = Object.assign({}, opts || {});
+      // A new window or x mode is a new frame: a zoom made in the old one would mean other points.
+      if (prev.window !== this._opts.window || prev.x !== this._opts.x || prev.focus !== this._opts.focus) this._zoom = null;
+      this._draw(false);
+    }
+    resetZoom() { this._zoom = null; this._draw(true); this.dispatchEvent(new CustomEvent('vtk-zoom', { bubbles: true, detail: { zoomed: false } })); }
+    _draw(force) {
+      if (!this._doc || !this.isConnected) return;
+      const width = this._host.clientWidth;
+      if (width <= 0) return;
+      const th = theme(this);
+      const key = JSON.stringify([this._doc.series.length, (this._doc.series[this._doc.series.length - 1] || {}).t, this._docStamp(), this._opts, th, width]);
+      if (!force && key === this._key && this.chart) return;       // keep-alive: nothing changed, nothing redrawn
+      K.echarts().then((echarts) => {
+        if (!this.isConnected) return;
+        if (!this.chart || this.chart.isDisposed()) {
+          this.chart = echarts.init(this._host, null, { renderer: 'canvas' });
+          this.chart.on('click', (p) => this._click(p));
+          this.chart.on('datazoom', () => this._zoomed());
+        }
+        this._key = key;
+        this._render(th, width);
+      }).catch((err) => { this.dataset.state = 'error'; this._host.textContent = `The chart library could not load: ${err.message}`; });
+    }
+    _docStamp() {
+      const s = this._doc.summary || {};
+      // the run strip redraws when a run lands, even when no KPI point moved (lane K2)
+      const act = this._doc.activity || [];
+      return Object.keys(s).map((k) => `${k}:${s[k].latest ? s[k].latest.t + '=' + s[k].latest.value : ''}`).join('|') + `#${(this._doc.catalog.kpis || []).length}`
+        + `#${act.length}@${(act[act.length - 1] || {}).t}`;
+    }
+    _render(th, width) {
+      const o = Object.assign({ window: 'all', x: 'run' }, this._opts);
+      const ids = (o.panels && o.panels.length ? o.panels : K.headline(this._doc).panels);
+      o.focus = o.focus && ids.includes(o.focus) ? o.focus : ids[0];
+      const ordered = [o.focus].concat(ids.filter((id) => id !== o.focus));
+      const m = (this.model = K.model(this._doc, ordered, o));
+      const narrow = width < 560;
+      const band = 40, gap = 30, titleH = 20, sliderH = 38;
+      // the run strip under each panel (lane K2): calm, 14 px, no labels beyond the legend
+      const stripGap = 6, stripH = m.strip ? 14 : 0;
+      const left = narrow ? 44 : 58;
+      const focusH = o.focusHeight || 300, otherH = o.panelHeight || (narrow ? 120 : 140);
+      const heights = m.panels.map((p, i) => (i === 0 ? focusH : otherH));
+      let top = band;
+      const tops = heights.map((h) => { const y = top + titleH; top = y + h + (m.strip ? stripGap + stripH : 0) + gap; return y; });
+      const total = top - gap + sliderH + 6;
+      this._host.style.height = total + 'px';
+      this.chart.resize({ height: total, width });
+      const P = m.panels.length;
+      const xAll = m.panels.map((_, i) => i).concat(m.strip ? m.panels.map((_, i) => P + i) : []);
+      const timeMode = o.x === 'time';
+      const nB = m.builds.length;
+      const runMs = m.runs.map((r) => ms(r.t));
+      const tLo = Math.min(...m.builds.map(ms), ...runMs), tHi = Math.max(...m.builds.map(ms), ...runMs);
+      const xMin = timeMode ? (isFinite(tLo) ? tLo - (narrow ? 6 : 3) * 3600000 : null) : -0.5;
+      const xMax = timeMode ? (isFinite(tHi) ? tHi + 3 * 3600000 : null) : Math.max(0.5, nB - 0.5);
+      const xAxisOf = (gridIndex, labels) => ({
+        type: timeMode ? 'time' : 'value', gridIndex, min: xMin, max: xMax,
+        axisLine: { show: labels, lineStyle: { color: th.line } }, axisTick: { show: false },
+        splitLine: { show: false },
+        axisLabel: { show: labels, color: th.ink3, fontFamily: th.font, fontSize: 11, hideOverlap: true,
+          formatter: timeMode ? (v) => day(v) : (v) => (Number.isInteger(v) && m.builds[v] ? day(m.builds[v]) : '') },
+        minInterval: timeMode ? undefined : 1,
+        axisPointer: { show: true, type: 'line', snap: !m.strip || gridIndex < P, lineStyle: { color: th.ink2, width: 1 }, label: { show: false } },
+      });
+      // the date labels go under the bottom-most row: the last panel, or its strip
+      const xAxis = m.panels.map((p, i) => xAxisOf(i, !m.strip && i === P - 1))
+        .concat(m.strip ? m.panels.map((p, i) => xAxisOf(P + i, i === P - 1)) : []);
+      const yAxis = m.panels.map((p, i) => {
+        let { lo, hi } = K.domain(p);
+        if (p.clip) { hi = Math.min(hi, p.clip[1]); lo = Math.min(lo, p.clip[0]); }
+        if (p.log) return { type: 'log', gridIndex: i, logBase: 10, min: lo > 0 ? lo / 1.3 : undefined, max: hi * 1.3, axisLine: { show: false }, axisTick: { show: false },
+          splitLine: { lineStyle: { color: th.line } }, axisLabel: { color: th.ink3, fontFamily: th.font, fontSize: 11, showMinLabel: false, showMaxLabel: false, formatter: (v) => fmt(v, p.kpi) } };
+        const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.1 || 1;
+        return { type: 'value', gridIndex: i, scale: true, min: p.clip ? lo - pad * 0.3 : lo - pad, max: p.clip ? p.clip[1] : hi + pad,
+          axisLine: { show: false }, axisTick: { show: false }, splitNumber: i === 0 ? 5 : 3,
+          splitLine: { lineStyle: { color: th.line } }, axisLabel: { color: th.ink3, fontFamily: th.font, fontSize: 11, showMinLabel: false, showMaxLabel: false, formatter: (v) => fmt(v, p.kpi) } };
+      });
+      if (m.strip) m.panels.forEach((p, i) => yAxis.push({ type: 'value', gridIndex: P + i, min: 0, max: 1, show: false }));
+      // What each panel draws beside its points (K.frameLines), against the drawn y range; then the right margin is
+      // wide enough for the oracle's end label (two lines when one would not fit).
+      const ctx = (this._measure = this._measure || document.createElement('canvas').getContext('2d'));
+      ctx.font = `11px ${th.font}`;
+      const frames = m.panels.map((p, i) => {
+        const ya = yAxis[i];
+        const fl = K.frameLines(p, num(ya.min) ? ya.min : 0, ya.max);
+        if (fl.ref) {
+          const word = narrow ? p.refWord.replace(' (oracle)', '') : p.refWord;
+          const value = withUnit(fl.ref.value, p.kpi);
+          fl.endText = narrow ? word : ctx.measureText(`${word} ${value}`).width > 86 ? `${word}\n${value}` : `${word} ${value}`;
+          fl.endW = Math.max(...fl.endText.split('\n').map((s) => ctx.measureText(s).width));
+        }
+        return fl;
+      });
+      const right = narrow ? 52 : Math.round(Math.max(96, Math.min(150, Math.max(0, ...frames.map((f) => f.endW || 0)) + 12)));
+      const grid = m.panels.map((p, i) => ({ left, right, top: tops[i], height: heights[i], containLabel: false }))
+        .concat(m.strip ? m.panels.map((p, i) => ({ left, right, top: tops[i] + heights[i] + stripGap, height: stripH, containLabel: false })) : []);
+      const series = [];
+      const counts = {};
+      const edges = {};
+      m.panels.forEach((p, i) => {
+        const clipHi = p.clip ? p.clip[1] : null;
+        const lastX = timeMode ? xMax : nB - 0.5;
+        const firstX = timeMode ? xMin : -0.5;
+        const fl = frames[i];
+        // the frame series: reference lines (gates, target, the catalog's static lines) and bench separators
+        const lines = [];
+        const ya = yAxis[i];
+        const frac = (v) => {
+          const lo = ya.min, hi = ya.max;
+          if (!num(lo) || !num(hi) || hi === lo) return 0.5;
+          return p.log ? (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) : (v - lo) / (hi - lo);
+        };
+        const where = (v) => (frac(v) > 0.82 ? 'insideStartBottom' : 'insideStartTop');
+        for (const g of p.gates) lines.push({ yAxis: g.bound.value, lineStyle: { type: [4, 3], color: th.ink2, width: 1 },
+          label: { show: true, position: where(g.bound.value), formatter: `gate ${OPS[g.bound.op] || g.bound.op} ${fmt(g.bound.value, p.kpi)}`, color: th.ink2, fontSize: 11, fontFamily: th.font } });
+        if (p.target != null) lines.push({ yAxis: p.target, lineStyle: { type: [2, 3], color: th.ink3, width: 1 },
+          label: { show: true, position: where(p.target), formatter: `target ${fmt(p.target, p.kpi)}`, color: th.ink3, fontSize: 11, fontFamily: th.font } });
+        // a static reference line (catalog reference_lines): dash-dot, labelled at its right end so it never meets the
+        // gate and target labels at the left
+        for (const l of fl.lines) lines.push({ name: 'reference-line', yAxis: l.value, lineStyle: { type: [6, 3, 1, 3], color: th.ink3, width: 1 },
+          label: { show: true, position: frac(l.value) > 0.82 ? 'insideEndBottom' : 'insideEndTop', formatter: narrow ? fmt(l.value, p.kpi) : l.text, color: th.ink3, fontSize: 11, fontFamily: th.font } });
+        // a bench_version change: a plain separator; its words ride the event row ("bench v2: harder clutter")
+        for (const s of m.benches) lines.push({ xAxis: s.x, lineStyle: { type: 'solid', color: th.ink3, opacity: 0.45, width: 1 }, label: { show: false } });
+        series.push({ id: `frame-${p.id}`, type: 'line', xAxisIndex: i, yAxisIndex: i, data: [], silent: true, symbol: 'none',
+          markLine: { silent: true, symbol: 'none', animation: false, data: lines } });
+        // the oracle: a dotted line at its latest value, stepping only where its value changed between builds; never a
+        // mark. A change with no build after it (re-measured after the last one) is no step: the line keeps its latest
+        // value across, and the tooltip holds the history.
+        if (fl.ref) {
+          const xAt = (t) => (timeMode ? Math.min(Math.max(ms(t), firstX), lastX)
+            : (() => { const b = m.builds.findIndex((bt) => ms(bt) >= ms(t)); return b < 0 ? lastX : Math.max(-0.5, b - 0.5); })());
+          let segs = [];
+          for (const r of p.refs) {
+            const prev = segs[segs.length - 1];
+            if (prev && prev.value === r.value) continue;
+            const x = prev ? xAt(r.t) : firstX;
+            if (prev && x <= prev.x) prev.value = r.value;
+            else segs.push({ value: r.value, x });
+          }
+          if (segs[segs.length - 1].x >= lastX) segs = [{ value: fl.ref.value, x: firstX }];
+          const inDomain = (v) => v >= (num(ya.min) ? ya.min : -Infinity) && v <= ya.max;
+          const data = [];
+          segs.forEach((s, k) => {
+            const v = inDomain(s.value) ? s.value : '-';
+            data.push([s.x, v], [k + 1 < segs.length ? segs[k + 1].x : lastX, v]);
+          });
+          series.push({ id: `ref-${p.id}`, name: p.refWord, type: 'line', xAxisIndex: i, yAxisIndex: i, data, symbol: 'none', silent: true, connectNulls: false,
+            lineStyle: { type: [1, 3], width: 1.5, color: th.ink2, cap: 'round' }, z: 1,
+            endLabel: { show: true, formatter: () => fl.endText, color: th.ink2, fontSize: 11, lineHeight: 13, fontFamily: th.font, distance: 4 } });
+        }
+        // a reference outside the domain: an edge label inside the panel's left end, "↑ oracle 40 s" hanging from the
+        // top or "↓ oracle 1.4" standing on the bottom, the convention of the clipped points' "↑ value"
+        if (fl.edges.length) {
+          const marks = p.pts.filter((q) => q.v != null && (!p.log || q.v > 0)).map((q) => ({ fx: (q.x - firstX) / ((lastX - firstX) || 1), fy: frac(q.v) }));
+          const stack = {};
+          const data = fl.edges.map((e) => {
+            const side = edgeSide(marks, e.top, ctx.measureText(e.text).width / Math.max(1, width - left - right));
+            const k = (stack[`${side}${e.top}`] = (stack[`${side}${e.top}`] || 0) + 1) - 1;
+            return { value: [side === 'left' ? firstX : lastX, e.top ? ya.max : (num(ya.min) ? ya.min : ya.max)], edge: e.kind, side,
+              label: { formatter: e.text, position: side === 'left' ? 'right' : 'left', align: side === 'left' ? 'left' : 'right',
+                verticalAlign: e.top ? 'top' : 'bottom', offset: [0, e.top ? 3 + 14 * k : -3 - 14 * k] } };
+          });
+          series.push({ id: `edge-${p.id}`, type: 'scatter', xAxisIndex: i, yAxisIndex: i, data, symbolSize: 0, silent: true, clip: false, z: 4,
+            label: { show: true, distance: 4, color: th.ink2, fontSize: 11, fontFamily: th.font } });
+          edges[p.id] = fl.edges.map((e) => e.text);
+        }
+        let drawn = 0;
+        for (const lane of m.lanes) {
+          const pts = p.pts.filter((q) => q.lane === lane && q.v != null && (!p.log || q.v > 0));
+          if (!pts.length) continue;
+          const data = pts.map((q) => {
+            drawn++;
+            const off = clipHi != null && q.v > clipHi;
+            const color = q.latest ? th.accent : th.ink2;
+            const item = { value: [q.x, off ? clipHi : q.v], ref: { kpi: p.id, t: q.t }, symbol: off ? 'triangle' : EC_SYMBOL[q.shape], symbolSize: off ? 7 : (q.shape === 'circle' ? 8 : 8.5),
+              symbolRotate: 0, itemStyle: q.hollow ? { color: th.surface, borderColor: color, borderWidth: 1.6 } : { color, borderColor: th.surface, borderWidth: 1 } };
+            if (off) item.itemStyle = { color: th.ink3, borderWidth: 0 };
+            if (q.latest && !off) item.label = { show: true, position: 'right', distance: 8, formatter: fmt(q.v, p.kpi), color: th.ink, fontWeight: 600, fontSize: 12, fontFamily: th.font };
+            return item;
+          });
+          series.push({ id: `lane-${p.id}-${lane}`, name: lane, type: 'line', xAxisIndex: i, yAxisIndex: i, data, connectNulls: true, showAllSymbol: true,
+            lineStyle: { width: 1.25, color: th.ink3, opacity: 0.6 }, emphasis: { scale: 1.5, focus: 'none' }, z: 3, animation: false });
+        }
+        counts[p.id] = drawn;
+        // the run strip: one small mark per run, shape by lane, hollow when the producer did not count it
+        if (m.strip) {
+          for (const lane of m.runLanes) {
+            const runs = m.runs.filter((r) => r.lane === lane);
+            if (!runs.length) continue;
+            series.push({ id: `strip-${p.id}-${lane}`, name: lane, type: 'scatter', xAxisIndex: P + i, yAxisIndex: P + i, z: 2, animation: false, cursor: 'pointer',
+              symbol: EC_SYMBOL[runs[0].shape], symbolSize: 6, emphasis: { scale: 1.6 },
+              data: runs.map((r) => ({ value: [r.x, 0.5], run: { id: r.id, t: r.t, lane: r.lane, hollow: r.hollow },
+                itemStyle: r.hollow ? { color: th.surface, borderColor: th.ink3, borderWidth: 1.2 } : { color: th.ink3, borderWidth: 0 } })) });
+          }
+        }
+        // Out of range (catalog display.clip): "↑ value" once per run of consecutive builds, as the ruckig report does;
+        // a group too narrow for its words is labelled only when it is the first.
+        if (clipHi != null) {
+          const off = p.pts.filter((q) => q.v != null && q.v > clipHi).sort((a, b) => a.b - b.b);
+          const groups = [];
+          for (const q of off) {
+            const g = groups[groups.length - 1];
+            if (g && q.b - g.b1 <= 1) { g.b1 = q.b; g.max = Math.max(g.max, q.v); g.min = Math.min(g.min, q.v); g.x1 = q.x; }
+            else groups.push({ b0: q.b, b1: q.b, x0: q.x, x1: q.x, max: q.v, min: q.v });
+          }
+          const perBuild = (width - left - right) / Math.max(1, nB);
+          const labels = groups.map((g, k) => {
+            const text = '↑ ' + (g.max - g.min < Math.abs(g.max) * 0.005 ? fmt(g.max, p.kpi) : `${fmt(g.min, p.kpi)}–${fmt(g.max, p.kpi)}`);
+            const fits = (g.b1 - g.b0 + 1) * perBuild + 24 >= text.length * 6.5;
+            return fits || k === 0 ? { value: [(g.x0 + g.x1) / 2, clipHi], label: { formatter: text } } : null;
+          }).filter(Boolean);
+          if (labels.length) series.push({ id: `off-${p.id}`, type: 'scatter', xAxisIndex: i, yAxisIndex: i, data: labels, symbolSize: 0, silent: true, z: 4,
+            label: { show: true, position: 'bottom', distance: 10, color: th.ink2, fontSize: 11, fontFamily: th.font } });
+        }
+      });
+      const zoom = this._zoomRange(m, timeMode);
+      const option = {
+        animation: false, backgroundColor: 'transparent', textStyle: { fontFamily: th.font },
+        grid, xAxis, yAxis, series,
+        axisPointer: { link: [{ xAxisIndex: xAll }], triggerTooltip: true },
+        tooltip: { trigger: 'axis', confine: true, backgroundColor: th.surface, borderColor: th.line, padding: [6, 9],
+          textStyle: { color: th.ink, fontFamily: th.font, fontSize: 12 }, extraCssText: 'box-shadow: 0 4px 18px rgba(0,0,0,.12); border-radius: 8px;',
+          formatter: (params) => this._tip(params, m) },
+        // WHY a toolbox with no visible icons: drag-to-zoom is the toolbox's dataZoom select, which exists only while the
+        // toolbox does; its buttons stay out of sight (calm chrome) and Reset lives in the drill-down's controls.
+        toolbox: { show: true, right: -100, top: -100, itemSize: 0, showTitle: false,
+          feature: { dataZoom: { xAxisIndex: xAll, yAxisIndex: false, filterMode: 'none', brushStyle: { color: th.alpha1, borderColor: th.ink3, borderWidth: 1 } } } },
+        dataZoom: [
+          { type: 'inside', xAxisIndex: xAll, filterMode: 'none', zoomOnMouseWheel: false, moveOnMouseMove: false, moveOnMouseWheel: false, ...zoom },
+          { type: 'slider', xAxisIndex: xAll, filterMode: 'none', height: 16, bottom: 8, left, right, borderColor: th.line, fillerColor: th.alpha1,
+            backgroundColor: 'transparent', dataBackground: { lineStyle: { color: th.ink3, opacity: 0.4 }, areaStyle: { opacity: 0 } },
+            handleStyle: { color: th.surface, borderColor: th.ink3 }, moveHandleSize: 0, showDetail: false, textStyle: { color: th.ink3 }, ...zoom },
+        ],
+      };
+      this._titles = m.panels.map((p, i) => ({ id: `title-${i}`, type: 'text', left: narrow ? 0 : left, top: tops[i] - titleH + 2, silent: true,
+        style: { text: (p.kpi.title || p.id) + (p.log ? ' (log)' : '') + (p.kpi.unit && p.kpi.format !== 'percent' && !String(p.kpi.title || '').includes(String(p.kpi.unit).replace(/^×\s*/, '')) ? ` · ${p.kpi.unit}` : '') + ` · ${better(p.kpi)} is better` + (counts[p.id] ? '' : ' · not measured in this window'),
+          fill: i === 0 ? th.ink : th.ink2, font: `600 ${i === 0 ? 13 : 12}px ${th.font}` } }));
+      this.chart.setOption(option, { notMerge: true });
+      // WHY drag-to-zoom on by default: Zach asked to "change the time window"; a drag across the chart is the
+      // shortest way, and the toolbox stays hidden (calm chrome). Reset is one button in the drill-down's controls.
+      this.chart.dispatchAction({ type: 'takeGlobalCursor', key: 'dataZoomSelect', dataZoomSelectActive: true });
+      this.dataset.state = 'ready';
+      this.dataset.points = JSON.stringify(counts);
+      this.dataset.runs = String(m.strip ? m.runs.length : 0);
+      this.dataset.edges = JSON.stringify(edges);
+      this.dataset.zoomed = this._zoom ? 'true' : 'false';
+      this._tops = tops; this._th = th; this._narrow = narrow; this._left = left; this._right = right;
+      this._strips = m.strip ? m.panels.map((_, i) => P + i) : [];
+      this._placeLabels();
+    }
+    // ---------------------------------------------------------------- the run strip: click or brush (lane K2)
+    /** The strip (grid index) under a host-relative point, with 3 px of slack, or -1. */
+    _stripAt(x, y) {
+      if (!this.chart || !this._strips || !this._strips.length) return -1;
+      for (const g of this._strips) {
+        const r = this.chart.getModel().getComponent('grid', g).coordinateSystem.getRect();
+        if (x >= r.x - 3 && x <= r.x + r.width + 3 && y >= r.y - 3 && y <= r.y + r.height + 3) return g;
+      }
+      return -1;
+    }
+    /** The strip's runs with their pixel x, left to right (the same marks on every strip). */
+    _stripRuns(g) {
+      return (this.model ? this.model.runs : []).map((r) => ({ r, px: this.chart.convertToPixel({ xAxisIndex: g }, r.x) })).filter((q) => num(q.px));
+    }
+    /* WHY our own pointer handling on the strip: drag-to-zoom (the toolbox's dataZoom select) owns every drag on the
+       canvas, and a brush across the strip must list runs instead of zooming. A pointerdown on a strip is stopped in
+       the capture phase before ECharts sees it; elsewhere nothing changes. */
+    _stripDown(ev) {
+      if (ev.button !== 0) return;
+      const box = this._host.getBoundingClientRect();
+      const g = this._stripAt(ev.clientX - box.left, ev.clientY - box.top);
+      if (g < 0) return;
+      ev.stopPropagation(); ev.preventDefault();
+      const rect = this.chart.getModel().getComponent('grid', g).coordinateSystem.getRect();
+      const x0 = ev.clientX - box.left;
+      const band = this._brush || (this._brush = Object.assign(document.createElement('div'), { className: 'vtk-brush' }));
+      band.dataset.testid = 'vtk-brush';
+      const place = (x1) => Object.assign(band.style, { left: Math.min(x0, x1) + 'px', width: Math.abs(x1 - x0) + 'px', top: (rect.y - 3) + 'px', height: (rect.height + 6) + 'px' });
+      place(x0);
+      this._host.appendChild(band);
+      const move = (e) => place(Math.max(rect.x, Math.min(rect.x + rect.width, e.clientX - box.left)));
+      const up = (e) => {
+        window.removeEventListener('pointermove', move, true);
+        window.removeEventListener('pointerup', up, true);
+        band.remove();
+        const x1 = Math.max(rect.x, Math.min(rect.x + rect.width, e.clientX - box.left));
+        const runs = this._stripRuns(g);
+        let picked;
+        if (Math.abs(x1 - x0) < 4) {
+          // a click: the one nearest mark within 6 px
+          const near = runs.reduce((best, q) => (Math.abs(q.px - x0) < (best ? Math.abs(best.px - x0) : 6.01) ? q : best), null);
+          picked = near ? [near.r] : [];
+        } else {
+          const [a, b] = [Math.min(x0, x1), Math.max(x0, x1)];
+          picked = runs.filter((q) => q.px >= a && q.px <= b).map((q) => q.r);
+        }
+        if (!picked.length) return;
+        const t = picked.map((r) => ms(r.t));
+        const detail = picked.length === 1 ? { ids: [picked[0].id] }
+          : { ids: picked.map((r) => r.id), from: picked[t.indexOf(Math.min(...t))].t, to: picked[t.indexOf(Math.max(...t))].t };
+        this.dispatchEvent(new CustomEvent('vtk-runs', { bubbles: true, detail }));
+      };
+      window.addEventListener('pointermove', move, true);
+      window.addEventListener('pointerup', up, true);
+    }
+    _zoomRange(m, timeMode) {
+      if (!this._zoom) return { start: 0, end: 100 };
+      const toX = (t) => (timeMode ? t : (() => { const i = m.builds.findIndex((b) => ms(b) >= t); return i < 0 ? m.builds.length - 1 : i; })());
+      const a = toX(this._zoom[0]), b = toX(this._zoom[1]);
+      return { startValue: timeMode ? a : a - 0.5, endValue: timeMode ? b : b + 0.5 };
+    }
+    _zoomed() {
+      const dz = (this.chart.getOption().dataZoom || [])[0];
+      if (!dz || !this.model) return;
+      const full = (dz.start == null || dz.start <= 0.001) && (dz.end == null || dz.end >= 99.999);
+      if (full) this._zoom = null;
+      else {
+        const timeMode = this.model.opts.x === 'time';
+        const b = this.model.builds;
+        const at = (x) => (timeMode ? x : ms(b[Math.max(0, Math.min(b.length - 1, Math.round(x)))]));
+        const lo = at(timeMode ? dz.startValue : Math.ceil(dz.startValue)), hi = at(timeMode ? dz.endValue : Math.floor(dz.endValue));
+        this._zoom = [lo, Math.max(lo, hi)];
+      }
+      this.dataset.zoomed = this._zoom ? 'true' : 'false';
+      this._placeLabels();
+      this.dispatchEvent(new CustomEvent('vtk-zoom', { bubbles: true, detail: { zoomed: !!this._zoom } }));
+    }
+    /** Event labels in two rows across the top, placed by measured width; the latest build's first, then newest to
+     *  oldest; a label with no room in either row is dropped (it stays in the table view). */
+    _placeLabels() {
+      const m = this.model, th = this._th;
+      if (!m || !this.chart || this._placing) return;
+      this._placing = true;
+      try {
+        const ctx = (this._measure = this._measure || document.createElement('canvas').getContext('2d'));
+        ctx.font = `11px ${th.font}`;
+        const W = this._host.clientWidth;
+        const rows = [12, 27].map(() => []);
+        const els = [];
+        const order = m.events.map((e, k) => k).sort((a, b) => (m.events[b].latest ? 1 : 0) - (m.events[a].latest ? 1 : 0) || b - a);
+        const [x0, x1] = [this._left, W - this._right];
+        for (const k of order) {
+          const ev = m.events[k];
+          const px = this.chart.convertToPixel({ xAxisIndex: 0 }, ev.x);
+          if (!num(px) || px < x0 - 2 || px > x1 + 2) continue;
+          const w = ctx.measureText(ev.label).width;
+          const cx = Math.max(w / 2 + 2, Math.min(W - 2 - w / 2, px));
+          const a = cx - w / 2 - 4, b = cx + w / 2 + 4;
+          const row = rows.findIndex((spans) => !spans.some((s) => a < s[1] && b > s[0]));
+          if (row < 0) continue;
+          rows[row].push([a, b]);
+          els.push({ type: 'text', id: `ev-${k}`, x: cx, y: row === 0 ? 6 : 21, silent: false,
+            style: { text: ev.label, fill: ev.latest ? th.ink : th.ink2, font: `11px ${th.font}`, textAlign: 'center' }, tooltip: { show: false } },
+          { type: 'line', id: `evl-${k}`, silent: true, shape: { x1: px, y1: row === 0 ? 19 : 34, x2: px, y2: 38 }, style: { stroke: th.line, lineWidth: 1 } });
+        }
+        this.chart.setOption({ graphic: { elements: (this._titles || []).concat(els) } }, { replaceMerge: ['graphic'] });
+        this.dataset.events = String(els.length / 2);
+      } finally { this._placing = false; }
+    }
+    _tip(params, m) {
+      // over a run strip: the run nearest the pointer
+      if (this._hover && this._hover.g >= 0 && this.chart) {
+        const runs = this._stripRuns(this._hover.g);
+        const near = runs.reduce((best, q) => (!best || Math.abs(q.px - this._hover.x) < Math.abs(best.px - this._hover.x) ? q : best), null);
+        if (!near) return '';
+        const r = near.r;
+        return `<div class="vtk-tip"><div class="vtk-tip-h">${esc(when(r.t))}</div><div class="vtk-tip-row"><b>run</b><span>${esc(r.id)}</span></div>
+          <div class="vtk-tip-m">${esc(r.lane)}${r.hollow ? ' · not counted' : ''}</div><div class="vtk-tip-m">click a run, or drag across the strip, to list runs</div></div>`;
+      }
+      const first = (params || []).find((p) => p.data && p.data.ref) || (params || []).find((p) => !(p.data && p.data.run)) || (params || [])[0];
+      if (!first) return '';
+      let t = first.data && first.data.ref ? first.data.ref.t : null;
+      if (!t) {
+        const x = Array.isArray(first.value) ? first.value[0] : first.axisValue;
+        t = m.opts.x === 'time' ? m.builds.reduce((best, b) => (Math.abs(ms(b) - x) < Math.abs(ms(best) - x) ? b : best), m.builds[0]) : m.builds[Math.round(x)];
+      }
+      if (!t) return '';
+      const rows = m.panels.map((p) => {
+        const q = p.pts.find((x) => x.t === t);
+        // the reference's full history: per model, each value and since when (the line shows only the latest)
+        const hist = p.refAll.length ? `<div class="vtk-tip-m vtk-tip-ref">${esc(p.refWord)}: ${K.refHistory(p).map((h) => `${esc(h.model)} ${h.steps.map((s) => `${esc(fmt(s.value, p.kpi))} since ${esc(day(s.t))}`).join(' → ')}`).join(' · ')}</div>` : '';
+        return `<div class="vtk-tip-row"><b>${esc(q ? fmt(q.v, p.kpi) : '—')}</b><span>${esc(p.kpi.title || p.id)}</span></div>${hist}`;
+      }).join('');
+      const any = m.panels.map((p) => p.pts.find((x) => x.t === t)).find(Boolean);
+      const lab = any ? any.p.labels || {} : {};
+      const src = any ? any.p.source || {} : {};
+      const meta = [lab.model, lab.lane, lab.tier || (any ? any.p.status : ''), src.code_sha, src.bench_version].filter(Boolean).map(esc).join(' · ');
+      return `<div class="vtk-tip"><div class="vtk-tip-h">${esc(when(t))}${lab.event ? ' · ' + esc(lab.event) : ''}</div>${rows}<div class="vtk-tip-m">${meta}</div><div class="vtk-tip-m">click a point to open it</div></div>`;
+    }
+    _click(p) {
+      if (!p || !p.data || !p.data.ref) return;
+      this.dispatchEvent(new CustomEvent('vtk-point', { bubbles: true, detail: Object.assign({ id: `${p.data.ref.kpi}@${p.data.ref.t}` }, p.data.ref) }));
+    }
+  }
+  if (!customElements.get('vt-kpi-progress')) customElements.define('vt-kpi-progress', VtKpiProgress);
+
+  // ================================================================== small fetch cache for the drill-down
+  const got = {};
+  function getJson(url) {
+    const e = got[url];
+    // An answer (or a failure, for 30 s) is kept: a 10 s poll never refetches what it already has.
+    if (e && (e.data || e.inflight || (e.error && Date.now() - e.at < 30000))) return e;
+    const entry = (got[url] = { data: null, error: null, inflight: true, status: null, at: Date.now() });
+    entry.promise = fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
+      .then(async (r) => { entry.status = r.status; const body = await r.json().catch(() => null); if (!r.ok) throw new Error((body && body.error) || `HTTP ${r.status}`); entry.data = body; })
+      .catch((err) => { entry.error = err.message || String(err); })
+      .finally(() => { entry.inflight = false; entry.at = Date.now(); });
+    return entry;
+  }
+  K.getJson = getJson;
+
+  const thumbsHtml = (list) => {
+    const media = (list || []).filter((m) => m && m.url);
+    if (!media.length) return '';
+    if (VT.media && typeof VT.media.thumbs === 'function') return VT.media.thumbs(media);
+    // WHY a plain fallback and no lightbox here: the lightbox is lane M's (VT.media); without it a thumbnail opens the file.
+    return `<div class="vtk-thumbs">${media.map((m) => (m.kind === 'image'
+      ? `<a class="vtk-thumb" href="${esc(m.url)}" target="_blank" rel="noopener" title="${esc(m.caption || '')}"><img src="${esc(m.url)}" alt="${esc(m.caption || 'item image')}" decoding="async"></a>`
+      : `<a class="vtk-filelink" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.caption || m.kind || 'file')}</a>`)).join('')}</div>`;
+  };
+
+  // ================================================================== <vt-kpi-drilldown>
+  const PRESETS = [['7d', '7 d'], ['30d', '30 d'], ['all', 'All']];
+  class VtKpiDrilldown extends HTMLElement {
+    constructor() {
+      super();
+      this.state = { window: 'all', x: 'run', by: '', byValue: '' };
+      this.track = null; this.stack = []; this.doc = null;
+    }
+    connectedCallback() {
+      if (this._built) return;
+      this._built = true;
+      this.innerHTML = `<div class="vtk-dd-kpi" data-level="kpi"><div class="vtk-dd-head"></div><div class="vtk-controls"></div><div class="vtk-moving" data-testid="vtk-moving"></div>
+        <vt-kpi-progress data-testid="vtk-progress"></vt-kpi-progress><div class="vtk-legend"></div><div class="vtk-break"></div><div class="vtk-table"></div></div>
+        <div class="vtk-dd-deep" data-level="deep" hidden></div>`;
+      this.progress = this.querySelector('vt-kpi-progress');
+      this.addEventListener('vtk-point', (ev) => VT.peek.push({ type: 'point', id: ev.detail.id }));
+      // the run strip: one run by its id, a brushed range by its first and last time ("from~to", /kpi/runs?from=&to=)
+      this.addEventListener('vtk-runs', (ev) => VT.peek.push({ type: 'runs', id: ev.detail.from ? `${ev.detail.from}~${ev.detail.to}` : ev.detail.ids.join(',') }));
+      this.addEventListener('vtk-zoom', () => this._controls());
+      this.addEventListener('click', (ev) => this._onClick(ev));
+      this.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('tr[data-vtk]')) this._onClick(ev); });
+      this.addEventListener('change', (ev) => {
+        const sel = ev.target.closest('[data-vtk="by"]');
+        if (sel) { this.state.by = sel.value; this.state.byValue = ''; this._key = ''; this.show(this.track, this.stack, this.doc); }
+      });
+    }
+    /** New data or a new stack: redraw only what changed (the chart decides for itself). */
+    show(trackId, stack, doc) {
+      // Keep-alive: the peek calls this after every page render (10 s); nothing changed means nothing is redrawn, so
+      // an open <select>, a scrolled table or a hovered row survives the poll.
+      const docKey = doc ? `${doc.series.length}|${(doc.series[doc.series.length - 1] || {}).t}|${Object.keys(doc.summary || {}).length}|${(doc.activity || []).length}` : 'none';
+      const key = JSON.stringify([trackId, stack, this.state, docKey]);
+      if (key === this._key) return;
+      this._key = key;
+      const sameTrack = this.track === trackId;
+      this.track = trackId; this.stack = stack; this.doc = doc;
+      const kpiId = stack[0] && stack[0].id;
+      if (!sameTrack) this.state = { window: 'all', x: 'run', by: '', byValue: '' };
+      const deep = stack.length > 1;
+      this.querySelector('.vtk-dd-kpi').hidden = deep;
+      this.querySelector('.vtk-dd-deep').hidden = !deep;
+      this.dataset.level = (stack[stack.length - 1] || {}).type || 'kpi';
+      if (!doc) { this.querySelector('.vtk-dd-head').innerHTML = '<p class="faint">Reading the KPIs…</p>'; return; }
+      if (!K.byId(doc)[kpiId]) { this.querySelector('.vtk-dd-head').innerHTML = `<div class="banner">No KPI "${esc(kpiId)}" in this track's catalog.</div>`; return; }
+      this._head(); this._controls(); this._moving();
+      const h = K.headline(doc);
+      const panels = h.panels.includes(kpiId) ? h.panels : [kpiId].concat(h.panels);
+      this.progress.update(doc, { panels, focus: kpiId, window: this.state.window, x: this.state.x });
+      this._legend();
+      if (!deep) { this._break(); this._table(); }
+      else this._deep();
+    }
+    /** The KPI's window cut, as the chart computes it (K.model): 7 / 30 days before its latest point, or none. */
+    _cut() { return K.model(this.doc, [this.stack[0].id], { window: this.state.window, focus: this.stack[0].id }).cut; }
+    /** The producer's slice series of this KPI (lane K2): {key, slice, facet, value, points} per distinct slice, its
+     *  non-reference points inside the window, oldest first. */
+    _sliceSeries() {
+      const id = this.stack[0].id, cut = this._cut();
+      const groups = {};
+      for (const p of this.doc.series || []) {
+        if (p.kpi !== id || whole(p) || isRef(p) || !num(p.value) || (ms(p.t) || 0) < cut) continue;
+        const keys = Object.keys(p.slice).sort();
+        const key = JSON.stringify(keys.map((k) => [k, p.slice[k]]));
+        (groups[key] = groups[key] || { key, slice: p.slice, facet: keys[0], value: p.slice[keys[0]], points: [] }).points.push(p);
+      }
+      return Object.values(groups).map((g) => { g.points.sort((a, b) => (ms(a.t) || 0) - (ms(b.t) || 0)); return g; });
+    }
+    /** "Moving slices": the slice series with two or more points in the window whose value changed, largest RELATIVE
+     *  change first, five shown (the rest one click away); a click slices by that facet and value.
+     *  WHY relative: slices of one KPI live on scales orders of magnitude apart (a trivial MuJoCo stage, which computes in
+     *  almost no time, posts SPPM hundreds of times the bin-clearing env's), so ranking by absolute change buried the
+     *  bin-clearing move Zach cares about behind five near-trivial envs. */
+    _moving() {
+      const host = this.querySelector('.vtk-moving');
+      const kpi = this.kpi();
+      const moved = this._sliceSeries().filter((g) => g.points.length >= 2 && g.points[g.points.length - 1].value !== g.points[0].value)
+        .map((g) => Object.assign(g, { first: g.points[0], last: g.points[g.points.length - 1], change: g.points[g.points.length - 1].value - g.points[0].value }))
+        .map((g) => Object.assign(g, { rel: Math.abs(g.change) / Math.max(Math.abs(g.first.value), 1e-9) }))
+        .sort((a, b) => b.rel - a.rel);
+      host.dataset.count = String(moved.length);
+      if (!moved.length) { host.innerHTML = ''; return; }
+      const item = (g) => {
+        const name = Object.keys(g.slice).sort().map((k) => `${k} ${g.slice[k]}`).join(', ');
+        const model = (g.last.labels || {}).model;
+        const on = this.state.by === g.facet && String(this.state.byValue) === String(g.value);
+        return `<button class="vtk-mv${on ? ' on' : ''}" data-vtk="slice" data-facet="${esc(g.facet)}" data-value="${esc(g.value)}" data-testid="vtk-moving-item" data-change="${esc(g.change)}" aria-pressed="${on}"
+          title="${esc(`${name}: ${g.points.length} points in this window, ${fmt(g.first.value, kpi)} on ${when(g.first.t)} → ${fmt(g.last.value, kpi)} on ${when(g.last.t)}. Click: slice by ${g.facet}`)}">${esc(name)}${model ? ` · ${esc(model)}` : ''} <span class="num">${esc(fmt(g.first.value, kpi))} → ${esc(withUnit(g.last.value, kpi))}</span></button>`;
+      };
+      const more = moved.slice(5);
+      host.innerHTML = `<span class="faint">Moving slices</span>${moved.slice(0, 5).map(item).join('')}${more.length ? `<details class="vtk-mv-more"><summary>${more.length} more</summary>${more.map(item).join('')}</details>` : ''}`;
+    }
+    kpi() { return K.byId(this.doc)[this.stack[0].id]; }
+    points() { const id = this.stack[0].id; return (this.doc.series || []).filter((p) => p.kpi === id && whole(p) && !isRef(p)); }
+    _q(path, params) {
+      const qs = new URLSearchParams(Object.assign({ track: this.track }, params)).toString();
+      return `../kpi/${path}?${qs}`;
+    }
+    _later(entry) { if (entry.inflight && entry.promise && !entry._wired) { entry._wired = true; entry.promise.then(() => this.isConnected && this._refresh()); } return entry; }
+    _refresh() { if (this.stack.length > 1) this._deep(); else { this._head(); this._break(); } }
+    _redraw() { this._key = ''; this.show(this.track, this.stack, this.doc); }
+    _formula(kpi, ids) {
+      if (!ids || !ids.length) return `<span class="faint">${esc(kpi.formula || '')}</span>`;
+      const n = `computed from ${ids.length} run${ids.length === 1 ? '' : 's'}`;
+      if (!K.hasAggregate(this.doc, kpi.id)) return `${n} <span class="faint">· ${esc(kpi.formula || '')} (as the producer emitted it: no aggregate to recompute)</span>`;
+      const e = this._later(getJson(this._q('slice', { kpi: kpi.id, ids: ids.join(',') })));
+      if (e.status === 422) return `${n} <span class="faint">· ${esc(kpi.formula || '')} (shown as the producer emitted it: no aggregate)</span>`;
+      if (!e.data) return `${n} <span class="faint">· ${esc(kpi.formula || '')}</span>`;
+      const w = e.data.whole || {}, parts = w.parts || {};
+      const byId = K.byId(this.doc);
+      let expr = '';
+      if (parts.op === 'quotient') {
+        const a = byId[parts.num_kpi], b = byId[parts.den_kpi];
+        expr = `${parts.times !== 1 ? fmt(parts.times) + ' × ' : ''}${withUnit(parts.num, a)} / ${withUnit(parts.den, b)}`;
+      } else if (parts.op === 'ratio' && parts.strata) {
+        const s = Object.keys(parts.strata);
+        expr = `mean of ${s.length} ${esc(parts.stratify_by)} ratio${s.length === 1 ? '' : 's'} (${s.map((k) => fmt(parts.strata[k], kpi)).join(', ')})`;
+      } else if (parts.op === 'ratio') expr = `${fmt(parts.num)} / ${fmt(parts.den)}${parts.times !== 1 ? ' × ' + fmt(parts.times) : ''}`;
+      return `${n}: ${esc(expr)} = <b>${esc(withUnit(w.kpi_value, kpi))}</b> <span class="faint">· ${esc(kpi.formula || '')}</span>`;
+    }
+    _head() {
+      const kpi = this.kpi(), s = (this.doc.summary || {})[kpi.id] || {};
+      const pts = this.points(), last = pts[pts.length - 1];
+      const ref = s.reference;
+      const refWord = kpi.reference && kpi.reference.is_bound === true ? 'ceiling (oracle)' : 'oracle';
+      this.querySelector('.vtk-dd-head').innerHTML = `<div class="vtk-dd-title"><h2>${esc(kpi.title || kpi.id)}</h2><span class="pg-tag">L${esc(kpi.level)}</span><span class="faint">${esc(better(kpi))} is better</span></div>
+        <div class="vtk-dd-value"><span class="vtk-tv">${tileValue(s, kpi)} ${deltaHtml(s, kpi)}</span><span class="faint">${s.best ? 'best ' + esc(withUnit(s.best.value, kpi)) : ''}${ref ? ` · ${refWord} ` + esc(withUnit(ref.value, kpi)) : ''}${last ? ' · latest ' + esc(when(last.t)) : ''}</span></div>
+        <p class="vtk-formula-line" data-testid="vtk-formula">${this._formula(kpi, last && last.source ? last.source.run_ids : null)}</p>
+        ${kpi.description ? `<p class="faint vtk-desc">${esc(kpi.description)}</p>` : ''}`;
+    }
+    _controls() {
+      const kpi = this.kpi();
+      // the facets /kpi/slice recomputes by, then those only the producer's own slices carry (grasping's bench_version:
+      // its sealed header reading is a slice value, lane K2)
+      const facets = (K.hasAggregate(this.doc, kpi.id) ? (kpi.facets || []).filter(Boolean) : []).slice();
+      for (const g of this._sliceSeries()) if (!facets.includes(g.facet)) facets.push(g.facet);
+      const zoomed = this.progress.dataset.zoomed === 'true';
+      this.querySelector('.vtk-controls').innerHTML = `<span class="seg" role="group" aria-label="Time window">${PRESETS.map(([k, label]) => `<button class="${this.state.window === k ? 'on' : ''}" data-vtk="window" data-id="${k}" aria-pressed="${this.state.window === k}" data-testid="vtk-window-${k}">${label}</button>`).join('')}</span>
+        <span class="seg" role="group" aria-label="x axis"><button class="${this.state.x === 'run' ? 'on' : ''}" data-vtk="x" data-id="run" aria-pressed="${this.state.x === 'run'}" data-testid="vtk-x-run">Run order</button><button class="${this.state.x === 'time' ? 'on' : ''}" data-vtk="x" data-id="time" aria-pressed="${this.state.x === 'time'}" data-testid="vtk-x-time">Time</button></span>
+        ${facets.length ? `<label class="vtk-by">Slice by <select data-vtk="by" data-testid="vtk-by"><option value="">none</option>${facets.map((f) => `<option value="${esc(f)}"${this.state.by === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></label>` : ''}
+        <button class="btn small${zoomed ? '' : ' vtk-hide'}" data-vtk="reset" data-testid="vtk-reset">Reset zoom</button>
+        <span class="faint vtk-hint">drag across the chart to zoom</span>`;
+    }
+    _legend() {
+      const h = K.headline(this.doc), id = this.stack[0].id;
+      const m = K.model(this.doc, [id].concat(h.panels.filter((k) => k !== id)), { window: this.state.window, x: this.state.x, focus: id });
+      const lanes = m.strip ? m.runLanes : m.lanes;
+      const leg = (this.doc.catalog.marks || {}).legend || {};
+      const sw = (shape, cls) => `<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">${markerSvg(shape, 7, 7.5, cls)}</svg>`;
+      const line = (cls) => `<svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true"><line x1="0" x2="18" y1="7" y2="7" class="${cls}"/></svg>`;
+      const focus = m.panels[0];
+      const refWord = focus && focus.refAll.length ? focus.refWord : m.panels.some((p) => p.refAll.length) ? 'oracle' : null;
+      this.querySelector('.vtk-legend').innerHTML = lanes.map((l, i) => `<span>${sw(SHAPES[i % 4], 'vtk-mk')}${esc(l)}</span>`).join('')
+        + `<span>${sw('circle', 'vtk-mk')}${esc(leg.filled || 'measured')}</span><span>${sw('circle', 'vtk-mk hollow')}${esc(leg.hollow || 'estimate / stand-in')}</span><span>${sw('circle', 'vtk-mk latest')}latest</span>`
+        + `<span>${line('vtk-gate')}gate / target</span>`
+        + (m.panels.some((p) => p.lines.length) ? `<span data-testid="vtk-legend-refline">${line('vtk-refline')}reference line</span>` : '')
+        + (refWord ? `<span data-testid="vtk-legend-oracle">${line('vtk-ref')}${esc(refWord)}</span>` : '')
+        + (m.strip ? `<span data-testid="vtk-legend-runs"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><rect x="2" y="4.5" width="5" height="5" class="vtk-run"/><rect x="13" y="4.5" width="5" height="5" class="vtk-run hollow"/></svg>runs under each chart, hollow: not counted</span>` : '');
+    }
+    /** The breakdown table: the KPI recomputed per facet value on the latest point's runs (/kpi/slice). */
+    _break(pointIds, host) {
+      host = host || this.querySelector('.vtk-break');
+      const kpi = this.kpi(), by = this.state.by;
+      if (!by) { host.innerHTML = ''; return; }
+      // the producer's own slices of this facet (lane K2): the only breakdown for a facet the runs do not carry
+      // (bench_version) or a KPI with no aggregate, and the selected value's series under the recomputed table
+      const emitted = this._sliceSeries().filter((g) => g.facet === by && Object.keys(g.slice).length === 1);
+      const chosen = this.state.byValue != null && this.state.byValue !== '' ? String(this.state.byValue) : null;
+      const pick = chosen == null ? null : emitted.find((g) => String(g.value) === chosen);
+      const series = pick ? `<h3 class="vtk-h3">${esc(by)} ${esc(pick.value)} <span class="faint">· as the producer emitted it, ${pick.points.length} point${pick.points.length === 1 ? '' : 's'} in this window</span></h3>
+        <div class="vtk-scroll"><table class="vtk-tbl" data-testid="vtk-slice-series"><thead><tr><th>when</th><th>model</th><th>status</th><th class="r">${esc(kpi.title)}</th></tr></thead>
+        <tbody>${pick.points.slice().reverse().map((p) => `<tr><td class="num">${esc(when(p.t))}</td><td>${(p.labels || {}).model ? entity('model', p.labels.model) : '<span class="faint">—</span>'}</td><td>${esc(p.status || '')}</td><td class="r num">${esc(withUnit(p.value, kpi))}</td></tr>`).join('')}</tbody></table></div>` : '';
+      const recompute = K.hasAggregate(this.doc, kpi.id) && (kpi.facets || []).includes(by);
+      if (!recompute) {
+        if (!emitted.length) { host.innerHTML = `<p class="pg-note">${esc(kpi.title)} has no aggregate: it can only be shown on the slices its producer emitted, and none is by ${esc(by)} in this window.</p>`; return; }
+        host.innerHTML = `<h3 class="vtk-h3">${esc(kpi.title)} by ${esc(by)} <span class="faint">· ${emitted.length} value${emitted.length === 1 ? '' : 's'}, as the producer emitted them (latest in this window)</span></h3>
+          <div class="vtk-scroll"><table class="vtk-tbl vtk-click" data-testid="vtk-breakdown"><thead><tr><th>${esc(by)}</th><th class="r">${esc(kpi.title)}</th><th>model</th><th class="r">points</th></tr></thead>
+          <tbody>${emitted.map((g) => { const p = g.points[g.points.length - 1]; const on = chosen === String(g.value);
+            return `<tr data-testid="vtk-breakdown-row" data-vtk="slice" data-facet="${esc(by)}" data-value="${esc(g.value)}" data-kpi-value="${esc(p.value)}"${on ? ' class="vtk-sel" data-selected="true"' : ''} tabindex="0"><td>${facetValue(by, g.value)}</td><td class="r num">${esc(withUnit(p.value, kpi))}</td><td>${(p.labels || {}).model ? entity('model', p.labels.model) : ''}</td><td class="r num">${g.points.length}</td></tr>`; }).join('')}</tbody></table></div>${series}`;
+        return;
+      }
+      const pts = this.points(), last = pts[pts.length - 1];
+      const ids = pointIds || (last && last.source ? last.source.run_ids : []);
+      if (!ids || !ids.length) { host.innerHTML = '<p class="faint">This point names no runs to slice.</p>' + series; return; }
+      const e = this._later(getJson(this._q('slice', { kpi: kpi.id, by, ids: ids.join(',') })));
+      if (e.status === 422) { host.innerHTML = `<p class="pg-note">${esc(kpi.title)} has no aggregate: it can only be shown on the slices its producer emitted.</p>` + series; return; }
+      if (!e.data) { host.innerHTML = (e.error ? `<div class="banner">${esc(e.error)}</div>` : '<p class="faint">Slicing…</p>') + series; return; }
+      // The oracle per slice value, when the producer emitted one for this facet (the catalog's primary model first).
+      const refs = {};
+      const primary = kpi.reference && kpi.reference.primary;
+      (this.doc.series || []).filter((p) => p.kpi === kpi.id && isRef(p) && p.slice && p.slice[by] != null)
+        .forEach((p) => { if (!primary || (p.labels || {}).model === primary || !(p.slice[by] in refs)) refs[p.slice[by]] = p.value; });
+      const hasRef = Object.keys(refs).length > 0;
+      const rows = e.data.rows || [];
+      host.innerHTML = `<h3 class="vtk-h3">${esc(kpi.title)} by ${esc(by)} <span class="faint">· ${rows.length} value${rows.length === 1 ? '' : 's'}, from ${esc(e.data.basis)} of ${ids.length} run${ids.length === 1 ? '' : 's'}${pointIds ? '' : ' (the latest point)'}${chosen != null && !rows.some((r) => String(r.value) === chosen) ? ` · ${esc(chosen)} is not among them` : ''}</span></h3>
+        <div class="vtk-scroll"><table class="vtk-tbl" data-testid="vtk-breakdown"><thead><tr><th>${esc(by)}</th><th class="r">${esc(kpi.title)}</th>${hasRef ? '<th class="r">oracle</th>' : ''}<th class="r">runs</th></tr></thead>
+        <tbody>${rows.map((r) => `<tr data-testid="vtk-breakdown-row" data-value="${esc(r.value)}" data-kpi-value="${esc(r.kpi_value)}"${chosen === String(r.value) ? ' class="vtk-sel" data-selected="true"' : ''}><td>${facetValue(by, r.value)}</td><td class="r num">${esc(withUnit(r.kpi_value, kpi))}</td>${hasRef ? `<td class="r num">${refs[r.value] != null ? esc(withUnit(refs[r.value], kpi)) : '<span class="faint">—</span>'}</td>` : ''}<td class="r num">${esc(r.n_runs)}</td></tr>`).join('')}</tbody></table></div>${series}`;
+    }
+    _table() {
+      const host = this.querySelector('.vtk-table');
+      const m = this.progress.model;
+      const h = K.headline(this.doc), byId = K.byId(this.doc);
+      const ids = [this.stack[0].id].concat(h.panels.filter((id) => id !== this.stack[0].id));
+      const builds = [...new Set(this.points().map((p) => p.t))];
+      const at = {};
+      (this.doc.series || []).forEach((p) => { if (whole(p) && !isRef(p) && ids.includes(p.kpi)) (at[p.t] = at[p.t] || {})[p.kpi] = p; });
+      const open = host.querySelector('details') && host.querySelector('details').open;
+      host.innerHTML = `<details class="pg-detail"${open ? ' open' : ''}><summary>Table view: every point (${builds.length})</summary><div class="vtk-scroll"><table class="vtk-tbl"><thead><tr><th>when</th><th>lane</th><th>status</th>${ids.map((id) => `<th class="r">${esc((byId[id] || {}).title || id)}</th>`).join('')}<th class="r">runs</th><th>event</th></tr></thead><tbody>
+        ${builds.slice().reverse().map((t) => { const row = at[t] || {}, p = row[this.stack[0].id] || Object.values(row)[0] || {}; const lab = p.labels || {};
+          return `<tr><td class="num">${esc(when(t))}</td><td>${esc(lab.lane || '')}</td><td>${esc(p.status || '')}${lab.tier ? ' · ' + esc(lab.tier) : ''}</td>${ids.map((id) => `<td class="r num">${row[id] ? esc(fmt(row[id].value, byId[id])) : '<span class="faint">—</span>'}</td>`).join('')}<td class="r num">${esc(((p.source || {}).run_ids || []).length)}</td><td>${esc(lab.event || '')}</td></tr>`; }).join('')}</tbody></table></div></details>`;
+      void m;
+    }
+    // ---------------------------------------------------------------- the deeper levels
+    _deep() {
+      const host = this.querySelector('.vtk-dd-deep');
+      const seg = this.stack[this.stack.length - 1];
+      if (seg.type === 'point') host.innerHTML = this._pointView(seg.id);
+      else if (seg.type === 'runs') host.innerHTML = this._runsView(seg.id);
+      else if (seg.type === 'run') host.innerHTML = this._runView(seg.id);
+      else if (seg.type === 'item') host.innerHTML = this._itemView(this.stack[this.stack.length - 2].id, seg.id);
+      else host.innerHTML = `<div class="banner">Unknown drill level "${esc(seg.type)}".</div>`;
+      if (seg.type === 'point' && this.state.by) this._break(this._pointOf(seg.id) ? this._pointOf(seg.id).source.run_ids : [], host.querySelector('.vtk-break'));
+    }
+    _pointOf(id) {
+      const at = String(id).indexOf('@');
+      const kpi = at < 0 ? this.stack[0].id : id.slice(0, at), t = at < 0 ? id : id.slice(at + 1);
+      return (this.doc.series || []).find((p) => p.kpi === kpi && p.t === t && whole(p) && !isRef(p)) || null;
+    }
+    _pointView(id) {
+      const p = this._pointOf(id);
+      if (!p) return `<div class="banner">No point ${esc(id)} in the series any more.</div>`;
+      const kpi = K.byId(this.doc)[p.kpi] || { id: p.kpi, title: p.kpi };
+      const lab = p.labels || {}, src = p.source || {};
+      const ids = src.run_ids || [];
+      const kv = [
+        ['value', `<b>${esc(withUnit(p.value, kpi))}</b>`], ['CI', p.ci ? esc(p.ci.map((v) => fmt(v, kpi)).join(' – ')) : '<span class="faint">none reported</span>'],
+        ['n', p.n != null ? esc(p.n) : '<span class="faint">unknown</span>'], ['status', `${esc(p.status || 'unknown')}${HOLLOW_STATUS.has(p.status) ? ' <span class="faint">(a hollow mark)</span>' : ''}`],
+        ['when', esc(when(p.t))], ['commit', src.code_sha ? `<code>${esc(src.code_sha)}</code>${src.branch ? ' · ' + esc(src.branch) : ''}` : '<span class="faint">unknown</span>'],
+        ['model', lab.model ? entity('model', lab.model) + (lab.role ? ` <span class="faint">· ${esc(lab.role)}</span>` : '') : '<span class="faint">none</span>'],
+        ['lane', esc(lab.lane || 'none')], ['tier', esc(lab.tier || 'none')], ['bench', esc(src.bench_version || 'none')], ['event', lab.event ? esc(lab.event) : '<span class="faint">none</span>'],
+      ].map(([k, v]) => `<span class="faint">${k}</span><span>${v}</span>`).join('');
+      const runs = ids.length ? this._later(getJson(this._q('runs', { ids: ids.join(',') }))) : null;
+      const table = ids.length ? this._runTable(runs, 'Reading its runs…') : '<p class="faint">This point names no runs.</p>';
+      return `<div class="vtk-card" data-testid="vtk-point"><div class="vtk-dd-title"><h2>${esc(kpi.title || kpi.id)} · ${esc(when(p.t))}</h2></div>
+        <div class="pg-kvl vtk-kv">${kv}</div><p class="vtk-formula-line">${this._formula(kpi, ids)}</p></div>
+        <h3 class="vtk-h3">Runs behind this point <span class="faint">· exactly its source.run_ids (${ids.length})</span></h3>${table}<div class="vtk-break"></div>`;
+    }
+    /** A /kpi/runs answer as the clickable run table (a row opens the run and its items). */
+    _runTable(runs, reading) {
+      if (!runs.data) return runs.error ? `<div class="banner">${esc(runs.error)}</div>` : `<p class="faint">${esc(reading)}</p>`;
+      const list = runs.data.runs || [];
+      const facetKeys = [...new Set(list.flatMap((r) => Object.keys(r.facets || {})))].slice(0, 4);
+      const metricKeys = [...new Set(list.flatMap((r) => Object.keys(r.metrics || {})))].slice(0, 4);
+      return `<div class="vtk-scroll"><table class="vtk-tbl vtk-click" data-testid="vtk-runs"><thead><tr><th>run</th><th>when</th>${facetKeys.map((f) => `<th>${esc(f)}</th>`).join('')}${metricKeys.map((k) => `<th class="r">${esc(k)}</th>`).join('')}<th class="r">items</th></tr></thead><tbody>
+        ${list.map((r) => `<tr data-vtk="run" data-id="${esc(r.run_id)}" data-testid="vtk-run-row" data-run-id="${esc(r.run_id)}" tabindex="0"><td><button class="vtk-link" data-vtk="run" data-id="${esc(r.run_id)}" title="${esc(r.run_id)}">${esc(r.run_id)}</button></td><td class="num">${esc(when(r.t))}</td>${facetKeys.map((f) => `<td>${facetValue(f, (r.facets || {})[f])}</td>`).join('')}${metricKeys.map((k) => `<td class="r num">${esc(num((r.metrics || {})[k]) ? fmt(r.metrics[k]) : (r.metrics || {})[k] == null ? '—' : r.metrics[k])}</td>`).join('')}<td class="r num">${esc(r.items && r.items.n != null ? r.items.n : '—')}</td></tr>`).join('')}</tbody></table></div>
+        ${runs.data.total > list.length ? `<p class="faint">${list.length} of ${esc(runs.data.total)} runs shown.</p>` : ''}`;
+    }
+    /** Runs picked on the strip (lane K2): "a,b" by id, or "from~to" (a brush) by time, both ends included. */
+    _runsView(id) {
+      const range = String(id).split('~');
+      const query = range.length === 2 ? { from: range[0], to: range[1] } : { ids: id };
+      const runs = this._later(getJson(this._q('runs', query)));
+      const n = runs.data ? runs.data.total : range.length === 2 ? null : String(id).split(',').length;
+      const what = range.length === 2 ? `from ${when(range[0])} to ${when(range[1])}` : n === 1 ? 'the run you picked' : 'the runs you picked';
+      return `<div class="vtk-card" data-testid="vtk-runs-picked"><div class="vtk-dd-title"><h2>${n == null ? 'Runs' : `${esc(n)} run${n === 1 ? '' : 's'}`}</h2><span class="faint">${esc(what)}, on the run strip</span></div></div>
+        <h3 class="vtk-h3">Runs <span class="faint">· open one for its items</span></h3>${this._runTable(runs, 'Reading the runs…')}`;
+    }
+    _runView(runId) {
+      const e = this._later(getJson(this._q('runs', { ids: runId })));
+      const run = e.data && (e.data.runs || [])[0];
+      if (!run) return e.error ? `<div class="banner">${esc(e.error)}</div>` : e.data ? `<div class="banner">No run ${esc(runId)}.</div>` : '<p class="faint">Reading the run…</p>';
+      const facets = Object.entries(run.facets || {}).map(([k, v]) => `<span class="faint">${esc(k)}</span><span>${facetValue(k, v)}</span>`).join('');
+      const metrics = Object.entries(run.metrics || {}).map(([k, v]) => `<span class="faint">${esc(k)}</span><span class="num">${esc(num(v) ? fmt(v) : v == null ? '—' : v)}</span>`).join('');
+      const items = this._later(getJson(this._q('items', { run: runId, limit: 200 })));
+      let list;
+      if (!run.items || !run.items.available) list = '<p class="faint">The producer records no items for this run.</p>';
+      else if (!items.data) list = items.error ? `<div class="banner">${esc(items.error)}</div>` : '<p class="faint">Reading its items…</p>';
+      else {
+        const rows = items.data.items || [];
+        const fk = [...new Set(rows.flatMap((i) => Object.keys(i.facets || {})))].slice(0, 3);
+        list = `<div class="vtk-scroll"><table class="vtk-tbl vtk-click vtk-items" data-testid="vtk-items"><thead><tr><th><span class="vtk-sr">image</span></th><th>item</th><th>result</th><th class="r">compute</th>${fk.map((f) => `<th>${esc(f)}</th>`).join('')}<th>failure</th></tr></thead><tbody>
+          ${rows.map((i) => `<tr data-vtk="item" data-id="${esc(i.item_id)}" data-testid="vtk-item-row" tabindex="0"><td class="vtk-tcell">${i.media && i.media.length ? thumbsHtml(i.media.slice(0, 1)) : ''}</td><td><button class="vtk-link" data-vtk="item" data-id="${esc(i.item_id)}">${esc(i.item_id)}</button></td>
+            <td>${i.success === true ? '<span class="vtk-ok">✓ success</span>' : i.success === false ? '<span class="vtk-bad">✗ fail</span>' : '<span class="faint">—</span>'}</td><td class="r num">${i.compute_s != null ? esc(fmt(i.compute_s)) + ' s' : '<span class="faint">—</span>'}</td>
+            ${fk.map((f) => `<td>${facetValue(f, (i.facets || {})[f])}</td>`).join('')}<td>${esc(i.failure_mode || '')}</td></tr>`).join('')}</tbody></table></div>
+          ${items.data.total > rows.length ? `<p class="faint">${rows.length} of ${items.data.total} items shown.</p>` : ''}`;
+      }
+      return `<div class="vtk-card" data-testid="vtk-run"><div class="vtk-dd-title"><h2 title="${esc(run.run_id)}">${esc(run.run_id)}</h2>${run.link ? `<a class="openag" href="${esc(run.link)}" target="_blank" rel="noopener">open in the producer's viewer</a>` : ''}</div>
+        <div class="vtk-kvs"><div class="pg-kvl vtk-kv"><span class="faint">when</span><span>${esc(when(run.t))}</span>${facets}</div><div class="pg-kvl vtk-kv">${metrics}</div></div>${thumbsHtml(run.media)}</div>
+        <h3 class="vtk-h3">Items <span class="faint">· ${items.data ? esc(items.data.total) : '…'}</span></h3>${list}`;
+    }
+    _itemView(runId, itemId) {
+      const items = this._later(getJson(this._q('items', { run: runId, limit: 200 })));
+      if (!items.data) return items.error ? `<div class="banner">${esc(items.error)}</div>` : '<p class="faint">Reading the item…</p>';
+      const i = (items.data.items || []).find((x) => String(x.item_id) === String(itemId));
+      if (!i) return `<div class="banner">No item ${esc(itemId)} in run ${esc(runId)}.</div>`;
+      const facets = Object.entries(i.facets || {}).map(([k, v]) => `<span class="faint">${esc(k)}</span><span>${facetValue(k, v)}</span>`).join('');
+      return `<div class="vtk-card" data-testid="vtk-item"><div class="vtk-dd-title"><h2>item ${esc(i.item_id)} <span class="faint">· ${esc(runId)}</span></h2>${i.link ? `<a class="openag" href="${esc(i.link)}" target="_blank" rel="noopener" data-testid="vtk-item-link">open in the producer's viewer</a>` : ''}</div>
+        <div class="pg-kvl vtk-kv"><span class="faint">result</span><span>${i.success === true ? '<span class="vtk-ok">✓ success</span>' : i.success === false ? '<span class="vtk-bad">✗ fail</span>' : '<span class="faint">not recorded</span>'}</span>
+        <span class="faint">compute</span><span>${i.compute_s != null ? esc(fmt(i.compute_s)) + ' s' : '<span class="faint">not recorded</span>'}</span>${facets}
+        <span class="faint">failure</span><span>${esc(i.failure_mode || 'none')}</span></div>
+        <div class="vtk-big">${thumbsHtml(i.media)}</div>
+        <details class="pg-detail"><summary>The producer's own fields</summary><pre class="pg-pre vtk-raw">${esc(JSON.stringify(i.raw, null, 1))}</pre></details></div>`;
+    }
+    _onClick(ev) {
+      const b = ev.target.closest('[data-vtk]');
+      if (!b || !this.contains(b) || b.tagName === 'SELECT') return;
+      const kind = b.dataset.vtk;
+      if (kind === 'window' || kind === 'x') {
+        this.state[kind] = b.dataset.id;
+        this._redraw();
+      } else if (kind === 'slice') {
+        // a moving slice or an emitted row: slice by its facet, that value picked (a second click on it clears)
+        const same = this.state.by === b.dataset.facet && String(this.state.byValue) === b.dataset.value;
+        this.state.by = b.dataset.facet; this.state.byValue = same ? '' : b.dataset.value;
+        this._redraw();
+      } else if (kind === 'reset') this.progress.resetZoom();
+      else if (kind === 'run' || kind === 'item') {
+        if (ev.target.closest('a[href]')) return;      // a thumbnail opens its file (or lane M's lightbox)
+        ev.stopPropagation();
+        VT.peek.push({ type: kind, id: b.dataset.id });
+      }
+    }
+  }
+  if (!customElements.get('vt-kpi-drilldown')) customElements.define('vt-kpi-drilldown', VtKpiDrilldown);
+  K.drilldowns = {};
+
+  // ================================================================== the peek view: Track › KPI › point › run › item
+  if (VT.peek) {
+    VT.peek.register('kpi', {
+      available: (stack, ctx) => ctx.route && ctx.route.name === 'track' && !!ctx.route.id,
+      crumbs(stack, ctx) {
+        const trackId = ctx.route.id;
+        const t = VT.findTrack ? VT.findTrack(trackId) : null;
+        const e = K.load(trackId);
+        const byId = e.data ? K.byId(e.data) : {};
+        return [(t && t.title) || trackId].concat(stack.map((s) => {
+          if (s.type === 'kpi') return (byId[s.id] && byId[s.id].title) || s.id;
+          if (s.type === 'point') { const at = s.id.indexOf('@'); return when(at < 0 ? s.id : s.id.slice(at + 1)); }
+          if (s.type === 'runs') {
+            const range = s.id.split('~');
+            if (range.length === 2) return `runs ${when(range[0])} – ${when(range[1])}`;
+            const n = s.id.split(',').length;
+            return n === 1 ? `run ${s.id}` : `${n} runs`;
+          }
+          if (s.type === 'run') return `run ${s.id}`;
+          if (s.type === 'item') return `item ${s.id}`;
+          return s.id;
+        }));
+      },
+      mount(body, stack, ctx) {
+        const trackId = ctx.route.id;
+        let el = K.drilldowns[trackId];
+        if (!el) { el = K.drilldowns[trackId] = document.createElement('vt-kpi-drilldown'); el.dataset.testid = 'vtk-drilldown'; }
+        if (el.parentNode !== body) body.replaceChildren(el);
+        const e = K.load(trackId);
+        el.show(trackId, stack, e.data || null);
+      },
+    });
+  }
+  VT.actions = VT.actions || {};
+  VT.actions.kpiopen = (el) => { VT.peek.open([{ type: 'kpi', id: el.dataset.id }], false); return false; };
+})();

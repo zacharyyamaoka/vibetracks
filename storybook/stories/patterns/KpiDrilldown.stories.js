@@ -1,0 +1,231 @@
+// <vt-kpi-drilldown> (vibetracks/home/static/kpi-chart.js): the side peek's KPI view, Track › KPI › point › run › item
+// (docs/peps/0005). In the home it lives inside <vt-peek> and the hash holds its stack; here the story mounts it bare
+// and follows the same hash (VT.peek.push), so a click drills exactly as on the page. ../kpi/* is answered from the
+// synthetic documents the real read API wrote (_kpi.js); plays check what each level lists against those documents.
+import { expect } from 'storybook/test';
+import { DOCS, clone, builds, onePoint, withNulls, manyPoints, frame, drawn, until, pressStrip } from './_kpi.js';
+
+const STATES = { default: (d) => d, 'one point': onePoint, nulls: withNulls, 'many points': (d) => manyPoints(d, 400) };
+const LEVELS = ['kpi', 'point', 'run', 'item'];
+
+/** The stack for a level: the latest build of the synthetic bench, its first run, that run's first item. */
+function stackFor(track, kpi, level, doc) {
+  const stack = [{ type: 'kpi', id: kpi }];
+  if (level === 'kpi') return stack;
+  const t = builds(doc).pop();
+  stack.push({ type: 'point', id: `${kpi}@${t}` });
+  if (level === 'point') return stack;
+  const p = doc.series.find((x) => x.kpi === kpi && x.t === t && !x.slice);
+  const run = ((p && p.source && p.source.run_ids) || [])[0] || 'none';
+  stack.push({ type: 'run', id: run });
+  if (level === 'run') return stack;
+  stack.push({ type: 'item', id: '01' });
+  return stack;
+}
+
+let current = null;
+// The story's peek: the hash's stack goes to the mounted drill-down, as vt-peek.js does on the page.
+window.addEventListener('hashchange', () => {
+  if (!current || !window.VT.peek) return;
+  const { stack } = window.VT.peek.state();
+  if (stack.length) current.el.show(current.track, stack, current.doc);
+});
+
+export default {
+  title: 'Patterns/KPI drill-down',
+  tags: ['autodocs'],
+  parameters: { home: false, docs: { description: { component: 'The KPI view inside the side peek: the focused panel larger with the other L0/L1 panels, presets, run order ↔ time, slice-by with a breakdown, the formula line, then a point\'s runs, a run\'s items with media, an item.' } } },
+  argTypes: {
+    track: { control: 'inline-radio', options: ['syn', 'ruck'], description: 'synthetic producer' },
+    kpi: { control: 'select', options: ['sppm', 'success_rate', 'compute_mean_s', 'compute_p95_s', 'wp_duration_ratio_geomean', 'wp_calc_time_ratio', 'p2p_calc_time_ratio'], description: 'the KPI the peek opened at (its panel is focused)' },
+    level: { control: 'inline-radio', options: LEVELS, description: 'drill level: the KPI, its latest point, that point\'s first run, that run\'s first item' },
+    state: { control: 'select', options: Object.keys(STATES), description: 'the data state' },
+    window: { control: 'inline-radio', options: ['7d', '30d', 'all'], description: 'time-window preset' },
+    x: { control: 'inline-radio', options: ['run', 'time'], description: 'x axis' },
+    by: { control: 'select', options: ['', 'env', 'tier', 'object_class', 'bench_version'], description: 'slice-by facet (empty: no breakdown)' },
+    width: { control: { type: 'number', min: 320, max: 1400, step: 10 }, description: 'the frame width, px (the side peek is about 750 px at 1440)' },
+  },
+  args: { track: 'syn', kpi: 'sppm', level: 'kpi', state: 'default', window: 'all', x: 'run', by: '', width: 760 },
+  render: (args) => {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ok */ }
+    const doc = STATES[args.state](clone(DOCS[args.track]));
+    const kpis = doc.catalog.kpis.map((k) => k.id);
+    const kpi = kpis.includes(args.kpi) ? args.kpi : kpis[0];
+    const el = document.createElement('vt-kpi-drilldown');
+    el.dataset.testid = 'vtk-drilldown';
+    const f = frame(args.width, `synthetic · ${args.track} · ${args.state} · ${args.level}`);
+    f.appendChild(el);
+    el.state = { window: args.window, x: args.x, by: args.by };
+    el.track = args.track;   // same track: show() keeps the state above
+    const stack = stackFor(args.track, kpi, args.level, doc);
+    current = { el, track: args.track, doc };
+    // the hash holds the stack, as on the page, so a click inside pushes one level onto it
+    try { history.replaceState(null, '', window.VT.peek.hashFor(stack, false)); } catch (e) { /* ok */ }
+    queueMicrotask(() => el.show(args.track, stack, doc));
+    return f;
+  },
+};
+
+const drill = (root) => root.querySelector('vt-kpi-drilldown');
+
+export const KpiLevel = {
+  name: 'KPI · panels and controls',
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    const chart = await drawn(await until(() => el.querySelector('vt-kpi-progress')));
+    await expect(chart.model.panels.length).toBe(4);
+    await expect(chart.chart.getModel().getComponent('grid', 0).coordinateSystem.getRect().height).toBeGreaterThanOrEqual(300);
+    await until(() => /computed from 3 runs: 60 ×/.test(el.querySelector('[data-testid="vtk-formula"]').textContent));
+    await expect(el.querySelectorAll('[data-testid^="vtk-window-"]').length).toBe(3);
+    await expect(el.querySelector('[data-testid="vtk-legend-oracle"]')).not.toBeNull();
+  },
+};
+
+export const SliceByEnv = {
+  name: 'KPI · slice by env',
+  args: { by: 'env' },
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    const rows = await until(() => { const r = el.querySelectorAll('[data-testid="vtk-breakdown-row"]'); return r.length ? [...r] : null; });
+    const api = await (await fetch(`../kpi/slice?track=syn&kpi=sppm&by=env&ids=${DOCS.syn.series.filter((p) => p.kpi === 'sppm' && !p.slice && p.labels.role !== 'reference').pop().source.run_ids.join(',')}`)).json();
+    await expect(rows.map((r) => r.dataset.value).sort()).toEqual(api.rows.map((r) => r.value).sort());
+    for (const r of api.rows) await expect(+rows.find((x) => x.dataset.value === r.value).dataset.kpiValue).toBeCloseTo(r.kpi_value, 9);
+  },
+};
+
+// ---------------------------------------------------------------- lane K2: moving slices, a bench_version slice, the run strip
+const moving = (el) => [...el.querySelectorAll('.vtk-moving > [data-testid="vtk-moving-item"]')];
+
+export const MovingSlices = {
+  name: 'KPI · moving slices',
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    await drawn(await until(() => el.querySelector('vt-kpi-progress')));
+    // hand count (scripts/make_kpi_fixture.py: SPPM per env at every build; the sealed {bench_version: v2} reading is
+    // one point, so it never moves): All → 3, ranked by RELATIVE change (dispatcher ruling, Oct 14): clutter6d/hard
+    // 8.16 → 14.61 (+79 %), graspnet1b/novel 10.21 → 15.95 (+56 %), graspnet1b/seen 11.34 → 17.25 (+52 %)
+    await expect(moving(el).length).toBe(3);
+    await expect(moving(el).map((b) => b.dataset.value)).toEqual(['clutter6d/hard', 'graspnet1b/novel', 'graspnet1b/seen']);
+    await expect(moving(el)[0].textContent.replace(/\s+/g, ' ').trim()).toBe('env clutter6d/hard · M4.dense-ft 8.16 → 14.6 picks/min');
+    // the window changes the hint: in the last 7 days graspnet1b/seen moved most (14.67 → 17.25, +18 %), clutter6d/hard least (+1 %)
+    el.querySelector('[data-testid="vtk-window-7d"]').click();
+    await until(() => moving(el)[0] && moving(el)[0].dataset.value === 'graspnet1b/seen');
+    await expect(moving(el).map((b) => b.dataset.value)).toEqual(['graspnet1b/seen', 'graspnet1b/novel', 'clutter6d/hard']);
+    // one click slices by that facet and value: the breakdown row is picked and its emitted series listed
+    moving(el)[0].click();
+    await until(() => el.querySelector('[data-testid="vtk-slice-series"]'));
+    await expect(el.querySelector('[data-testid="vtk-by"]').value).toBe('env');
+    const sel = await until(() => el.querySelector('[data-testid="vtk-breakdown-row"][data-selected="true"]'));
+    await expect(sel.dataset.value).toBe('graspnet1b/seen');
+    await expect(el.querySelectorAll('[data-testid="vtk-slice-series"] tbody tr').length).toBe(14);
+  },
+};
+
+export const BenchVersionSlice = {
+  name: 'KPI · slice by bench_version (a slice value)',
+  args: { by: 'bench_version' },
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    await drawn(await until(() => el.querySelector('vt-kpi-progress')));
+    // the runs carry no bench_version facet: the producer's own slice is offered, and listed as it emitted it
+    await expect([...el.querySelectorAll('[data-testid="vtk-by"] option')].map((o) => o.value)).toContain('bench_version');
+    const rows = await until(() => { const r = el.querySelectorAll('[data-testid="vtk-breakdown-row"]'); return r.length ? [...r] : null; });
+    const sealed = DOCS.syn.series.find((p) => p.kpi === 'sppm' && p.slice && p.slice.bench_version);
+    await expect(rows.map((r) => [r.dataset.value, +r.dataset.kpiValue])).toEqual([['v2', sealed.value]]);
+  },
+};
+
+export const RunStripPick = {
+  name: 'KPI · a run picked on the strip',
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    const chart = await drawn(await until(() => el.querySelector('vt-kpi-progress')));
+    const { want } = await pressStrip(chart);
+    // the peek drills to exactly that run, then to its items
+    const rows = await until(() => { const r = el.querySelectorAll('.vtk-dd-deep [data-testid="vtk-run-row"]'); return r.length ? [...r] : null; });
+    await expect(rows.map((r) => r.dataset.runId)).toEqual(want);
+    await expect(el.dataset.level).toBe('runs');
+    rows[0].querySelector('[data-vtk="run"]').click();
+    await until(() => el.querySelector('[data-testid="vtk-run"]'));
+  },
+};
+
+export const RunStripBrush = {
+  name: 'KPI · runs brushed on the strip',
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    const chart = await drawn(await until(() => el.querySelector('vt-kpi-progress')));
+    const { detail, want } = await pressStrip(chart, [0.4, 0.7]);
+    await expect(detail.from < detail.to).toBe(true);
+    const rows = await until(() => { const r = el.querySelectorAll('.vtk-dd-deep [data-testid="vtk-run-row"]'); return r.length ? [...r] : null; });
+    // a brush is a time range, both ends included: exactly the runs under it
+    await expect(rows.map((r) => r.dataset.runId).sort()).toEqual(want.slice().sort());
+  },
+};
+
+export const PointLevel = {
+  name: 'Point · its runs',
+  args: { level: 'point' },
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    const rows = await until(() => { const r = el.querySelectorAll('[data-testid="vtk-run-row"]'); return r.length ? [...r] : null; });
+    const t = builds(DOCS.syn).pop();
+    const p = DOCS.syn.series.find((x) => x.kpi === 'sppm' && x.t === t && !x.slice);
+    await expect(rows.map((r) => r.dataset.runId).sort()).toEqual(p.source.run_ids.slice().sort());
+    await expect(el.querySelector('[data-entity^="model:"]')).not.toBeNull();
+  },
+};
+
+export const RunLevel = {
+  name: 'Run · items with media',
+  args: { level: 'run' },
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    await until(() => el.querySelectorAll('[data-testid="vtk-item-row"]').length);
+    await until(() => [...el.querySelectorAll('img')].some((i) => i.complete && i.naturalWidth > 0));
+    // a click on an item drills one level, through the hash, exactly as in the peek
+    el.querySelector('[data-testid="vtk-item-row"] [data-vtk="item"]').click();
+    await until(() => el.querySelector('[data-testid="vtk-item"]'));
+  },
+};
+
+export const ItemLevel = {
+  name: 'Item',
+  args: { level: 'item' },
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    const card = await until(() => el.querySelector('[data-testid="vtk-item"]'));
+    await expect(card.querySelector('[data-testid="vtk-item-link"]').getAttribute('href')).toMatch(/^https:\/\/example\.invalid\//);
+  },
+};
+
+export const OnePoint = { name: 'One point', args: { state: 'one point' },
+  play: async ({ canvasElement }) => { const c = await drawn(await until(() => drill(canvasElement).querySelector('vt-kpi-progress'))); await expect(JSON.parse(c.dataset.points).sppm).toBe(1); } };
+
+export const Nulls = {
+  name: 'Nulls (not measured)',
+  args: { state: 'nulls', kpi: 'compute_p95_s' },
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    await drawn(await until(() => el.querySelector('vt-kpi-progress')));
+    await expect(el.querySelector('.vtk-dd-value').textContent).toMatch(/not measured/);
+    await expect(el.querySelector('.vtk-dd-value b')).toBeNull();
+  },
+};
+
+export const LogScale = { name: 'Log scale (ruckig sample)', args: { track: 'ruck', kpi: 'wp_calc_time_ratio' },
+  play: async ({ canvasElement }) => { const c = await drawn(await until(() => drill(canvasElement).querySelector('vt-kpi-progress'))); await expect(c.chart.getOption().yAxis[0].type).toBe('log'); } };
+
+export const ManyPoints = { name: 'Many points (400 builds)', args: { state: 'many points' },
+  play: async ({ canvasElement }) => { const c = await drawn(await until(() => drill(canvasElement).querySelector('vt-kpi-progress'))); await expect(JSON.parse(c.dataset.points).sppm).toBe(400); } };
+
+export const Phone390 = {
+  name: '390 px',
+  args: { width: 390, level: 'run' },
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    await until(() => el.querySelectorAll('[data-testid="vtk-item-row"]').length);
+    // the table scrolls inside its own box; the drill-down never widens the frame
+    await expect(el.getBoundingClientRect().width).toBeLessThanOrEqual(390);
+  },
+};

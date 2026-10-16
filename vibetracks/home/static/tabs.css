@@ -1,0 +1,63 @@
+/* The track page's README, Results tab and custom tabs (readme.js, results.js, keep.js, track.js; docs/peps/0006).
+   Tokens only (tokens.css), so light, dark and a pinned theme follow the page. */
+
+/* ------------------------------------------------------------------ tabs */
+.pg-tabs .pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pg-tab-custom { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-body:focus { outline: none; }
+
+/* ------------------------------------------------------------------ README */
+/* WHY collapsed to about twelve lines: the README is the qualitative story, the KPIs below it the numbers; collapsed,
+   the KPI head stays above the fold at 1440 x 900, and "Show all" is one click (Zach's calm, progressive disclosure). */
+.vt-rd { margin: 4px 0 6px; padding: 10px 14px 8px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.vt-rd-h { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-bottom: 4px; }
+.vt-rd-l { font-size: var(--fs-caption); font-weight: 600; letter-spacing: .04em; color: var(--ink-3); }
+.vt-rd-src { font-size: var(--fs-footnote); color: var(--ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.vt-rd-body { --rd-lh: 1.55; font-size: var(--fs-body); line-height: var(--rd-lh); color: var(--ink); overflow-wrap: anywhere; min-width: 0;
+  max-height: calc(12 * var(--rd-lh) * 1em); overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent); }
+.vt-rd.open .vt-rd-body, .vt-rd.fits .vt-rd-body { max-height: none; -webkit-mask-image: none; mask-image: none; }
+.vt-rd.fits .vt-rd-more { display: none; }
+.vt-rd-more { margin-top: 4px; padding: 2px 6px; margin-left: -6px; border-radius: var(--radius); color: var(--accent-ink); font-size: var(--fs-footnote); font-weight: 500; }
+.vt-rd-more:hover { background: var(--hover); }
+.vt-rd-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vt-rd-body > :first-child { margin-top: 0; }
+.vt-rd-body h2, .vt-rd-body h3, .vt-rd-body h4, .vt-rd-body h5, .vt-rd-body h6 { line-height: 1.3; margin: 1em 0 .35em; color: var(--ink); }
+.vt-rd-body h2 { font-size: 16px; font-weight: 600; }
+.vt-rd-body h3 { font-size: 14px; font-weight: 600; }
+.vt-rd-body h4, .vt-rd-body h5, .vt-rd-body h6 { font-size: var(--fs-body); font-weight: 600; color: var(--ink-2); }
+.vt-rd-body p { margin: .45em 0; }
+.vt-rd-body ul, .vt-rd-body ol { margin: .4em 0; padding-left: 1.4em; }
+.vt-rd-body li { margin: .15em 0; }
+.vt-rd-body a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.vt-rd-body .vt-rd-deadlink { color: inherit; text-decoration: underline dotted var(--alpha-3); cursor: help; }
+.vt-rd-body code { font: 12px/1.4 var(--mono); background: var(--alpha-1); padding: 1px 4px; border-radius: 4px; }
+.vt-rd-body pre { background: var(--alpha-1); padding: 8px 10px; border-radius: 6px; overflow-x: auto; max-width: 100%; }
+.vt-rd-body pre code { background: none; padding: 0; }
+.vt-rd-body blockquote { margin: .5em 0; padding: 0 0 0 10px; border-left: 2px solid var(--alpha-3); color: var(--ink-2); }
+.vt-rd-body hr { border: 0; border-top: 1px solid var(--line); margin: .8em 0; }
+.vt-rd-body img { max-width: 100%; height: auto; border-radius: 4px; }
+/* WHY a scrolling block: a wide table must scroll inside the README, never the page sideways (390 px). */
+.vt-rd-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: .5em 0; font-variant-numeric: tabular-nums; }
+.vt-rd-body th, .vt-rd-body td { padding: 3px 10px 3px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.vt-rd-body th { color: var(--ink-2); font-weight: 600; }
+
+/* ------------------------------------------------------------------ kept parts (keep.js) and their slots */
+/* WHY no z-index: a host must not form a stacking context, so a maximized pivot inside it (position: fixed, z 900)
+   still covers the page, and the sidebar drawer (z 40) and the peek (z 60) still cover the host. */
+.vt-keep { position: absolute; left: 0; top: 0; box-sizing: border-box; min-width: 0; }
+/* Hidden (keep.js away): still laid out, inside the viewport, invisible. WHY: Perspective cannot draw into a
+   display:none box nor one outside the viewport; WHY fixed: a fixed box never widens or lengthens the page, so a host
+   laid out at a wider window's width cannot add a sideways scroll after the window narrows. */
+.vt-keep[hidden] { display: block; position: fixed; left: 0 !important; top: 0 !important; visibility: hidden; pointer-events: none; }
+.vt-keep-slot { min-width: 0; }
+.vt-results-slot { min-height: 120px; }
+.vt-results-lede kbd { font: var(--fs-caption)/1 var(--mono); padding: 1px 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line); }
+.vt-results-foot { max-width: 900px; }
+.vt-results-foot summary { cursor: pointer; width: fit-content; }
+.vt-results-foot summary:hover { color: var(--ink-2); }
+.vt-results-foot ul { margin: 4px 0 0; padding-left: 1.2em; }
+.vt-results-foot li { margin: 2px 0; }
+/* A custom tab fills most of the window: its page decides what it shows, the slot only how much room it gets. */
+.pg-tabframe-slot { height: max(420px, calc(100vh - 260px)); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
+.pg-tabframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 8px; background: #fff; }

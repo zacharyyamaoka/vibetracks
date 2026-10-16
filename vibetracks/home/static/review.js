@@ -20,32 +20,47 @@
     if (u) return { s: VT.secondsSince(u), label: 'updated' };
     return { s: null, label: 'no recorded time' };
   }
-  function markdown(item, doc) {
+  function markdown(item, trackTitle) {
     const rec = (item.options || []).find((o) => o.recommended);
-    const lines = [`**${doc.track_title || doc.track} · ${item.local_id || item.id}: ${item.title}**`, ''];
+    const lines = [`**${trackTitle} · ${item.local_id || item.id}: ${item.title}**`, ''];
     if (item.ask && item.ask !== item.title) lines.push(item.ask, '');
     lines.push(`My answer: ${rec ? rec.label + (rec.detail_md ? ' — ' + rec.detail_md : '') : '(write it)'}`);
     return lines.join('\n');
   }
-  function itemCard(item, doc, project) {
+  /**
+   * @typedef {Object} ReviewItemProps
+   * @property {{id: string, local_id?: string, group: 'blocking'|'no_default'|'waiting'|'defaulting', title: string,
+   *   ask?: string, options?: {label: string, recommended?: boolean, detail_md?: string}[], default?: {text_md?: string}|null,
+   *   blocks?: {id?: string, label?: string}[], created?: {ts: string}|null, updated?: {ts: string}|null}} item
+   *   one needs.tracks[].items[]
+   * @property {string} track                 the asking track's id (its page is one click away)
+   * @property {string} [trackTitle]          its title; the id when left out
+   * @property {'chat_paste'|'note_paste'|'none'} [channel] answer_channel.kind: where the copied answer goes
+   * @property {{id: string}|null} [project]  the project it is listed under
+   */
+  /** A decision a loop waits on: how urgent, which track asks, how long ago, the recommendation and what happens if you
+   *  stay silent. Nothing is sent: "Copy as Markdown" is the answer for the loop's own channel.
+   *  @param {ReviewItemProps} props */
+  VT.ui = VT.ui || {};
+  VT.ui.reviewItem = ({ item, track, trackTitle, channel = 'none', project = null } = {}) => {
     const age = itemAge(item);
     const options = item.options || [];
     const rec = options.find((o) => o.recommended);
     const def = item.default || {};
     const blocks = (item.blocks || []).map((b) => b.label || b.id).filter(Boolean);
-    const channel = (doc.answer_channel || {}).kind || 'none';
+    const title = trackTitle || track;
     return `<div class="ritem ${esc(item.group)}" data-testid="vt-review-item" data-item-id="${esc(item.id)}" data-group="${esc(item.group)}" data-project-id="${esc(project ? project.id : '')}">
-      <div class="rhead">${VT.sd(item.group === 'defaulting' ? 'idle' : 'awaiting')}<span class="rgroup ${esc(item.group)}">${esc(GROUP[item.group] || item.group)}</span>
-        <a class="rtrack" href="#/track/${encodeURIComponent(doc.track)}">${esc(doc.track_title || doc.track)}</a>
-        <span class="spacer"></span><span class="rage" title="${esc(age.label)}">${age.s != null ? `${esc(age.label)} ${VT.ageBadge(age.s)}` : '<span class="unk">age unknown</span>'}</span></div>
+      <div class="rhead">${VT.ui.statusDot({ kind: item.group === 'defaulting' ? 'idle' : 'awaiting' })}<span class="rgroup ${esc(item.group)}">${esc(GROUP[item.group] || item.group)}</span>
+        <a class="rtrack" href="#/track/${encodeURIComponent(track)}">${esc(title)}</a>
+        <span class="spacer"></span><span class="rage" title="${esc(age.label)}">${age.s != null ? `${esc(age.label)} ${VT.ui.ageBadge({ seconds: age.s })}` : '<span class="unk">age unknown</span>'}</span></div>
       <div class="rtitle">${esc(item.title)}</div>
       ${blocks.length ? `<div class="rmeta">Blocks ${esc(blocks.join(', '))}</div>` : ''}
       ${rec ? `<div class="rrec"><b>Recommended:</b> ${esc(rec.label)}${rec.detail_md ? ` <span class="grey">— ${esc(rec.detail_md)}</span>` : ''}</div>` : ''}
       <div class="rdef"><b>If you stay silent:</b> ${esc((def.text_md || 'no default recorded').slice(0, 280))}</div>
-      <div class="ractions"><button class="btn small" data-act="copy" data-what="the decision as Markdown (${esc(CHANNEL[channel] || channel)})" data-text="${esc(markdown(item, doc))}">${VT.ic('copy')}Copy as Markdown</button>
+      <div class="ractions"><button class="btn small" data-act="copy" data-what="the decision as Markdown (${esc(CHANNEL[channel] || channel)})" data-text="${esc(markdown(item, title))}">${VT.ui.icon({ name: 'copy' })}Copy as Markdown</button>
         <span class="faint">Nothing is sent from here: ${esc(CHANNEL[channel] || channel)}.</span></div>
     </div>`;
-  }
+  };
 
   VT.page('review', {
     title: () => 'Review',
@@ -74,7 +89,7 @@
         list.sort((a, b) => RANK[a.it.group] - RANK[b.it.group] || (itemAge(b.it).s || 0) - (itemAge(a.it).s || 0));
         const nf = p ? (p.roots || []).length : 0;
         h += `<section class="rproject" data-testid="vt-review-project" data-project-id="${esc(p ? p.id : '')}"><h2>${p ? `<span class="pico sm" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</span><a href="#/project/${encodeURIComponent(p.id)}">${esc(p.name)}</a><span class="faint">· ${nf} folder${nf === 1 ? '' : 's'}</span>` : 'No project'}<span class="faint">${list.length}</span></h2>`;
-        h += list.map((x) => itemCard(x.it, x.d, p)).join('') + '</section>';
+        h += list.map((x) => VT.ui.reviewItem({ item: x.it, track: x.d.track, trackTitle: x.d.track_title, channel: (x.d.answer_channel || {}).kind || 'none', project: p })).join('') + '</section>';
       }
       const silent = (e.data.tracks || []).filter((d) => !(d.items || []).length && (!filter || d.track === filter));
       if (silent.length) h += `<div class="foot">No structured triage file (counts unknown, not zero): ${esc(silent.map((d) => d.track).join(', '))}.</div>`;

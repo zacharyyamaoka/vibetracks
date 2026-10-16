@@ -28,4 +28,9 @@ MOUNTS: list[tuple[str, str]] = [
     ('/needs', 'vibetracks.dashboard.needs:handle'),
     # WHY a page beside Clank and not inside it: docs/peps/0001-home-surface-and-derived-state.md
     ('/home', 'vibetracks.home.api:handle'),
+    # WHY runs in, KPIs out (computed, never entered): docs/peps/0005-runs-in-kpis-out.md
+    ('/kpi', 'vibetracks.kpi.api:handle'),
+    ('/media', 'vibetracks.kpi.api:handle_media'),
+    ('/vendor', 'vibetracks.home.vendor:handle'),  # vendored engines for the home (Perspective under <vt-pivot>)
+    ('/trackfile', 'vibetracks.home.trackfile:handle'),  # a note's README and custom tabs (docs/peps/0006)
 ]

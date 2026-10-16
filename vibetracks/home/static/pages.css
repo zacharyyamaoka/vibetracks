@@ -233,3 +233,9 @@
   .pg-tabs { flex-wrap: nowrap; overflow-x: auto; }
   .pg-tabs .pill { flex: none; padding: 2px 8px; }
 }
+
+/* ================================================================== sub-tracks (docs/peps/0005): name, L0 KPI, state; phone keeps name + state */
+.pg-subtracks { --cols: minmax(0, 1fr) minmax(0, 170px) minmax(0, 150px); }
+.pg-subtracks .nm .sd { width: 16px; margin: 0 -2px; flex: none; }
+@media (max-width: 760px) { .pg-subtracks { --cols: minmax(0, 1fr) auto; } }
+.pg-subtracks .sd.tgroup .badge { right: -2px; background: var(--page); }

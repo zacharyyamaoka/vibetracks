@@ -1,0 +1,59 @@
+/* <vt-pivot> (pivot.js): a calm toolbar over Perspective's datagrid, themed from tokens.css in light and dark.
+   Perspective reads its colours from --psp-* custom properties (vendor/perspective/css/pro.css sets them per theme);
+   the block at the end re-points them at the page's tokens, at a higher specificity than pro.css, so one stylesheet
+   follows light, dark and a pinned theme. The datagrid lives in a shadow root: what must reach inside it (hidden KPI
+   header row, "—" colour, sort arrows) is a small style pivot.js puts there, driven by the --vtp-* below. */
+vt-pivot { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; font: var(--fs-body)/1.4 var(--font); color: var(--ink);
+  --vtp-ink: var(--ink); --vtp-ink-2: var(--ink-2); --vtp-muted: var(--ink-2); --vtp-line: var(--alpha-3); --vtp-accent: var(--accent); --vtp-hover: var(--hover); }
+.vtp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.vtp-field { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--fs-footnote); min-width: 0; }
+.vtp-field select { font: inherit; font-size: var(--fs-body); color: var(--ink); background: var(--surface); border: 0; border-radius: var(--radius);
+  box-shadow: inset 0 0 0 1px var(--line); padding: 3px 6px; max-width: 220px; min-width: 0; }
+.vtp-field select:hover { box-shadow: inset 0 0 0 1px var(--alpha-3); }
+.vtp-field select:focus-visible, .vtp-btn:focus-visible, .vtp-x:focus-visible, .vtp-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vtp-gap { flex: 1 1 0; }
+.vtp-btn { font: inherit; font-size: var(--fs-footnote); color: var(--ink-2); background: none; border: 0; border-radius: var(--radius); padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+.vtp-btn:hover { background: var(--hover); color: var(--ink); }
+.vtp-btn[aria-pressed="true"] { color: var(--ink); background: var(--alpha-1); }
+.vtp-chip { font-size: var(--fs-footnote); color: var(--ink-2); background: var(--alpha-1); border-radius: 999px; padding: 1px 4px 1px 9px;
+  display: inline-flex; align-items: center; gap: 2px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vtp-chip[hidden] { display: none; }
+.vtp-x { font: inherit; border: 0; background: none; color: var(--ink-2); cursor: pointer; border-radius: 999px; width: 18px; height: 18px; line-height: 18px; padding: 0; }
+.vtp-x:hover { background: var(--hover); color: var(--ink); }
+.vtp-meta { font-size: var(--fs-footnote); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vtp-formula { font-size: var(--fs-caption); color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
+/* ⤢: shown on hover and on focus (WHY: Zach's calm-UI rule; W&B and Grafana put it in the same place); always shown
+   where there is no hover. */
+.vtp-icon { font: inherit; font-size: 15px; line-height: 1; width: 26px; height: 26px; border: 0; border-radius: var(--radius); background: none; color: var(--ink-2);
+  cursor: pointer; display: inline-grid; place-items: center; opacity: 0; transition: opacity .12s; }
+vt-pivot:hover .vtp-icon, vt-pivot:focus-within .vtp-icon, vt-pivot[maximized] .vtp-icon, .vtp-icon:focus-visible { opacity: 1; }
+@media (hover: none) { .vtp-icon { opacity: 1; } }
+.vtp-icon:hover { background: var(--hover); color: var(--ink); }
+.vtp-max-only { display: none; }
+/* WHY the box scrolls and not the page: at 390 px a 24-column pivot is far wider than the phone; the page must not
+   scroll sideways (the rest of the track page would slide with it). */
+.vtp-box { position: relative; min-width: 0; height: var(--vtp-height, 520px); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--surface); overflow: hidden; }
+.vtp-msg { padding: 16px; color: var(--ink-2); }
+.vtp-err { color: var(--danger-ink); }
+
+/* Maximized: the pivot is the page. The toolbar is its frozen top bar, the datagrid freezes its own headers and row
+   labels, Perspective's settings panel is the field sidebar (Fields toggles it). */
+vt-pivot[maximized] { position: fixed; inset: 0; z-index: 900; box-sizing: border-box; padding: 10px 16px 16px; background: var(--page); gap: 8px; }
+vt-pivot[maximized] .vtp-box { flex: 1 1 auto; height: auto; min-height: 0; }
+vt-pivot[maximized] .vtp-max-only { display: inline-block; }
+html.vtp-locked, html.vtp-locked body { overflow: hidden; }
+
+vt-pivot perspective-viewer.vtp-viewer[theme] { position: absolute; inset: 1px; width: auto; height: auto; overflow: hidden; }
+/* WHY the children too: pro.css sets the theme on the viewer's light children ([theme] on the datagrid element), so
+   inheritance alone would leave the datagrid on Pro Light's blue numbers and monospace. */
+vt-pivot perspective-viewer.vtp-viewer[theme], vt-pivot .vtp-viewer [theme] {
+  font-family: var(--font); font-size: var(--fs-body); color: var(--ink); background-color: transparent;
+  --psp--color: var(--ink); --psp--background-color: var(--surface);
+  --psp-active--color: var(--accent); --psp-error--color: var(--danger);
+  --psp-inactive--color: var(--ink-2); --psp-inactive--border-color: var(--line);
+  --psp-datagrid--pos-cell--color: var(--ink); --psp-datagrid--neg-cell--color: var(--ink);
+  --psp-datagrid--border-color: var(--line); --psp-datagrid--hover--border-color: var(--alpha-3);
+  --psp-label--null--content: ""; --psp-label--tree-collapse--content: "▾"; --psp-label--tree-expand--content: "▸";
+  --psp-interface-monospace--font-family: var(--font); --psp-button--font-family: var(--font);
+  --pulse--background-color-start: transparent; --pulse--background-color-end: transparent; }

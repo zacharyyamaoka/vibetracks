@@ -1,0 +1,51 @@
+import { Meta, Unstyled } from '@storybook/addon-docs/blocks';
+import { StatusLanguage } from './blocks.js';
+
+<Meta title="Foundations/Status language" />
+
+# Status language
+
+**State is derived, never claimed** (docs/peps/0001). A track's state word, its dot and its health are computed by the
+backend from files the harness and the loops write: live session files, transcripts, the loops' own projections and
+triage files. An agent cannot set its own state; only a person's "done" or "archived" in the track note is believed.
+
+## Track states
+
+The first rule that holds wins, in this order (`vibetracks/activity/derive.py`). The words, dots and health below are
+rendered by the home's own `VT.ui.stateWord` and `VT.ui.health`.
+
+<Unstyled><StatusLanguage /></Unstyled>
+
+Health follows from the state: red for error or stale, yellow for needs you, green for working or idle, none for done.
+
+## Status dots
+
+The same seven slots everywhere on the page (Claude Desktop's meanings). See
+[Components › Status dot](?path=/docs/components-status-dot--docs).
+
+<table className="vt-tokens">
+  <thead><tr><th>Dot</th><th>Means</th></tr></thead>
+  <tbody>
+    <tr><td>Amber</td><td><b>awaiting</b>: waits on you</td></tr>
+    <tr><td>Grey, blinking</td><td><b>running</b>: working now, on this machine</td></tr>
+    <tr><td>Blue</td><td><b>ready</b>: new since you last looked</td></tr>
+    <tr><td>Hollow ring</td><td><b>idle</b>: nothing new</td></tr>
+    <tr><td>Warning glyph</td><td><b>error</b>: the last entry is an error</td></tr>
+    <tr><td>Dashed ring</td><td><b>done</b>: done or archived</td></tr>
+    <tr><td>Grey, still</td><td><b>as of</b>: working on another machine, as of its last report; never shown as live</td></tr>
+  </tbody>
+</table>
+
+## Values
+
+<table className="vt-tokens">
+  <thead><tr><th>What the page knows</th><th>What it says</th></tr></thead>
+  <tbody>
+    <tr><td>A measured reading</td><td>the number and its unit, with the wave or date it came from on hover</td></tr>
+    <tr><td>No reading taken</td><td><b>not measured yet</b>, in muted italic, plus what to record when the source says</td></tr>
+    <tr><td>A gap in a series</td><td>the line lifts; a missing reading is never drawn as 0</td></tr>
+    <tr><td>A modelled number</td><td>the number, labelled <b>modelled</b>, with its range, how many inputs were measured, and its flags</td></tr>
+    <tr><td>A fact with no instrument</td><td>the number, labelled <b>known</b> (0 t diverted: no site is deployed)</td></tr>
+    <tr><td>Something not observed</td><td><b>unknown</b>, with the reason on hover</td></tr>
+  </tbody>
+</table>

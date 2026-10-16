@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conv M · how it works</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+  body { margin: 0; padding: 20px 24px; max-width: 720px; }
+  h1 { font-size: 18px; margin: 0 0 4px; } p { margin: 0 0 12px; color: GrayText; }
+  label { display: flex; gap: 12px; align-items: center; margin: 12px 0; }
+  canvas { width: 100%; height: auto; border-radius: 6px; background: Canvas; box-shadow: 0 0 0 1px rgba(127,127,127,.3); }
+  output { font-variant-numeric: tabular-nums; min-width: 9ch; }
+</style></head>
+<body>
+<h1>Conv M: how a grasp gets its score</h1>
+<p>Synthetic illustration. Drag the gripper angle: the model scores every candidate on the depth image, and the
+best one wins. The quality curve below is what the network "sees" for one object.</p>
+<label for="angle">Gripper angle <input id="angle" type="range" min="0" max="180" value="40"> <output id="out">40°</output></label>
+<canvas id="plot" width="640" height="220" aria-label="Grasp quality versus gripper angle"></canvas>
+<script>
+  const angle = document.getElementById('angle'), out = document.getElementById('out'), canvas = document.getElementById('plot');
+  const g = canvas.getContext('2d');
+  const quality = (a) => 0.5 + 0.45 * Math.cos((a - 90) * Math.PI / 90) * Math.exp(-((a - 100) ** 2) / 1800);
+  function draw() {
+    const a = +angle.value; out.textContent = a + '° · q=' + quality(a).toFixed(2);
+    g.clearRect(0, 0, 640, 220); g.strokeStyle = '#2a78d6'; g.lineWidth = 2; g.beginPath();
+    for (let x = 0; x <= 180; x++) { const px = 20 + x * 600 / 180, py = 200 - quality(x) * 180; x ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.stroke(); const px = 20 + a * 600 / 180, py = 200 - quality(a) * 180;
+    g.fillStyle = '#d03b3b'; g.beginPath(); g.arc(px, py, 6, 0, 7); g.fill();
+  }
+  angle.addEventListener('input', draw); draw();
+</script>
+</body></html>

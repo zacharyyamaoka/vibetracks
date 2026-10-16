@@ -11,7 +11,25 @@
 // either, change them here too (tests/browser/home_b2.py and home_r3.py stay the ruler for the live page).
 import MockDate from 'mockdate';
 
-const load = (mods) => Object.fromEntries(Object.entries(mods).map(([path, body]) => [path.split('/').pop(), body]));
+const load = (mods) => served(Object.fromEntries(Object.entries(mods).map(([path, body]) => [path.split('/').pop(), body])));
+/** A track document's README and custom tabs (trackDoc.files, hrefs into ../trackfile) pointed at blob: URLs of the
+ *  set's trackfile.<track>.json bodies. WHY blob: a custom tab is an iframe's src, which no fetch shim can answer; the
+ *  README is fetched, and a blob: URL serves both exactly as written. */
+function served(files) {
+  const out = Object.assign({}, files);
+  const blob = (body, type) => URL.createObjectURL(new Blob([body], { type }));
+  for (const name of Object.keys(files)) {
+    const m = /^track\.(.+)\.json$/.exec(name);
+    const bodies = m && files[`trackfile.${m[1]}.json`];
+    if (!bodies || !files[name].files) continue;
+    const doc = JSON.parse(JSON.stringify(files[name]));
+    const f = doc.files;
+    if (f.readme && bodies.readme != null) f.readme.href = blob(bodies.readme, 'text/markdown');
+    for (const tab of f.tabs || []) if (bodies.tabs && bodies.tabs[tab.i] != null) tab.href = blob(bodies.tabs[tab.i], 'text/html');
+    out[name] = doc;
+  }
+  return out;
+}
 const SETS = {
   real: load(import.meta.glob('../fixtures/real/*.json', { eager: true, import: 'default' })),
   synthetic: load(import.meta.glob('../fixtures/synthetic/*.json', { eager: true, import: 'default' })),
@@ -66,6 +84,30 @@ window.fetch = (input, init) => {
   return body ? answer(200, body) : answer(404, { detail: `no ${file} in the ${current.name} fixture set` });
 };
 
+// ------------------------------------------------------------------ a fetch cache per mount
+// WHY: core.js keeps one VT.load cache for the page's life, and keeps the last good copy when a refetch fails (on
+// purpose: the live home should not blank on a hiccup). A story iframe mounts many pages over different documents,
+// so the previous story's document showed until the refetch landed, and after a 404 it never left. This is core.js's
+// VT.load and VT.invalidate, unchanged except that mountPage starts each mount with an empty cache.
+let cache = {};
+function loadJson(url, ttl) {
+  const e = cache[url] || (cache[url] = { data: null, error: null, at: 0, inflight: false, status: null });
+  if (!e.inflight && (!e.at || Date.now() - e.at > (ttl == null ? 15000 : ttl))) {
+    e.inflight = true;
+    fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
+      .then(async (r) => {
+        e.status = r.status;
+        const body = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((body && (body.detail || body.error)) || `HTTP ${r.status}`);
+        e.data = body; e.error = null;
+      })
+      .catch((err) => { e.error = err && err.message ? err.message : String(err); })
+      .finally(() => { e.inflight = false; e.at = Date.now(); if (cache[url] === e) window.VT.render(); });
+  }
+  return e;
+}
+function invalidate(prefix) { for (const k of Object.keys(cache)) if (k.startsWith(prefix)) cache[k].at = 0; }
+
 // ------------------------------------------------------------------ mount
 let mounted = null;   // { root, opts }
 
@@ -86,38 +128,17 @@ function render() {
   if (VT.editing && focused && focused.dataset && focused.dataset.testid === 'vt-rename') return;
   const r = VT.route;
   const area = VT.pages[r.name] || VT.pages.home;
-  if (opts.part === 'sidebar') {
-    root.innerHTML = VT.pages.sidebar.render(r);
-    return;
-  }
   const title = area.title && VT.doc ? area.title(r) : 'Tracks';
   const sidebar = opts.sidebar === false ? '' : VT.pages.sidebar.render(r);
   root.className = 'vlm' + (VT.drawer ? ' drawer' : '');
   root.dataset.route = r.name;
   root.innerHTML = `${sidebar}<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
-    + `<div class="topbar"><button class="btn icon" data-testid="vt-home-menu" data-act="drawer" aria-label="Open the sidebar">${VT.ic('menu')}</button><b class="ell">${VT.esc(title)}</b></div>`
+    + `<div class="topbar"><button class="btn icon" data-testid="vt-home-menu" data-act="drawer" aria-label="Open the sidebar">${VT.ui.icon({ name: 'menu' })}</button><b class="ell">${VT.esc(title)}</b></div>`
     + `${area.render(r)}${VT.doc && VT.pop && area.popover ? area.popover(VT.pop, r) : ''}</main>`
     + `${VT.doc && VT.pages.sidebar && VT.pages.sidebar.overlay ? VT.pages.sidebar.overlay(VT.pop) : ''}`
     + `${VT.toastMsg ? `<div class="toast" role="status">${VT.esc(VT.toastMsg)}</div>` : ''}`;
   root.dataset.ready = '1';
   if (area.after) area.after(root.querySelector('main'), r);
-  if (opts.focus) isolate(root, opts.focus, r);
-}
-
-/** A part story: the page rendered for real, then only the part kept, at the width it had on the page. */
-function isolate(root, selector, r) {
-  const node = root.querySelector(selector);
-  const page = root.querySelector('.page');
-  if (!node) {
-    root.dataset.part = 'missing';
-    root.innerHTML = `<main class="main"><div class="page"><p class="sub">This fixture's page has no <code>${window.VT.esc(selector)}</code>.</p></div></main>`;
-    return;
-  }
-  const width = Math.round(node.getBoundingClientRect().width);
-  root.dataset.part = 'found';
-  root.className = 'vlm sb-part';
-  root.innerHTML = `<main class="main" data-area="${window.VT.esc(r.name)}"><div class="${page ? page.className : 'page'}" style="margin:0;max-width:none">`
-    + `<div data-testid="sb-part" style="${width > 0 ? `width:${width}px;` : ''}max-width:100%">${node.outerHTML}</div></div></main>`;
 }
 
 /** app.js's click delegation (see the WHY at the top). */
@@ -171,9 +192,8 @@ document.addEventListener('keydown', (ev) => {
 });
 
 /**
- * Mounts a home page (or one part of it) over a fixture set.
+ * Mounts a home page over a fixture set (Pages/* stories; a part's story renders the part itself, _shared/parts.js).
  *   route: { name: 'home'|'project'|'track'|'review', id, query }   prefs: VT.S overrides (view, kpiView, …)
- *   focus: a selector to isolate one part of the rendered page      part: 'sidebar' for the sidebar alone
  *   pop:   an open popover ('display' | 'acct' | 'newproject')
  */
 export function mountPage(set, opts) {
@@ -193,7 +213,9 @@ export function mountPage(set, opts) {
   VT.drawer = false;
   VT.toastMsg = null;
   VT.editing = null;
-  VT.invalidate('');
+  cache = {};
+  VT.load = loadJson;
+  VT.invalidate = invalidate;
   const root = document.createElement('div');
   root.id = 'vt-home';
   root.className = 'vlm';
@@ -214,6 +236,13 @@ export function useFixture(set) {
   MockDate.set(Date.parse(set.doc.generated_at) + 1000);
   window.VT.doc = set.doc;
   window.VT.fetchedAt = Date.parse(set.doc.generated_at);
+}
+
+/** A story's fixed clock (parameters.clock): the parts' ages ("3 h ago") read the fixture's time, not today's. */
+export function fixClock(iso) {
+  MockDate.set(Date.parse(iso));
+  mounted = null;
+  current = null;
 }
 
 /** Leaves the clock alone for stories that are not home pages (the map animates on real time). */

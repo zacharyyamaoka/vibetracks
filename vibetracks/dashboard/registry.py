@@ -18,6 +18,15 @@ selects ``note["vibe-track"] == "worktrack"`` notes in its source folder (``trac
 - ``vibe-stall-hours`` (optional): quiet for longer than this and the track reads stale; default 24.
 - ``vibe-roadmap``: ``{projector, sources}`` for the roadmap session, or null ("No roadmap reported yet").
 - ``vibe-children``: ids of deployments drawn inside this track and never on the home page (rig: can12, can16).
+- ``vibe-parent`` (optional): the id of the track this one nests under, at any depth (docs/peps/0005, "Nested
+  tracks"). Read here as written; whether that track exists, and whether the chain loops, is the home's check
+  (``vibetracks.home.compose``), because a parent may be an activity note this registry does not read.
+- ``vibe-kpi`` (optional): a ``vt-kpi/1`` producer directory, or ``<importer>:<path>``, or a list of them
+  (vibetracks/kpi; docs/peps/0005).
+- ``vibe-readme`` (optional): an absolute ``.md`` path, the track's qualitative story at the top of its Overview
+  (docs/peps/0006, "README"). ``track_files`` checks it.
+- ``vibe-tabs`` (optional): up to six ``{title, path}`` custom tabs, each an absolute self-contained ``.html`` shown
+  in a sandboxed iframe after the standard tabs (docs/peps/0006, "Tabs"). ``track_files`` checks them.
 
 WHY one note per track and not a JSON list: the notes are ordinary Vibe Tracks notes (the same parser, the same
 fenced, span-preserving writes), so a track joins by dropping in one file and a rename touches one line of one file.
@@ -54,7 +63,20 @@ WORKTRACK_PROPERTIES = {
     "stallHours": "vibe-stall-hours",
     "roadmap": "vibe-roadmap",
     "children": "vibe-children",
+    "parent": "vibe-parent",
+    "kpi": "vibe-kpi",
+    "readme": "vibe-readme",
+    "tabs": "vibe-tabs",
 }
+#: What ``track_files`` holds a note's README and custom tabs to (docs/peps/0006), and the sizes the route serves.
+#: WHY caps: the files are read whole on each view; a README past 256 KB is a log, not a story, and a tab past 8 MB
+#: is a dataset, not a page.
+README_SUFFIXES = (".md", ".markdown")
+TAB_SUFFIXES = (".html", ".htm")
+TAB_TITLE_MAX = 40
+TABS_MAX = 6
+README_MAX_BYTES = 256 * 1024
+TAB_MAX_BYTES = 8 * 1024 * 1024
 
 
 class TitleInvalid(VibeTracksError):
@@ -80,6 +102,14 @@ class WorkTrack:
     #: True when the note sets ``vibe-heartbeat`` itself; otherwise the build narrows the default to the adapter's
     #: ``heartbeat`` reads, so a shared folder an adapter only lists for media never makes a quiet loop look alive.
     heartbeat_declared: bool = False
+    #: ``vibe-parent`` as written (a well-formed id or None); the home resolves it (compose.resolve_tree).
+    parent: str | None = None
+    #: The ``vibe-kpi`` sources, as written (vibetracks/kpi reads them).
+    kpi: list[str] = field(default_factory=list)
+    #: ``vibe-readme`` once checked (an absolute .md path), else None.
+    readme: str | None = None
+    #: ``vibe-tabs`` once checked: ``[{"title", "path"}]`` in the note's order, the refused ones left out.
+    tabs: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def archived(self) -> bool:
@@ -176,6 +206,75 @@ def _priority(value: Any) -> int | None:
     return None
 
 
+def parent_id(value: Any) -> tuple[str | None, str | None]:
+    """``vibe-parent`` as ``(id, problem)``: an id when it is one, else None plus why (None and None when unset).
+
+    WHY a lone id and never a list: a track sits in one place in the tree (docs/peps/0005, one concept, not two).
+    """
+
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None, None
+    if isinstance(value, str) and TRACK_ID.fullmatch(value.strip()):
+        return value.strip(), None
+    return None, f"vibe-parent {value!r} must be one track id matching {TRACK_ID.pattern}; shown at top level"
+
+
+def _absolute(value: str) -> bool:
+    path = Path(value)
+    return path.is_absolute() and ".." not in path.parts and "\x00" not in value
+
+
+def track_files(readme: Any, tabs: Any, readme_key: str = "vibe-readme",
+                tabs_key: str = "vibe-tabs") -> tuple[str | None, list[dict[str, str]], list[str]]:
+    """``vibe-readme`` and ``vibe-tabs`` as ``(README path or None, [{title, path}], problems)``.
+
+    A README is one absolute ``.md`` path. A tab is ``{title, path}``: a title of 1-40 characters on one line and an
+    absolute ``.html`` path; at most six. A refused entry is left out and named in ``problems``; the others still show.
+    Whether a file exists, and its size, is the route's check (vibetracks/home/trackfile.py): a file may appear later.
+    WHY absolute paths only: the note is the allowlist, so a path must name one file whatever the server's cwd.
+    """
+
+    problems: list[str] = []
+    path_of = None
+    if readme is not None and not (isinstance(readme, str) and not readme.strip()):
+        if not isinstance(readme, str) or not _absolute(readme.strip()):
+            problems.append(f"{readme_key} {readme!r} must be one absolute path; no README shown")
+        elif not readme.strip().lower().endswith(README_SUFFIXES):
+            problems.append(f"{readme_key} {readme!r} must be a .md file; no README shown")
+        else:
+            path_of = readme.strip()
+    out: list[dict[str, str]] = []
+    if tabs is None or tabs == []:
+        return path_of, out, problems
+    if not isinstance(tabs, list):
+        problems.append(f"{tabs_key} must be a list of {{title, path}}; no custom tab shown")
+        return path_of, out, problems
+    for index, tab in enumerate(tabs):
+        where = f"{tabs_key}[{index}]"
+        if not isinstance(tab, dict):
+            problems.append(f"{where} must be {{title, path}}; skipped")
+            continue
+        title, path = tab.get("title"), tab.get("path")
+        if not isinstance(title, (str, int, float)) or isinstance(title, bool) or not str(title).strip():
+            problems.append(f"{where} has no title; skipped")
+            continue
+        title = str(title).strip()
+        if len(title) > TAB_TITLE_MAX or any(ch in LINE_BREAKS or ord(ch) < 32 for ch in title):
+            problems.append(f"{where} title {title!r} must be one line of at most {TAB_TITLE_MAX} characters; skipped")
+            continue
+        if not isinstance(path, str) or not _absolute(path.strip()):
+            problems.append(f"{where} ({title}) path {path!r} must be an absolute path; skipped")
+            continue
+        if not path.strip().lower().endswith(TAB_SUFFIXES):
+            problems.append(f"{where} ({title}) path {path!r} must be a self-contained .html file; skipped")
+            continue
+        if len(out) == TABS_MAX:
+            problems.append(f"{where} ({title}): at most {TABS_MAX} custom tabs; skipped")
+            continue
+        out.append({"title": title, "path": path.strip()})
+    return path_of, out, problems
+
+
 def _work_track(path: Path, content: str, frontmatter: dict[str, Any], body: str, config: DescriptorConfig,
                 keys: dict[str, str], problems: list[dict[str, str]]) -> WorkTrack | None:
     name = path.name
@@ -248,6 +347,18 @@ def _work_track(path: Path, content: str, frontmatter: dict[str, Any], body: str
         problem(f"{keys['children']} ids {bad} must match {TRACK_ID.pattern}; skipped")
         children = [child for child in children if child not in bad]
 
+    parent, parent_problem = parent_id(frontmatter.get(keys["parent"]))
+    if parent_problem:
+        problem(parent_problem.replace("vibe-parent", keys["parent"], 1))
+    kpi = _string_list(frontmatter.get(keys["kpi"]))
+    if kpi is None:
+        problem(f"{keys['kpi']} must be a path or a list of paths; read as none")
+        kpi = []
+    readme, tabs, file_problems = track_files(frontmatter.get(keys["readme"]), frontmatter.get(keys["tabs"]),
+                                              keys["readme"], keys["tabs"])
+    for text in file_problems:
+        problem(text)
+
     return WorkTrack(
         id=track_id,
         title=title,
@@ -268,6 +379,10 @@ def _work_track(path: Path, content: str, frontmatter: dict[str, Any], body: str
         # the page renders the inline markdown itself, so the stored characters arrive as written.
         purpose=first_paragraph(body, limit=None, raw=True),
         heartbeat_declared=heartbeat_declared,
+        parent=parent,
+        kpi=kpi,
+        readme=readme,
+        tabs=tabs,
     )
 
 

@@ -1,0 +1,101 @@
+import { Meta, Source } from '@storybook/addon-docs/blocks';
+
+<Meta title="Foundations/Writing a story" />
+
+# Writing a story
+
+The conventions from docs/peps/0005 ("Component conventions"):
+
+- **Layer and title.** `Foundations/…` (docs pages), `Components/<Name>`, `Patterns/<Name>`, `Pages/<Name>`, in
+  sentence case ("Status dot", not "StatusDot").
+- **File.** `storybook/stories/<layer>/<Name>.stories.js`, with `tags: ['autodocs']` so the Docs tab is generated.
+- **Props.** Every prop has an `argTypes` entry with a control and a description that names the real input
+  (`trackDoc.kpis.soft[]`, `opts.target`). The render function builds that input from the args.
+- **States.** Every component and pattern has **Default**, **Not measured**, **Stale**, **Long text** and **Phone · 390**.
+- **Gates.** Play tests assert what the part promises, measured (pixels, rects, computed colours), never assumed from
+  DOM presence. Accessibility runs at `error`.
+- **Data.** Synthetic only in the repository.
+- **Canvas.** Spread `COMPONENT`, `PATTERN` or `PAGE` from `stories/_shared/layers.js`.
+- A story may import a home file it needs that `preview.js` does not load yet: `import '@home/my-part.js';`.
+
+## A component story to copy
+
+<Source language="js" dark code={`// my-part.js#VT.ui.myPart(data, opts): one line on what it is.
+import { expect } from 'storybook/test';
+import '@home/my-part.js';
+import { COMPONENT, PHONE, figure } from '../_shared/layers.js';
+
+const render = ({ label, value, unit }) =>
+  figure(label, window.VT.ui.myPart({ value, unit }));
+
+export default {
+  title: 'Components/My part',
+  tags: ['autodocs'],
+  ...COMPONENT,
+  parameters: {
+    ...COMPONENT.parameters,
+    docs: { description: { component: 'What it shows and the promise it keeps.' } },
+  },
+  argTypes: {
+    label: { control: 'text', description: 'Story only: the caption above the part' },
+    value: { control: 'number', description: '\`data.value\`; empty (null) reads "not measured yet"' },
+    unit: { control: 'text', description: '\`data.unit\`' },
+  },
+  args: { label: 'Bales accepted', value: 96.2, unit: '%' },
+  render,
+};
+
+export const Default = {
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('[data-testid="vt-my-part"]')).not.toBeNull();
+  },
+};
+export const NotMeasured = {
+  name: 'Not measured',
+  args: { value: null },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.textContent).toMatch(/not measured yet/);
+  },
+};
+export const Stale = { args: { label: 'Bales accepted · last reading 9 d ago' } };
+export const LongText = { name: 'Long text', args: { label: 'A label long enough to wrap twice in a narrow card' } };
+export const Phone = { name: 'Phone · 390', ...PHONE };
+`} />
+
+## A pattern
+
+A pattern is a part of a page (`VT.ui.hardGates`, `VT.ui.timeline`, `VT.ui.sidebar` …): it takes its props and returns
+HTML, so its story renders it from the args in the page's own frame (`stories/_shared/parts.js#frame`: `main.main >
+.page.pg`, where the container queries and the `.pg` rules apply). The page does the fetching and passes documents in;
+a story never renders a page to pluck one node out of it. A part that asks for a render itself (a README that finished
+loading, a click on a `data-act` control) is hosted live (`parts.js#live`), which redraws only when the markup changes.
+
+<Source language="js" dark code={`import { PART, frame, gate, fixtureTrack, chip } from '../_shared/parts.js';
+
+export default {
+  title: 'Patterns/Hard gates',
+  tags: ['autodocs'],
+  parameters: { ...PART },   // padded canvas, the synthetic clock, axe at 'error' (color-contrast off: Claude's ink)
+  argTypes: { gates: { control: 'object', description: '\`props.gates\` (trackDoc.kpis.gates[])' } },
+  args: { gates: [gate('gap', 'Sim-to-real gap', [2.0, 1.1, 0.7], { label: '≤ 0.8' }, { pass: true, why: '0.7 ≤ 0.8' })] },
+  render: ({ gates }) => frame(window.VT.ui.hardGates({ gates })),
+};
+// real data stays one story away: the richest fixture track's own input, as the page passes it
+export const FromFixture = {
+  name: 'From the fixture',
+  parameters: { controls: { disable: true } },
+  render: (args, ctx) => {
+    const x = fixtureTrack(ctx, (d) => (d.kpis.gates || []).length > 0);
+    return chip(frame(window.VT.ui.hardGates({ gates: x.doc.kpis.gates })), x.set.label);
+  },
+};
+`} />
+
+A whole page, or a behaviour that spans one (tabs and their kept parts, rename in place), is a **Pages** story: it
+mounts the page over the fixture set (`stories/_shared/page.js#page`, `lib/home.js#mountPage`).
+
+## Run it
+
+<Source language="bash" dark code={`npm --prefix /home/bam/vibetracks/storybook run storybook
+npm --prefix /home/bam/vibetracks/storybook test
+VITE_VT_SB_DATA=synthetic npm --prefix /home/bam/vibetracks/storybook test`} />

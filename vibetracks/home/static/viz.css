@@ -1,6 +1,7 @@
 /* Vibe Tracks · shared visualization parts (2026-10-10): the data-viz tokens, <vt-map> (vt-map.js) and the project
-   KPI panel (kpi-panel.js). Built once in the storyboard (storybook/, stories/viz) and loaded by any host beside
-   tokens.css; the home does not load this file yet (wiring is the next step).
+   KPI panel (kpi-panel.js). Built once in the storyboard (storybook/stories/patterns: Map, MapRealInput,
+   ProjectKpiPanel) and loaded by any host beside tokens.css; the home does not load this file yet (wiring is the next
+   step).
 
    WHY the viz tokens live here and not in tokens.css: tokens.css holds Claude Desktop's own values, copied from its
    stylesheets and "changed only from a new extraction". These are not Claude's: they are the dataviz method's

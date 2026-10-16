@@ -1,0 +1,31 @@
+import { Meta, Unstyled } from '@storybook/addon-docs/blocks';
+import { Elevation } from './blocks.js';
+
+<Meta title="Foundations/Elevation and motion" />
+
+# Elevation and motion
+
+## Elevation
+
+Surfaces lift with a hairline, not a shadow. Only what floats over the page (popovers, menus, the Display panel)
+gets `--shadow`. In dark mode the ring is drawn inside the surface, as Claude Desktop does.
+
+<Unstyled><Elevation /></Unstyled>
+
+## Motion
+
+Motion says something is alive, never decorates.
+
+<table className="vt-tokens">
+  <thead><tr><th>What moves</th><th>How</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>The "running" status dot</td><td>opacity 0.3 → 1 → 0.3, 1.2 s, ease-in-out, forever</td><td>A session is working right now on this machine. A session on another machine never blinks: it shows a still dot "as of" its last report.</td></tr>
+    <tr><td>The sidebar's resize edge</td><td>a 2 px rule fades in, 0.12 s</td><td>Shows the edge can be dragged.</td></tr>
+    <tr><td>A sidebar group's caret</td><td>fades in on hover, 0.1 s</td><td>The fold control appears only when you reach for it.</td></tr>
+    <tr><td>Toggle switches (Display)</td><td>the knob slides, 0.12 s</td><td>On and off read as a movement, not only a colour.</td></tr>
+    <tr><td>The phone drawer</td><td>slides in from the left, 0.18 s ease</td><td>The sidebar under 390 px arrives from where it lives.</td></tr>
+  </tbody>
+</table>
+
+Hover and selection fills change instantly, as in Claude Desktop. Under `prefers-reduced-motion: reduce` the running dot
+stops blinking and stays solid.

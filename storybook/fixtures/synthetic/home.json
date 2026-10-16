@@ -228,7 +228,39 @@
        "title": 0
       }
      },
-     "problems": []
+     "problems": [],
+     "tree": {
+      "parent": "t-subagent",
+      "children": [],
+      "ancestors": [
+       "t-busy",
+       "t-subagent"
+      ],
+      "depth": 2,
+      "group": false,
+      "descendants": 0
+     },
+     "rollup": {
+      "word": "needs_you",
+      "from": "t-waiting",
+      "health": "yellow",
+      "words": {
+       "needs_you": 1,
+       "error": 0,
+       "stale": 0,
+       "working": 0,
+       "idle": 0
+      },
+      "needs_you": {
+       "open": 0,
+       "blocking": 0
+      },
+      "sessions_live": 1,
+      "worked": {
+       "h24_s": 1560,
+       "d7_s": 1560
+      }
+     }
     },
     {
      "id": "t-ratelimit",
@@ -358,7 +390,36 @@
        "title": 0
       }
      },
-     "problems": []
+     "problems": [],
+     "tree": {
+      "parent": null,
+      "children": [],
+      "ancestors": [],
+      "depth": 0,
+      "group": false,
+      "descendants": 0
+     },
+     "rollup": {
+      "word": "error",
+      "from": "t-ratelimit",
+      "health": "red",
+      "words": {
+       "needs_you": 0,
+       "error": 1,
+       "stale": 0,
+       "working": 0,
+       "idle": 0
+      },
+      "needs_you": {
+       "open": 0,
+       "blocking": 0
+      },
+      "sessions_live": 1,
+      "worked": {
+       "h24_s": 3000,
+       "d7_s": 3000
+      }
+     }
     },
     {
      "id": "t-stale",
@@ -477,7 +538,36 @@
        "title": 0
       }
      },
-     "problems": []
+     "problems": [],
+     "tree": {
+      "parent": null,
+      "children": [],
+      "ancestors": [],
+      "depth": 0,
+      "group": false,
+      "descendants": 0
+     },
+     "rollup": {
+      "word": "stale",
+      "from": "t-stale",
+      "health": "red",
+      "words": {
+       "needs_you": 0,
+       "error": 0,
+       "stale": 1,
+       "working": 0,
+       "idle": 0
+      },
+      "needs_you": {
+       "open": 0,
+       "blocking": 0
+      },
+      "sessions_live": 0,
+      "worked": {
+       "h24_s": 0,
+       "d7_s": 3600
+      }
+     }
     },
     {
      "id": "t-busy",
@@ -596,7 +686,38 @@
        "title": 0
       }
      },
-     "problems": []
+     "problems": [],
+     "tree": {
+      "parent": null,
+      "children": [
+       "t-subagent"
+      ],
+      "ancestors": [],
+      "depth": 0,
+      "group": false,
+      "descendants": 2
+     },
+     "rollup": {
+      "word": "needs_you",
+      "from": "t-waiting",
+      "health": "yellow",
+      "words": {
+       "needs_you": 1,
+       "error": 0,
+       "stale": 0,
+       "working": 2,
+       "idle": 0
+      },
+      "needs_you": {
+       "open": 0,
+       "blocking": 0
+      },
+      "sessions_live": 3,
+      "worked": {
+       "h24_s": 8520,
+       "d7_s": 8520
+      }
+     }
     },
     {
      "id": "t-openask",
@@ -762,7 +883,36 @@
        "title": 0
       }
      },
-     "problems": []
+     "problems": [],
+     "tree": {
+      "parent": null,
+      "children": [],
+      "ancestors": [],
+      "depth": 0,
+      "group": false,
+      "descendants": 0
+     },
+     "rollup": {
+      "word": "needs_you",
+      "from": "t-openask",
+      "health": "yellow",
+      "words": {
+       "needs_you": 1,
+       "error": 0,
+       "stale": 0,
+       "working": 0,
+       "idle": 0
+      },
+      "needs_you": {
+       "open": 0,
+       "blocking": 0
+      },
+      "sessions_live": 1,
+      "worked": {
+       "h24_s": 780,
+       "d7_s": 780
+      }
+     }
     },
     {
      "id": "t-subagent",
@@ -883,7 +1033,40 @@
        "title": 0
       }
      },
-     "problems": []
+     "problems": [],
+     "tree": {
+      "parent": "t-busy",
+      "children": [
+       "t-waiting"
+      ],
+      "ancestors": [
+       "t-busy"
+      ],
+      "depth": 1,
+      "group": false,
+      "descendants": 1
+     },
+     "rollup": {
+      "word": "needs_you",
+      "from": "t-waiting",
+      "health": "yellow",
+      "words": {
+       "needs_you": 1,
+       "error": 0,
+       "stale": 0,
+       "working": 1,
+       "idle": 0
+      },
+      "needs_you": {
+       "open": 0,
+       "blocking": 0
+      },
+      "sessions_live": 2,
+      "worked": {
+       "h24_s": 6120,
+       "d7_s": 6120
+      }
+     }
     },
     {
      "id": "t-claim",
@@ -1011,7 +1194,36 @@
        "title": 0
       }
      },
-     "problems": []
+     "problems": [],
+     "tree": {
+      "parent": null,
+      "children": [],
+      "ancestors": [],
+      "depth": 0,
+      "group": false,
+      "descendants": 0
+     },
+     "rollup": {
+      "word": "stale",
+      "from": "t-claim",
+      "health": "red",
+      "words": {
+       "needs_you": 0,
+       "error": 0,
+       "stale": 1,
+       "working": 0,
+       "idle": 0
+      },
+      "needs_you": {
+       "open": 0,
+       "blocking": 0
+      },
+      "sessions_live": 0,
+      "worked": {
+       "h24_s": 0,
+       "d7_s": 0
+      }
+     }
     }
    ]
   }

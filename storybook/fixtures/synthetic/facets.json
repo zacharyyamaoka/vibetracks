@@ -1,0 +1,689 @@
+{
+ "model": {
+  "heur-a": {
+   "id": "heur-a",
+   "family": "Heuristic",
+   "title": "Heuristic A",
+   "summary": "Picks the top-most surface point and approaches along its normal. No learning at all, so it is the floor every other model has to beat.",
+   "image": "facet-media/heur-a.png",
+   "page": null,
+   "order": 1,
+   "group": "Heuristic",
+   "facts": {
+    "input": "none",
+    "output": "planar",
+    "trains": false,
+    "params": "3M",
+    "best_cell": null,
+    "notes": null
+   }
+  },
+  "heur-b": {
+   "id": "heur-b",
+   "family": "Heuristic",
+   "title": "Heuristic B",
+   "summary": "Fits an oriented box to each object's points and grasps across the short side. Fast and predictable; it fails on anything that is not box-shaped.",
+   "image": null,
+   "page": null,
+   "order": 2,
+   "group": "Heuristic",
+   "facts": {
+    "input": "none",
+    "output": "planar",
+    "trains": false,
+    "params": "6M",
+    "best_cell": null,
+    "notes": null
+   }
+  },
+  "heur-c": {
+   "id": "heur-c",
+   "family": "Heuristic",
+   "title": "Heuristic C",
+   "summary": "Heuristic B plus a suction fallback when no antipodal pair is found. The fallback rescues flat items like cards and lids.",
+   "image": "facet-media/heur-c.png",
+   "page": null,
+   "order": 3,
+   "group": "Heuristic",
+   "facts": {
+    "input": "none",
+    "output": "planar",
+    "trains": false,
+    "params": "9M",
+    "best_cell": null,
+    "notes": null
+   }
+  },
+  "conv-s": {
+   "id": "conv-s",
+   "family": "Conv net",
+   "title": "Conv S",
+   "summary": "A small convolutional network scores grasp candidates on a depth image. Trained on 40k synthetic grasps.",
+   "image": "facet-media/conv-s.png",
+   "page": null,
+   "order": 4,
+   "group": "Conv net",
+   "facts": {
+    "input": "depth",
+    "output": "planar",
+    "trains": true,
+    "params": "12M",
+    "best_cell": null,
+    "notes": null
+   }
+  },
+  "conv-m": {
+   "id": "conv-m",
+   "family": "Conv net",
+   "title": "Conv M",
+   "summary": "The medium conv scorer, with a second head that predicts grasp width. Drag the slider on its page to see how the quality map moves with the gripper angle.",
+   "image": "facet-media/conv-m.png",
+   "page": "pages/conv-m.html",
+   "order": 5,
+   "group": "Conv net",
+   "facts": {
+    "input": "depth",
+    "output": "planar",
+    "trains": true,
+    "params": "15M",
+    "best_cell": null,
+    "notes": null
+   }
+  },
+  "conv-l": {
+   "id": "conv-l",
+   "family": "Conv net",
+   "title": "Conv L",
+   "summary": "The large conv scorer, trained on four times the data of Conv M. Slower per attempt, and the gain shows up mostly in clutter.",
+   "image": "facet-media/conv-l.png",
+   "page": null,
+   "order": 6,
+   "group": "Conv net",
+   "facts": {
+    "input": "depth",
+    "output": "planar",
+    "trains": true,
+    "params": "18M",
+    "best_cell": null,
+    "notes": null
+   }
+  },
+  "ptx-s": {
+   "id": "ptx-s",
+   "family": "Point transformer",
+   "title": "Point-T S",
+   "summary": "A point-cloud transformer that proposes 6-DoF grasps directly. The small variant runs on a quarter of the points.",
+   "image": "facet-media/ptx-s.png",
+   "page": null,
+   "order": 7,
+   "group": "Point transformer",
+   "facts": {
+    "input": "point cloud",
+    "output": "6-DoF",
+    "trains": true,
+    "params": "21M",
+    "best_cell": null,
+    "notes": null
+   }
+  },
+  "ptx-m": {
+   "id": "ptx-m",
+   "family": "Point transformer",
+   "title": "Point-T M",
+   "summary": "The medium point transformer. It is the current reference model on this synthetic bench, so new models are compared with it first.",
+   "image": "facet-media/ptx-m.png",
+   "page": "pages/ptx-m.html",
+   "order": 8,
+   "group": "Point transformer",
+   "facts": {
+    "input": "point cloud",
+    "output": "6-DoF",
+    "trains": true,
+    "params": "24M",
+    "best_cell": null,
+    "notes": null
+   }
+  },
+  "ptx-l": {
+   "id": "ptx-l",
+   "family": "Point transformer",
+   "title": "Point-T L",
+   "summary": "The large point transformer with test-time refinement of each grasp. This summary is deliberately long so the hover card has to deal with it: it should wrap calmly, keep its image in a fixed box, and never clip the text without an ellipsis and a way to read the rest on the model page.",
+   "image": "facet-media/ptx-l.png",
+   "page": null,
+   "order": 9,
+   "group": "Point transformer",
+   "facts": {
+    "input": "point cloud",
+    "output": "6-DoF",
+    "trains": true,
+    "params": "27M",
+    "best_cell": null,
+    "notes": null,
+    "licence": "synthetic",
+    "rank": 1
+   }
+  },
+  "diff-s": {
+   "id": "diff-s",
+   "family": "Diffusion",
+   "title": "Diffusion S",
+   "summary": "A small diffusion policy that denoises a grasp pose from noise in 8 steps. Good coverage of multi-modal grasps.",
+   "image": "facet-media/diff-s.png",
+   "page": null,
+   "order": 10,
+   "group": "Diffusion",
+   "facts": {
+    "input": "rgb-d",
+    "output": "6-DoF",
+    "trains": true,
+    "params": "30M",
+    "best_cell": {
+     "env": "t0/mug",
+     "x": 0.9
+    },
+    "notes": null
+   }
+  },
+  "diff-m": {
+   "id": "diff-m",
+   "family": "Diffusion",
+   "title": "Diffusion M",
+   "summary": "The medium diffusion policy, 16 denoising steps. More accurate, and twice the compute of the small one.",
+   "image": "facet-media/diff-m.png",
+   "page": null,
+   "order": 11,
+   "group": "Diffusion",
+   "facts": {
+    "input": "rgb-d",
+    "output": "6-DoF",
+    "trains": true,
+    "params": "33M",
+    "best_cell": {
+     "env": "t0/mug",
+     "x": 0.9
+    },
+    "notes": null
+   }
+  },
+  "diff-l": {
+   "id": "diff-l",
+   "family": "Diffusion",
+   "title": "Diffusion L",
+   "summary": "The large diffusion policy, 32 steps. The best success rate on hard tiers, at the highest compute per attempt.",
+   "image": "facet-media/diff-l.png",
+   "page": null,
+   "order": 12,
+   "group": "Diffusion",
+   "facts": {
+    "input": "rgb-d",
+    "output": "6-DoF",
+    "trains": true,
+    "params": "36M",
+    "best_cell": {
+     "env": "t0/mug",
+     "x": 0.9
+    },
+    "notes": null
+   }
+  }
+ },
+ "env": {
+  "t0/single-box": {
+   "id": "t0/single-box",
+   "family": "Tabletop basics",
+   "title": "Single box",
+   "summary": "Single box, a tier T0 (tabletop basics) scene. Synthetic: 2 objects in one bin, seen from above.",
+   "image": "facet-media/t0--single-box.png",
+   "page": "pages/envs.html",
+   "order": 1,
+   "group": "T0",
+   "facts": {
+    "tier": 0,
+    "sensor": "none",
+    "objects": 2,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t0/two-boxes": {
+   "id": "t0/two-boxes",
+   "family": "Tabletop basics",
+   "title": "Two boxes",
+   "summary": "Two boxes, a tier T0 (tabletop basics) scene. Synthetic: 2 objects in one bin, seen from above.",
+   "image": "facet-media/t0--two-boxes.png",
+   "page": "pages/envs.html",
+   "order": 2,
+   "group": "T0",
+   "facts": {
+    "tier": 0,
+    "sensor": "none",
+    "objects": 2,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t0/cylinder": {
+   "id": "t0/cylinder",
+   "family": "Tabletop basics",
+   "title": "Cylinder",
+   "summary": "Cylinder, a tier T0 (tabletop basics) scene. Synthetic: 2 objects in one bin, seen from above.",
+   "image": "facet-media/t0--cylinder.png",
+   "page": "pages/envs.html",
+   "order": 3,
+   "group": "T0",
+   "facts": {
+    "tier": 0,
+    "sensor": "none",
+    "objects": 2,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t0/flat-card": {
+   "id": "t0/flat-card",
+   "family": "Tabletop basics",
+   "title": "Flat card",
+   "summary": "Flat card, a tier T0 (tabletop basics) scene. Synthetic: 2 objects in one bin, seen from above.",
+   "image": "facet-media/t0--flat-card.png",
+   "page": "pages/envs.html",
+   "order": 4,
+   "group": "T0",
+   "facts": {
+    "tier": 0,
+    "sensor": "none",
+    "objects": 2,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t0/mug": {
+   "id": "t0/mug",
+   "family": "Tabletop basics",
+   "title": "Mug",
+   "summary": "Mug, a tier T0 (tabletop basics) scene. Synthetic: 2 objects in one bin, seen from above.",
+   "image": "facet-media/t0--mug.png",
+   "page": "pages/envs.html",
+   "order": 5,
+   "group": "T0",
+   "facts": {
+    "tier": 0,
+    "sensor": "none",
+    "objects": 2,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t1/bin-5": {
+   "id": "t1/bin-5",
+   "family": "Clutter",
+   "title": "Bin of 5",
+   "summary": "Bin of 5, a tier T1 (clutter) scene. Synthetic: 5 objects in one bin, seen from above.",
+   "image": "facet-media/t1--bin-5.png",
+   "page": "pages/envs.html",
+   "order": 6,
+   "group": "T1",
+   "facts": {
+    "tier": 1,
+    "sensor": "depth camera",
+    "objects": 5,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t1/bin-10": {
+   "id": "t1/bin-10",
+   "family": "Clutter",
+   "title": "Bin of 10",
+   "summary": "Bin of 10, a tier T1 (clutter) scene. Synthetic: 5 objects in one bin, seen from above.",
+   "image": "facet-media/t1--bin-10.png",
+   "page": "pages/envs.html",
+   "order": 7,
+   "group": "T1",
+   "facts": {
+    "tier": 1,
+    "sensor": "depth camera",
+    "objects": 5,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t1/bin-20": {
+   "id": "t1/bin-20",
+   "family": "Clutter",
+   "title": "Bin of 20",
+   "summary": "Bin of 20, a tier T1 (clutter) scene. Synthetic: 5 objects in one bin, seen from above.",
+   "image": "facet-media/t1--bin-20.png",
+   "page": "pages/envs.html",
+   "order": 8,
+   "group": "T1",
+   "facts": {
+    "tier": 1,
+    "sensor": "depth camera",
+    "objects": 5,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t1/stacked": {
+   "id": "t1/stacked",
+   "family": "Clutter",
+   "title": "Stacked",
+   "summary": "Stacked, a tier T1 (clutter) scene. Synthetic: 5 objects in one bin, seen from above.",
+   "image": "facet-media/t1--stacked.png",
+   "page": "pages/envs.html",
+   "order": 9,
+   "group": "T1",
+   "facts": {
+    "tier": 1,
+    "sensor": "depth camera",
+    "objects": 5,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t1/occluded": {
+   "id": "t1/occluded",
+   "family": "Clutter",
+   "title": "Occluded",
+   "summary": "Occluded, a tier T1 (clutter) scene. Synthetic: 5 objects in one bin, seen from above.",
+   "image": "facet-media/t1--occluded.png",
+   "page": "pages/envs.html",
+   "order": 10,
+   "group": "T1",
+   "facts": {
+    "tier": 1,
+    "sensor": "depth camera",
+    "objects": 5,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t2/cloth": {
+   "id": "t2/cloth",
+   "family": "Deformables",
+   "title": "Cloth",
+   "summary": "Cloth, a tier T2 (deformables) scene. Synthetic: 8 objects in one bin, seen from above.",
+   "image": "facet-media/t2--cloth.png",
+   "page": "pages/envs.html",
+   "order": 11,
+   "group": "T2",
+   "facts": {
+    "tier": 2,
+    "sensor": "depth camera",
+    "objects": 8,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t2/bag": {
+   "id": "t2/bag",
+   "family": "Deformables",
+   "title": "Plastic bag",
+   "summary": "Plastic bag, a tier T2 (deformables) scene. Synthetic: 8 objects in one bin, seen from above.",
+   "image": "facet-media/t2--bag.png",
+   "page": "pages/envs.html",
+   "order": 12,
+   "group": "T2",
+   "facts": {
+    "tier": 2,
+    "sensor": "depth camera",
+    "objects": 8,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t2/foam": {
+   "id": "t2/foam",
+   "family": "Deformables",
+   "title": "Foam",
+   "summary": "Foam, a tier T2 (deformables) scene. Synthetic: 8 objects in one bin, seen from above.",
+   "image": "facet-media/t2--foam.png",
+   "page": "pages/envs.html",
+   "order": 13,
+   "group": "T2",
+   "facts": {
+    "tier": 2,
+    "sensor": "depth camera",
+    "objects": 8,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t2/cable": {
+   "id": "t2/cable",
+   "family": "Deformables",
+   "title": "Cable",
+   "summary": "Cable, a tier T2 (deformables) scene. Synthetic: 8 objects in one bin, seen from above.",
+   "image": "facet-media/t2--cable.png",
+   "page": "pages/envs.html",
+   "order": 14,
+   "group": "T2",
+   "facts": {
+    "tier": 2,
+    "sensor": "depth camera",
+    "objects": 8,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t2/sponge": {
+   "id": "t2/sponge",
+   "family": "Deformables",
+   "title": "Sponge",
+   "summary": "Sponge, a tier T2 (deformables) scene. Synthetic: 8 objects in one bin, seen from above.",
+   "image": null,
+   "page": "pages/envs.html",
+   "order": 15,
+   "group": "T2",
+   "facts": {
+    "tier": 2,
+    "sensor": "depth camera",
+    "objects": 8,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t3/cans": {
+   "id": "t3/cans",
+   "family": "Mixed waste",
+   "title": "Cans",
+   "summary": "Cans, a tier T3 (mixed waste) scene. Synthetic: 11 objects in one bin, seen from above.",
+   "image": "facet-media/t3--cans.png",
+   "page": "pages/envs.html",
+   "order": 16,
+   "group": "T3",
+   "facts": {
+    "tier": 3,
+    "sensor": "depth camera",
+    "objects": 11,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t3/bottles": {
+   "id": "t3/bottles",
+   "family": "Mixed waste",
+   "title": "Bottles",
+   "summary": "Bottles, a tier T3 (mixed waste) scene. Synthetic: 11 objects in one bin, seen from above.",
+   "image": "facet-media/t3--bottles.png",
+   "page": "pages/envs.html",
+   "order": 17,
+   "group": "T3",
+   "facts": {
+    "tier": 3,
+    "sensor": "depth camera",
+    "objects": 11,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t3/cartons": {
+   "id": "t3/cartons",
+   "family": "Mixed waste",
+   "title": "Cartons",
+   "summary": "Cartons, a tier T3 (mixed waste) scene. Synthetic: 11 objects in one bin, seen from above.",
+   "image": "facet-media/t3--cartons.png",
+   "page": "pages/envs.html",
+   "order": 18,
+   "group": "T3",
+   "facts": {
+    "tier": 3,
+    "sensor": "depth camera",
+    "objects": 11,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t3/film": {
+   "id": "t3/film",
+   "family": "Mixed waste",
+   "title": "Film",
+   "summary": "Film, a tier T3 (mixed waste) scene. Synthetic: 11 objects in one bin, seen from above.",
+   "image": "facet-media/t3--film.png",
+   "page": "pages/envs.html",
+   "order": 19,
+   "group": "T3",
+   "facts": {
+    "tier": 3,
+    "sensor": "depth camera",
+    "objects": 11,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t3/mixed": {
+   "id": "t3/mixed",
+   "family": "Mixed waste",
+   "title": "Mixed stream",
+   "summary": "Mixed stream, a tier T3 (mixed waste) scene. Synthetic: 11 objects in one bin, seen from above.",
+   "image": "facet-media/t3--mixed.png",
+   "page": "pages/envs.html",
+   "order": 20,
+   "group": "T3",
+   "facts": {
+    "tier": 3,
+    "sensor": "depth camera",
+    "objects": 11,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": "measured"
+   }
+  },
+  "t4/glass": {
+   "id": "t4/glass",
+   "family": "Adversarial",
+   "title": "Glass",
+   "summary": "Glass, a tier T4 (adversarial) scene. Synthetic: 14 objects in one bin, seen from above.",
+   "image": "facet-media/t4--glass.png",
+   "page": "pages/envs.html",
+   "order": 21,
+   "group": "T4",
+   "facts": {
+    "tier": 4,
+    "sensor": "depth camera",
+    "objects": 14,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": null
+   }
+  },
+  "t4/reflective": {
+   "id": "t4/reflective",
+   "family": "Adversarial",
+   "title": "Reflective",
+   "summary": "Reflective, a tier T4 (adversarial) scene. Synthetic: 14 objects in one bin, seen from above.",
+   "image": "facet-media/t4--reflective.png",
+   "page": "pages/envs.html",
+   "order": 22,
+   "group": "T4",
+   "facts": {
+    "tier": 4,
+    "sensor": "depth camera",
+    "objects": 14,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": null
+   }
+  },
+  "t4/tiny": {
+   "id": "t4/tiny",
+   "family": "Adversarial",
+   "title": "Tiny parts",
+   "summary": "Tiny parts, a tier T4 (adversarial) scene. Synthetic: 14 objects in one bin, seen from above.",
+   "image": "facet-media/t4--tiny.png",
+   "page": "pages/envs.html",
+   "order": 23,
+   "group": "T4",
+   "facts": {
+    "tier": 4,
+    "sensor": "depth camera",
+    "objects": 14,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": null
+   }
+  },
+  "t4/moving": {
+   "id": "t4/moving",
+   "family": "Adversarial",
+   "title": "Moving belt",
+   "summary": "Moving belt, a tier T4 (adversarial) scene. Synthetic: 14 objects in one bin, seen from above.",
+   "image": null,
+   "page": "pages/envs.html",
+   "order": 24,
+   "group": "T4",
+   "facts": {
+    "tier": 4,
+    "sensor": "depth camera",
+    "objects": 14,
+    "protocol": {
+     "episodes": 200
+    },
+    "state": null
+   }
+  }
+ }
+}

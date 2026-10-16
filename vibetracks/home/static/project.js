@@ -35,19 +35,19 @@
   }
 
   // ------------------------------------------------------------------ the shared time axis
-  function domain(doc, due) {
+  function domain(doc, due, today) {
     const xs = [];
     // Only a reading that was taken places the axis: a dated point with no value is a gap, not a start.
     const add = (series) => (series || []).forEach((pt) => { if (pt.date && pt.measured !== false && pt.value != null) xs.push(dayStart(pt.date)); });
     (doc.leading || []).forEach((l) => { if (l.kpi) add(l.kpi.series); });
     if (doc.north_star && doc.north_star.kpi) add(doc.north_star.kpi.series);
     if (doc.days && doc.days.length) xs.push(dayStart(doc.days[0]));
-    const last = doc.days && doc.days.length ? dayStart(doc.days[doc.days.length - 1]) + DAY : Date.now();
+    const last = doc.days && doc.days.length ? dayStart(doc.days[doc.days.length - 1]) + DAY : today;
     const x0 = xs.length ? Math.min(...xs) : last - 7 * DAY;
-    const x1 = Math.max(Date.now(), last, due ? dayStart(due) + DAY : 0);
+    const x1 = Math.max(today, last, due ? dayStart(due) + DAY : 0);
     return { x0, x1 };
   }
-  function axis(dom, w) {
+  function axis(dom, w, today) {
     const pad = 8;
     const X = (t) => pad + ((t - dom.x0) / (dom.x1 - dom.x0 || 1)) * (w - 2 * pad);
     const weeks = [];
@@ -55,12 +55,12 @@
     d.setHours(0, 0, 0, 0);
     while (d.getDay() !== 1) d.setDate(d.getDate() + 1);
     for (; d.getTime() <= dom.x1; d.setDate(d.getDate() + 7)) weeks.push(d.getTime());
-    return { X, weeks, w };
+    return { X, weeks, w, today };
   }
   function frame(ax, h, dueT, inner, cls) {
     let s = `<svg class="pg-plot ${cls || ''}" width="${ax.w}" height="${h}" viewBox="0 0 ${ax.w} ${h}" aria-hidden="true">`;
     for (const t of ax.weeks) s += `<line class="pg-wk" x1="${ax.X(t).toFixed(1)}" x2="${ax.X(t).toFixed(1)}" y1="0" y2="${h}"/>`;
-    const now = ax.X(Date.now()).toFixed(1);
+    const now = ax.X(ax.today).toFixed(1);
     s += `<line class="pg-today" x1="${now}" x2="${now}" y1="0" y2="${h}"/>`;
     if (dueT != null) s += `<line class="pg-due" x1="${ax.X(dueT).toFixed(1)}" x2="${ax.X(dueT).toFixed(1)}" y1="0" y2="${h}"/>`;
     return s + inner + '</svg>';
@@ -98,7 +98,7 @@
     const h = 22;
     const step = Math.max(1, Math.ceil(52 / Math.max(1, ax.X(DAY * 7) - ax.X(0))));
     let s = '';
-    const now = ax.X(Date.now());
+    const now = ax.X(ax.today);
     const marks = [now].concat(dueT != null ? [ax.X(dueT)] : []);
     ax.weeks.forEach((t, i) => {
       const x = ax.X(t);
@@ -110,7 +110,7 @@
   }
 
   // ------------------------------------------------------------------ the chart card
-  function lagging(doc, ax, dueT, road) {
+  function lagging(doc, ax, dueT, road) {   // doc: {north_star, project: {descriptor}}
     const ns = doc.north_star || {};
     const decl = ns.declared;
     const H = 72;
@@ -135,7 +135,7 @@
       const track = decl.track;
       const m = road && road.data && road.data.summary ? road.data.summary.milestone : null;
       if (road && road.data && m) {
-        const left = Math.ceil((dayStart(m.due) + DAY - Date.now()) / DAY);
+        const left = Math.ceil((dayStart(m.due) + DAY - ax.today) / DAY);
         label = `<div class="pg-sm">Milestone <span class="faint">· from <a href="#/track/${encodeURIComponent(track)}">${esc(track)}</a>'s roadmap</span></div>
           <div class="pg-big pg-wrap">${esc(m.title)}</div>
           <small class="faint">${m.due ? `due ${esc(VT.fmtDate(m.due))} · ${left >= 0 ? plural(left, 'day') + ' left' : plural(-left, 'day') + ' overdue'}` : 'no due date'}${m.state ? ' · ' + esc(m.state) : ''}</small>
@@ -154,8 +154,7 @@
   }
   function leadingRow(l, ax, dueT) {
     const H = 40;
-    const t = VT.findTrack(l.track);
-    const dot = t ? VT.sd(VT.trackDot(t), VT.dotTitle(t)) : VT.sd('idle');
+    const dot = VT.ui.statusDot(l.dot || { kind: 'idle' });
     const name = `<a class="pg-tn" href="#/track/${encodeURIComponent(l.track)}">${dot}<span class="ell">${esc(l.title)}</span></a>`;
     let sub, inner;
     if (l.kpi) {
@@ -169,17 +168,39 @@
     }
     return `<div class="pg-crow" data-testid="vt-project-leading-row" data-track-id="${esc(l.track)}" data-state="${esc(l.state ? l.state.word : '')}"><div class="pg-lab">${name}${sub}</div><div class="pg-pc">${frame(ax, H, dueT, inner)}</div></div>`;
   }
-  function chart(doc) {
-    const ns = doc.north_star || {};
-    const decl = ns.declared;
-    let road = null, due = null;
-    if (decl && decl.kind === 'milestone') {
-      road = VT.load(ns.roadmap || `../roadmap/doc?track=${encodeURIComponent(decl.track)}`, 60000);
-      const m = road.data && road.data.summary ? road.data.summary.milestone : null;
-      if (m && m.due) due = m.due;
-    }
-    const dom = domain(doc, due);
-    const ax = axis(dom, W.plot);
+  /**
+   * @typedef {Object} LeadingRow projectDoc.leading[], plus the dot the page derived for its track
+   * @property {string} track         the track id
+   * @property {string} title
+   * @property {{word: string}} [state]
+   * @property {SoftKpi|null} [kpi]   its leading KPI (null: agent hours as bars instead)
+   * @property {string} [unknown]     why there is no KPI
+   * @property {{date: string, s: number}[]} [worked_daily]
+   * @property {{kind: string, title?: string}} [dot] the track's status slot (VT.trackDot); idle when left out
+   */
+  /**
+   * @typedef {Object} LaggingLeadingChartProps
+   * @property {{declared: {kind: 'kpi'|'milestone', track: string, kpi?: string}|null, kpi?: SoftKpi|null,
+   *   unknown?: string, roadmap?: string}} northStar projectDoc.north_star
+   * @property {LeadingRow[]} leading   projectDoc.leading
+   * @property {string[]} [days]        projectDoc.days: the window the axis spans at least
+   * @property {string|null} [descriptor] projectDoc.project.descriptor (named when no north star is declared)
+   * @property {{data: Object|null, error: string|null}|null} [roadmap] a milestone north star's roadmap document (the
+   *   page reads it); null while it is read
+   * @property {number} [today]         ms since the epoch: where "today" is drawn (Date.now() when left out)
+   * @property {number} [width]         the plot width, px (the page measures it: data-pgw="plot")
+   */
+  /** One time axis for a whole project: the lagging north star on top, one row per track with its leading KPI (or its
+   *  agent hours as bars) below; week lines, a blue line for today, a gap for a reading not taken.
+   *  @param {LaggingLeadingChartProps} props */
+  VT.ui.laggingLeadingChart = ({ northStar, leading = [], days = [], descriptor = null, roadmap = null, today = Date.now(), width = 640 } = {}) => {
+    const doc = { north_star: northStar || {}, leading, days, project: { descriptor } };
+    const decl = doc.north_star.declared;
+    const road = decl && decl.kind === 'milestone' ? roadmap || {} : null;
+    const m = road && road.data && road.data.summary ? road.data.summary.milestone : null;
+    const due = m && m.due ? m.due : null;
+    const dom = domain(doc, due, today);
+    const ax = axis(dom, width, today);
     const dueT = due ? dayStart(due) + DAY / 2 : null;
     const rows = (doc.leading || []).map((l) => leadingRow(l, ax, dueT)).join('');
     return `<div class="pg-card pg-chart" data-testid="vt-project-chart">${lagging(doc, ax, dueT, road)}
@@ -187,6 +208,18 @@
       ${rows || '<div class="pg-crow"><div class="pg-lab faint">No tracks in this project.</div><div></div></div>'}
       <div class="pg-crow axis"><div class="pg-lab"></div><div class="pg-pc">${axisRow(ax, dueT)}</div></div>
       <div class="pg-note">One time axis: week lines, the blue line is today${dueT != null ? ', the solid line the milestone due date' : ''}. A gap in a line is a reading that was not taken, never a zero.</div></div>`;
+  };
+  /** The chart from the project document: the milestone's roadmap read here, each leading track's dot derived here. */
+  function chart(doc) {
+    const ns = doc.north_star || {};
+    const decl = ns.declared;
+    const road = decl && decl.kind === 'milestone' ? VT.load(ns.roadmap || `../roadmap/doc?track=${encodeURIComponent(decl.track)}`, 60000) : null;
+    const leading = (doc.leading || []).map((l) => {
+      const t = VT.findTrack(l.track);
+      return t ? Object.assign({}, l, { dot: { kind: VT.trackDot(t), title: VT.dotTitle(t) } }) : l;
+    });
+    return VT.ui.laggingLeadingChart({ northStar: ns, leading, days: doc.days, descriptor: (doc.project || {}).descriptor,
+      roadmap: road ? { data: road.data, error: road.error } : null, width: W.plot });
   }
 
   // ------------------------------------------------------------------ tracks, sessions, folders
@@ -196,15 +229,15 @@
     return `<div class="pg-tbl pg-trk"><div class="pg-th"><div>Track</div><div>State</div><div class="pg-x">North star</div><div class="pg-x">Live</div><div class="pg-x">Last action</div></div>
       ${list.map((t) => { const n = VT.liveCount(t); return `<div class="pg-tr${VT.ACTIVE(t) ? '' : ' muted'}" data-testid="vt-project-track" data-track-id="${esc(t.id)}">
         <div class="nm"><span class="t2"><a class="t" href="#/track/${encodeURIComponent(t.id)}">${esc(t.title)}</a><small title="${esc(t.state.why)}">${esc(t.state.why)}</small></span></div>
-        <div>${VT.stateWord(t)}</div><div class="pg-x">${progressCell(t)}</div>
-        <div class="pg-x num">${n ? `<span title="${n} live session${n === 1 ? '' : 's'}">${VT.ic('terminal')} ${n}</span>` : '<span class="faint">—</span>'}</div>
+        <div>${VT.ui.stateWord(VT.stateProps(t))}</div><div class="pg-x">${progressCell(t)}</div>
+        <div class="pg-x num">${n ? `<span title="${n} live session${n === 1 ? '' : 's'}">${VT.ui.icon({ name: 'terminal' })} ${n}</span>` : '<span class="faint">—</span>'}</div>
         <div class="pg-x"><span class="wk"><span>${t.last_action ? VT.ago(t.last_action.ts) : '<span class="unk">no agent entry in 7 d</span>'}</span><small>${t.worked && t.worked.h24_s ? 'worked ' + VT.dur(t.worked.h24_s) + ' today' : 'no work today'}</small></span></div></div>`; }).join('')}</div>`;
   }
   function sessionRow(s, where) {
     const title = s.title || s.id.slice(0, 8);
     const st = `<span class="stw ${esc(s.state.word)}" title="${esc(s.live ? 'live · ' + (s.status || 'unknown status') : 'ended')}">${esc(VT.WORD[s.state.word] || s.state.word)}</span>`;
     return `<div class="pg-tr pg-ses" data-testid="vt-project-session" data-session-id="${esc(s.id)}">
-      <div class="nm">${VT.sd(VT.sessionDot(s), s.live ? 'live · ' + (s.status || 'unknown status') : 'ended')}<span class="t2"><span class="t" title="${esc(title + ' · ' + (s.cwd || '') + ' · ' + s.account)}">${esc(title)}</span><small title="${esc(s.cwd || '')}">${where} · ${esc(s.branch || 'no branch')}</small></span></div>
+      <div class="nm">${VT.ui.statusDot({ kind: VT.sessionDot(s), title: s.live ? 'live · ' + (s.status || 'unknown status') : 'ended' })}<span class="t2"><span class="t" title="${esc(title + ' · ' + (s.cwd || '') + ' · ' + s.account)}">${esc(title)}</span><small title="${esc(s.cwd || '')}">${where} · ${esc(s.branch || 'no branch')}</small></span></div>
       <div>${st}</div><div class="pg-x"><span class="wk"><span>${s.last_action ? VT.ago(s.last_action.ts) : 'unknown'}</span><small>${s.worked && s.worked.h24_s ? 'worked ' + VT.dur(s.worked.h24_s) + ' today' : 'no work today'}</small></span></div>
       <div class="pg-open">${VT.openLinks(s)}</div></div>`;
   }
@@ -224,7 +257,7 @@
   function folders(p) {
     const roots = p.roots || [];
     return `<div class="pg-card pg-folders" data-testid="vt-project-folders">
-      ${roots.length ? roots.map((r) => `<div class="pg-frow" data-exists="${r.exists ? 'true' : 'false'}">${VT.ic('folder')}<span class="pg-path">${esc(r.path)}</span>${r.exists ? '' : '<span class="errword">missing on disk</span>'}</div>`).join('') : '<div class="pg-frow unk">no folders listed: unknown</div>'}
+      ${roots.length ? roots.map((r) => `<div class="pg-frow" data-exists="${r.exists ? 'true' : 'false'}">${VT.ui.icon({ name: 'folder' })}<span class="pg-path">${esc(r.path)}</span>${r.exists ? '' : '<span class="errword">missing on disk</span>'}</div>`).join('') : '<div class="pg-frow unk">no folders listed: unknown</div>'}
       <div class="pg-frow pg-desc"><span class="faint">descriptor</span><span class="pg-path">${esc(p.descriptor || 'unknown')}</span></div>
       <div class="pg-note">A session belongs here when its working directory is under any of these folders; a track rule (branch, cwd or title) then pins it to one track.</div></div>`;
   }
@@ -242,10 +275,10 @@
   function callouts(p) {
     let h = '';
     for (const t of p.tracks.filter((x) => x.state.word === 'needs_you')) {
-      h += `<a class="pg-callout warn" href="#/review?track=${encodeURIComponent(t.id)}" data-testid="vt-project-callout" data-track-id="${esc(t.id)}">${VT.sd('awaiting')}<span class="pg-cb"><b>${esc(t.title)}</b> · <span class="warnword">Needs you</span> · ${esc(t.state.why)} ${VT.ageBadge(VT.needAge(t))}</span><span class="btn small">Review</span></a>`;
+      h += `<a class="pg-callout warn" href="#/review?track=${encodeURIComponent(t.id)}" data-testid="vt-project-callout" data-track-id="${esc(t.id)}">${VT.ui.statusDot({ kind: 'awaiting' })}<span class="pg-cb"><b>${esc(t.title)}</b> · <span class="warnword">Needs you</span> · ${esc(t.state.why)} ${VT.ui.ageBadge({ seconds: VT.needAge(t) })}</span><span class="btn small">Review</span></a>`;
     }
     for (const t of p.tracks.filter((x) => x.state.word === 'error')) {
-      h += `<a class="pg-callout err" href="#/track/${encodeURIComponent(t.id)}" data-testid="vt-project-callout" data-track-id="${esc(t.id)}">${VT.sd('error')}<span class="pg-cb"><b>${esc(t.title)}</b> · <span class="errword">Error</span> · ${esc(t.state.why)}</span><span class="btn small">Open</span></a>`;
+      h += `<a class="pg-callout err" href="#/track/${encodeURIComponent(t.id)}" data-testid="vt-project-callout" data-track-id="${esc(t.id)}">${VT.ui.statusDot({ kind: 'error' })}<span class="pg-cb"><b>${esc(t.title)}</b> · <span class="errword">Error</span> · ${esc(t.state.why)}</span><span class="btn small">Open</span></a>`;
     }
     return h;
   }

@@ -1,4 +1,5 @@
-/* Storybook chrome only (never shipped): the page's own background, and the fixture-provenance chip. */
+/* Storybook chrome only (never shipped): the page's own background, the component stage, specimen figures, the
+   fixture-provenance chip and the Foundations tables. Every colour is a home token, so light and dark both hold. */
 html, body { background: var(--page); color: var(--ink); font-family: var(--font); margin: 0; }
 .sb-fixture { position: absolute; right: 8px; top: 4px; z-index: 50; font: 11px/16px var(--font); color: var(--ink-2);
   background: var(--surface); box-shadow: 0 0 0 1px var(--line); border-radius: 999px; padding: 1px 8px; pointer-events: none; }
@@ -7,3 +8,41 @@ html, body { background: var(--page); color: var(--ink); font-family: var(--font
 .sb-cap { font-size: 12px; color: var(--ink-2); margin: 0 0 4px; }
 .sb-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .sb-part { display: block; }
+
+/* ---- Components: centred on a framed stage (the card surface on the page background) */
+.sb-stage { box-sizing: border-box; min-width: 240px; max-width: min(100vw - 32px, 960px); padding: 24px 28px;
+  background: var(--surface); box-shadow: 0 0 0 1px var(--line); border-radius: 10px; color: var(--ink);
+  font: var(--fs-body)/1.5 var(--font); }
+.sb-stage.plain { background: none; box-shadow: none; padding: 0; min-width: 0; }
+.sb-figure { margin: 0; display: grid; gap: 10px; }
+.sb-figure + .sb-figure { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+.sb-figcap { font-size: var(--fs-footnote); color: var(--ink-2); font-weight: 500; }
+.sb-figbody { display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; min-height: 24px; }
+.sb-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-footnote); color: var(--ink-2); }
+.sb-key { display: inline-flex; align-items: center; gap: 6px; }
+.sb-key svg { display: block; }
+.sb-specs { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; align-items: center; }
+.sb-specs > .sb-k { color: var(--ink-2); font-size: var(--fs-footnote); }
+.sb-mono { font: 12px/1.5 var(--mono); color: var(--ink-2); }
+
+/* ---- Foundations (MDX): live token tables. WHY !important on two properties: the docs page stripes and boxes every
+   table with its own theme colours (a blue-grey band in dark); these tables use the home's hairlines instead. */
+.sbdocs table.vt-tokens, .sbdocs table.vt-tokens tr, .sbdocs table.vt-tokens th, .sbdocs table.vt-tokens td { background: none !important; border: 0 !important; }
+.sbdocs table.vt-tokens th, .sbdocs table.vt-tokens td { border-bottom: 1px solid var(--line) !important; }
+.sbdocs table.vt-tokens { display: table; }
+.vt-tokens { width: 100%; border-collapse: collapse; font: var(--fs-body)/1.45 var(--font); color: var(--ink); margin: 8px 0 24px; }
+.vt-tokens th { text-align: left; font-weight: 500; font-size: var(--fs-footnote); color: var(--ink-2); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.vt-tokens td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.vt-tokens code { font: 12px/1.4 var(--mono); color: var(--ink); background: none; border: 0; padding: 0; }
+.vt-tokens .v { font: 12px/1.4 var(--mono); color: var(--ink-2); white-space: nowrap; }
+.vt-tokens .why { color: var(--ink-2); font-size: var(--fs-footnote); }
+.vt-sw { display: inline-block; width: 36px; height: 24px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--alpha-2); vertical-align: middle; }
+.vt-sw.now { width: 48px; height: 28px; }
+.vt-ts { display: grid; grid-template-columns: 180px 1fr; gap: 6px 20px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--line); color: var(--ink); }
+.vt-ts .meta { font: 12px/1.5 var(--mono); color: var(--ink-2); }
+.vt-bar { display: inline-block; height: 12px; background: var(--accent); border-radius: 2px; vertical-align: middle; }
+.vt-box { display: inline-grid; place-items: center; width: 120px; height: 72px; background: var(--surface); color: var(--ink-2); font-size: var(--fs-footnote); }
+.vt-boxes { display: flex; flex-wrap: wrap; gap: 20px; padding: 16px; background: var(--page); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); margin: 8px 0 24px; }
+.vt-states { display: grid; grid-template-columns: max-content max-content 1fr; gap: 8px 16px; align-items: center; margin: 8px 0 24px; color: var(--ink); font: var(--fs-body)/1.45 var(--font); }
+.vt-states .why { color: var(--ink-2); }
+.vt-states .w { display: inline-flex; align-items: center; }

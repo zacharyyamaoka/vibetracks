@@ -35,7 +35,7 @@
     const area = VT.pages[r.name] || VT.pages.home;
     const sidebar = VT.pages.sidebar ? VT.pages.sidebar.render(r) : '';
     root.innerHTML = `${sidebar}<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
-      + `<div class="topbar"><button class="btn icon" data-testid="vt-home-menu" data-act="drawer" aria-label="Open the sidebar">${VT.ic('menu')}</button><b class="ell">${VT.esc(title())}</b></div>`
+      + `<div class="topbar"><button class="btn icon" data-testid="vt-home-menu" data-act="drawer" aria-label="Open the sidebar">${VT.ui.icon({ name: 'menu' })}</button><b class="ell">${VT.esc(title())}</b></div>`
       + `${main()}${VT.doc && VT.pop && area.popover ? area.popover(VT.pop, r) : ''}</main>`
       + `${VT.doc && VT.pages.sidebar && VT.pages.sidebar.overlay ? VT.pages.sidebar.overlay(VT.pop) : ''}`
       + `${VT.toastMsg ? `<div class="toast" role="status">${VT.esc(VT.toastMsg)}</div>` : ''}`;
@@ -107,9 +107,14 @@
     const area = VT.pages[VT.route.name];
     if (area && area.key && VT.doc && area.key(ev, VT.route) === true) { ev.preventDefault(); VT.save(); VT.render(); }
   });
+  let lastPath = (location.hash || '#/').split('?')[0];
   window.addEventListener('hashchange', () => {
-    VT.route = VT.parseRoute(); VT.pop = null; VT.drawer = false; VT._keepScroll = true;
-    window.scrollTo(0, 0);
+    const path = (location.hash || '#/').split('?')[0], samePage = path === lastPath;
+    lastPath = path;
+    VT.route = VT.parseRoute(); VT.pop = null; VT.drawer = false;
+    // WHY a query-only change keeps the scroll: the side peek's drill levels live in the query (vt-peek.js,
+    // docs/peps/0005); opening or popping one is not a new page, and the page beside the peek must not jump.
+    if (!samePage) { VT._keepScroll = true; window.scrollTo(0, 0); }
     const area = VT.pages[VT.route.name];
     if (area && area.enter) area.enter(VT.route);
     VT.render();

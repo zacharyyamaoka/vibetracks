@@ -1,0 +1,6 @@
+{
+ "readme": "# Claim fixture: where the track stands\n\n*Synthetic: written for the storybook fixtures, not by a loop.*\n\n## The claim\n\nOne ruler, frozen before the wave: **rungs green or done** out of the roadmap's 62.\n\n| Wave | Rungs | Audit |\n|---|---|---|\n| W1 | 5 | unsound |\n| W2 | 8 | sound with fixes |\n\n## Next\n\n1. Close the two audit findings.\n2. Re-run the wave on the frozen ruler.\n",
+ "tabs": [
+  "<!doctype html><meta charset=\"utf-8\"><title>Wave notes</title>\n<style>body{font:14px system-ui;margin:16px}</style>\n<h1>Wave notes</h1><p>A track's own page, sandboxed: synthetic content for the storybook fixtures.</p>\n"
+ ]
+}

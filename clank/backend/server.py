@@ -604,6 +604,11 @@ def make_handler(projection: Projection, workspace: Path | None = None):
             # reaches this point is already local; mounts are dispatched before the built-in routes so a prefix wins.
             # roadmap session appends ('/roadmap', 'vibetracks.roadmap.api:handle') here  (backend/mounts.py)
             mount = find_mount(path)
+            # WHY /media/<id> stays built in: the /media mount (vibetracks/kpi, docs/peps/0005) owns only the bare
+            # /media?track=&path= route; the projection's /media/<id>?rev= files (and /media/ itself) keep their own
+            # route below.
+            if mount is not None and mount[0] == "/media" and mount[2] != "":
+                mount = None
             if mount is not None:
                 if head:
                     return self._json(501, {"error": f"HEAD is not supported: the {mount[0]} mount is GET only"})

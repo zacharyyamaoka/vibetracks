@@ -1,0 +1,45 @@
+{
+ "schema": "vt-facet-catalog/1",
+ "entries": [
+  {
+   "id": "M1.base",
+   "family": "M1",
+   "title": "M1.base",
+   "summary": "a made-up grasp model",
+   "image": "media/scene-1.png",
+   "page": "pages/m1-base.html"
+  },
+  {
+   "id": "M2.hill",
+   "family": "M2",
+   "title": "M2.hill",
+   "summary": "a made-up grasp model",
+   "image": "media/scene-1.png",
+   "page": "pages/m2-hill.html"
+  },
+  {
+   "id": "M3.dense",
+   "family": "M3",
+   "title": "M3.dense",
+   "summary": "a made-up grasp model",
+   "image": "media/scene-1.png",
+   "page": "pages/m3-dense.html"
+  },
+  {
+   "id": "M4.dense-ft",
+   "family": "M4",
+   "title": "M4.dense-ft",
+   "summary": "a made-up grasp model",
+   "image": "media/scene-1.png",
+   "page": "pages/m4-dense-ft.html"
+  },
+  {
+   "id": "M1.oracle_exact",
+   "family": "oracle",
+   "title": "M1.oracle_exact",
+   "summary": "exact grasps from ground truth: the ceiling",
+   "image": "media/scene-1.png",
+   "page": "pages/m1-oracle_exact.html"
+  }
+ ]
+}

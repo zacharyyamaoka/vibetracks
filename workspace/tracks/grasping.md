@@ -12,6 +12,8 @@ vibe-roadmap:
   sources: [grasp_bench_dir, grasp_bench_out]
 vibe-children: []
 vibe-project: BAM Robotics
+vibe-kpi: /home/bam/.local/share/grasp_bench/out/kpi
+vibe-readme: /home/bam/.local/share/grasp_bench/out/kpi/README.md
 vibe-sessions:
   branches: [claude/grasping-agent-roadmap-*, claude/grasp-bench-*, claude/grasping-evidence-rebuild-*]
   cwds: []

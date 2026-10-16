@@ -12,7 +12,9 @@ that only these pages need:
   and hard gates (target kind ``gate``; pass/fail from the KPI's own direction, never averaged in);
 - the track note's ``vibe-audits`` globs: Codex audit rounds under some ``reports/media/audits/`` (verdict from the
   file's first lines, model and effort from the ``.log`` beside it, how long it took from its prompt file's mtime);
-- the needs documents' items (asked / updated times) for the activity timeline.
+- the needs documents' items (asked / updated times) for the activity timeline;
+- the note's ``vibe-readme`` and ``vibe-tabs`` (docs/peps/0006): links into ``/trackfile`` (trackfile.py) with each
+  file's size and mtime, and whether the note declares ``vibe-kpi`` (the standard Results tab).
 
 What was not observed is null and the page says "unknown". Stdlib only.
 """
@@ -26,11 +28,12 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+from urllib.parse import quote
 
 from ..activity import harness
 from ..edits import read_note_exact
 from ..notes import parse_frontmatter
-from . import compose
+from . import compose, trackfile
 
 TRACK_SCHEMA = "vibetracks-home-track/1"
 PROJECT_SCHEMA = "vibetracks-home-project/1"
@@ -347,6 +350,79 @@ def _kpis(projected: Mapping[str, Any] | None) -> dict[str, Any]:
             "unknown": None if (soft or gates) else "the loop reports no KPI"}
 
 
+def _headline(projected: Mapping[str, Any] | None) -> tuple[dict[str, Any] | None, str | None]:
+    """A track's L0 KPI (its north star) and, when there is none, why."""
+
+    kpis = _kpis(projected)
+    north = next((k for k in kpis["soft"] + kpis["gates"] if k["north_star"]), None)
+    return north, None if north else (kpis["unknown"] or "no north-star KPI reported")
+
+
+def tree(doc: Mapping[str, Any], last: Mapping[str, Any], track: Mapping[str, Any]) -> dict[str, Any]:
+    """The track's place among nested tracks (docs/peps/0005): its ancestors for the breadcrumb, top-level first, and
+    its sub-tracks for the parent page, each with its L0 KPI, its own state and its rolled-up state.
+
+    WHY direct children only: each child row already carries its subtree's rolled-up state, so a grandchild that needs
+    you still shows, one level down, and is never listed twice (the Storybook sidebar and Finder read the same way).
+    """
+
+    shape = track.get("tree") or {}
+    ancestors = []
+    for ancestor_id in shape.get("ancestors") or []:
+        ancestor = _find_track(doc, ancestor_id) or {}
+        ancestors.append({"id": ancestor_id, "title": ancestor.get("title", ancestor_id)})
+    subtracks = []
+    for child_id in shape.get("children") or []:
+        child = _find_track(doc, child_id)
+        if child is None:
+            continue
+        kpi, unknown = _headline(last["projected"].get(child_id))
+        subtracks.append({"track": child_id, "title": child["title"], "state": child["state"], "health": child["health"],
+                          "rollup": child.get("rollup"), "group": (child.get("tree") or {}).get("group", False),
+                          "children": len((child.get("tree") or {}).get("children") or []), "kpi": kpi, "unknown": unknown})
+    return {"ancestors": ancestors, "subtracks": subtracks, "group": shape.get("group", False),
+            "problems": [p for p in track.get("problems") or [] if "vibe-parent" in p]}
+
+
+def _runs_stamp(specs: Iterable[str]) -> str | None:
+    """Size and mtime of each ``vibe-kpi`` source's run table: the page refetches the runs only when this changes."""
+
+    parts = []
+    for spec in specs:
+        _, _, rest = spec.partition(":")
+        path = Path(rest) if rest.startswith("/") and not spec.startswith("/") else Path(spec) / "runs_table.jsonl"
+        try:
+            info = path.expanduser().stat()
+            parts.append(f"{info.st_size:x}-{info.st_mtime_ns:x}")
+        except OSError:
+            parts.append("missing")
+    return ".".join(parts) or None
+
+
+def page_files(track: Mapping[str, Any]) -> dict[str, Any]:
+    """The track page's own files (docs/peps/0006): the note's README and custom tabs as ``/trackfile`` links with
+    their size and mtime, the problems the note's ``vibe-readme`` / ``vibe-tabs`` have, and whether the note declares
+    ``vibe-kpi`` (the standard Results tab) with a stamp of its run table."""
+
+    note = (track.get("provenance") or {}).get("note")
+    files = trackfile.declared(note)
+    track_id = track.get("id") or ""
+    base = f"../trackfile?track={quote(track_id, safe='')}"
+    readme = trackfile.file_info(files["readme"], "readme")
+    if readme:
+        readme["href"] = f"{base}&kind=readme"
+    tabs = []
+    for index, tab in enumerate(files["tabs"]):
+        info = trackfile.file_info(tab["path"], "tab") or {}
+        tabs.append({"i": index, "title": tab["title"], **info, "href": f"{base}&kind=tab&i={index}"})
+    kpi = _note_frontmatter(note).get("vibe-kpi")
+    specs = [kpi] if isinstance(kpi, str) else [str(s) for s in kpi] if isinstance(kpi, list) else []
+    specs = [s.strip() for s in specs if s.strip()]
+    note_name = Path(note).name if note else "the track note"
+    return {"readme": readme, "tabs": tabs, "problems": [f"{note_name}: {text}" for text in files["problems"]],
+            "kpi": bool(specs), "runs_stamp": _runs_stamp(specs) if specs else None}
+
+
 def build_track(doc: Mapping[str, Any], last: Mapping[str, Any], track_id: str) -> dict[str, Any] | None:
     track = _find_track(doc, track_id)
     if track is None:
@@ -373,6 +449,8 @@ def build_track(doc: Mapping[str, Any], last: Mapping[str, Any], track_id: str) 
         "timeline": timeline(track, records, projected, last["needs"].get(track_id), rounds["rounds"]),
         "audits": rounds,
         "agents": agents(track),
+        "tree": tree(doc, last, track),
+        "files": page_files(track),
         "timing_ms": round((time.perf_counter() - started) * 1000, 1),
     }
 
