@@ -100,6 +100,7 @@ class MarkTest(unittest.TestCase):
 
         self.assertEqual(marks_of(proves("VT-012", purpose="p")(plain)), [("VT-012", "p")], "no bug: the old two-part shape")
         self.assertIsNone(bug_record())
+        self.assertEqual(bug_record("“It glitches”", "2026-10-16", "chat")["bug"], "It glitches", "pasted quote marks are not doubled")
 
     def test_a_story_gives_its_report_as_an_object(self) -> None:
         text = """export default { title: 'X', parameters: { proves: { 'VT-001': 'Every story renders' } } };

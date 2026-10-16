@@ -63,7 +63,8 @@ def bug_record(bug: Any = None, reported: Any = None, source: Any = None, where:
         raise ValueError(f"{where}: reported={reported!r} is not a date") from error
     if not isinstance(source, str) or not source.strip():
         raise ValueError(f"{where}: bug= needs source=, where it was said (a note path#heading, or 'chat')")
-    return {"bug": " ".join(bug.split()), "reported": reported, "source": source.strip()}
+    # the words only: a page and a peek put the quote marks around them, so a pasted pair of quotes is dropped, not doubled
+    return {"bug": " ".join(bug.split()).strip("\"'“”‘’ "), "reported": reported, "source": source.strip()}
 
 
 def proves(*features: str, purpose: str | None = None, bug: str | None = None, reported: str | None = None,
