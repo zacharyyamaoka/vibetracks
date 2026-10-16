@@ -560,8 +560,11 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
                     items, reported, code, problem = run_harness(suite, config.root, log, scratch, url or "")
                 duration = round(time.monotonic() - started, 2)
                 item_path = out / "items" / f"{run_id}.jsonl"
+                # WHY failing first: the KPI drill-down (docs/peps/0005) lists a run's items in file order, so the
+                # tests that failed lead it; otherwise the suite's own order
+                ordered = sorted(items, key=lambda i: 0 if i["failed"] else 1)
                 _write_atomic(item_path, "".join(json.dumps(i, ensure_ascii=False, separators=(",", ":")) + "\n"
-                                                 for i in items))
+                                                 for i in ordered))
                 metrics = {"run": sum(1 for i in items if i["ran"]),
                            "passed": sum(1 for i in items if i["status"] == "pass"),
                            "failed": sum(1 for i in items if i["failed"]),

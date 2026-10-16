@@ -193,6 +193,7 @@ class RunTest(SpecFixtureTest):
         self.assertEqual(row["reported"], 7, "unittest's own count: Ran 7 tests")
         self.assertEqual(len(items), row["reported"])
         self.assertEqual(row["items"]["n"], 7)
+        self.assertEqual([item["status"] for item in items][:2], ["fail", "fail"], "the drill-down leads with failures")
         by = {item["title"]: item for item in items}
         self.assertEqual(by["test_pass"]["status"], "pass")
         self.assertEqual(by["test_fail"]["status"], "fail")
