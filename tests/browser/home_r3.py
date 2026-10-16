@@ -32,6 +32,15 @@ from pathlib import Path
 
 DEFAULT_URL = "http://127.0.0.1:4481/api/plugins/vibetracks/home/"
 DEFAULT_CHROME = "/home/bam/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"
+# The features these checks prove (docs/peps/0007; read by vibetracks/spec/collect.py with ast, never run): feature ->
+# substrings of the check names that prove it. A check's name is its purpose.
+PROVES = {
+    "VT-010": ["default width", "dragging the edge", "the width survives a reload", "clamped at the", "double-click resets",
+               "the reset is remembered", "no view switcher outside Display", "Display still offers the four views"],
+    "VT-011": ["every session in no project is its own row under Other", "no folded 'N sessions"],
+    "VT-018": ["Display still offers the four views", "keys 1-4 still switch"],
+    "VT-041": ["the Agents tab carries the agent detail", "one Agents row per session of the track"],
+}
 SIDE_DEFAULT, SIDE_MIN, SIDE_MAX = 288.0, 220.0, 480.0
 #: Claude's sidebar hover, the same fill as its selected row (dark measured by Claude Hub; light: the selected token)
 HOVER = {"dark": "rgb(52, 52, 52)", "light": "rgba(11, 11, 11, 0.1)"}

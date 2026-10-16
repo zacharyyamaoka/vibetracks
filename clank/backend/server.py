@@ -24,6 +24,13 @@ Routes (Clank proxies ``/api/plugins/vibetracks/<rest>`` here, clank-workbench C
   the project's descriptor (``workspace/projects/*.vibetrack``), fenced on that file's revision (409), atomic, one
   line (``vibetracks.home.rename.rename_project``). 400 for a bad name or one another project already has, 404 for an
   unknown id. Answers ``{ok, id, name, revision}``; ``id`` is the project's new id (the slug of its new name).
+- ``POST /spec-run`` -> re-run a track's checks (docs/peps/0007): JSON ``{track, suite, target}`` (``Content-Type:
+  application/json``, else 415), ids only: ``suite`` is a suite id, a list of them or ``all``, and must be in the
+  track note's ``vibe-spec`` (400 otherwise); ``target`` is ``lane`` (default) or ``preview``. The command each
+  suite runs is fixed in ``vibetracks/spec/run.py``; the request can name a suite and nothing else. Starts ``python3
+  -m vibetracks spec run`` in the track's checkout in the background and answers 202 ``{ok, run}`` at once; 409 while
+  a run is going (one at a time); 404 for an unknown track or one with no ``vibe-spec``; 403 for a request from off
+  this machine or from another site's page (an ``Origin`` that is not loopback). The page polls ``GET /spec/doc``.
 - ``GET /media/<id>?rev=<media_rev>`` -> one file named by ``media[<id>]`` of the projection that answered with that
   ``media_rev``, streamed with Range support (so a ``<video>`` seeks) and its real content type. Every /projection
   answer carries ``media_rev``; the backend keeps the canonical targets recorded under each of the last
@@ -32,10 +39,12 @@ Routes (Clank proxies ``/api/plugins/vibetracks/<rest>`` here, clank-workbench C
 - ``GET <mount prefix>/...`` -> the callable ``mounts.MOUNTS`` names for that prefix (backend/mounts.py has the
   handler signature), imported lazily; 503 when its import fails, 501 for any method but GET.
 
-The two renames are the only writes: every other POST, and every PUT, PATCH and DELETE, answers 501. WHY an allowlist built
-from the projection and never a path parameter: the page names media by id only, so a crafted URL cannot reach a file
-the projection does not list (BRIEF G3, local-only); and by revision, so a URL reaches only the files listed in the
-projection it came from.
+The two renames are the only writes to files, and the spec re-run the only POST that starts a process: every other
+POST, and every PUT, PATCH and DELETE, answers 501. WHY an allowlist built from the projection and never a path
+parameter: the page names media by id only, so a crafted URL cannot reach a file the projection does not list (BRIEF
+G3, local-only); and by revision, so a URL reaches only the files listed in the projection it came from. WHY the
+re-run takes ids only and checks them against the track note (docs/peps/0007): the note is the allowlist, so the
+most a request can do is run a suite the note already declares, once at a time; it can never carry a command.
 
 Data home: ``--data-home`` > ``$VIBETRACKS_DASHBOARD_HOME`` > the ``data_home`` of the workspace's ``.vtdash`` files
 (when they agree) > ``dashboard_data_home`` from vibetracks/sources.py (``~/.local/share/vibetracks/dashboard``).
@@ -111,6 +120,9 @@ DEFAULT_HOME = default_home()
 MEDIA_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,200}$")
 RENAME_ROUTE = re.compile(r"^/tracks/([^/]+)/title$")
 PROJECT_RENAME_ROUTE = re.compile(r"^/projects/([^/]+)/name$")
+SPEC_RUN_ROUTE = "/spec-run"
+#: Origins a page may POST a re-run from: this machine's own (Clank, a lane, the backend alone), never another site.
+LOOPBACK_ORIGIN = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$")
 #: A rename body is a title and a revision; anything near this size is not one.
 MAX_JSON_BODY = 64 * 1024
 #: Content types the backend will stream; a projection entry of any other suffix is refused.
@@ -505,6 +517,8 @@ def make_handler(projection: Projection, workspace: Path | None = None):
             match = PROJECT_RENAME_ROUTE.fullmatch(path)
             if match is not None:
                 return self._rename_project(unquote(match.group(1)))
+            if path == SPEC_RUN_ROUTE:
+                return self._spec_run()
             return self._not_implemented()
 
         def _read_json_body(self) -> tuple[Any, None] | tuple[None, tuple[int, str]]:
@@ -596,6 +610,53 @@ def make_handler(projection: Projection, workspace: Path | None = None):
             except VibeTracksError as error:
                 return self._json(400, {"error": str(error)})
             return self._json(200, {"ok": True, "id": project_id_of(name), "name": name, "revision": new_revision})
+
+        def _spec_run(self) -> None:
+            """POST /spec-run: start a track's suites (ids only, checked against its vibe-spec; docs/peps/0007)."""
+
+            # WHY both checks, though serve() binds loopback only: this is the one route that starts a process, so it
+            # also refuses a peer that is not this machine, and a page of another site (a browser sends its Origin;
+            # the JSON Content-Type already forces a CORS preflight this server never grants).
+            if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return self._json(403, {"error": "a re-run is accepted from this machine only"}, close=True)
+            origin = self.headers.get("Origin")
+            if origin and origin != "null" and not LOOPBACK_ORIGIN.match(origin):
+                return self._json(403, {"error": f"a re-run is not accepted from a page of {origin}"}, close=True)
+            payload, failure = self._read_json_body()
+            if failure is not None:
+                return self._json(failure[0], {"error": failure[1]}, close=self.close_connection)
+            if not isinstance(payload, dict):
+                return self._json(400, {"error": "the body must be a JSON object {track, suite, target}"})
+            extra = sorted(set(payload) - {"track", "suite", "target"})
+            if extra:
+                return self._json(400, {"error": f"unknown field(s) {', '.join(extra)}: a re-run takes track, suite "
+                                                 "and target ids only"})
+            track, suite, target = payload.get("track"), payload.get("suite", "all"), payload.get("target", "lane")
+            if not isinstance(track, str) or not track.strip():
+                return self._json(400, {"error": "track is required"})
+            if not (isinstance(suite, str) or (isinstance(suite, list) and suite and all(isinstance(s, str) for s in suite))):
+                return self._json(400, {"error": "suite must be a suite id, a list of suite ids, or 'all'"})
+            if target not in ("lane", "preview"):
+                return self._json(400, {"error": "target must be 'lane' or 'preview'"})
+            if workspace is None:
+                return self._json(404, {"error": "no workspace"})
+            from vibetracks.spec import api as spec_api
+            from vibetracks.spec.config import SpecError, select
+            try:
+                config = spec_api.config_of(track, workspace)
+            except LookupError as error:
+                return self._json(404, {"error": str(error)})
+            except SpecError as error:
+                return self._json(422, {"error": str(error)})
+            try:
+                suites = select(config, suite)
+            except SpecError as error:
+                return self._json(400, {"error": str(error), "suites": list(config.suites)})
+            try:
+                status = spec_api.start_run(config, suites, target)
+            except spec_api.Busy as error:
+                return self._json(409, {"error": str(error), "run": spec_api.run_status(track, config)})
+            return self._json(202, {"ok": True, "track": track, "suites": suites, "target": target, "run": status})
 
         def _route(self, head: bool) -> None:
             url = urlsplit(self.path)

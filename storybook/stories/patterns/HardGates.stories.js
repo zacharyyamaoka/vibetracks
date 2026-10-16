@@ -29,6 +29,8 @@ export default {
 };
 
 export const Default = {
+  tags: ['proves:VT-041'],
+  parameters: { proves: { 'VT-041': 'Hard gates read pass, fail and unknown, one row per gate' } },
   play: async ({ canvasElement, args }) => {
     await expect(rows(canvasElement).map((g) => g.dataset.pass)).toEqual(['true', 'false', 'unknown']);
     await expect(rows(canvasElement).length).toBe(args.gates.length);

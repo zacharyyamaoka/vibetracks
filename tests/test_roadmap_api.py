@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, quote
 
 from vibetracks.roadmap import api
 from vibetracks.roadmap.api import handle
+from vibetracks.spec.marks import proves
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(64))
 SCHEMA = "bam-roadmap/1"
@@ -113,6 +114,7 @@ class TracksTest(RoadmapApiTestCase):
 
 
 class DocTest(RoadmapApiTestCase):
+    @proves("VT-057", purpose="/roadmap/doc serves a track's stored roadmap document byte for byte as JSON")
     def test_returns_the_stored_bytes(self) -> None:
         status, headers, body = self.get("/doc", "track=kinsim")
         self.assertEqual(status, 200)
@@ -158,6 +160,8 @@ class EvidenceTest(RoadmapApiTestCase):
         status, body = self.evidence(self.nested, "&line=2")
         self.assertEqual((status, body["text"]), (200, "deep\n"))
 
+    @proves("VT-057",
+            purpose="/roadmap/evidence refuses a file the roadmap document does not link, without leaking its contents")
     def test_unlinked_existing_file_is_403(self) -> None:
         status, body = self.evidence(self.unlinked)
         self.assertEqual(status, 403)

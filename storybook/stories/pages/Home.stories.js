@@ -29,6 +29,8 @@ export default {
 };
 
 export const Rows = {
+  tags: ['proves:VT-017', 'proves:VT-018'],
+  parameters: { proves: { 'VT-017': 'Rows draws one row per track on one grid: every row\'s State cell starts at the same x', 'VT-018': 'The Rows view lists every track of the fixture' } },
   play: async ({ canvasElement }) => {
     const rows = canvasElement.querySelectorAll('[data-testid="vt-home-track"]');
     await expect(rows.length).toBe(tracksIn());
@@ -39,6 +41,8 @@ export const Rows = {
 };
 export const Table = { args: { view: 'table' } };
 export const Board = {
+  tags: ['proves:VT-018'],
+  parameters: { proves: { 'VT-018': 'The Board view draws the board with its project lanes' } },
   args: { view: 'board' },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector('[data-testid="vt-home-board"]')).not.toBeNull();
@@ -48,6 +52,8 @@ export const Board = {
 export const Cards = { args: { view: 'cards' } };
 /** The Display popover open over Rows (views.js#displayPop). */
 export const DisplayPopover = {
+  tags: ['proves:VT-018'],
+  parameters: { proves: { 'VT-018': 'The Display button opens its popover over the page' } },
   name: 'Display popover',
   args: { display: true },
   play: async ({ canvasElement }) => {

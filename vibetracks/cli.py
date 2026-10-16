@@ -3,8 +3,9 @@
 `vibetracks` alone serves the nearest track. Subcommands cover the dispatcher
 verbs: `init` a track anywhere, `new` a feature, `status` / `comment` a note,
 `inspect` the projection (optionally as JSON for agents), `track` to list the
-lanes or brief one per-track agent, and `agent` to print the dispatcher
-briefing.
+lanes or brief one per-track agent, `agent` to print the dispatcher
+briefing, and `spec` to run a track's checks and read its computed feature
+tree (docs/peps/0007).
 
 Backwards compatible: `vibetracks path/to/Project.base --open-browser` still
 works — a first argument that is not a subcommand is treated as `serve`.
@@ -24,7 +25,7 @@ from .scaffold import find_descriptors, init_project
 from .server import probe_panel, serve
 from .tracks import lane_table, track_briefing
 
-SUBCOMMANDS = {"serve", "init", "new", "status", "comment", "inspect", "track", "agent"}
+SUBCOMMANDS = {"serve", "init", "new", "status", "comment", "inspect", "track", "agent", "spec"}
 
 
 def discover_descriptor(start: Path) -> Path:
@@ -138,6 +139,10 @@ def build_parser() -> argparse.ArgumentParser:
     track_parser.add_argument("--panel", help="Panel URL (default: probe for a running one)")
 
     commands.add_parser("agent", help="Print the dispatcher briefing (AGENT.md)")
+
+    from .spec.cli import add_parser as add_spec_parser  # noqa: PLC0415
+
+    add_spec_parser(commands)
     return parser
 
 
@@ -198,6 +203,10 @@ def _run(args: argparse.Namespace) -> None:
     elif args.command == "agent":
         briefing = Path(__file__).resolve().parent / "AGENT.md"
         print(briefing.read_text(encoding="utf-8"))
+    elif args.command == "spec":
+        from .spec.cli import run as run_spec_command  # noqa: PLC0415
+
+        run_spec_command(args)
 
 
 def main(argv: list[str] | None = None) -> None:

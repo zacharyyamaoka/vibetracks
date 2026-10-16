@@ -10,6 +10,7 @@ from vibetracks.model import (
     load_project,
     update_feature_status,
 )
+from vibetracks.spec.marks import proves
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +18,8 @@ EXAMPLE = REPO_ROOT / "examples" / "pyblocks" / "Project.base"
 
 
 class ProjectLoadingTests(unittest.TestCase):
+    @proves("VT-001",
+            purpose="A Base-compatible example project loads with its title, features, dependencies, dependents, review packet and preview")
     def test_loads_base_compatible_example_and_relations(self) -> None:
         project = load_project(EXAMPLE)
         self.assertEqual(project.title, "Pyblocks development")
@@ -32,6 +35,7 @@ class ProjectLoadingTests(unittest.TestCase):
         assert envelope is not None
         self.assertIn("VT-002", envelope.dependents)
 
+    @proves("VT-001", purpose="A .vibetrack descriptor reads with the same schema as a .base one")
     def test_vibetrack_extension_uses_same_schema(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
@@ -48,6 +52,7 @@ class ProjectLoadingTests(unittest.TestCase):
             self.assertEqual(project.title, "Portable")
             self.assertEqual(project.items[0].status, "running")
 
+    @proves("VT-001", purpose="Only notes marked vibe-track: feature in the source folder become features")
     def test_marker_filter_excludes_unmarked_notes(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
@@ -88,6 +93,8 @@ class StatusUpdateTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    @proves("VT-001",
+            purpose="A status write lands with every other field and the body intact, and a write against a stale revision is refused")
     def test_atomic_revision_fenced_status_update(self) -> None:
         descriptor = self.root / "Project.vibetrack"
         before = load_project(descriptor).item_by_id("F-1")

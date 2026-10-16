@@ -28,6 +28,16 @@ from pathlib import Path
 
 DEFAULT_URL = "http://127.0.0.1:4392/api/plugins/vibetracks/home/"
 DEFAULT_CHROME = "/home/bam/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"
+# The features these checks prove (docs/peps/0007; read by vibetracks/spec/collect.py with ast, never run): feature ->
+# substrings of the check names that prove it. A check's name is its purpose.
+PROVES = {
+    "VT-009": ["sidebar background is Claude's", "row height", "row pitch", "row font", "row weight",
+               "row text is text-secondary", "every dot is Claude's", "the account button sits bottom-left"],
+    "VT-017": ["every Rows column starts at one x"],
+    "VT-018": ["keys 1-4 switch the four views", "the last view survives a reload", "every Rows column starts at one x"],
+    "VT-026": ["Review lists every open decision", "Review says it is a placeholder"],
+    "VT-035": ["each project header shows its folder count", "BAM Robotics has 3 folders"],
+}
 CLAUDE = {  # Claude Desktop's values (tokens.css); dark = the "darker" variant Zach's Desktop renders
     "row_h": 26.0, "pitch": 28.0, "row_font": "13px", "group_font": "12px", "weight": "400",
     "ink2": {"dark": "rgb(195, 194, 183)", "light": "rgb(82, 81, 78)"},

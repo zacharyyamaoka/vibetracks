@@ -33,4 +33,5 @@ MOUNTS: list[tuple[str, str]] = [
     ('/media', 'vibetracks.kpi.api:handle_media'),
     ('/vendor', 'vibetracks.home.vendor:handle'),  # vendored engines for the home (Perspective under <vt-pivot>)
     ('/trackfile', 'vibetracks.home.trackfile:handle'),  # a note's README and custom tabs (docs/peps/0006)
+    ('/spec', 'vibetracks.spec.api:handle'),  # the computed feature tree; its re-run is POST /spec-run (docs/peps/0007)
 ]
