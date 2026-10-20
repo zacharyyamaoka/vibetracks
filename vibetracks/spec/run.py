@@ -41,6 +41,13 @@ either mode (``--attachmentsDir``). ``headless`` is the default.
 
 One run at a time per results directory: ``.lock`` is held (``fcntl.flock``) for the whole run; a second run exits
 75 and says who holds it.
+
+Every run is a process in the registry (vibetracks/spec/registry.py; docs/peps/0007, "Processes"): the runner keeps its
+record's ``progress`` (the suite running, the suites done with their counts) and writes its final state. Its combined
+log is every suite's output as it is written, under the runner's own lines: stdout when the backend started it (the
+backend's ``rerun-*.txt``), else ``logs/<process id>.txt``. SIGTERM stops a run: the suite running is stopped (its
+process group, then SIGKILL after ``STOP_GRACE_S``), its partial log stays and it writes no row (a partial suite run
+would hide the tests it never reached), and the record says ``cancelled``.
 """
 
 from __future__ import annotations
@@ -55,6 +62,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from collections.abc import Iterable, Mapping
@@ -63,7 +71,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import artifacts, history
+from . import artifacts, history, registry
 from .collect import harness_features, harness_marks, story_marks, story_name
 from .config import SpecConfig, Suite
 from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_items
@@ -77,10 +85,67 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 PLAYWRIGHT = "playwright==1.55.0"
 MESSAGE_MAX = 6000
 ITEM_SCHEMA = "vt-spec-check/1"
+#: How long a stopped suite gets to exit after SIGTERM before its process group is killed.
+STOP_GRACE_S = 8
+CANCEL_EXIT = 130
 
 
 class Busy(RuntimeError):
     """Another run holds the results directory."""
+
+
+class Cancelled(RuntimeError):
+    """The run was stopped (SIGTERM) before it finished."""
+
+
+class Control:
+    """This process's run: whether it was asked to stop, and where each suite's output is mirrored as it is written.
+
+    WHY a flag and not an exception from the signal handler: the handler runs between any two bytecodes; a flag is read
+    only where waiting happens (``_execute``, the lane's boot), so no file is left half written."""
+
+    def __init__(self) -> None:
+        self.stop = threading.Event()
+        self.mirror = None                 # a binary stream: the combined log
+        self.process_id: str | None = None
+        self._offsets: dict[str, int] = {}
+
+    @property
+    def cancelled(self) -> bool:
+        return self.stop.is_set()
+
+    def pump(self, log: Path) -> None:
+        """Copy what ``log`` gained since the last pump to the combined log."""
+
+        if self.mirror is None:
+            return
+        key = str(log)
+        start = self._offsets.get(key, 0)
+        try:
+            with open(log, "rb") as handle:
+                handle.seek(start)
+                chunk = handle.read()
+        except OSError:
+            return
+        if chunk:
+            self._offsets[key] = start + len(chunk)
+            try:
+                self.mirror.write(chunk)
+                self.mirror.flush()
+            except (OSError, ValueError):
+                self.mirror = None
+
+    def note(self, **fields: Any) -> None:
+        """Merge ``fields`` into this run's registry record (nothing without one)."""
+
+        if self.process_id:
+            try:
+                registry.update(self.process_id, **fields)
+            except (OSError, ValueError):
+                pass
+
+
+CONTROL = Control()
 
 
 def python_path(root: Path) -> str:
@@ -186,12 +251,16 @@ def lane_server(root: Path, log: Path, port: int | None = None) -> Iterator[str]
         while time.monotonic() < deadline and _get(base + "/health", 2) != 200:
             if process.poll() is not None:
                 raise RuntimeError(f"the lane backend exited ({process.returncode}); see {log}")
+            if CONTROL.cancelled:
+                raise Cancelled("stopped while the lane backend was starting")
             time.sleep(0.3)
         # WHY wait for the document: the first read after a start indexes transcripts (~15 s cold); a harness that
         # opens the page before it answers would measure a boot screen.
         while time.monotonic() < deadline and _get(base + "/home/doc", 120) != 200:
             if process.poll() is not None:
                 raise RuntimeError(f"the lane backend exited ({process.returncode}); see {log}")
+            if CONTROL.cancelled:
+                raise Cancelled("stopped while the lane backend was starting")
             time.sleep(1)
         if time.monotonic() >= deadline:
             raise RuntimeError(f"the lane backend on {port} did not answer /home/doc within 240 s")
@@ -223,8 +292,8 @@ def _env(root: Path, extra: Iterable[tuple[str, str]] = ()) -> dict[str, str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = python_path(root)
     env.pop("VIBETRACKS_WORKSPACE", None)   # a test that reads it must see its own fixtures, not the server's
-    for name in (artifacts.ROOT_ENV, artifacts.DEBUG_ENV, "VITE_VT_SPEC_DEBUG", "VITE_VT_SPEC_ARTIFACTS"):
-        env.pop(name, None)                 # only this run's own, set by the caller
+    for name in (artifacts.ROOT_ENV, artifacts.DEBUG_ENV, "VITE_VT_SPEC_DEBUG", "VITE_VT_SPEC_ARTIFACTS", registry.ENV):
+        env.pop(name, None)                 # only this run's own, set by the caller (and never this run's record)
     env.update(dict(extra))
     return env
 
@@ -250,19 +319,47 @@ def _execute(command: list[str], cwd: Path, env: Mapping[str, str], log: Path, t
         except OSError as error:
             sink.write(f"could not start: {error}\n")
             return 127, f"could not start {command[0]}: {error.strerror or error}"
+        CONTROL.note(child_pid=process.pid)
+        deadline = time.monotonic() + timeout
         try:
-            code = process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
-            sink.write(f"\nTIMEOUT after {timeout} s\n")
-            return 124, f"timed out after {timeout} s"
-        sink.write(f"\nexit {code}\n")
-        return code, None
+            # WHY a short poll and not one wait(timeout): the combined log follows the suite as it writes (the
+            # panel's Output), and a stop is seen within a quarter second
+            while True:
+                try:
+                    code = process.wait(timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    CONTROL.pump(log)
+                if CONTROL.cancelled or time.monotonic() > deadline:
+                    _stop(process)
+                    if CONTROL.cancelled:
+                        sink.write("\nCANCELLED: stopped from the page\n")
+                        return CANCEL_EXIT, "cancelled"
+                    sink.write(f"\nTIMEOUT after {timeout} s\n")
+                    return 124, f"timed out after {timeout} s"
+            sink.write(f"\nexit {code}\n")
+            return code, None
+        finally:
+            sink.flush()
+            CONTROL.note(child_pid=None)
+            CONTROL.pump(log)
+
+
+def _stop(process: subprocess.Popen) -> None:
+    """SIGTERM to the process group, SIGKILL after ``STOP_GRACE_S``."""
+
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=STOP_GRACE_S)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
 
 
 def _features(pairs: Iterable[Any]) -> tuple[list[str], dict[str, str], dict[str, dict[str, str]]]:
@@ -438,6 +535,8 @@ def run_harness(suite: Suite, root: Path, log: Path, scratch: Path, url: str, ar
     worst_code = 0
     problems: list[str] = []
     for relative in suite.files:
+        if CONTROL.cancelled:
+            break
         path = root / relative
         stem = Path(relative).stem
         out = scratch / f"{suite.id}-{stem}.json"
@@ -594,11 +693,10 @@ def series_points(config: SpecConfig, out: Path, t: str, target: str,
 
 def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=print,
              mode: str = "headless") -> dict[str, Any]:
-    """Run ``suites`` of ``config`` and write the producer files; returns ``{run_ids, rows, head}``."""
+    """Run ``suites`` of ``config`` and write the producer files; returns ``{run_ids, rows, head, cancelled}``."""
 
     if mode not in artifacts.MODES:
         raise ValueError(f"mode must be one of {', '.join(artifacts.MODES)}, not {mode!r}")
-    debug = mode == "debug"
     out = config.out
     for sub in ("items", "logs", "artifacts"):
         (out / sub).mkdir(parents=True, exist_ok=True)
@@ -611,75 +709,115 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
         needs_page = any(config.suites[s].needs_target for s in suites)
         target_name = target if target in ("lane", "preview") else "url"
         server_log = out / "logs" / f"{invocation}-lane.txt"
-        with tempfile.TemporaryDirectory(prefix="vt-spec-") as scratch_dir, ExitStack() as stack:
-            scratch = Path(scratch_dir)
-            url = None
-            if needs_page:
-                if target == "lane":
-                    server_log.write_text(line + "\n", encoding="utf-8")
-                    stack.callback(say, "lane backend stopped")
-                    url = stack.enter_context(lane_server(config.root, server_log))
-                    say(f"lane backend up: {url}")
-                else:
-                    url = PREVIEW_URL if target == "preview" else check_url(target)
-            for suite_id in suites:
-                suite = config.suites[suite_id]
-                run_id = f"{invocation}-{suite_id}"
-                log = out / "logs" / f"{run_id}.txt"
-                log.write_text(f"{line}\nsuite {suite_id} ({suite.runner}) · target "
-                               f"{(url or 'headless') if suite.needs_target else 'headless'} · mode {mode} · "
-                               f"{config.root}\n", encoding="utf-8")
-                art = out / "artifacts" / run_id
-                art.mkdir(parents=True, exist_ok=True)
-                t = now_iso()
-                say(f"{suite_id}: running ({suite.runner}{', debug' if debug else ''})…")
-                started = time.monotonic()
-                if suite.runner == "unittest":
-                    items, reported, code, problem = run_unittest(suite, config.root, log, scratch, art, debug)
-                elif suite.runner == "vitest":
-                    items, reported, code, problem = run_vitest(suite, config.root, log, scratch, art, debug)
-                else:
-                    items, reported, code, problem = run_harness(suite, config.root, log, scratch, url or "", art,
-                                                                 debug)
-                if not any(art.iterdir()):
-                    art.rmdir()                  # nothing kept: no empty folder per headless run
-                duration = round(time.monotonic() - started, 2)
-                item_path = out / "items" / f"{run_id}.jsonl"
-                # WHY failing first: the KPI drill-down (docs/peps/0005) lists a run's items in file order, so the
-                # tests that failed lead it; otherwise the suite's own order
-                ordered = sorted(items, key=lambda i: 0 if i["failed"] else 1)
-                _write_atomic(item_path, "".join(json.dumps(i, ensure_ascii=False, separators=(",", ":")) + "\n"
-                                                 for i in ordered))
-                metrics = {"run": sum(1 for i in items if i["ran"]),
-                           "passed": sum(1 for i in items if i["status"] == "pass"),
-                           "failed": sum(1 for i in items if i["failed"]),
-                           "skipped": sum(1 for i in items if i["skipped"]), "checks": len(items),
-                           "linked": sum(1 for i in items if i["linked"]),
-                           "with_purpose": sum(1 for i in items if i["with_purpose"]), "duration_s": duration}
-                row = {"schema": "vt-run/1", "run_id": run_id, "t": t,
-                       "facets": {"suite": suite_id, "target": target_name if suite.needs_target else "headless",
-                                  "sha": (head["sha"] or "")[:12] or None, "dirty": head["dirty"],
-                                  "branch": head["branch"], "lane": suite_id, "mode": mode},
-                       "metrics": metrics,
-                       "items": {"path": f"items/{run_id}.jsonl", "schema": ITEM_SCHEMA, "n": len(items)},
-                       "head": head["sha"], "head_line": line, "log": f"logs/{run_id}.txt",
-                       "exit_code": code, "reported": reported, "problem": problem,
-                       "url": url if suite.needs_target else None, "invocation": invocation, "mode": mode,
-                       "artifacts": f"artifacts/{run_id}" if art.is_dir() else None}
-                # red first (docs/peps/0007): a bug test's first red and first green, before the row joins the table
-                history.update(out, config.root, row, ordered, read_jsonl(out / "runs_table.jsonl"),
-                               lambda run: run_items(out, run))
-                _append(out / "runs_table.jsonl", [row])
-                rows.append(row)
-                say(f"{suite_id}: {metrics['passed']}/{metrics['run']} passed, {metrics['skipped']} skipped, "
-                    f"{len(items)} checks (the suite reported {reported}) in {duration} s"
-                    + (f" · {problem}" if problem else ""))
+        # the registry record's live view of the run (docs/peps/0007, "Processes"): what runs now, what is done
+        progress: dict[str, Any] = {"suite": None, "suite_started_at": None, "done": [], "passed": 0, "failed": 0,
+                                    "skipped": 0, "run": 0}
+        CONTROL.note(head_line=line, invocation=invocation, progress=progress)
+        try:
+            with tempfile.TemporaryDirectory(prefix="vt-spec-") as scratch_dir, ExitStack() as stack:
+                url = None
+                if needs_page:
+                    if target == "lane":
+                        server_log.write_text(line + "\n", encoding="utf-8")
+                        stack.callback(say, "lane backend stopped")
+                        url = stack.enter_context(lane_server(config.root, server_log))
+                        say(f"lane backend up: {url}")
+                    else:
+                        url = PREVIEW_URL if target == "preview" else check_url(target)
+                for suite_id in suites:
+                    if CONTROL.cancelled:
+                        break
+                    row = _run_suite(config, suite_id, mode, Path(scratch_dir), url, line, invocation, target_name,
+                                     head, progress, say)
+                    if row is None:
+                        break
+                    rows.append(row)
+                    CONTROL.note(progress=progress, run_ids=[r["run_id"] for r in rows])
+        except Cancelled as error:
+            say(f"cancelled: {error}")
+        if CONTROL.cancelled:
+            say(f"cancelled: {len(rows)} of {len(suites)} suite run(s) finished and were kept")
         _write_atomic(out / "kpi_catalog.json", json.dumps(catalog(config), ensure_ascii=False, indent=1))
         artifacts.prune(out / "artifacts", keep=[run.get("run_id") for run in latest_runs(out, config.suites).values()])
-        _append(out / "kpi_series.jsonl", series_points(config, out, now_iso(), target_name,
-                                                        fresh=[row["run_id"] for row in rows]))
-    return {"invocation": invocation, "head": head, "head_line": line, "rows": rows, "out": str(out), "mode": mode}
+        if rows or not CONTROL.cancelled:
+            _append(out / "kpi_series.jsonl", series_points(config, out, now_iso(), target_name,
+                                                            fresh=[row["run_id"] for row in rows]))
+    return {"invocation": invocation, "head": head, "head_line": line, "rows": rows, "out": str(out), "mode": mode,
+            "cancelled": CONTROL.cancelled}
 
 
-__all__ = ["BUSY_EXIT", "Busy", "LANE_PORT", "PREVIEW_URL", "catalog", "head_line", "held", "is_busy",
-           "lane_server", "read_jsonl", "run_spec", "series_points"]
+def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url: str | None, line: str,
+               invocation: str, target_name: str, head: Mapping[str, Any], progress: dict[str, Any],
+               say) -> dict[str, Any] | None:
+    """One suite run: its log, items and row (appended to the table). None when it was cancelled part way."""
+
+    debug = mode == "debug"
+    out = config.out
+    suite = config.suites[suite_id]
+    run_id = f"{invocation}-{suite_id}"
+    log = out / "logs" / f"{run_id}.txt"
+    log.write_text(f"{line}\nsuite {suite_id} ({suite.runner}) · target "
+                   f"{(url or 'headless') if suite.needs_target else 'headless'} · mode {mode} · "
+                   f"{config.root}\n", encoding="utf-8")
+    art = out / "artifacts" / run_id
+    art.mkdir(parents=True, exist_ok=True)
+    t = now_iso()
+    say(f"{suite_id}: running ({suite.runner}{', debug' if debug else ''})…")
+    progress.update(suite=suite_id, suite_started_at=t)
+    CONTROL.note(progress=progress)
+    started = time.monotonic()
+    if suite.runner == "unittest":
+        items, reported, code, problem = run_unittest(suite, config.root, log, scratch, art, debug)
+    elif suite.runner == "vitest":
+        items, reported, code, problem = run_vitest(suite, config.root, log, scratch, art, debug)
+    else:
+        items, reported, code, problem = run_harness(suite, config.root, log, scratch, url or "", art, debug)
+    if not any(art.iterdir()):
+        art.rmdir()                  # nothing kept: no empty folder per headless run
+    progress.update(suite=None, suite_started_at=None)
+    if CONTROL.cancelled:
+        # WHY no row: a suite's latest run defines its set of tests (docs/peps/0007), so a partial run would hide the
+        # tests it never reached; its log stays
+        say(f"{suite_id}: cancelled after {round(time.monotonic() - started, 1)} s; its partial log stays "
+            f"({log.name}), no result row")
+        CONTROL.note(progress=progress)
+        return None
+    duration = round(time.monotonic() - started, 2)
+    item_path = out / "items" / f"{run_id}.jsonl"
+    # WHY failing first: the KPI drill-down (docs/peps/0005) lists a run's items in file order, so the tests that
+    # failed lead it; otherwise the suite's own order
+    ordered = sorted(items, key=lambda i: 0 if i["failed"] else 1)
+    _write_atomic(item_path, "".join(json.dumps(i, ensure_ascii=False, separators=(",", ":")) + "\n" for i in ordered))
+    metrics = {"run": sum(1 for i in items if i["ran"]),
+               "passed": sum(1 for i in items if i["status"] == "pass"),
+               "failed": sum(1 for i in items if i["failed"]),
+               "skipped": sum(1 for i in items if i["skipped"]), "checks": len(items),
+               "linked": sum(1 for i in items if i["linked"]),
+               "with_purpose": sum(1 for i in items if i["with_purpose"]), "duration_s": duration}
+    row = {"schema": "vt-run/1", "run_id": run_id, "t": t,
+           "facets": {"suite": suite_id, "target": target_name if suite.needs_target else "headless",
+                      "sha": (head["sha"] or "")[:12] or None, "dirty": head["dirty"],
+                      "branch": head["branch"], "lane": suite_id, "mode": mode},
+           "metrics": metrics,
+           "items": {"path": f"items/{run_id}.jsonl", "schema": ITEM_SCHEMA, "n": len(items)},
+           "head": head["sha"], "head_line": line, "log": f"logs/{run_id}.txt",
+           "exit_code": code, "reported": reported, "problem": problem,
+           "url": url if suite.needs_target else None, "invocation": invocation, "mode": mode,
+           "artifacts": f"artifacts/{run_id}" if art.is_dir() else None}
+    # red first (docs/peps/0007): a bug test's first red and first green, before the row joins the table
+    history.update(out, config.root, row, ordered, read_jsonl(out / "runs_table.jsonl"),
+                   lambda run: run_items(out, run))
+    _append(out / "runs_table.jsonl", [row])
+    for key in ("passed", "failed", "skipped", "run"):
+        progress[key] += int(metrics[key])
+    progress["done"].append({"suite": suite_id, "run_id": run_id, "passed": metrics["passed"],
+                             "failed": metrics["failed"], "skipped": metrics["skipped"], "run": metrics["run"],
+                             "duration_s": duration, "problem": problem})
+    say(f"{suite_id}: {metrics['passed']}/{metrics['run']} passed, {metrics['skipped']} skipped, "
+        f"{len(items)} checks (the suite reported {reported}) in {duration} s"
+        + (f" · {problem}" if problem else ""))
+    return row
+
+
+__all__ = ["BUSY_EXIT", "Busy", "CANCEL_EXIT", "CONTROL", "Cancelled", "LANE_PORT", "PREVIEW_URL", "catalog",
+           "head_line", "held", "is_busy", "lane_server", "read_jsonl", "run_spec", "series_points"]

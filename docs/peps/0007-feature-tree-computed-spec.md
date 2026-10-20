@@ -158,3 +158,59 @@ of Proposal E in the Oct 16 process research ("the tree is the spec; intake fill
 
 Rejected: a new state for "never seen red" or "debug" (states stay pass, fail, not run yet, no tests); re-running one
 test (a suite's latest run still defines its set of tests); uploading traces anywhere.
+
+
+## Processes (addendum, Oct 20)
+
+Zach: "When I run tests, I think it would be cool if a bottom panel popped up like in an IDE that showed the results, and
+potentially as you run different processes you would see them there." The reference is VS Code's Panel (and JetBrains'
+Run tool window); the same day he asked to see Claude Desktop's side panel and other options beside it.
+
+1. **A process registry, one JSON file per process** (vibetracks/spec/registry.py), under the results home:
+   `$VIBETRACKS_SPEC_HOME/_processes/<id>.json` (default `~/.local/share/vibetracks/spec/_processes/`). The `_` keeps it
+   clear of track slugs, and a test that points `VIBETRACKS_SPEC_HOME` at a temporary folder never lands in the real
+   panel. The newest 60 are kept; a running one is never pruned.
+2. **The shape is a small generic contract**, so a later runner appears with no UI change: it writes its own record.
+
+   ```
+   {schema: "vt-process/1", id, kind, label, track, state, started_at, ended_at,
+    log_url, results_url, cancel: {route, body} | null, ...the runner's own fields}
+   ```
+
+   - `state` is `queued`, `running`, `passed`, `failed` or `cancelled`. A `queued` or `running` record whose pid is gone
+     (or is no longer a vibetracks process) reads as `failed` with a `note`; a read never rewrites the file.
+   - `log_url`, `results_url` and `cancel.route` are relative to the backend's root; the page prefixes `../`.
+   - A spec run adds `pid`, `origin` (`page` or `terminal`), `suites`, `target`, `mode`, `log`, `head_line`,
+     `invocation`, `progress` (`{suite, suite_started_at, done: [...], passed, failed, skipped, run}`), `run_ids`,
+     `child_pid` (the suite running now), `exit_code` and `created` (epoch seconds; the order).
+3. **`GET /processes[?track=]`** (vibetracks/home/processes.py, one line in clank/backend/mounts.py) lists them newest
+   first, the contract's fields first. GET only.
+4. **Who writes.** `POST /spec-run` writes the record before it starts the runner (`queued`, then `running` with the pid)
+   and hands the id over in `$VT_PROCESS_ID`; the runner keeps `progress` up to date and writes the final state; the
+   backend closes a record the runner left open (killed, or failed before it could). A `spec run` from a terminal writes
+   its own record with `cancel: null` (this backend did not start it). One writer at a time, by construction.
+5. **The combined log.** The runner copies each suite's output into one log as it is written (a quarter-second poll of
+   the suite's own log): stdout, which is the backend's `rerun-*.txt`, or `logs/<process id>.txt` from a terminal.
+   `GET /spec/log?track=&process=` serves it; with `&offset=<bytes>` either log route answers only what the file gained
+   after that offset, with `X-Log-Start` and `X-Log-Size` (at most 512 KB per answer, the newest; a file shorter than the
+   offset was replaced and is answered from its start).
+6. **`GET /spec/results?track=&process=`** (vt-process-results/1): the record, each finished suite's numbers and tests
+   (failing first; a test's `id` is the tree's check id, so it opens the same peek), the suite running now and the ones
+   still to run.
+7. **Stop.** `POST /spec-run {track, action: "cancel", process?}`, behind the same loopback, Origin and JSON checks as a
+   start: SIGTERM to the runner's process group. The runner stops its suite (SIGTERM to the suite's own group, SIGKILL
+   after 8 s), keeps its partial log, writes no row for the suite it stopped (a suite's latest run defines its set of
+   tests, so a partial one would hide the tests it never reached) and records `cancelled`; the backend SIGKILLs the
+   runner and its suite if they are still there 15 s later. 409 when nothing of that track is going from here.
+8. **The panel** (vibetracks/home/static/panel.js): Test results · Output · Processes, built once, in one of three docks
+   switched from the bottom-right Prototype drop-down: V1 VS Code's panel (the default), V2 Claude's side panel with a
+   Background tasks card, V3 a status pill. VS Code's conventions: Ctrl+J toggles it; it opens on a run's start with the
+   results in front (`testing.openTesting: openOnTestStart`) and never takes the keyboard from a field; the sash height is
+   remembered; maximize fills the main area; Output has a channel picker, follows the tail unless scrolled up or locked,
+   renders ANSI colours (ansi_up 6.0.6, vendored), finds with Ctrl+F (the browser's Custom Highlight API) and clears its
+   view. Esc closes it only when it is the innermost layer (0006). It lives on `<body>`, outside the home's re-render,
+   and polls `GET /processes` every second while a process runs, else every 10 s.
+
+Rejected: xterm.js for Output (a test log is lines, not an interactive terminal: 489 KB plus a search addon, against
+23 KB), a split library for the sash (native pointer events, about 40 lines), stopping a run started from a terminal
+(this backend did not start it; its record says `cancel: null`), and keeping a stopped suite's partial results.

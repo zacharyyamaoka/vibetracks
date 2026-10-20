@@ -45,6 +45,8 @@
       root.dataset.ready = '1';
       if (area.after) area.after(root.querySelector('main'), r);
     }
+    // the panel lives outside #vt-home (panel.js, keep-alive); it only follows where the main area now starts
+    if (VT.panel) VT.panel.sync();
   };
 
   async function refresh() {
@@ -124,6 +126,7 @@
 
   const first = VT.pages[VT.route.name];
   if (first && first.enter) first.enter(VT.route);
+  if (VT.panel) VT.panel.mount();   // test results, output and processes (panel.js; Ctrl+J; docs/peps/0007, "Processes")
   VT.render();
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, VT.POLL_MS);

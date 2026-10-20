@@ -1,0 +1,158 @@
+"""The process registry: one JSON file per process Vibe Tracks started or knows about (docs/peps/0007, "Processes").
+
+    <results home>/_processes/<id>.json      (``$VIBETRACKS_SPEC_HOME``, default ~/.local/share/vibetracks/spec)
+
+The home's bottom panel lists them (``GET /processes``, vibetracks/home/processes.py) and needs no change when a new
+kind of runner appears: a runner writes its own record, with the URLs of its log and its results and how to stop it.
+
+    {schema: "vt-process/1", id, kind, label, track, state, started_at, ended_at, pid,
+     log_url, results_url, cancel: {route, body} | null, ...the runner's own fields}
+
+- ``state`` is one of ``STATES``. A record still ``queued`` or ``running`` whose pid is gone is read as ``failed``,
+  with a ``note`` saying so; the file is not rewritten by a read.
+- ``log_url`` and ``results_url`` are relative to the backend's root (``spec/log?...``); the page prefixes ``../``.
+- ``cancel`` is the POST that stops it: ``route`` relative to the backend's root, ``body`` the JSON to send. null when
+  this backend cannot stop it (a run started from a terminal).
+
+v1's only writer is the spec runner (vibetracks/spec/run.py and api.py's ``start_run``). WHY files and not the
+server's memory: a run started from a terminal, or one that outlives a backend restart, is still listed. WHY under the
+results home: tests point ``VIBETRACKS_SPEC_HOME`` at a temporary folder, so a fixture run never lands in Zach's panel.
+The ``_`` keeps the folder clear of track slugs, which start with a letter.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .config import results_home
+
+SCHEMA = "vt-process/1"
+STATES = ("queued", "running", "passed", "failed", "cancelled")
+FINAL = ("passed", "failed", "cancelled")
+#: The newest records kept; older finished ones are deleted when a new one is written.
+KEEP = 60
+ID = re.compile(r"^[a-z][A-Za-z0-9-]{0,95}$")
+#: Set by the backend for a runner it starts: the record it already wrote, which the runner then keeps up to date.
+ENV = "VT_PROCESS_ID"
+
+
+def home() -> Path:
+    return results_home() / "_processes"
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def new_id(kind: str = "spec") -> str:
+    return f"{kind}-{datetime.now().strftime('%Y%m%dT%H%M%S')}-{secrets.token_hex(3)}"
+
+
+def _path(process_id: str) -> Path:
+    if not isinstance(process_id, str) or not ID.match(process_id):
+        raise ValueError(f"not a process id: {process_id!r}")
+    return home() / f"{process_id}.json"
+
+
+def read(process_id: str) -> dict[str, Any] | None:
+    """The record (None when there is none, or it is unreadable). ValueError for a string that is not an id."""
+
+    path = _path(process_id)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def write(record: dict[str, Any]) -> dict[str, Any]:
+    path = _path(record["id"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {"schema": SCHEMA, **record}
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(record, handle, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+    return record
+
+
+def create(record: dict[str, Any]) -> dict[str, Any]:
+    """Write a new record and drop the oldest finished ones beyond ``KEEP``. ``created`` (epoch seconds) orders them:
+    ``started_at`` is to the second, and two runs can start in one."""
+
+    written = write({**record, "created": record.get("created") or time.time()})
+    prune()
+    return written
+
+
+def update(process_id: str, **fields: Any) -> dict[str, Any] | None:
+    """Merge ``fields`` into the record (None when there is none). One writer at a time by construction: the runner
+    while it runs, the backend that started it after it exits."""
+
+    record = read(process_id)
+    if record is None:
+        return None
+    record.update(fields)
+    return write(record)
+
+
+def alive(pid: Any) -> bool:
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    # WHY read the command line: a pid is reused; a record's process is a Python running vibetracks
+    try:
+        return b"vibetracks" in Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return True
+
+
+def seen(record: dict[str, Any]) -> dict[str, Any]:
+    """The record as a reader should see it: a queued or running one whose process is gone has failed."""
+
+    if record.get("state") in ("queued", "running") and not alive(record.get("pid")):
+        return {**record, "state": "failed", "cancel": None,
+                "note": record.get("note") or "the process ended without saying how (it is gone)"}
+    return record
+
+
+def records(track: str | None = None) -> list[dict[str, Any]]:
+    """Every record, newest first (``seen``)."""
+
+    folder = home()
+    out: list[dict[str, Any]] = []
+    if folder.is_dir():
+        for path in folder.glob("*.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(record, dict) and isinstance(record.get("id"), str) and (track is None or record.get("track") == track):
+                out.append(seen(record))
+    out.sort(key=lambda r: (float(r.get("created") or 0), str(r.get("started_at") or ""), r["id"]), reverse=True)
+    return out
+
+
+def prune(keep: int = KEEP) -> None:
+    for record in records()[keep:]:
+        if record.get("state") in FINAL:
+            try:
+                _path(record["id"]).unlink()
+            except (OSError, ValueError):
+                pass
+
+
+__all__ = ["ENV", "FINAL", "SCHEMA", "STATES", "alive", "create", "home", "new_id", "now_iso", "read", "records", "seen",
+           "update", "write"]
