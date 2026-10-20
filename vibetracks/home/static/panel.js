@@ -67,9 +67,11 @@
   const icon = (k) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 
   // ------------------------------------------------------------------ what this viewer chose (localStorage, a convenience)
-  let S = { open: false, tab: 'results', h: H.def, w: W.def, max: false, variant: 'panel', pillUsed: false, lock: false };
+  // WHY 'side' by default: Zach picked V2, Claude Desktop's side panel, Oct 20 ("for muscle memory I like getting comfortable
+  // with this AI-like interface... other things will go in that side panel"). V1 and V3 stay behind the Prototype switch.
+  let S = { open: false, tab: 'results', h: H.def, w: W.def, max: false, variant: 'side', pillUsed: false, lock: false };
   try { S = Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}') || {}); } catch (e) { /* private window */ }
-  if (!VARIANTS[S.variant]) S.variant = 'panel';
+  if (!VARIANTS[S.variant]) S.variant = 'side';
   if (!TABS[S.tab]) S.tab = 'results';
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { /* private window: this page only */ } };
 

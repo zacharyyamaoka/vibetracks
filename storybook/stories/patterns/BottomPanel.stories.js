@@ -85,7 +85,7 @@ export default {
   parameters: { ...PART, docs: { description: { component: 'The panel (VS Code\'s Panel; Zach, Oct 20): **Test results** (the run as suite › failing tests first, '
     + 'with counts, durations and its HEAD), **Output** (a live log per process with a channel picker, ANSI colours, follow / scroll lock, find and clear) and '
     + '**Processes** (every process newest first, with Stop while it runs). Ctrl+J toggles it, the sash on its top edge resizes it, maximize fills the main area; '
-    + 'it opens itself when a test run starts. Three docks over the same contents: V1 the VS Code panel (default), V2 Claude\'s side panel with a Background '
+    + 'it opens itself when a test run starts. Three docks over the same contents: V1 the VS Code panel, V2 Claude\'s side panel (default since Zach picked it, Oct 20) with a Background '
     + 'tasks card, V3 a status pill. `VT.panel.mount({host, embed, source})`.' } } },
   argTypes: {
     variant: { control: 'inline-radio', options: ['panel', 'side', 'pill'], description: 'The dock: V1 the VS Code panel, V2 Claude\'s side panel, V3 the status pill (the page\'s Prototype drop-down)' },
