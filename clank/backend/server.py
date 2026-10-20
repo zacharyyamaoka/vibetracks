@@ -32,6 +32,8 @@ Routes (Clank proxies ``/api/plugins/vibetracks/<rest>`` here, clank-workbench C
   -m vibetracks spec run`` in the track's checkout in the background and answers 202 ``{ok, run}`` at once; 409 while
   a run is going (one at a time); 404 for an unknown track or one with no ``vibe-spec``; 403 for a request from off
   this machine or from another site's page (an ``Origin`` that is not loopback). The page polls ``GET /spec/doc``.
+  ``{track, action: "cancel", process?}`` on the same route stops the run this backend started (SIGTERM to its
+  process group; it ends ``cancelled`` with its partial log kept): 202, or 409 when none of that track is going.
 - ``GET /media/<id>?rev=<media_rev>`` -> one file named by ``media[<id>]`` of the projection that answered with that
   ``media_rev``, streamed with Range support (so a ``<video>`` seeks) and its real content type. Every /projection
   answer carries ``media_rev``; the backend keeps the canonical targets recorded under each of the last
@@ -628,6 +630,8 @@ def make_handler(projection: Projection, workspace: Path | None = None):
                 return self._json(failure[0], {"error": failure[1]}, close=self.close_connection)
             if not isinstance(payload, dict):
                 return self._json(400, {"error": "the body must be a JSON object {track, suite, target}"})
+            if "action" in payload:
+                return self._spec_cancel(payload)
             extra = sorted(set(payload) - {"track", "suite", "target", "mode"})
             if extra:
                 return self._json(400, {"error": f"unknown field(s) {', '.join(extra)}: a re-run takes track, suite, "
@@ -662,6 +666,38 @@ def make_handler(projection: Projection, workspace: Path | None = None):
                 return self._json(409, {"error": str(error), "run": spec_api.run_status(track, config)})
             return self._json(202, {"ok": True, "track": track, "suites": suites, "target": target, "mode": mode,
                                     "run": status})
+
+        def _spec_cancel(self, payload: dict) -> None:
+            """POST /spec-run ``{track, action: "cancel", process?}``: stop the run this backend started (the bottom
+            panel's Stop; docs/peps/0007, "Processes"). Behind the same loopback, Origin and JSON checks as a start;
+            409 when nothing of that track is going from here."""
+
+            extra = sorted(set(payload) - {"track", "action", "process"})
+            if extra:
+                return self._json(400, {"error": f"unknown field(s) {', '.join(extra)}: a cancel takes track, action "
+                                                 "and process only"})
+            if payload.get("action") != "cancel":
+                return self._json(400, {"error": "action must be 'cancel' (a start sends no action)"})
+            track, process = payload.get("track"), payload.get("process")
+            if not isinstance(track, str) or not track.strip():
+                return self._json(400, {"error": "track is required"})
+            if process is not None and not isinstance(process, str):
+                return self._json(400, {"error": "process must be a process id"})
+            if workspace is None:
+                return self._json(404, {"error": "no workspace"})
+            from vibetracks.spec import api as spec_api
+            from vibetracks.spec.config import SpecError
+            try:
+                config = spec_api.config_of(track, workspace)
+            except LookupError as error:
+                return self._json(404, {"error": str(error)})
+            except SpecError as error:
+                return self._json(422, {"error": str(error)})
+            try:
+                status = spec_api.cancel_run(track, process or None)
+            except spec_api.Idle as error:
+                return self._json(409, {"error": str(error), "run": spec_api.run_status(track, config)})
+            return self._json(202, {"ok": True, "track": track, "cancelling": True, "run": status})
 
         def _route(self, head: bool) -> None:
             url = urlsplit(self.path)

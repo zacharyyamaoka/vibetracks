@@ -15,16 +15,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
 
 from ..errors import VibeTracksError
-from .api import spec_notes
+from . import registry
+from .api import PROCESS_ENV, label, log_url, results_url, spec_notes
 from .artifacts import MODES
 from .brief import brief
 from .config import SpecConfig, SpecError, read_spec, select
-from .run import BUSY_EXIT, Busy, check_url, run_spec
+from .run import BUSY_EXIT, CANCEL_EXIT, CONTROL, Busy, check_url, run_spec
 from .tree import build_tree, format_gaps, gaps
 
 
@@ -86,6 +88,54 @@ def resolve(args: argparse.Namespace) -> SpecConfig:
     return config
 
 
+def _process(config: SpecConfig, suites: list[str], target: str, mode: str):
+    """This run as a process in the registry (docs/peps/0007, "Processes"): ``(say, finish(state, exit_code, note))``.
+
+    Started by the backend (``POST /spec-run``), the record exists (``$VT_PROCESS_ID``) and stdout is its combined log;
+    from a terminal, a record is written here with ``cancel: null`` (this backend did not start it) and the combined log
+    is ``logs/<process id>.txt`` beside the terminal's own output. SIGTERM stops the run either way."""
+
+    signal.signal(signal.SIGTERM, lambda _signum, _frame: CONTROL.stop.set())
+    process_id = os.environ.get(PROCESS_ENV)
+    if process_id and registry.read(process_id) is not None:
+        CONTROL.process_id = process_id
+        CONTROL.mirror = sys.stdout.buffer
+        registry.update(process_id, state="running", pid=os.getpid())
+        return (lambda text: print(text, flush=True)), _finisher(process_id)
+    process_id = registry.new_id()
+    log = config.out / "logs" / f"{process_id}.txt"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    sink = open(log, "ab")
+    registry.create({
+        "id": process_id, "kind": "spec-run", "label": label(config, suites, mode), "track": config.track,
+        "state": "running", "started_at": registry.now_iso(), "ended_at": None, "pid": os.getpid(), "origin": "terminal",
+        "suites": suites, "target": target, "mode": mode, "log": str(log.relative_to(config.out.parent)),
+        "log_url": log_url(config.track, process_id), "results_url": results_url(config.track, process_id),
+        "cancel": None})
+    CONTROL.process_id = process_id
+    CONTROL.mirror = sink
+
+    def say(text: str) -> None:
+        print(text, flush=True)
+        sink.write((text + "\n").encode("utf-8"))
+        sink.flush()
+
+    finish = _finisher(process_id)
+
+    def done(state: str, code: int | None, note: str | None) -> None:
+        finish(state, code, note)
+        sink.close()
+
+    return say, done
+
+
+def _finisher(process_id: str):
+    def finish(state: str, code: int | None, note: str | None) -> None:
+        CONTROL.note(state=state, ended_at=registry.now_iso(), exit_code=code, child_pid=None, cancel=None,
+                     **({"note": note} if note else {}))
+    return finish
+
+
 def run(args: argparse.Namespace) -> None:
     try:
         config = resolve(args)
@@ -100,16 +150,25 @@ def run(args: argparse.Namespace) -> None:
             raise VibeTracksError(str(error)) from error
         print(f"{config.track}: {', '.join(suites)} · target {args.target} · mode {args.mode} · results {config.out}",
               flush=True)
+        say, finish = _process(config, suites, args.target, args.mode)
         try:
-            done = run_spec(config, suites, args.target, say=lambda text: print(text, flush=True), mode=args.mode)
+            done = run_spec(config, suites, args.target, say=say, mode=args.mode)
         except Busy as error:
+            finish("failed", BUSY_EXIT, str(error))
             print(f"vibetracks: {error}", file=sys.stderr)
             raise SystemExit(BUSY_EXIT) from error
+        except BaseException as error:
+            finish("cancelled" if CONTROL.cancelled else "failed", None, f"{type(error).__name__}: {error}")
+            raise
         print(done["head_line"])
         failed = sum(int((row.get("metrics") or {}).get("failed") or 0) for row in done["rows"])
         problems = [row["problem"] for row in done["rows"] if row.get("problem")]
         print(f"{done['invocation']}: {len(done['rows'])} suite run(s), {failed} failing check(s)"
-              + (f"; problems: {'; '.join(problems)}" if problems else ""))
+              + (f"; problems: {'; '.join(problems)}" if problems else ""), flush=True)
+        if done["cancelled"]:
+            finish("cancelled", CANCEL_EXIT, None)
+            raise SystemExit(CANCEL_EXIT)
+        finish("failed" if failed or problems else "passed", 0, None)
         return
     tree = build_tree(config)
     if args.spec_command == "brief":

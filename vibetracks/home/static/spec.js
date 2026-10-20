@@ -412,14 +412,17 @@
       const mode = el.dataset.mode === 'debug' ? 'debug' : 'headless';
       posted[track] = { at: Date.now(), seen: false, suites: raw === 'all' ? ['every suite'] : suites, mode };
       el.disabled = true;
+      // the panel opens on the run's start with its results in front (panel.js; VS Code's openOnTestStart)
+      if (VT.panel) VT.panel.runStarting();
       fetch('../spec-run', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ track, suite: suites, target: 'lane', mode }) })
         .then(async (r) => {
           const body = await r.json().catch(() => ({}));
+          if (VT.panel) VT.panel.runStarted(r.ok && body.run ? { process: body.run.process } : { error: body.error || `HTTP ${r.status}` });
           if (r.status === 409) { VT.toast && VT.toast(`A run is already going: ${body.error || ''}`); }
           else if (!r.ok) { delete posted[track]; VT.toast && VT.toast(`Re-run refused: ${body.error || 'HTTP ' + r.status}`); }
         })
-        .catch((err) => { delete posted[track]; VT.toast && VT.toast(`Re-run failed: ${err && err.message ? err.message : err}`); })
+        .catch((err) => { if (VT.panel) VT.panel.runStarted({ error: String(err) }); delete posted[track]; VT.toast && VT.toast(`Re-run failed: ${err && err.message ? err.message : err}`); })
         .finally(() => { VT.invalidate(docUrl(track)); VT.render(); });
       return true;
     },
