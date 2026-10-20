@@ -3,7 +3,7 @@
   "name": "Vibe Tracks",
   "icon": "assets/vibetracks.svg",
   "mainBranch": "main",
-  "chip": {"position": "bottom-right", "avoid": ["[data-testid=\"shadcn-status-bar\"]"]},
+  "chip": {"position": "bottom-right", "avoid": ["[data-testid=\"shadcn-status-bar\"]", "vt-panel[data-open=\"1\"][data-dock=\"panel\"]"]},
   "stable": {
     "port": 4394,
     "build": [
