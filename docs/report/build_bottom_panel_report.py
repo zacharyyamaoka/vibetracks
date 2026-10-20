@@ -1,7 +1,7 @@
 """Build the Oct 20 "panel" report: test results, live output and processes in three docks (docs/peps/0007,
 "Processes") — one self-contained HTML page.
 
-    python3 docs/report/build_bottom_panel_report.py --assets <capture dir> --gates <gates.json> --out <report.html>
+    python3 docs/report/build_bottom_panel_report.py --assets <capture dir> --gates <gates.json> --out <report.html> --lane "branch <name> @ <sha>"
 
 --assets is what docs/report/capture_bottom_panel.py wrote (stills, ``video-<variant>.webm``, ``facts.json``,
 ``moments.json``); --gates is a JSON list ``[[gate, result, ok], ...]`` of the gate runs. Every number on the page comes from those files;
@@ -205,7 +205,7 @@ VSCODE = [
 ]
 
 
-def build(assets: Path, gates_file: Path, out: Path) -> None:
+def build(assets: Path, gates_file: Path, out: Path, lane: str) -> None:
     facts = json.loads((assets / "facts.json").read_text())
     gates = json.loads(gates_file.read_text())
     stock = "".join(f"<tr><td>{a}</td><td>{b}</td><td>{c}</td><td>{d}</td></tr>" for a, b, c, d in STOCK)
@@ -223,7 +223,7 @@ def build(assets: Path, gates_file: Path, out: Path) -> None:
 <h1>Test results, output and processes in a panel</h1>
 <p class="lede"><b>Re-run now opens a VS Code-style panel with the run's results, its live log and every process, with Stop.</b> Three docks over the
 same contents, switchable live from the bottom-right <i>Prototype</i> drop-down: V1 VS Code panel (the default), V2 Claude side panel, V3 status pill.
-On lane <code>claude/vibetracks-bottom-panel</code>, not merged.</p>
+On {html.escape(lane)}, not merged.</p>
 <div class="q">Zach, Oct 20: “When I run tests, I think it would be cool if a bottom panel popped up like in an IDE that showed the results, and potentially
 as you run different processes you would see them there.” Then: “Or possibly you use the side panel style of Claude... maybe you can make mockups for both
 and other options.”</div>
@@ -293,8 +293,9 @@ def main() -> None:
     parser.add_argument("--assets", required=True)
     parser.add_argument("--gates", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--lane", required=True, help="where the work lives, e.g. branch <name> @ <sha>")
     args = parser.parse_args()
-    build(Path(args.assets), Path(args.gates), Path(args.out))
+    build(Path(args.assets), Path(args.gates), Path(args.out), args.lane)
 
 
 if __name__ == "__main__":
