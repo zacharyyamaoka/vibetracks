@@ -138,6 +138,8 @@ def local_context(config: ServeConfig) -> Any:
 
     from ..core import state  # noqa: PLC0415 - the notes' reader is core's, never a second copy here
 
+    # WHY sorted by name, as vt state's own context is: an id in two spaces is kept from the first, so the same note
+    # (and the same roots) win here as in the bundle
     spaces = [state.Space(name, entry.path, entry.writer) for name, entry in sorted(config.spaces.items())]
     return state.Context(now=datetime.now(timezone.utc), host=config.host, host_name=config.host_name,
                          person=config.person, home=config.home_space, spaces=spaces, repos=dict(config.repos))
