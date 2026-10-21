@@ -1,0 +1,189 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-stale",
+ "summary": {
+  "id": "t-stale",
+  "space": "work",
+  "title": "Stale fixture",
+  "parent": "fixture-robotics",
+  "children": [],
+  "status": null,
+  "priority": 3,
+  "state": {
+   "word": "working",
+   "label": "Working",
+   "rule": "recent",
+   "why": "last activity 4 min ago"
+  },
+  "health": "green",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "moving",
+    "worked_s_24h": 3360,
+    "worked_s_7d": 6960,
+    "last_activity": "2026-10-09T18:56:00Z",
+    "why": "56 min of agent time in 24 h"
+   },
+   "improving": {
+    "word": null,
+    "kpi": null,
+    "from": null,
+    "to": null,
+    "window_d": 7,
+    "why": "no headline KPI"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": null,
+  "destination": {
+   "status": "unset",
+   "goal": null,
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": 0,
+   "working": 0,
+   "total_7d": 2
+  },
+  "last_producer_write": null,
+  "as_of": "2026-10-09T18:57:00Z",
+  "detail": "tracks/t-stale.json"
+ },
+ "destination": {
+  "goal": null,
+  "due": null,
+  "conditions": [],
+  "proposals": []
+ },
+ "kpis": [],
+ "gates": [],
+ "needs": [],
+ "sessions": [
+  {
+   "sid": "claude-code:11111111-0000-4000-8000-000000000007/a1b2c3d4e5f60718",
+   "agent": "claude-code",
+   "account": "fixa",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "kind": "subagent",
+   "title": null,
+   "branch": "claude/t-stale-cc33",
+   "model": "claude-opus-5-5",
+   "word": "unknown",
+   "live": null,
+   "as_of": "2026-10-09T18:57:00Z",
+   "join": {
+    "by": "branch",
+    "rule": "claude/t-stale-*"
+   },
+   "worked_s_24h": 3360
+  },
+  {
+   "sid": "claude-code:11111111-0000-4000-8000-000000000003",
+   "agent": "claude-code",
+   "account": "fixa",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "kind": "interactive",
+   "title": "Stale fixture session",
+   "branch": "claude/t-stale-cc33",
+   "model": "claude-opus-5-5",
+   "word": "ended",
+   "live": false,
+   "as_of": "2026-10-08T13:01:00Z",
+   "join": {
+    "by": "branch",
+    "rule": "claude/t-stale-*"
+   },
+   "worked_s_24h": 0,
+   "open": [
+    {
+     "label": "Resume",
+     "command": "claude --resume 11111111-0000-4000-8000-000000000003"
+    }
+   ]
+  }
+ ],
+ "worked_daily": [
+  {
+   "date": "2026-10-03",
+   "s": 0
+  },
+  {
+   "date": "2026-10-04",
+   "s": 0
+  },
+  {
+   "date": "2026-10-05",
+   "s": 0
+  },
+  {
+   "date": "2026-10-06",
+   "s": 0
+  },
+  {
+   "date": "2026-10-07",
+   "s": 0
+  },
+  {
+   "date": "2026-10-08",
+   "s": 3600
+  },
+  {
+   "date": "2026-10-09",
+   "s": 3360
+  }
+ ],
+ "timeline": [
+  {
+   "ts": "2026-10-09T17:59:00Z",
+   "kind": "session",
+   "text": "session started: claude-code:11111111-0000-4000-8000-000000000007/a1b2c3d4e5f60718"
+  },
+  {
+   "ts": "2026-10-08T13:00:00Z",
+   "kind": "session",
+   "text": "session ended: Stale fixture session"
+  },
+  {
+   "ts": "2026-10-08T11:58:00Z",
+   "kind": "session",
+   "text": "session started: Stale fixture session"
+  }
+ ],
+ "memory": [
+  {
+   "id": "rec-fixture-0001",
+   "scope": "project",
+   "kind": "convention",
+   "text": "Fixture tracks never point at real loop data",
+   "why": "the repo is public",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T15:00:00Z",
+   "evidence": [],
+   "status": "current"
+  }
+ ],
+ "claims": [],
+ "spec": null,
+ "refs": {
+  "note": "f/work/self/tracks/t-stale.md",
+  "readme": null,
+  "kpi": [],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

@@ -1,0 +1,573 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-claim",
+ "summary": {
+  "id": "t-claim",
+  "space": "work",
+  "title": "Claim fixture",
+  "parent": "fixture-robotics",
+  "children": [],
+  "status": null,
+  "priority": 7,
+  "state": {
+   "word": "stale",
+   "label": "Stale",
+   "rule": "stale",
+   "why": "no activity for 32 h (vibe-stall-hours 24)"
+  },
+  "health": "red",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "still",
+    "worked_s_24h": 0,
+    "worked_s_7d": 0,
+    "last_activity": "2026-10-08T11:00:00Z",
+    "why": "no agent time or producer write in 24 h (last activity 32 h ago)"
+   },
+   "improving": {
+    "word": "improving",
+    "kpi": "sppm",
+    "from": 12.078114185677258,
+    "to": 14.271764440772177,
+    "window_d": 7,
+    "why": "12.0781 → 14.2718 over 7 d"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": {
+   "kpi": "sppm",
+   "title": "Successful picks per minute",
+   "value": 14.271764440772177,
+   "unit": "picks/min",
+   "status": "measured",
+   "t": "2026-10-07T16:33:06Z",
+   "delta_7d": 2.1936502550949193,
+   "direction": "higher",
+   "target": null
+  },
+  "destination": {
+   "status": "set",
+   "goal": "Hold the success floor",
+   "due": null,
+   "met": 0,
+   "of": 1
+  },
+  "sessions": {
+   "live": 0,
+   "working": 0,
+   "total_7d": 1
+  },
+  "last_producer_write": "2026-10-07T16:33:06Z",
+  "as_of": "2026-10-09T16:00:00Z",
+  "detail": "tracks/t-claim.json"
+ },
+ "destination": {
+  "goal": "Hold the success floor",
+  "due": null,
+  "conditions": [
+   {
+    "cond": "gate:gate.success_floor",
+    "met": false,
+    "why": "gate.success_floor last evaluated fail (2026-10-07T16:33:06Z)"
+   }
+  ],
+  "proposals": []
+ },
+ "kpis": [
+  {
+   "id": "sppm",
+   "title": "Successful picks per minute",
+   "level": 0,
+   "unit": "picks/min",
+   "direction": "higher",
+   "folder": "producers/syn",
+   "latest": {
+    "t": "2026-10-07T16:33:06Z",
+    "value": 14.271764440772177,
+    "status": "measured",
+    "n": 30
+   },
+   "best": 14.748658281781308,
+   "change": 2.1936502550949193,
+   "trend": "improving",
+   "target": null,
+   "slices": {
+    "env": [
+     {
+      "value": "clutter6d/hard",
+      "kpi_value": 11.982625193469469,
+      "n_runs": 1
+     },
+     {
+      "value": "graspnet1b/novel",
+      "kpi_value": 14.862521674510777,
+      "n_runs": 1
+     },
+     {
+      "value": "graspnet1b/seen",
+      "kpi_value": 15.938674054115594,
+      "n_runs": 1
+     }
+    ],
+    "tier": [
+     {
+      "value": "full",
+      "kpi_value": 14.271764440772177,
+      "n_runs": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "success_rate",
+   "title": "Grasp success rate",
+   "level": 1,
+   "unit": "",
+   "direction": "higher",
+   "folder": "producers/syn",
+   "latest": {
+    "t": "2026-10-07T16:33:06Z",
+    "value": 0.5277777777777778,
+    "status": "measured",
+    "n": 30
+   },
+   "best": 0.5582750582750583,
+   "change": 0.033333333333333326,
+   "trend": "improving",
+   "target": 0.8,
+   "slices": {
+    "env": [
+     {
+      "value": "clutter6d/hard",
+      "kpi_value": 0.4444444444444444,
+      "n_runs": 1
+     },
+     {
+      "value": "graspnet1b/novel",
+      "kpi_value": 0.5555555555555556,
+      "n_runs": 1
+     },
+     {
+      "value": "graspnet1b/seen",
+      "kpi_value": 0.5833333333333334,
+      "n_runs": 1
+     }
+    ],
+    "tier": [
+     {
+      "value": "full",
+      "kpi_value": 0.5277777777777778,
+      "n_runs": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "compute_mean_s",
+   "title": "Grasp computation time",
+   "level": 1,
+   "unit": "s",
+   "direction": "lower",
+   "folder": "producers/syn",
+   "latest": {
+    "t": "2026-10-07T16:33:06Z",
+    "value": 2.2188333333333334,
+    "status": "measured",
+    "n": 30
+   },
+   "best": 2.2188333333333334,
+   "change": -0.2373999999999996,
+   "trend": "improving",
+   "target": null,
+   "slices": {
+    "env": [
+     {
+      "value": "clutter6d/hard",
+      "kpi_value": 2.2254444444444443,
+      "n_runs": 1
+     },
+     {
+      "value": "graspnet1b/novel",
+      "kpi_value": 2.2427777777777775,
+      "n_runs": 1
+     },
+     {
+      "value": "graspnet1b/seen",
+      "kpi_value": 2.1959166666666667,
+      "n_runs": 1
+     }
+    ],
+    "tier": [
+     {
+      "value": "full",
+      "kpi_value": 2.2188333333333334,
+      "n_runs": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "compute_p95_s",
+   "title": "Computation time p95",
+   "level": 1,
+   "unit": "s",
+   "direction": "lower",
+   "folder": "producers/syn",
+   "latest": {
+    "t": "2026-10-07T16:33:06Z",
+    "value": 2.519,
+    "status": "measured",
+    "n": 30
+   },
+   "best": 2.487,
+   "change": -0.2839999999999998,
+   "trend": "improving",
+   "target": null
+  }
+ ],
+ "gates": [
+  {
+   "id": "gate.success_floor",
+   "title": "Success rate ≥ 55 %",
+   "pass": false,
+   "t": "2026-10-07T16:33:06Z",
+   "order": null,
+   "due": null,
+   "milestone": null
+  }
+ ],
+ "needs": [],
+ "sessions": [
+  {
+   "sid": "claude-code:11111111-0000-4000-8000-00000000000b",
+   "agent": "claude-code",
+   "account": "fixa",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "kind": "interactive",
+   "title": null,
+   "branch": "claude/t-claim-gg77",
+   "model": "claude-opus-5-5",
+   "word": "ended",
+   "live": false,
+   "as_of": "2026-10-08T11:01:00Z",
+   "join": {
+    "by": "branch",
+    "rule": "claude/t-claim-*"
+   },
+   "worked_s_24h": 0,
+   "open": [
+    {
+     "label": "Resume",
+     "command": "claude --resume 11111111-0000-4000-8000-00000000000b"
+    }
+   ]
+  }
+ ],
+ "worked_daily": [
+  {
+   "date": "2026-10-03",
+   "s": 0
+  },
+  {
+   "date": "2026-10-04",
+   "s": 0
+  },
+  {
+   "date": "2026-10-05",
+   "s": 0
+  },
+  {
+   "date": "2026-10-06",
+   "s": 0
+  },
+  {
+   "date": "2026-10-07",
+   "s": 0
+  },
+  {
+   "date": "2026-10-08",
+   "s": 0
+  },
+  {
+   "date": "2026-10-09",
+   "s": 0
+  }
+ ],
+ "timeline": [
+  {
+   "ts": "2026-10-09T16:00:00Z",
+   "kind": "memory",
+   "text": "The success floor reads success_rate at 55 %"
+  },
+  {
+   "ts": "2026-10-08T17:10:00Z",
+   "kind": "claim",
+   "text": "Audit round 2: sound with two minor findings"
+  },
+  {
+   "ts": "2026-10-08T17:00:00Z",
+   "kind": "claim",
+   "text": "Audit round 1: the ruler can be gamed"
+  },
+  {
+   "ts": "2026-10-08T11:00:30Z",
+   "kind": "claim",
+   "text": "The success floor holds"
+  },
+  {
+   "ts": "2026-10-08T11:00:00Z",
+   "kind": "session",
+   "text": "session ended: claude-code:11111111-0000-4000-8000-00000000000b"
+  },
+  {
+   "ts": "2026-10-08T11:00:00Z",
+   "kind": "memory",
+   "text": "The success floor gate reads success_rate, not sppm"
+  },
+  {
+   "ts": "2026-10-08T10:59:00Z",
+   "kind": "session",
+   "text": "session started: claude-code:11111111-0000-4000-8000-00000000000b"
+  },
+  {
+   "ts": "2026-10-07T16:33:06Z",
+   "kind": "kpi",
+   "text": "sppm = 14.2718"
+  },
+  {
+   "ts": "2026-10-07T16:33:06Z",
+   "kind": "gate",
+   "text": "gate.success_floor fail"
+  },
+  {
+   "ts": "2026-10-07T03:39:23Z",
+   "kind": "kpi",
+   "text": "sppm = 14.7487"
+  },
+  {
+   "ts": "2026-10-06T10:04:42Z",
+   "kind": "kpi",
+   "text": "sppm = 14.0488"
+  },
+  {
+   "ts": "2026-10-05T20:47:04Z",
+   "kind": "kpi",
+   "text": "sppm = 14.3234"
+  },
+  {
+   "ts": "2026-10-05T09:26:20Z",
+   "kind": "kpi",
+   "text": "sppm = 12.0745"
+  },
+  {
+   "ts": "2026-10-04T19:36:48Z",
+   "kind": "kpi",
+   "text": "sppm = 12.9275"
+  },
+  {
+   "ts": "2026-10-04T04:53:41Z",
+   "kind": "kpi",
+   "text": "sppm = 11.4512"
+  },
+  {
+   "ts": "2026-10-03T15:04:09Z",
+   "kind": "kpi",
+   "text": "sppm = 10.9598"
+  },
+  {
+   "ts": "2026-10-02T23:50:02Z",
+   "kind": "kpi",
+   "text": "sppm = 11.5981"
+  },
+  {
+   "ts": "2026-10-02T10:27:10Z",
+   "kind": "kpi",
+   "text": "sppm = 12.0781"
+  },
+  {
+   "ts": "2026-10-01T21:41:13Z",
+   "kind": "kpi",
+   "text": "sppm = 10.7359"
+  },
+  {
+   "ts": "2026-10-01T10:27:27Z",
+   "kind": "kpi",
+   "text": "sppm = 10.9119"
+  },
+  {
+   "ts": "2026-09-30T16:51:52Z",
+   "kind": "kpi",
+   "text": "sppm = 10.4647"
+  },
+  {
+   "ts": "2026-09-30T03:50:07Z",
+   "kind": "kpi",
+   "text": "sppm = 14.3024"
+  },
+  {
+   "ts": "2026-09-29T14:20:09Z",
+   "kind": "kpi",
+   "text": "sppm = 13.5848"
+  },
+  {
+   "ts": "2026-09-29T02:30:48Z",
+   "kind": "kpi",
+   "text": "sppm = 13.055"
+  },
+  {
+   "ts": "2026-09-28T13:49:48Z",
+   "kind": "kpi",
+   "text": "sppm = 13.2741"
+  },
+  {
+   "ts": "2026-09-28T03:34:57Z",
+   "kind": "kpi",
+   "text": "sppm = 10.9642"
+  },
+  {
+   "ts": "2026-09-27T08:20:54Z",
+   "kind": "kpi",
+   "text": "sppm = 11.3306"
+  },
+  {
+   "ts": "2026-09-26T19:14:08Z",
+   "kind": "kpi",
+   "text": "sppm = 10.7268"
+  }
+ ],
+ "memory": [
+  {
+   "id": "rec-fixture-0001",
+   "scope": "project",
+   "kind": "convention",
+   "text": "Fixture tracks never point at real loop data",
+   "why": "the repo is public",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T15:00:00Z",
+   "evidence": [],
+   "status": "current"
+  },
+  {
+   "id": "rec-fixture-0003",
+   "scope": "track",
+   "kind": "decision",
+   "text": "The success floor reads success_rate at 55 %",
+   "why": null,
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T16:00:00Z",
+   "evidence": [],
+   "status": "current"
+  },
+  {
+   "id": "rec-fixture-0002",
+   "scope": "track",
+   "kind": "decision",
+   "text": "The success floor gate reads success_rate, not sppm",
+   "why": null,
+   "by": {
+    "person": "owner@example.com",
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "sid": "claude-code:11111111-0000-4000-8000-00000000000b",
+    "via": "cli"
+   },
+   "ts": "2026-10-08T11:00:00Z",
+   "evidence": [
+    "gate:gate.success_floor"
+   ],
+   "status": "superseded"
+  }
+ ],
+ "claims": [
+  {
+   "id": "rec-fixture-0006",
+   "kind": "audit",
+   "text": "Audit round 2: sound with two minor findings",
+   "target": null,
+   "verdict": "mixed",
+   "file": "f/work/self/tracks/t-claim/audits/2026-10-08-claim-r2.md",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-08T17:10:00Z",
+   "check": "uncheckable",
+   "why": "an audit claim carries a verdict, not a target"
+  },
+  {
+   "id": "rec-fixture-0005",
+   "kind": "audit",
+   "text": "Audit round 1: the ruler can be gamed",
+   "target": null,
+   "verdict": "fail",
+   "file": "f/work/self/tracks/t-claim/audits/2026-10-08-claim-r1.md",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-08T17:00:00Z",
+   "check": "uncheckable",
+   "why": "an audit claim carries a verdict, not a target"
+  },
+  {
+   "id": "rec-fixture-0004",
+   "kind": "done",
+   "text": "The success floor holds",
+   "target": {
+    "kind": "gate",
+    "id": "gate.success_floor",
+    "op": "passes"
+   },
+   "verdict": null,
+   "file": null,
+   "by": {
+    "person": "owner@example.com",
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "sid": "claude-code:11111111-0000-4000-8000-00000000000b",
+    "via": "cli"
+   },
+   "ts": "2026-10-08T11:00:30Z",
+   "check": "disagrees",
+   "why": "gate gate.success_floor last evaluated fail (2026-10-07T16:33:06Z)"
+  }
+ ],
+ "spec": null,
+ "refs": {
+  "note": "f/work/self/tracks/t-claim.md",
+  "readme": "f/work/self/tracks/t-claim/README.md",
+  "kpi": [
+   {
+    "folder": "producers/syn",
+    "catalog": "f/work/self/producers/syn/kpi_catalog.json",
+    "series": "f/work/self/producers/syn/kpi_series.jsonl",
+    "runs": "f/work/self/producers/syn/runs_table.jsonl",
+    "local_only": false
+   }
+  ],
+  "tabs": [
+   {
+    "title": "Wave notes",
+    "ref": "f/work/self/tracks/t-claim/wave-notes.html"
+   }
+  ],
+  "reports": [
+   "f/work/self/tracks/t-claim/reports/wave-1.html"
+  ]
+ },
+ "problems": []
+}

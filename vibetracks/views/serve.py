@@ -13,6 +13,7 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /tracks/<id>.json            one track's file
     /evidence/<path>             an export's copies of evidence (a share bundle)
     /f/<space>/<self|host>/<p>   a ref of the owner bundle, mapped to the file in that space (refs.py)
+    /shares.json                 which shares cover which track (shares.py), owner bundle only: the Sharing part
     /processes                   the process registry (vt-process/1), local only     (capability processes)
     /spec/log /spec/results /spec/artifact   a running suite's output, local only     (capability processes)
     /health                      {ok, audience, capabilities, cleared_env}
@@ -223,6 +224,12 @@ def make_handler(served: Served):
                     # WHY: a share bundle carries its evidence as copies (evidence/…), never a path into a space
                     return self._json(404, {"error": "this bundle is a share: it reads evidence/, never f/"})
                 return self._ref(lambda: refs.space_file(config, path[len("/f/"):]), head)
+            if path == "/shares.json":
+                if not served.owner():
+                    # WHY: sharing is the owner's to see and set up; a share's viewer sees only what it carries (§4)
+                    return self._json(404, {"error": "a share bundle lists no shares"})
+                from . import shares  # noqa: PLC0415 - YAML is read only when the Sharing part asks
+                return self._json(200, shares.index(config))
             if path.lstrip("/") in refs.BUNDLE_TOP or path.startswith("/tracks/") or path.startswith("/evidence/"):
                 return self._ref(lambda: refs.bundle_file(config.bundle, path.lstrip("/")), head, bundle=True)
             if path in ("/processes", "/processes/"):

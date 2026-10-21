@@ -1,0 +1,76 @@
+{
+ "shares": [
+  {
+   "space": "home",
+   "id": "me",
+   "title": "Everything",
+   "audience": {
+    "emails": [
+     "owner@example.com"
+    ]
+   },
+   "tracks": [
+    "side-project",
+    "fixture-robotics"
+   ],
+   "subtree": true,
+   "include": {
+    "sessions": "rows",
+    "needs": "items",
+    "memory": true,
+    "claims": true,
+    "evidence": "runs",
+    "readme": true,
+    "tabs": true,
+    "reports": true
+   },
+   "expires": null,
+   "ref": "f/home/self/shares/me.yaml",
+   "export": null,
+   "covers": [
+    "side-project",
+    "fixture-robotics",
+    "t-ratelimit",
+    "t-stale",
+    "t-busy",
+    "t-openask",
+    "t-claim",
+    "t-needs",
+    "t-paused",
+    "t-subagent",
+    "t-waiting"
+   ],
+   "command": "vt serve --as me"
+  },
+  {
+   "space": "work",
+   "id": "public",
+   "title": "Claim fixture",
+   "audience": {
+    "public": true
+   },
+   "tracks": [
+    "t-claim"
+   ],
+   "subtree": false,
+   "include": {
+    "sessions": "none",
+    "needs": "counts",
+    "memory": false,
+    "claims": false,
+    "evidence": "summary",
+    "readme": true,
+    "tabs": false,
+    "reports": false
+   },
+   "expires": null,
+   "ref": "f/work/self/shares/public.yaml",
+   "export": null,
+   "covers": [
+    "t-claim"
+   ],
+   "command": "vt serve --as public"
+  }
+ ],
+ "problems": []
+}
