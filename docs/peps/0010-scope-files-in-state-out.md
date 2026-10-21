@@ -49,7 +49,7 @@ The interfaces are files and commands only:
 | Interface | Contract |
 |---|---|
 | `tracks/<id>.md` | `vt-track/1` |
-| `hosts/<host>/events/<date>.jsonl` | `vt-event/1` (append-only, one writer) |
+| `events/<host>/<date>.jsonl` | `vt-event/1` (append-only, one writer; path corrected by 0011 §3: `hosts/` is folder-sync's never-published `peers_dir`) |
 | `<producer>/kpi/` | `vt-kpi/1` |
 | `state.json` | `vt-state/1` (computed, never edited) |
 | Commands | `vt state --json`, `vt status`, `vt check`, `vt serve`, `vt export`, `vt spec run` |
