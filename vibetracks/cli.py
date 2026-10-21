@@ -209,13 +209,32 @@ def _run(args: argparse.Namespace) -> None:
         run_spec_command(args)
 
 
-def main(argv: list[str] | None = None) -> None:
-    arguments = list(sys.argv[1:] if argv is None else argv)
-    if arguments[:1] == ["check"]:
-        # PEP 0011 §7: `vt check` is core plumbing with its own parser and exit status (1 on any error).
-        from .core.check import main as check_main  # noqa: PLC0415
+#: PEP 0011 §7's core verbs: each has its own parser and exit status, outside the Aug 25 parser above.
+CORE_VERBS = {
+    "check": ("vibetracks.core.check", "main"),
+    "ingest": ("vibetracks.core.ingest", "main"),
+    "tick": ("vibetracks.core.service", "tick_main"),
+    "service": ("vibetracks.core.service", "service_main"),
+    "space": ("vibetracks.core.space", "main"),
+    "doctor": ("vibetracks.core.init", "doctor_main"),
+}
 
-        raise SystemExit(check_main(arguments[1:]))
+
+def main(argv: list[str] | None = None, prog: str | None = None) -> None:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    prog = prog or Path(sys.argv[0]).stem
+    if arguments[:1] and arguments[0] in CORE_VERBS:
+        import importlib  # noqa: PLC0415
+
+        module, function = CORE_VERBS[arguments[0]]
+        raise SystemExit(getattr(importlib.import_module(module), function)(arguments[1:]))
+    if arguments[:1] == ["init"]:
+        from .core.init import INIT_FLAGS, init_main  # noqa: PLC0415
+
+        # WHY two inits for now: `vt init` (PEP 0011) sets a machine up; `vibetracks init` without its flags is still
+        # the Aug 25 scaffold, which core lane H removes with the other Aug 25 verbs.
+        if prog == "vt" or any(arg.split("=", 1)[0] in INIT_FLAGS for arg in arguments[1:]):
+            raise SystemExit(init_main(arguments[1:]))
     if not arguments:
         arguments = ["serve"]
     elif arguments[0] not in SUBCOMMANDS and arguments[0] not in {"-h", "--help"}:
@@ -225,3 +244,9 @@ def main(argv: list[str] | None = None) -> None:
         _run(args)
     except VibeTracksError as exc:
         raise SystemExit(f"vibetracks: {exc}") from exc
+
+
+def vt_main() -> None:
+    """The ``vt`` console script (wired by core lane H): the same commands, with ``vt init`` the PEP 0011 init."""
+
+    main(prog="vt")
