@@ -346,6 +346,8 @@ class Poll:
             self._after(fold, sees_all)
             drafts.extend((fold, d) for d in fold.take())
         self.cursor.folds = folds
+        known = {fold.native for fold in folds.values()} | set(self.files)
+        self.cursor.prevs = {native: prev for native, prev in self.cursor.prevs.items() if native in known}
         lines = [self._stamp(fold, d) for fold, d in drafts]
         lines = [line for line in lines if line is not None]
         lines.sort(key=lambda l: (l["ts"], l["type"] != "session.start", l["type"] == "session.end", l["id"]))
