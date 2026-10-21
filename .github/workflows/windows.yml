@@ -1,0 +1,74 @@
+# Windows CI (PEP 0011 §8; CORE-BUILD-PLAN lane H): the core tests, the install smoke test, and the one install line
+# on Windows PowerShell 5.1, on a throwaway windows-latest runner. It runs only once this repo is pushed with Actions
+# on; nothing here is pushed or published from a lane (N8).
+#
+# The runner is discarded after the job, so the last job really installs: it registers the logon task with
+# schtasks and reads it back. On a person's machine the same line is run by hand (CORE-BUILD-PLAN H: "on the Windows
+# box, with Zach": the line from cmd.exe and PowerShell 5.1, and its refusal inside Claude Desktop's terminal).
+name: windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  core:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Core tests (the contracts, the fixture spaces, state, ingest, the adapters, vt serve, packaging)
+        run: >-
+          uv run --no-project --python 3.12 --with pytest --with "PyYAML>=6.0"
+          python -m pytest -q -rfE -p no:cacheprovider
+          tests/test_schemas.py tests/test_fixture_spaces.py tests/test_state.py tests/test_core_spaces.py
+          tests/test_join.py tests/test_ingest_adapter_seam.py tests/test_adapter_claude_code.py
+          tests/test_adapter_codex.py tests/test_vt_serve.py tests/test_packaging.py
+      - name: Install smoke test (a wheel into a clean UV_TOOL_DIR; vt check, vt serve, the vendor files)
+        run: uv run --no-project --python 3.12 python install/smoke.py
+
+  install-line:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the wheel the line installs
+        run: uv build --wheel --out-dir dist
+      - name: The one line, from Windows PowerShell 5.1 (a copy of install.cmd stands in for the download)
+        shell: powershell
+        run: |
+          $env:VT_INSTALL_FROM = (Get-ChildItem dist\vibetracks-*.whl).FullName
+          $env:VT_NO_MODIFY_PATH = "1"
+          cmd /c "cd /d %USERPROFILE% && copy /y %GITHUB_WORKSPACE%\install\install.cmd vt-install.cmd && vt-install.cmd -- --no-scan --person ci@example.com"
+          if ($LASTEXITCODE -ne 0) { throw "the install line exited $LASTEXITCODE" }
+      - name: What the line left behind
+        shell: powershell
+        run: |
+          $bin = "$env:USERPROFILE\.vibetracks\bin"
+          foreach ($shim in "vt.exe", "vibetracks.exe", "vtw.exe", "vt-adapter-claude-code.exe", "vt-adapter-codex.exe") {
+            if (-not (Test-Path "$bin\$shim")) { throw "no $bin\$shim" }
+          }
+          if (Test-Path "$env:USERPROFILE\vt-install.cmd") { throw "install.cmd did not delete itself" }
+          if (Test-Path "$env:APPDATA\uv\tools\vibetracks") { throw "the tool landed in AppData" }
+          & "$bin\vt.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw "vt --help exited $LASTEXITCODE" }
+          & "$bin\vt.exe" doctor
+          schtasks /Query /TN "Vibe Tracks" /XML
+          if ($LASTEXITCODE -ne 0) { throw "the logon task is not registered" }
+      - name: Remove the task (this runner only)
+        if: always()
+        shell: cmd
+        run: |
+          schtasks /End /TN "Vibe Tracks"
+          schtasks /Delete /TN "Vibe Tracks" /F
+          exit /b 0

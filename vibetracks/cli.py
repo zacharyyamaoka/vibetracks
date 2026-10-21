@@ -216,6 +216,8 @@ def _run(args: argparse.Namespace) -> None:
 #: PEP 0011 §7's core verbs: each has its own parser and exit status, outside the Aug 25 parser above.
 CORE_VERBS = {
     "check": ("vibetracks.core.check", "main"),
+    # PEP 0011 §8: what every install line runs (`uvx vibetracks install`); core lane H.
+    "install": ("vibetracks.install.installer", "main"),
     # PEP 0011 §7: `vt state` is core plumbing too (files in, the owner bundle out); core lane A.
     "state": ("vibetracks.core.state", "main"),
     "ingest": ("vibetracks.core.ingest", "main"),
@@ -274,7 +276,68 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
         raise SystemExit(f"vibetracks: {exc}") from exc
 
 
-def vt_main() -> None:
-    """The ``vt`` console script (wired by core lane H): the same commands, with ``vt init`` the PEP 0011 init."""
+#: Verbs only the Aug 25 panel has. ``vt`` refuses them: PEP 0011 §7 is its whole surface. ``vibetracks <verb>`` still
+#: runs them until the panel is tagged and removed at close-out (CORE-BUILD-PLAN 3.3, N3); ``serve``, ``init`` and
+#: ``new`` are PEP 0011 verbs under ``vt``.
+AUG25_ONLY = ("status", "comment", "inspect", "track", "agent")
 
-    main(prog="vt")
+
+def usage(prog: str) -> str:
+    """What ``vt`` alone prints: every PEP 0011 verb this install has (CORE_VERBS grows as the core lanes land)."""
+
+    from . import __version__  # noqa: PLC0415
+
+    verbs = sorted({*CORE_VERBS, "serve", "init", "new", "spec"})
+    lines, line = [], " "
+    for verb in verbs:
+        if len(line) + len(verb) > 78:
+            lines.append(line)
+            line = " "
+        line += " " + verb
+    lines.append(line)
+    text = [f"usage: {prog} <command> [options]    Vibe Tracks {__version__} (docs/peps/0011 §7)", "", "commands:",
+            *lines, "", f"{prog} <command> --help says what a command takes. Start with `vt init`, then `vt serve`."]
+    if prog != "vt":
+        text += ["", f"Under the name {prog}, serve, init and new are still the Aug 25 panel's (as are "
+                 f"{', '.join(AUG25_ONLY)}) until it is removed; `vt <command>` is always PEP 0011's."]
+    return "\n".join(text)
+
+
+def vt_main(argv: list[str] | None = None) -> None:
+    """The ``vt`` console script: PEP 0011's commands, and only those (core lane H, PEP 0011 §7, §8).
+
+    WHY no default command: ``vibetracks`` alone used to serve the Aug 25 panel of the nearest descriptor; ``vt`` alone
+    lists its commands, and ``vt serve`` is the page that reads the bundle (PEP 0011 §6)."""
+
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    verb = arguments[0] if arguments else None
+    if verb in (None, "-h", "--help", "help"):
+        print(usage("vt"))
+        raise SystemExit(0 if verb else 2)
+    if verb == "serve":
+        from .views.serve import main as serve_main  # noqa: PLC0415
+
+        raise SystemExit(serve_main(arguments[1:]))
+    if verb in AUG25_ONLY:
+        raise SystemExit(f"vt: `{verb}` is the Aug 25 panel's verb, not a vt command; it still runs as "
+                         f"`vibetracks {verb}` until close-out. `vt --help` lists vt's commands.")
+    if verb not in CORE_VERBS and verb not in ("init", "new", "spec"):
+        raise SystemExit(f"vt: no command {verb!r}. `vt --help` lists them.")
+    main(arguments, prog="vt")
+
+
+def vibetracks_main(argv: list[str] | None = None) -> None:
+    """The ``vibetracks`` console script and ``python -m vibetracks``: the same core verbs as ``vt``, plus the Aug 25
+    panel's verbs by name until close-out. WHY no default any more: ``vibetracks`` alone, or with a descriptor, used to
+    serve the Aug 25 panel (core lane H removes that default); it now lists the commands, like ``vt``."""
+
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    verb = arguments[0] if arguments else None
+    if verb in (None, "-h", "--help", "help"):
+        print(usage("vibetracks"))
+        raise SystemExit(0 if verb else 2)
+    if verb not in CORE_VERBS and verb not in SUBCOMMANDS:
+        hint = f" To serve the Aug 25 panel from {verb}, run `vibetracks serve {verb}`." if not verb.startswith("-") \
+            else ""
+        raise SystemExit(f"vibetracks: no command {verb!r}.{hint} `vibetracks --help` lists the commands.")
+    main(arguments, prog="vibetracks")

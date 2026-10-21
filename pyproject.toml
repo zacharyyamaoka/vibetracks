@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vibetracks"
-version = "0.3.0"
-description = "File-first feature tracking: Markdown notes rendered as Graph, Kanban, and Focus views, with a dispatcher protocol for AI agents."
+dynamic = ["version"]
+description = "Vibe Tracks computes, from files, whether each work track is moving, improving and waiting on you."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["PyYAML>=6.0"]
@@ -13,14 +13,34 @@ dependencies = ["PyYAML>=6.0"]
 [project.urls]
 Repository = "https://github.com/zacharyyamaoka/vibetracks"
 
+# PEP 0011 §8: one install line gets everything, the two commands and both adapters. WHY the adapters are console
+# scripts of this one wheel: the core finds them as executables on PATH (git's git-<cmd> rule, §2.7), so a separate
+# install would be a second line to forget; the code still never imports them (tests/test_packaging.py).
 [project.scripts]
-vibetracks = "vibetracks.cli:main"
+vt = "vibetracks.cli:vt_main"
+vibetracks = "vibetracks.cli:vibetracks_main"
+vt-adapter-claude-code = "vt_adapters.claude_code.cli:main"
+vt-adapter-codex = "vt_adapters.codex.cli:main"
 
-[tool.setuptools]
-packages = {find = {include = ["vibetracks*"]}}
+# WHY a windowless twin: Windows' Task Scheduler runs `vt service run` at logon, and a console script would open a
+# console window on every logon and keep it there; a GUI script runs under pythonw, writes its output to
+# ~/.vibetracks/logs/service.log, and takes no focus (vibetracks/install/service.py). On Linux and macOS it is a plain
+# script nothing calls.
+[project.gui-scripts]
+vtw = "vibetracks.install.service:windowless_main"
 
+[tool.setuptools.dynamic]
+version = {attr = "vibetracks.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["vibetracks*", "vt_adapters*"]
+exclude = ["*.tests", "*.tests.*"]
+
+# The page and everything it loads ship in the wheel (PEP 0011 §6, §8: static/vendor/**, 23 files). The contracts,
+# schemas/*.json, are copied in as vibetracks/core/schemas/ by setup.py's build step.
 [tool.setuptools.package-data]
 vibetracks = ["static/*", "AGENT.md"]
+"vibetracks.home" = ["static/*", "static/vendor/**/*"]
+"vibetracks.remote" = ["static/*"]
 "vibetracks.roadmap" = ["*.json"]
-"vibetracks.home" = ["static/*"]
 "vibetracks.roadmap.projector" = ["schemas/*.json", "README.md"]
