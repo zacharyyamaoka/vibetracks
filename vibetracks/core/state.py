@@ -46,7 +46,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from ..activity.derive import fmt_duration
+from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, match, parse_rules
 from . import rules, schema
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter
@@ -55,11 +55,6 @@ UTC = timezone.utc
 DAY = timedelta(days=1)
 WEEK = timedelta(days=rules.WINDOW_D)
 DEFAULT_STALL_HOURS = 24
-LABELS = {"needs_you": "Needs you", "error": "Error", "stale": "Stale", "working": "Working", "idle": "Idle",
-          "paused": "Paused", "done": "Done", "archived": "Archived"}
-HEALTH = {"needs_you": "yellow", "error": "red", "stale": "red", "working": "green", "idle": "green",
-          "paused": "none", "done": "none", "archived": "none"}
-PERSON_VERDICTS = ("paused", "done", "archived")
 ROLLUP_ORDER = ("needs_you", "error", "stale", "working", "idle")
 ERROR_WORDS = {"rate_limit": "rate limit", "auth": "not signed in", "overloaded": "API overloaded",
                "invalid_request": "invalid request", "other": "API error"}
@@ -472,6 +467,7 @@ class State:
         self.problems: list[dict[str, str]] = []
         self.tracks: dict[str, Track] = {}
         self.spaces = {space.name: space for space in ctx.spaces}
+        self._points: dict[int, dict[str, list[dict]]] = {}
 
     # -- inputs
     def read_notes(self) -> None:
@@ -813,6 +809,20 @@ class State:
                     gates.append(gate)
         return kpis, gates, [p for f in folders for p in f["series"]]
 
+    def headline_points(self, folders: list[dict], kpi: str, role: str | None) -> list[dict]:
+        """rules.headline_points over the folders' union series, indexed by KPI once per pass (a bench with ~400 KPIs
+        and 16k points was 10 s scanned per KPI; indexed it is linear)."""
+
+        key = id(folders)
+        index = self._points.get(key)
+        if index is None:
+            index = {}
+            for folder in folders:
+                for point in folder["series"]:
+                    index.setdefault(point.get("kpi"), []).append(point)
+            self._points[key] = index
+        return rules.headline_points(index.get(kpi, []), kpi, role)
+
     def gates_of(self, folders: list[dict]) -> dict[str, dict]:
         _kpis, gates, series = self.merged(folders)
         if not gates:
@@ -844,7 +854,7 @@ class State:
             if not entries:
                 continue
             entry = entries[0]
-            points = rules.headline_points(series, entry["id"], entry.get("headline_role"))
+            points = self.headline_points(folders, entry["id"], entry.get("headline_role"))
             latest = points[-1] if points else None
             change = rules.improving(points, self.now, entry.get("direction"))
             delta = latest["value"] - change["from"] if latest and change["from"] is not None else None
@@ -867,7 +877,7 @@ class State:
         for entry, folder in kpis:
             if entry.get("level") is None:
                 continue
-            points = rules.headline_points(series, entry["id"], entry.get("headline_role"))
+            points = self.headline_points(track.folders, entry["id"], entry.get("headline_role"))
             latest = points[-1] if points else None
             change = rules.improving(points, self.now, entry.get("direction"))
             values = [p["value"] for p in points]
@@ -878,7 +888,7 @@ class State:
                               "n": latest.get("n")} if latest else None,
                    "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
                    "trend": change["word"], "target": self.target(track, entry)}
-            slices, omitted = self.slices(entry, kpis, series, track.folders, latest)
+            slices, omitted = self.slices(entry, kpis, track.folders, latest)
             if slices:
                 row["slices"] = slices
             if omitted:
@@ -886,14 +896,14 @@ class State:
             out.append(row)
         return out
 
-    @staticmethod
-    def slices(entry: dict, kpis: list[tuple[dict, dict]], series: list[dict], folders: list[dict],
+    def slices(self, entry: dict, kpis: list[tuple[dict, dict]], folders: list[dict],
                latest: dict | None) -> tuple[dict[str, list[dict]], int]:
         """Precomputed slices for each facet the catalog declares on this KPI (PEP 0011 §2.6; replaces /kpi/slice).
 
-        With an ``aggregate``, the KPI is recomputed per facet value on the runs behind its latest headline point (all
-        runs when the point names none); without one, the producer's own slice points are read, the latest per value.
-        Capped at SLICE_CAP rows per facet, the rest counted in ``omitted``."""
+        With an ``aggregate``, the KPI is recomputed per facet value on the runs behind its latest headline point, from
+        that point's own folder (a run is identified by (folder, run_id)); all runs when the point names none. Without
+        one, the producer's own slice points are read, the latest per value. Capped at SLICE_CAP rows per facet, the
+        rest counted in ``omitted``."""
 
         from ..kpi import aggregate  # noqa: PLC0415 - pure, stdlib
 
@@ -901,9 +911,11 @@ class State:
         if not facets:
             return {}, 0
         by_id = {e["id"]: e for e, _f in kpis if isinstance(e.get("id"), str)}
-        runs = [r for f in folders for r in f["runs"]]
         wanted = set(((latest or {}).get("source") or {}).get("run_ids") or [])
-        population = [r for r in runs if r.get("run_id") in wanted] or runs
+        home = next((f for f in folders if any(p is latest for p in f["series"])), None) if latest else None
+        population = [r for r in (home or {"runs": []})["runs"] if r.get("run_id") in wanted] \
+            or [r for f in folders for r in f["runs"]]
+        own = [p for p in self._points.get(id(folders), {}).get(entry["id"], []) if isinstance(p.get("slice"), dict)]
         out, omitted = {}, 0
         for facet in facets:
             rows: list[dict] = []
@@ -915,8 +927,7 @@ class State:
                     rows = []
             if not rows:
                 latest_by_value: dict[str, dict] = {}
-                for point in sorted((p for p in series if p.get("kpi") == entry["id"] and isinstance(p.get("slice"), dict)
-                                     and list(p["slice"]) == [facet]), key=lambda p: parse(p["t"])):
+                for point in sorted((p for p in own if list(p["slice"]) == [facet]), key=lambda p: parse(p["t"])):
                     latest_by_value[json.dumps(point["slice"][facet])] = point
                 rows = [{"value": p["slice"][facet], "kpi_value": p.get("value"), "n_runs": p.get("n")}
                         for _k, p in sorted(latest_by_value.items())]
@@ -951,7 +962,7 @@ class State:
     def latest_value(self, track: Track, kpi: str) -> dict | None:
         kpis, _gates, series = self.merged(track.folders)
         entry = next((e for e, _f in kpis if e.get("id") == kpi), None)
-        points = rules.headline_points(series, kpi, (entry or {}).get("headline_role"))
+        points = self.headline_points(track.folders, kpi, (entry or {}).get("headline_role"))
         return points[-1] if points else None
 
     def due_of(self, track: Track, conds: list[str], computed: dict[str, dict]) -> str | None:
