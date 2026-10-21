@@ -59,7 +59,7 @@ the body carries durable context, decisions, evidence, and feedback.
 
 - Create more features with `vibetracks new "Title"` or by writing Markdown.
 - Open the panel with `vibetracks serve`.
-- Brief a dispatch agent with `vibetracks agent`.
+- Brief an agent with `vt brief <track>`.
 """
 
 

@@ -1,14 +1,10 @@
-"""Command line interface.
+"""Command line interface: two console scripts over one dispatcher (PEP 0011 §7, §8).
 
-`vibetracks` alone serves the nearest track. Subcommands cover the Aug 25
-verbs: `init` a track anywhere, `new` a feature, `status` / `comment` a note,
-`inspect` the projection (optionally as JSON for agents), `track` to list the
-lanes, and `spec` to run a track's checks and read its computed feature tree
-(docs/peps/0007). The agent's protocol is `vt brief <track>` (PEP 0011 §5):
-`agent` and `track <area>` say so.
-
-Backwards compatible: `vibetracks path/to/Project.base --open-browser` still
-works — a first argument that is not a subcommand is treated as `serve`.
+`vt` (vt_main) runs PEP 0011's verbs and only those; `vt` alone lists them. `vibetracks` (vibetracks_main, and
+`python -m vibetracks`) runs the same verbs, plus the Aug 25 panel's by name (`serve <descriptor>`, `init`, `new`,
+`status`, `comment`, `inspect`, `track`, `agent`) until close-out removes the panel (CORE-BUILD-PLAN 3.3, N3).
+Neither has a default command any more. `spec` runs a track's checks and reads its computed feature tree
+(docs/peps/0007). The agent's protocol is `vt brief <track>` (PEP 0011 §5).
 """
 
 from __future__ import annotations
@@ -259,7 +255,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
         from .core.init import INIT_FLAGS, init_main  # noqa: PLC0415
 
         # WHY two inits for now: `vt init` (PEP 0011) sets a machine up; `vibetracks init` without its flags is still
-        # the Aug 25 scaffold, which core lane H removes with the other Aug 25 verbs.
+        # the Aug 25 scaffold, which goes with the other Aug 25 verbs at close-out (3.3, N3).
         if prog == "vt" or any(arg.split("=", 1)[0] in INIT_FLAGS for arg in arguments[1:]):
             raise SystemExit(init_main(arguments[1:]))
     if arguments[:1] == ["new"] and (prog == "vt" or any(arg.split("=", 1)[0] in NEW_FLAGS for arg in arguments[1:])):
@@ -268,10 +264,6 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
         # WHY two news for now, as with init: the Aug 25 feature note (`vibetracks new "Title" --area …`) goes with
         # the Aug 25 verbs at close-out (step 3.3); `vt new` and any `--title` form are PEP 0011's new track.
         raise SystemExit(new_main(arguments[1:]))
-    if not arguments:
-        arguments = ["serve"]
-    elif arguments[0] not in SUBCOMMANDS and arguments[0] not in {"-h", "--help"}:
-        arguments = ["serve", *arguments]
     args = build_parser().parse_args(arguments)
     try:
         _run(args)

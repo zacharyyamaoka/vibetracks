@@ -269,7 +269,7 @@ def init_parser() -> argparse.ArgumentParser:
 
 
 #: The flags only the PEP 0011 ``vt init`` takes: ``vibetracks init`` with one of them, or run as ``vt``, is this init;
-#: without them it is still the Aug 25 scaffold until packaging (core lane H) removes that verb.
+#: without them it is still the Aug 25 scaffold until close-out removes the Aug 25 verbs (3.3, N3).
 INIT_FLAGS = ("--person", "--home", "--home-path", "--scan", "--no-scan", "--json")
 
 
