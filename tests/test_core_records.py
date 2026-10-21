@@ -414,5 +414,87 @@ class ApplyIdempotentTest(TwoMachines):
         self.assertEqual(apply_row["detail"]["decided"], 2)
 
 
+class SpecClaimsTest(unittest.TestCase):
+    """Claims on tests and features are checked against clean spec runs, and memory citing a test goes stale when the
+    test now says otherwise (PEP 0011 §2.5). On a scratch copy of the barrier's fixture spaces, through ``vt state``."""
+
+    def setUp(self) -> None:
+        from vibetracks.core import rules, state
+
+        self.state, self.rules = state, rules
+        self.tmp = Path(tempfile.mkdtemp(prefix="vt-laneF-spec-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        fixtures = REPO / "fixtures"
+        shutil.copytree(fixtures / "spaces", self.tmp / "spaces")
+        self.context = json.loads((fixtures / "expected" / "context.json").read_text())
+        work = self.tmp / "spaces" / "work"
+        spec = work / "producers" / "spec-t-claim"
+        (spec / "items").mkdir(parents=True)
+        runs = []
+        # an older clean run where test_slow passed; the newest clean run where it fails; a newer dirty run that
+        # "passes" everything (a claim, never the measurement)
+        for run_id, t, dirty, results in (
+                ("r1", "2026-10-07T10:00:00Z", False, {"test_ok": "pass", "test_slow": "pass"}),
+                ("r2", "2026-10-08T10:00:00Z", False, {"test_ok": "pass", "test_slow": "fail"}),
+                ("r3", "2026-10-09T10:00:00Z", True, {"test_ok": "pass", "test_slow": "pass", "test_new": "pass"})):
+            rows = [{"schema": "vt-spec-check/1", "item_id": f"python:tests/test_arm.py::Arm::{name}", "title": name,
+                     "suite": "python", "features": ["VT-001"], "status": status, "success": status == "pass",
+                     "ran": True} for name, status in results.items()]
+            (spec / "items" / f"{run_id}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            runs.append({"schema": "vt-run-1", "run_id": run_id, "t": t,
+                         "facets": {"suite": "python", "channel": "lane", "sha": f"abc{run_id}", "dirty": dirty,
+                                    "branch": "vt/t-claim-x"},
+                         "metrics": {}, "items": {"path": f"items/{run_id}.jsonl", "n": len(rows)}})
+        (spec / "runs_table.jsonl").write_text("".join(json.dumps(r) + "\n" for r in runs))
+        note = work / "tracks" / "t-claim.md"
+        text = note.read_text()
+        self.assertIn("vibe-kpi:\n- producers/syn\n", text)
+        note.write_text(text.replace("vibe-kpi:\n- producers/syn\n", "vibe-kpi:\n- producers/syn\n- producers/spec-t-claim\n"))
+        host = self.context["host"]
+        by = {"person": "owner@example.com", "agent": "claude-code", "sid": "claude-code:x", "via": "cli"}
+        lines = [
+            {"id": "rec-spec-0001", "ts": "2026-10-09T12:00:00Z", "type": "claim", "kind": "done", "text": "ok passes",
+             "target": {"kind": "test", "id": "tests/test_arm.py::Arm::test_ok", "op": "passes"}},
+            {"id": "rec-spec-0002", "ts": "2026-10-09T12:00:01Z", "type": "claim", "kind": "done",
+             "text": "VT-001 is done", "target": {"kind": "feature", "id": "VT-001", "op": "passes"}},
+            {"id": "rec-spec-0003", "ts": "2026-10-09T12:00:02Z", "type": "claim", "kind": "done",
+             "text": "the new test passes", "target": {"kind": "test", "id": "test_new", "op": "passes"}},
+            {"id": "rec-spec-0004", "ts": "2026-10-07T12:00:00Z", "type": "memory", "kind": "gotcha",
+             "text": "test_slow holds only below 2 s", "evidence": ["test:python:tests/test_arm.py::Arm::test_slow"]},
+            {"id": "rec-spec-0005", "ts": "2026-10-08T12:00:00Z", "type": "memory", "kind": "gotcha",
+             "text": "test_ok is the smoke test", "evidence": ["test:tests/test_arm.py::Arm::test_ok"]},
+        ]
+        day = work / "records" / host / "2026-10-09.jsonl"
+        with day.open("a") as handle:
+            for line in lines:
+                handle.write(json.dumps({"schema": "vt-record/1", "host": host, "track": "t-claim", "by": by,
+                                         **line}) + "\n")
+
+    def compute(self) -> dict:
+        ctx = self.context
+        spaces = [self.state.Space(name, self.tmp / value["path"], value["writer"])
+                  for name, value in sorted(ctx["spaces"].items())]
+        result = self.state.compute(self.state.Context(
+            now=self.rules.parse_ts(ctx["now"]), host=ctx["host"], host_name=ctx["host_name"], person=ctx["person"],
+            vt=ctx["vt"], home=ctx["home_space"], spaces=spaces, hosts=ctx["hosts"]))
+        return result["tracks"]["t-claim"]
+
+    def test_done_claims_on_tests_and_features_are_checked_on_clean_runs(self) -> None:
+        claims = {c["id"]: c for c in self.compute()["claims"]}
+        self.assertEqual(claims["rec-spec-0001"]["check"], "agrees")
+        self.assertIn("passed in the lane run on vt/t-claim-x at abcr2", claims["rec-spec-0001"]["why"])
+        self.assertEqual(claims["rec-spec-0002"]["check"], "disagrees", "one of VT-001's tests fails in r2")
+        self.assertIn("1 of 2 tests failed", claims["rec-spec-0002"]["why"])
+        self.assertEqual(claims["rec-spec-0003"]["check"], "unchecked",
+                         "only the dirty run ran it: a claim, not a measurement")
+        self.assertEqual(claims["rec-fixture-0004"]["check"], "disagrees", "the gate claim is unchanged")
+
+    def test_memory_citing_a_test_that_now_says_otherwise_is_stale(self) -> None:
+        memory = {m["id"]: m["status"] for m in self.compute()["memory"]}
+        self.assertEqual(memory["rec-spec-0004"], "stale", "test_slow passed when it was written, fails now")
+        self.assertEqual(memory["rec-spec-0005"], "current", "test_ok passed then and passes now")
+        self.assertEqual(memory["rec-fixture-0003"], "current")
+
+
 if __name__ == "__main__":
     unittest.main()

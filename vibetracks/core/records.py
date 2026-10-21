@@ -475,6 +475,122 @@ def answers_for(track: str, said: SaidRead) -> dict[str, Any]:
     return {"track": track, "answers": rows, "dismissed": dismissed, "ignored": ignored}
 
 
+# ------------------------------------------------------------------------------------------------ checking claims
+
+
+class SpecVerdicts:
+    """What a track's spec runs measured, per test and per feature (PEP 0011 §2.5: "a done claim names a target and is
+    checked"; memory "is marked stale when its cited test or gate now says otherwise").
+
+    Read from the producer folders a spec run writes (``runs_table.jsonl`` rows carrying ``items``, PEP 0007): each
+    suite's latest **clean** run, at or before a time when one is given. WHY clean only: a dirty tree's run is drawn
+    hollow, "a claim", so it can't be the measurement a claim is checked against. Release and lane runs both count
+    here, and the why says which: a lane agent's claim is checked on its own branch's run, and says so."""
+
+    def __init__(self, folders: Iterable[dict]) -> None:
+        self.runs: list[tuple[datetime, dict, Path]] = []
+        for folder in folders:
+            base = folder.get("path")
+            for run in folder.get("runs") or []:
+                items = run.get("items")
+                facets = run.get("facets") or {}
+                if not isinstance(items, dict) or not isinstance(items.get("path"), str) or base is None:
+                    continue
+                if facets.get("dirty") is not False or not isinstance(run.get("t"), str):
+                    continue
+                try:
+                    when = rules.parse_ts(run["t"])
+                except ValueError:
+                    continue
+                self.runs.append((when, run, Path(base) / items["path"]))
+        self.runs.sort(key=lambda entry: entry[0])
+        self._items: dict[Path, list[dict]] = {}
+
+    def _rows(self, path: Path) -> list[dict]:
+        if path not in self._items:
+            rows = []
+            try:
+                for body in _lines(path.read_bytes()):
+                    try:
+                        row = json.loads(body) if body.strip() else None
+                    except ValueError:
+                        continue
+                    if isinstance(row, dict) and row.get("ran") is not False:
+                        rows.append(row)
+            except OSError:
+                pass
+            self._items[path] = rows
+        return self._items[path]
+
+    def latest(self, at: datetime | None = None) -> list[tuple[dict, list[dict]]]:
+        """Each suite's latest clean run at or before ``at`` (default: the latest), with its rows."""
+
+        by_suite: dict[str, tuple[dict, Path]] = {}
+        for when, run, path in self.runs:
+            if at is not None and when > at:
+                continue
+            by_suite[str((run.get("facets") or {}).get("suite"))] = (run, path)
+        return [(run, self._rows(path)) for run, path in by_suite.values()]
+
+    @staticmethod
+    def _is(row: dict, test: str) -> bool:
+        item = str(row.get("item_id") or "")
+        return test in (item, item.split(":", 1)[-1], row.get("title"))
+
+    def verdict(self, kind: str, target: str, at: datetime | None = None) -> tuple[bool | None, str | None]:
+        """``(passes, why)`` for ``test:<id>`` or ``feature:<id>``; ``(None, None)`` when no clean run measured it."""
+
+        hits: list[tuple[dict, dict]] = []
+        for run, rows in self.latest(at):
+            for row in rows:
+                if (kind == "test" and self._is(row, target)) or (kind == "feature" and target in (row.get("features") or [])):
+                    hits.append((run, row))
+        if not hits:
+            return None, None
+        failed = [row for _run, row in hits if row.get("success") is False]
+        passed = [row for _run, row in hits if row.get("success") is True]
+        run, row = max(hits, key=lambda hit: rules.parse_ts(hit[0]["t"]))
+        facets = run.get("facets") or {}
+        where = f"{facets.get('channel') or 'a'} run on {facets.get('branch') or '?'} at {facets.get('sha') or '?'} ({run['t']})"
+        if kind == "test":
+            ok = row.get("success")
+            return ok, f"test {target} {'passed' if ok else 'failed' if ok is False else 'did not finish'} in the {where}"
+        if failed:
+            return False, f"feature {target}: {len(failed)} of {len(hits)} tests failed in the latest clean runs ({where})"
+        if not passed:
+            return None, None
+        return True, f"feature {target}: all {len(passed)} tests passed in the latest clean runs ({where})"
+
+
+def check_spec_claim(folders: Iterable[dict], target: dict) -> tuple[str, str]:
+    """A done claim on a ``test`` or ``feature``: agrees, disagrees or unchecked (lane A's ``check_claim`` calls it)."""
+
+    kind, name = target.get("kind"), target.get("id")
+    if kind not in ("test", "feature") or not isinstance(name, str):
+        return "unchecked", f"{kind} results are not read here"
+    passes, why = SpecVerdicts(folders).verdict(kind, name)
+    if passes is None:
+        return "unchecked", f"no clean spec run in this track's folders has run {kind} {name} yet"
+    return ("agrees" if passes else "disagrees"), why or ""
+
+
+def spec_cites_changed(folders: Iterable[dict], record: dict) -> bool:
+    """A memory that cites ``test:<id>`` or ``feature:<id>``: measured one way when it was written, the other now."""
+
+    cites = [c for c in record.get("evidence") or [] if isinstance(c, str) and c.split(":", 1)[0] in ("test", "feature")]
+    if not cites:
+        return False
+    verdicts = SpecVerdicts(folders)
+    written = rules.parse_ts(record["ts"])
+    for cite in cites:
+        kind, name = cite.split(":", 1)
+        then, _ = verdicts.verdict(kind, name, written)
+        now, _ = verdicts.verdict(kind, name)
+        if then is not None and now is not None and then != now:
+            return True
+    return False
+
+
 # ------------------------------------------------------------------------------------------------ values for vt set
 
 
