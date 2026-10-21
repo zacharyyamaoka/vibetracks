@@ -195,17 +195,19 @@ class SpaceSpecTest(unittest.TestCase):
         finally:
             test_file.write_text(original)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("lane run (shown, never counted): main with uncommitted changes", done.stdout)
-        rows = read_jsonl(self.out / "runs_table.jsonl")
-        self.assertEqual((rows[-1]["facets"]["channel"], rows[-1]["metrics"]["passed"]), ("lane", 2))
         series = read_jsonl(self.out / "kpi_series.jsonl")
-        newest = [p for p in series if p["kpi"] == "checks_passing" and not p.get("slice")][-1]
-        self.assertEqual((newest["labels"]["role"], newest["value"]), ("lane", 0.5), "the lane run is shown")
+        # the measured claim first: the headline, as vt check --summary and vt state read it, did not move
         points = rules.headline_points(series, "checks_passing", "release")
-        self.assertEqual([p["value"] for p in points], [0.75], "and never counted: the headline did not move")
+        self.assertEqual([p["value"] for p in points], [0.75], "a dirty run never moves the headline")
         summary = check.summarize(self.out, datetime.now(timezone.utc))
         latest = {k["id"]: k["latest"] for k in summary["kpis"]}["checks_passing"]
         self.assertEqual(latest["value"], 0.75)
+        # and the run is still shown: a lane run, its own points labelled lane
+        self.assertIn("lane run (shown, never counted): main with uncommitted changes", done.stdout)
+        rows = read_jsonl(self.out / "runs_table.jsonl")
+        self.assertEqual((rows[-1]["facets"]["channel"], rows[-1]["metrics"]["passed"]), ("lane", 2))
+        newest = [p for p in series if p["kpi"] == "checks_passing" and not p.get("slice")][-1]
+        self.assertEqual((newest["labels"]["role"], newest["value"]), ("lane", 0.5), "the lane run is shown")
 
     def test_3_a_lane_checkout_of_the_same_repo(self) -> None:
         lane = self.tmp / "robot-lane"
