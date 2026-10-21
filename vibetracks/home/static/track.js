@@ -43,33 +43,13 @@
     for (let i = pts.length - 1; i >= 0; i--) if (pts[i].measured !== false && pts[i].value != null) return pts[i];
     return null;
   }
-  function valueHtml(k) {
-    const pt = lastMeasured(k);
-    if (!pt) return '<span class="unk-big">not measured yet</span>';
-    const unit = pt.of != null ? `<span class="pg-of">of ${esc(fmtNum(pt.of))}</span>` : k.unit ? `<span class="pg-of">${esc(k.unit)}</span>` : '';
-    return `<b class="num">${esc(fmtNum(pt.value))}</b>${unit}`;
-  }
   const targetText = (k) => (k.target && k.target.label ? k.target.label : k.target && k.target.value != null ? `target ${fmtNum(k.target.value)}` : 'no target');
-  const targetVal = (k) => (k.target && typeof k.target.value === 'number' ? k.target.value : null);
   function kTitle(k) {
     const pt = lastMeasured(k);
     return [k.label, pt ? `last measured ${pt.iteration || ''}${pt.date ? ' · ' + VT.fmtDate(pt.date) : ''}` : 'not measured yet',
       k.baseline ? `baseline ${k.baseline.label}: ${fmtNum(k.baseline.value)}` : null, k.note].filter(Boolean).join('\n');
   }
-  const spark = (k, w, h) => VT.ui.sparkline({ values: (k.series || []).map((p) => (p.measured === false ? null : p.value)), width: w, height: h, target: targetVal(k) });
   const nsTag = '<span class="pg-tag" title="the track\'s north-star KPI">north star</span>';
-  const tone = (k) => (k.status && k.status.tone === 'warn' ? ' warn' : '');
-
-  // WHY a separate stale line and a wrapping status on header tiles (proof phase, Oct 11): with "stale since …" first
-  // in one ellipsised line, the card hid the status word (estimate / stand-in) and the "better elsewhere" line the
-  // grasping contract requires on every header tile. The adapter sends status.stale and status.core beside status.word.
-  function statusHtml(k) {
-    const st = k.status || {};
-    const core = st.core != null ? st.core : st.word;
-    const coreTone = st.core != null ? (st.core_tone === 'warn' ? ' warn' : '') : tone(k);
-    const wrap = k.level === 'header' ? ' wrap' : '';
-    return `${st.stale ? `<div class="pg-kst warn wrap" data-testid="vt-kpi-stale">${esc(st.stale)}</div>` : ''}<div class="pg-kst${wrap}${coreTone}" data-testid="vt-kpi-status">${esc(core || 'status unknown')}</div>`;
-  }
   const northFirst = (list) => (list || []).slice().sort((a, b) => (b.north_star ? 1 : 0) - (a.north_star ? 1 : 0));
 
   // ------------------------------------------------------------------ patterns (VT.ui): props -> HTML string
@@ -88,33 +68,6 @@
    * @property {string|null} [note]
    * @property {{iteration?: string, date?: string, value: number|null, of?: number|null, measured?: boolean}[]} [series]
    */
-  /**
-   * @typedef {Object} KpiCardsProps
-   * @property {SoftKpi[]} kpis       north star first (the part sorts)
-   * @property {'cards'|'rows'} [view] cards side by side, or one table row each (the viewer's K toggle)
-   * @property {number} [sparkWidth]  a card's sparkline width, px (the page measures the card: data-pgw="kcard")
-   */
-  /** Every soft KPI side by side, so a trade-off shows: label, latest reading (or "not measured yet"), target, trend
-   *  and the loop's own status words. @param {KpiCardsProps} props */
-  VT.ui.kpiCards = ({ kpis, view = 'cards', sparkWidth = 200 } = {}) => {
-    const list = northFirst(kpis);
-    if (!list.length) return '<p class="pg-p" data-testid="vt-kpi-none"><span class="unk pg-wrap">unknown: the loop reports no KPI</span></p>';
-    return view === 'rows' ? kpiRows(list) : kpiCards(list, sparkWidth);
-  };
-  function kpiCards(soft, sparkWidth) {
-    return `<div class="pg-kcards">${soft.map((k) => `<div class="pg-kcard${k.north_star ? ' ns' : ''}" data-testid="vt-kpi-card" data-kpi-id="${esc(k.id)}" title="${esc(kTitle(k))}">
-      <div class="pg-kl"><span class="ell">${esc(k.label)}</span>${k.north_star ? nsTag : ''}</div>
-      <div class="pg-kv">${valueHtml(k)}</div>
-      <div class="pg-kt"><span class="faint ell">${esc(targetText(k))}</span></div>
-      <div class="pg-ks" data-pgw="kcard">${spark(k, sparkWidth, 40)}</div>
-      ${statusHtml(k)}</div>`).join('')}</div>`;
-  }
-  function kpiRows(soft) {
-    return `<div class="pg-tbl pg-krows"><div class="pg-th"><div>Soft KPI</div><div>Now</div><div class="pg-x">Target</div><div class="pg-x">Trend</div><div class="pg-x">Status</div></div>
-      ${soft.map((k) => `<div class="pg-tr${k.north_star ? ' ns' : ''}" data-testid="vt-kpi-row" data-kpi-id="${esc(k.id)}" title="${esc(kTitle(k))}">
-        <div class="nm"><span class="t">${esc(k.label)}</span>${k.north_star ? nsTag : ''}</div><div class="pg-kv sm">${valueHtml(k)}</div>
-        <div class="pg-x faint pg-cut">${esc(targetText(k))}</div><div class="pg-x">${spark(k, 112, 22)}</div><div class="pg-x pg-kst pg-cut${tone(k)}">${esc(k.status ? k.status.word : 'status unknown')}</div></div>`).join('')}</div>`;
-  }
   /**
    * @typedef {Object} HardGatesProps
    * @property {(SoftKpi & {gate: {pass: boolean|null, why: string, value: number|null, of?: number|null, iteration?: string|null}})[]} gates
@@ -186,45 +139,6 @@
     return `<div class="pg-card pg-road"><div class="pg-ladder">${rows}</div><div class="pg-legend">${legend}</div><div class="pg-kvl">${meta}</div>${warn}
       <div class="pg-note">${esc(doc.title || '')} · as of ${esc((doc.as_of && doc.as_of.branch) || 'unknown branch')} ${esc(((doc.as_of && doc.as_of.head) || '').slice(0, 8))} · generated ${esc(VT.ago(doc.generated_at))}</div></div>`;
   };
-  // ------------------------------------------------------------------ milestones: the loop's own milestone ladder
-  // WHY rendered as written: the adapter reads the loop's milestone file (grasping: roadmap_v4.json, grasp-roadmap/1);
-  // today's value carries the label it came with ("recorded …, not yet re-proved"), never a verdict computed here.
-  /**
-   * @typedef {Object} MilestonesProps
-   * @property {Object|null} milestones trackDoc.milestones (the loop's milestone file as the adapter read it): {items[{id,
-   *   title, status, rung, rungs[], today{display, label, comparable_to_published}, bar{rung, title, metric, done_when[],
-   *   comparison}, blocked_by[]}], needs_you[{id, q, default}], needs_you_total, needs_you_source, model_queue[],
-   *   env_queue[], source, as_of{note}}; nothing is drawn without items
-   */
-  /** The loop's own milestone ladder: each milestone's rungs, its current rung and today's value against its bar.
-   *  @param {MilestonesProps} props */
-  VT.ui.milestones = ({ milestones: ms } = {}) => {
-    if (!ms || !(ms.items || []).length) return '';
-    const rows = ms.items.map((m) => {
-      const r = m.rung;
-      const sq = (m.rungs || []).map((x) => `<i class="pg-rung s-${esc(x.status)}${r && x.id === r.id ? ' front' : ''}" title="${esc(`${x.id} · ${x.title} · ${RUNG_WORD[x.status] || x.status}`)}"></i>`).join('');
-      const today = m.today || {};
-      const bar = m.bar ? `<small class="faint pg-wrap" title="${esc((m.bar.done_when || []).join('\n\n'))}">bar · ${esc(m.bar.rung)} ${esc(m.bar.title || '')}${m.bar.metric ? ' · ' + esc(m.bar.metric) : ''}</small>` : '<small class="unk">no done rung named</small>';
-      const blocked = (m.blocked_by || []).length ? `<small class="warnword pg-wrap">blocked by ${esc(m.blocked_by.join(' · '))}</small>` : '';
-      return `<div class="pg-gate pg-ms" data-testid="vt-milestone" data-milestone-id="${esc(m.id)}" data-status="${esc(m.status)}">
-        <span class="pg-gp p-${m.status === 'green' || m.status === 'done' ? 'true' : 'unknown'}">${esc(RUNG_WORD[m.status] || m.status || 'unknown')}</span>
-        <span class="pg-gl"><span class="t">${esc(m.title || m.id)} <span class="faint">${esc(m.id)}</span></span>
-          <span class="pg-rungs">${sq}</span>
-          <small>${r ? `current rung ${esc(r.id)} · ${esc(r.title || '')} · ${esc(RUNG_WORD[r.status] || r.status)}` : 'every rung green'}</small>${bar}${blocked}</span>
-        <span class="pg-gw"><span class="pg-wrap">${today.display ? esc(today.display) : '<span class="unk">no value yet</span>'}</span><small class="faint">${esc(today.label || '')}${m.bar && m.bar.comparison === 'published' && !today.comparable_to_published ? ' · not comparable to published' : ''}</small></span></div>`;
-    }).join('');
-    const needs = (ms.needs_you || []).map((n) => `<div class="pg-mqrow"><b>${esc(n.id)}</b><span class="pg-wrap">${esc(n.q || '')}<small class="faint">default if you say nothing: ${esc(n.default || 'none stated')}</small></span></div>`).join('');
-    const queue = (list) => (list || []).map((q) => `<div class="pg-mqrow"><b>${esc(q.id)}</b><span class="pg-wrap">${esc(q.title || '')}<small class="faint">${esc(q.status || '')}${(q.unlocks || []).length ? ' · unlocks ' + esc(q.unlocks.join(', ')) : ''}</small></span></div>`).join('') || '<p class="faint pg-p">nothing next</p>';
-    const more = ms.needs_you_total > (ms.needs_you || []).length ? ` <span class="faint">· ${ms.needs_you_total - ms.needs_you.length} more in the file</span>` : '';
-    return `<h2 class="pg-h2">Milestones <span class="faint pg-hs">· the loop's ladder, current rung, today's value against the bar</span></h2>
-      <div class="pg-card pg-gates" data-testid="vt-milestones">${rows}</div>
-      <div class="pg-mq">
-        ${needs ? `<div class="pg-card"><div class="pg-mqh">Decisions from the loop${ms.needs_you_source ? ` <span class="faint">· ${esc(String(ms.needs_you_source).split('/').pop())}</span>` : ''}${more}</div>${needs}</div>` : ''}
-        <div class="pg-card"><div class="pg-mqh">Next in the model queue</div>${queue(ms.model_queue)}</div>
-        <div class="pg-card"><div class="pg-mqh">Next in the env queue</div>${queue(ms.env_queue)}</div></div>
-      <div class="pg-note">${esc(ms.source || '')}${ms.as_of && ms.as_of.note ? ' · ' + esc(ms.as_of.note) : ''}</div>`;
-  };
-
   // ------------------------------------------------------------------ Define: the Overview's empty state
   /**
    * @typedef {Object} DefinePart

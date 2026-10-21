@@ -1,16 +1,16 @@
-/* Vibe Tracks home · Project page (B2, 2026-10-09): GET project?id= (vibetracks-home-project/1) beside the home doc.
-   One chart card puts the project's lagging north star over its tracks' leading KPIs on ONE shared date axis, so
-   "did a track move before the goal did" reads straight down a week line. Then the tracks, the sessions and the
-   folders that decide which sessions belong here. Nothing is filled in: a north star or KPI the backend could not
-   observe says "unknown" and why, never 0. */
+/* Vibe Tracks home · the lagging/leading chart (B2, 2026-10-09): VT.ui.laggingLeadingChart puts a project's lagging
+   north star over its tracks' leading KPIs on ONE shared date axis, so "did a track move before the goal did" reads
+   straight down a week line. Nothing is filled in: a north star or KPI nobody measured says "unknown" and why, never 0.
+   WHY only the component is left here: the project page is track.js's (a project is its top-level track, PEP 0008;
+   docs/VIEWS.md, "Project page"), which registers VT.page('project') after this file; the B2 page that read
+   GET project?id= and compose's `progress` was dead code and went at the bar (PEP 0011 §10.4). The chart stays a
+   component, wired into the Overview when a producer writes the numbers (docs/VIEWS.md). */
 (function () {
   'use strict';
   const VT = window.VT;
   const esc = VT.esc;
   const DAY = 86400000;
 
-  // Plot widths, measured after each render so the SVG draws at real pixels (text and strokes stay crisp on a phone).
-  const W = { plot: 640 };
   const dayStart = (date) => new Date(String(date).slice(0, 10) + 'T00:00:00').getTime();
   const fmtNum = (v) => (typeof v === 'number' ? String(+v.toPrecision(6)) : String(v));
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -25,13 +25,6 @@
     if (!pt) return null;
     if (pt.of != null) return `${fmtNum(pt.value)} of ${fmtNum(pt.of)}`;
     return `${fmtNum(pt.value)}${kpi.unit ? ' ' + kpi.unit : ''}`;
-  }
-  function progressCell(t) {
-    const p = t.progress || {};
-    if (p.value == null) return `<span class="unk" title="${esc(p.unknown || '')}">${esc(p.unknown || 'unknown')}</span>`;
-    const frac = p.of ? Math.max(0, Math.min(1, p.value / p.of)) : null;
-    const text = p.of != null ? `${p.value} / ${p.of}` : `${p.value}${p.unit ? ' ' + p.unit : ''}`;
-    return `<span class="prog" title="${esc((p.label || '') + (p.iteration ? ' · ' + p.iteration : '') + (p.source ? ' · ' + p.source : ''))}">${frac != null ? `<span class="meter"><b style="width:${Math.round(frac * 100)}%"></b></span>` : ''}<span class="num">${esc(text)}</span></span>`;
   }
 
   // ------------------------------------------------------------------ the shared time axis
@@ -209,120 +202,4 @@
       <div class="pg-crow axis"><div class="pg-lab"></div><div class="pg-pc">${axisRow(ax, dueT)}</div></div>
       <div class="pg-note">One time axis: week lines, the blue line is today${dueT != null ? ', the solid line the milestone due date' : ''}. A gap in a line is a reading that was not taken, never a zero.</div></div>`;
   };
-  /** The chart from the project document: the milestone's roadmap read here, each leading track's dot derived here. */
-  function chart(doc) {
-    const ns = doc.north_star || {};
-    const decl = ns.declared;
-    const road = decl && decl.kind === 'milestone' ? VT.load(ns.roadmap || `../roadmap/doc?track=${encodeURIComponent(decl.track)}`, 60000) : null;
-    const leading = (doc.leading || []).map((l) => {
-      const t = VT.findTrack(l.track);
-      return t ? Object.assign({}, l, { dot: { kind: VT.trackDot(t), title: VT.dotTitle(t) } }) : l;
-    });
-    return VT.ui.laggingLeadingChart({ northStar: ns, leading, days: doc.days, descriptor: (doc.project || {}).descriptor,
-      roadmap: road ? { data: road.data, error: road.error } : null, width: W.plot });
-  }
-
-  // ------------------------------------------------------------------ tracks, sessions, folders
-  function trackRows(p) {
-    const list = p.tracks.slice().sort((a, b) => (VT.ACTIVE(b) - VT.ACTIVE(a)) || VT.RANK[a.state.word] - VT.RANK[b.state.word]);
-    if (!list.length) return '<div class="empty-state">No tracks in this project yet.</div>';
-    return `<div class="pg-tbl pg-trk"><div class="pg-th"><div>Track</div><div>State</div><div class="pg-x">North star</div><div class="pg-x">Live</div><div class="pg-x">Last action</div></div>
-      ${list.map((t) => { const n = VT.liveCount(t); return `<div class="pg-tr${VT.ACTIVE(t) ? '' : ' muted'}" data-testid="vt-project-track" data-track-id="${esc(t.id)}">
-        <div class="nm"><span class="t2"><a class="t" href="#/track/${encodeURIComponent(t.id)}">${esc(t.title)}</a><small title="${esc(t.state.why)}">${esc(t.state.why)}</small></span></div>
-        <div>${VT.ui.stateWord(VT.stateProps(t))}</div><div class="pg-x">${progressCell(t)}</div>
-        <div class="pg-x num">${n ? `<span title="${n} live session${n === 1 ? '' : 's'}">${VT.ui.icon({ name: 'terminal' })} ${n}</span>` : '<span class="faint">—</span>'}</div>
-        <div class="pg-x"><span class="wk"><span>${t.last_action ? VT.ago(t.last_action.ts) : '<span class="unk">no agent entry in 7 d</span>'}</span><small>${t.worked && t.worked.h24_s ? 'worked ' + VT.dur(t.worked.h24_s) + ' today' : 'no work today'}</small></span></div></div>`; }).join('')}</div>`;
-  }
-  function sessionRow(s, where) {
-    const title = s.title || s.id.slice(0, 8);
-    const st = `<span class="stw ${esc(s.state.word)}" title="${esc(s.live ? 'live · ' + (s.status || 'unknown status') : 'ended')}">${esc(VT.WORD[s.state.word] || s.state.word)}</span>`;
-    return `<div class="pg-tr pg-ses" data-testid="vt-project-session" data-session-id="${esc(s.id)}">
-      <div class="nm">${VT.ui.statusDot({ kind: VT.sessionDot(s), title: s.live ? 'live · ' + (s.status || 'unknown status') : 'ended' })}<span class="t2"><span class="t" title="${esc(title + ' · ' + (s.cwd || '') + ' · ' + s.account)}">${esc(title)}</span><small title="${esc(s.cwd || '')}">${where} · ${esc(s.branch || 'no branch')}</small></span></div>
-      <div>${st}</div><div class="pg-x"><span class="wk"><span>${s.last_action ? VT.ago(s.last_action.ts) : 'unknown'}</span><small>${s.worked && s.worked.h24_s ? 'worked ' + VT.dur(s.worked.h24_s) + ' today' : 'no work today'}</small></span></div>
-      <div class="pg-open">${VT.openLinks(s)}</div></div>`;
-  }
-  function sessions(p) {
-    const byLive = (a, b) => (b.live - a.live) || ((b.last_action ? Date.parse(b.last_action.ts) : 0) - (a.last_action ? Date.parse(a.last_action.ts) : 0));
-    const onTracks = [];
-    for (const t of p.tracks) for (const s of t.sessions) if (s.live || (s.remote && s.remote.current)) onTracks.push([s, t]);
-    onTracks.sort((a, b) => byLive(a[0], b[0]));
-    const loose = (p.sessions_unpinned || []).slice().sort(byLive);
-    let h = `<div class="pg-tbl pg-sess" data-testid="vt-project-sessions"><div class="pg-th"><div>Session</div><div>State</div><div class="pg-x">Last action</div><div class="pg-x">Open</div></div>`;
-    h += `<div class="pg-sh">On this project's tracks <span class="faint">${onTracks.length} live</span></div>`;
-    h += onTracks.length ? onTracks.map(([s, t]) => sessionRow(s, `<a href="#/track/${encodeURIComponent(t.id)}">${esc(t.title)}</a>`)).join('') : '<div class="pg-tr pg-none-row faint">No live session on any of its tracks.</div>';
-    h += `<div class="pg-sh">In this project's folders, no track <span class="faint">${loose.length}</span></div>`;
-    h += loose.length ? loose.map((s) => sessionRow(s, '<span class="faint">no track rule matches</span>')).join('') : '<div class="pg-tr pg-none-row faint">None.</div>';
-    return h + '</div>';
-  }
-  function folders(p) {
-    const roots = p.roots || [];
-    return `<div class="pg-card pg-folders" data-testid="vt-project-folders">
-      ${roots.length ? roots.map((r) => `<div class="pg-frow" data-exists="${r.exists ? 'true' : 'false'}">${VT.ui.icon({ name: 'folder' })}<span class="pg-path">${esc(r.path)}</span>${r.exists ? '' : '<span class="errword">missing on disk</span>'}</div>`).join('') : '<div class="pg-frow unk">no folders listed: unknown</div>'}
-      <div class="pg-frow pg-desc"><span class="faint">descriptor</span><span class="pg-path">${esc(p.descriptor || 'unknown')}</span></div>
-      <div class="pg-note">A session belongs here when its working directory is under any of these folders; a track rule (branch, cwd or title) then pins it to one track.</div></div>`;
-  }
-
-  // ------------------------------------------------------------------ the page
-  function rollup(p) {
-    const active = p.tracks.filter(VT.ACTIVE);
-    const c = (w) => active.filter((t) => t.state.word === w).length;
-    const parts = [];
-    if (c('needs_you')) parts.push(`<b class="warnword">${c('needs_you')} need${c('needs_you') > 1 ? '' : 's'} you</b>`);
-    if (c('error')) parts.push(`<span class="errword">${c('error')} error</span>`);
-    if (c('stale')) parts.push(`${c('stale')} stale`);
-    return parts.length ? parts.join(' · ') : 'nothing needs you';
-  }
-  function callouts(p) {
-    let h = '';
-    for (const t of p.tracks.filter((x) => x.state.word === 'needs_you')) {
-      h += `<a class="pg-callout warn" href="#/review?track=${encodeURIComponent(t.id)}" data-testid="vt-project-callout" data-track-id="${esc(t.id)}">${VT.ui.statusDot({ kind: 'awaiting' })}<span class="pg-cb"><b>${esc(t.title)}</b> · <span class="warnword">Needs you</span> · ${esc(t.state.why)} ${VT.ui.ageBadge({ seconds: VT.needAge(t) })}</span><span class="btn small">Review</span></a>`;
-    }
-    for (const t of p.tracks.filter((x) => x.state.word === 'error')) {
-      h += `<a class="pg-callout err" href="#/track/${encodeURIComponent(t.id)}" data-testid="vt-project-callout" data-track-id="${esc(t.id)}">${VT.ui.statusDot({ kind: 'error' })}<span class="pg-cb"><b>${esc(t.title)}</b> · <span class="errword">Error</span> · ${esc(t.state.why)}</span><span class="btn small">Open</span></a>`;
-    }
-    return h;
-  }
-
-  VT.page('project', {
-    title: (r) => (VT.findProject(r.id) || {}).name || 'Project',
-    render(r) {
-      const p0 = VT.findProject(r.id);
-      const e = VT.load('project?id=' + encodeURIComponent(r.id), 15000);
-      if (!p0 && !e.data) {
-        return `<div class="page pg" data-testid="vt-project-page"><div class="crumb"><a href="#/">Home</a> / ${esc(r.id)}</div><h1>${esc(r.id)}</h1>
-          ${e.error ? `<div class="banner">No project "${esc(r.id)}": ${esc(e.error)}</div>` : '<p class="sub">Reading the project…</p>'}</div>`;
-      }
-      // The home doc's copy is the fresher (10 s poll); the project doc adds nothing to it but the chart's inputs.
-      const p = Object.assign({}, e.data ? e.data.project : {}, p0 || {});
-      const active = p.tracks.filter(VT.ACTIVE).length;
-      const nf = (p.roots || []).length;
-      const sub = `${plural(nf, 'folder')} · ${active} active track${active === 1 ? '' : 's'} · ${p.sessions_live != null ? plural(p.sessions_live, 'agent') + ' live' : 'agents live unknown'} · ${rollup(p)}`;
-      const body = e.data ? chart(e.data)
-        : `<div class="pg-card pg-chart" data-testid="vt-project-chart">${e.error ? `<div class="banner">The project document could not be read: ${esc(e.error)}</div>` : '<p class="faint">Reading the north star and the tracks\' KPIs…</p>'}</div>`;
-      return `<div class="page pg" data-testid="vt-project-page" data-project-id="${esc(p.id)}">
-        <div class="crumb"><a href="#/">Home</a> / <span>${esc(p.name)}</span></div>
-        <h1 class="pg-h1"${VT.isRenaming('project', p.id, 'title') ? '' : ` data-rename="project:${encodeURIComponent(p.id)}:title" title="double-click to rename"`}><span class="pico" style="background:${esc(p.color)}">${esc((p.name || '?')[0].toUpperCase())}</span>${VT.isRenaming('project', p.id, 'title') ? VT.rnInput('h1') : esc(p.name)}</h1>
-        <p class="sub">${sub}</p>
-        ${callouts(p)}${body}
-        <h2 class="pg-h2">Tracks <span class="faint">${p.tracks.length}</span></h2>${trackRows(p)}
-        <h2 class="pg-h2">Sessions</h2>${sessions(p)}
-        <h2 class="pg-h2">Folders</h2>${folders(p)}
-        <div class="foot">Derived on the backend from the project's descriptor, Claude Code's transcripts and each track's loop files${e.data ? ` · project document generated ${esc(e.data.generated_at)}` : ''}.</div></div>`;
-    },
-    after(main) {
-      let changed = false;
-      const el = main.querySelector('[data-pgw="plot"]');
-      if (el) {
-        const w = Math.floor(el.clientWidth);
-        if (w > 40 && Math.abs(w - W.plot) > 1) { W.plot = w; changed = true; }
-      }
-      if (changed) requestAnimationFrame(() => VT.render());
-    },
-  });
-
-  let resizeTimer = null;
-  window.addEventListener('resize', () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (VT.route && VT.route.name === 'project' && VT.doc) VT.render(); }, 120);
-  });
 })();

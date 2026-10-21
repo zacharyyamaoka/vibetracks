@@ -1,7 +1,7 @@
 """B1 acceptance, frozen before the build (checks 1, 4 and 5 on this machine's REAL data): the home served by the real
 backend, against oracles read outside the code under test.
 
-    python3 -m unittest tests/test_home_live.py      (from the repo root)
+    VT_LIVE=1 python3 -m pytest -q tests/live/test_home_live.py      (from the repo root)
 
 - Check 1, live sessions: the sessions on the page (matched plus "Other") are exactly the ``~/.claude-*/sessions/
   <pid>.json`` files whose pid is alive with the recorded start time, read here from /proc. Deleting matching rules
@@ -46,7 +46,7 @@ from vibetracks.dashboard.registry import read_registry
 from vibetracks.home.compose import build_home
 from vibetracks.sources import load_sources
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]   # tests/live/ -> the repo
 WORKSPACE = REPO / "workspace"
 SESSION_GLOB = os.path.expanduser("~/.claude-*/sessions/*.json")
 P95_BUDGET_S = 0.150

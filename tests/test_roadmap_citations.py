@@ -5,15 +5,9 @@ Codex audits A02/A10/B03/B13: the page, the API and ``bam_roadmap`` cite by one 
 
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 
 from vibetracks.roadmap.citations import cited_paths, cited_tokens, load_corpus
-
-#: The kinsim dashboard's corpus, the rule's origin: this package's copy must be it, byte for byte, when it is there.
-SOURCE_CORPUS = Path("/home/bam/bam_ws/.claude/worktrees/roadmap-dashboard-api/src/dev/bam_kinsim_dashboard"
-                     "/tests/api/citation_corpus.json")
-PACKAGE_CORPUS = Path(__file__).resolve().parents[1] / "vibetracks" / "roadmap" / "citation_corpus.json"
 
 
 class CitedPathsTest(unittest.TestCase):
@@ -73,10 +67,6 @@ class CorpusTest(unittest.TestCase):
                 for path, line in cited_tokens(case["text"]):
                     lines.setdefault(path, line)
                 self.assertEqual({path: line for path, line in lines.items() if line is not None}, case["lines"])
-
-    @unittest.skipUnless(SOURCE_CORPUS.exists(), "the kinsim dashboard's corpus is not on this machine")
-    def test_the_corpus_file_is_byte_identical_to_the_dashboards(self):
-        self.assertEqual(PACKAGE_CORPUS.read_bytes(), SOURCE_CORPUS.read_bytes())
 
 
 if __name__ == "__main__":

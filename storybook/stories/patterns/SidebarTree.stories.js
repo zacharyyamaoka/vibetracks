@@ -4,8 +4,8 @@
 // shape vt state writes (vt-state/1: flat tracks with parent, children and, on a parent, its rollup). A project is a
 // top-level track (PEP 0008): Nest Lab, with Alpha, Foxtrot (and the chain under Alpha) below it.
 // Notion's row (Zach, Oct 16): the dot and the fold chevron share one leading slot, the chevron showing on hover or
-// focus; the title opens, the chevron folds; every row can unfold. `variant` is the project model (sidebar.js
-// VT.SIDE_VARIANTS): v1 a project is a top-level row (its tracks one level deeper), v2 a quiet header, v3 v1 + a shelf.
+// focus; the title opens, the chevron folds; every row can unfold. A project is a top-level row, its tracks one level
+// deeper (the one project model Zach picked; V2's section headers and V3's shelf were cut at the bar, PEP 0011 §10.4).
 import { expect, userEvent } from 'storybook/test';
 import { debugShot } from '../../lib/spec-debug.js';
 import { live, until, fixtureSet, useFixture, chip } from '../_shared/parts.js';
@@ -80,7 +80,7 @@ function render(args) {
   VT.editing = editing(args, home);
   VT.pop = null;
   const root = live(() => VT.ui.sidebar({ doc: home, route: { name: 'home' }, collapsed: VT.S.side, folded: VT.S.tree, opened: VT.S.leaf,
-    variant: args.variant, menu: args.menuOpen ? 'track:alpha' : null }), { bare: true });
+    menu: args.menuOpen ? 'track:alpha' : null }), { bare: true });
   const frame = document.createElement('div');
   // WHY the phone frame is the drawer's width: at 390 px the sidebar is a drawer min(300px, 86vw) wide (home.css)
   frame.style.cssText = `width:${args.width}px;height:${args.width < 768 ? 844 : 640}px;overflow:hidden;position:relative;--side-w:${args.width < 768 ? Math.min(300, Math.round(args.width * 0.86)) : 288}px`;
@@ -99,8 +99,8 @@ function render(args) {
 const rows = (root) => [...root.querySelectorAll('[data-testid="vt-side-track"]')];
 const row = (root, id) => root.querySelector(`[data-testid="vt-side-track"][data-track-id="${id}"]`);
 const left = (root, id) => row(root, id).querySelector('.t').getBoundingClientRect().left;
-/** A track at tree depth d sits at aria-level d+1 under a header (v2), d+2 under a project row (v1, v3). */
-const level = (args, d) => String(d + (args.variant === 'v2' ? 1 : 2));
+/** A track at tree depth d sits at aria-level d+2: under its project's row, which is level 1. */
+const level = (args, d) => String(d + 2);
 const centre = (el) => { const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; };
 
 export default {
@@ -111,7 +111,6 @@ export default {
   // Zach's Oct 9 instruction, "do not retune these by eye"), which axe flags below 4.5:1; every other rule is a gate.
   parameters: { home: true, layout: 'fullscreen', a11y: { test: 'error', config: { rules: [{ id: 'color-contrast', enabled: false }] } } },
   argTypes: {
-    variant: { control: 'inline-radio', options: ['v1', 'v2', 'v3'], description: '`props.variant`: v1 every row is a track (default), v2 projects are sections, v3 v1 + a Needs-you shelf' },
     depth: { control: { type: 'range', min: 1, max: 5, step: 1 }, description: 'Levels under Alpha, counting Alpha (1 = flat)' },
     collapsed: { control: 'boolean', description: 'Start with Alpha folded (the remembered per-viewer fold)' },
     longTitles: { control: 'boolean', description: 'Every sub-track title runs to 120 characters' },
@@ -119,7 +118,7 @@ export default {
     renaming: { control: 'inline-radio', options: ['none', 'project', 'track'], description: '`VT.editing` (rename.js): the project or Alpha mid-rename' },
     menuOpen: { control: 'boolean', description: '`props.menu`: Alpha\'s `···` menu open, so the row keeps its hover look (chevron and `···` shown)' },
   },
-  args: { variant: 'v1', depth: 3, collapsed: false, longTitles: false, width: 288, renaming: 'none', menuOpen: false },
+  args: { depth: 3, collapsed: false, longTitles: false, width: 288, renaming: 'none', menuOpen: false },
 };
 
 /** No nesting: every track a tree item one level under its project; every row can unfold (Notion), so each says so. */
@@ -252,12 +251,12 @@ export const MenuOpen = {
   },
 };
 
-/** Renaming keeps the input in its own 26 px row with the next row 28 px below, in every variant. Before the fix a project
+/** Renaming keeps the input in its own 26 px row with the next row 28 px below. Before the fix a project
  *  header's rename left its row open, and the whole tree was laid out inside it, over the input (Zach's Oct 16
  *  screenshot, Sources/Images/Pasted image 20261016074518.png). */
 const renameGeometry = async ({ canvasElement }) => {
   const input = await until(() => canvasElement.querySelector('[data-testid="vt-rename"]'), 'the rename input');
-  const own = input.closest('.srow, .sgh-row');
+  const own = input.closest('.srow');
   const b = own.getBoundingClientRect(), ib = input.getBoundingClientRect();
   await expect(Math.round(b.height)).toBe(26);
   await expect(ib.top).toBeGreaterThanOrEqual(b.top - 0.5);
@@ -279,14 +278,6 @@ export const RenameProject = {
     source: '/home/bam/zach_brain/Sources/Daily Notes/Daily Note - Oct 16 2026.md#Bottom Up',
   } } },
 };
-export const RenameProjectHeader = {
-  name: 'Rename a project · v2 header', args: { renaming: 'project', variant: 'v2' }, play: renameGeometry, tags: ['proves:VT-012'],
-  parameters: { proves: { 'VT-012': {
-    purpose: 'A project header (v2) renamed in the sidebar keeps its input in its own 26 px row, with its tracks below it and not laid out over the input',
-    bug: 'Renaming of project is glitching out', reported: '2026-10-16',
-    source: '/home/bam/zach_brain/Sources/Daily Notes/Daily Note - Oct 16 2026.md#Bottom Up',
-  } } },
-};
 export const RenameTrack = {
   name: 'Rename a track', args: { renaming: 'track' }, play: renameGeometry, tags: ['proves:VT-012'],
   parameters: { proves: { 'VT-012': {
@@ -296,10 +287,10 @@ export const RenameTrack = {
   } } },
 };
 
-/** v1 · a project is a top-level row (PEP 0008: it IS its top-level track): its own dot, and vt state's roll-up of its
+/** A project is a top-level row (PEP 0008: it IS its top-level track): its own dot, and vt state's roll-up of its
  *  subtree as the pip and in its title. */
 export const ProjectAsRow = {
-  name: 'v1 · project as a row',
+  name: 'Project as a row',
   args: { depth: 3 },
   play: async ({ canvasElement }) => {
     const p = await until(() => canvasElement.querySelector('[data-testid="vt-side-project"]'), 'the project row');
@@ -311,30 +302,6 @@ export const ProjectAsRow = {
     await expect(p.getAttribute('title')).toContain('Sub-tracks: Needs you');
     await expect(+getComputedStyle(p).fontWeight).toBeGreaterThan(400);
     await expect(p.querySelector('.fc')).toBeNull();     // no "N folders" label
-  },
-};
-
-/** v2 · a project is a quiet section header: no dot, no roll-up, no folder label. */
-export const ProjectAsSection = {
-  name: 'v2 · project as a section',
-  args: { depth: 3, variant: 'v2' },
-  play: async ({ canvasElement }) => {
-    const h = await until(() => canvasElement.querySelector('[data-testid="vt-side-project"]'), 'the header');
-    await expect(h.querySelector('.sd')).toBeNull();
-    await expect(h.textContent.trim()).toBe('Nest Lab');
-    await expect(row(canvasElement, 'alpha').getAttribute('aria-level')).toBe('1');
-  },
-};
-
-/** v3 · v1 plus a Needs-you shelf on top, listing only the tracks that need you (here Charlie). */
-export const NeedsShelf = {
-  name: 'v3 · needs-you shelf',
-  args: { depth: 3, variant: 'v3' },
-  play: async ({ canvasElement }) => {
-    const shelf = await until(() => canvasElement.querySelector('[data-testid="vt-side-shelf"]'), 'the shelf');
-    const items = [...shelf.querySelectorAll('[data-testid="vt-side-shelf-row"]')].map((r) => r.dataset.shelfId);
-    await expect(items).toEqual(['charlie']);
-    await expect(shelf.getBoundingClientRect().bottom).toBeLessThanOrEqual(canvasElement.querySelector('[role="tree"]').getBoundingClientRect().top + 0.5);
   },
 };
 
@@ -380,7 +347,7 @@ export const FromFixture = {
     VT.S.tree = args.collapsed ? { 't-busy': true } : {};
     VT.S.leaf = {};
     VT.editing = null;
-    const root = live(() => VT.ui.sidebar({ doc: set.doc, route: { name: 'home' }, collapsed: VT.S.side, folded: VT.S.tree, opened: VT.S.leaf, variant: args.variant }), { bare: true });
+    const root = live(() => VT.ui.sidebar({ doc: set.doc, route: { name: 'home' }, collapsed: VT.S.side, folded: VT.S.tree, opened: VT.S.leaf }), { bare: true });
     root.style.cssText = `width:${args.width}px;height:640px;overflow:hidden;position:relative;--side-w:288px`;
     return chip(root, set.label);
   },

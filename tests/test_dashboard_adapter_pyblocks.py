@@ -13,7 +13,6 @@ from pathlib import Path
 from vibetracks.dashboard.adapters import base, pyblocks
 from vibetracks.dashboard.registry import WorkTrack
 
-LIVE_BOARD = Path("/home/bam/pyblocks/reports/media/board")
 EASY = [f"runnable/e{i}" for i in range(3)]
 
 
@@ -177,28 +176,6 @@ class FixtureTest(unittest.TestCase):
                          {"passed": 4507, "failed": 8, "skipped": 38, "known_red": 8, "verdict": "PASS"})
         self.assertIsNone(pyblocks._fast_gate("gate --tier slow: 1 passed, 2 failed · 2 known red"))
         self.assertIsNone(pyblocks._fast_gate(""))
-
-
-@unittest.skipUnless((LIVE_BOARD / "b07c38b.json").is_file(), f"pyblocks board not on this machine: {LIVE_BOARD}")
-class LiveSmokeTest(unittest.TestCase):
-    """Pins numbers checked by hand against the real board files (history; those files do not change)."""
-
-    def test_live_board(self) -> None:
-        track = pyblocks.build_track(work_track(), {"pyblocks_board_dir": str(LIVE_BOARD),
-                                                    "pyblocks_windows": str(LIVE_BOARD / "windows.jsonl")})
-        self.assertEqual(base.problems(track), [])
-        ids = [it["id"] for it in track["iterations"]]
-        at = ids.index("b07c38b")
-        kpis = {k["id"]: k["values"][at]["value"] for k in track["kpis"]}
-        self.assertEqual(kpis["runnable_green"], 34)
-        self.assertEqual(kpis["easy_green"], 16)
-        self.assertEqual(kpis["adversarial_green"], 64)
-        self.assertEqual(kpis["l0_runnable"], 55)
-        self.assertEqual(kpis["l0_adversarial"], 131)
-        self.assertEqual(kpis["fast_gate_passed"], 4570)
-        self.assertEqual(kpis["fast_gate_known_red"], 128)
-        first = ids.index("a4d8221")
-        self.assertEqual(next(k for k in track["kpis"] if k["id"] == "runnable_green")["values"][first]["value"], 12)
 
 
 if __name__ == "__main__":

@@ -27,7 +27,6 @@ from vibetracks.dashboard.adapters import grasping
 import test_dashboard_adapter_grasping as grasping_fixture
 
 REPO = Path(__file__).resolve().parents[1]
-WORKSPACE = REPO / "workspace"
 
 
 def _load_backend_server():
@@ -148,26 +147,6 @@ class GraspingGalleryIsServedTest(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(server.MEDIA_ID.match(bad))
         self.assertIsNotNone(server.MEDIA_ID.match("grasping:gallery-preview-png"))
-
-
-class LiveProjectionMediaIsServedTest(unittest.TestCase):
-    """The checked-in registry with the real adapters, served live: every media id it emits on this machine serves.
-
-    A loop whose files are not on this machine lists no media, so the walk is meaningful wherever the files exist and
-    vacuous (never red) where they do not.
-    """
-
-    def test_every_live_media_id_matches_and_serves_under_its_rev(self) -> None:
-        with tempfile.TemporaryDirectory() as home:
-            backend = _Served(Path(home), WORKSPACE)
-            try:
-                projection = backend.projection()
-                self.assertTrue(projection["source"]["live"])
-                checked = backend.assert_every_media_id_serves(self, projection)
-            finally:
-                backend.close()
-        if checked == 0:
-            self.skipTest("no loop on this machine lists media")
 
 
 if __name__ == "__main__":

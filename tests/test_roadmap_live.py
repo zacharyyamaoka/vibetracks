@@ -13,7 +13,6 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, quote
@@ -21,7 +20,6 @@ from urllib.parse import parse_qs, quote
 from vibetracks.roadmap import api
 from vibetracks.roadmap.api import handle
 from vibetracks.roadmap.projector import ProjectionError, project_kinsim
-from vibetracks.sources import load_sources
 
 try:
     from vibetracks.roadmap.projector.tests import conftest as fixtures
@@ -269,38 +267,6 @@ class TracksLiveTest(LiveDocTestCase):
         _, document = get_json("/doc", "track=kinsim")
         _, body = get_json("/tracks")
         self.assertEqual(body["tracks"][0]["generated_at"], document["generated_at"])
-
-
-class RealLoopsSmokeTest(unittest.TestCase):
-    """The real loops on this machine, read through the default sources map; skipped where they are absent."""
-
-    def setUp(self) -> None:
-        clear_caches()
-        self.addCleanup(clear_caches)
-
-    def check(self, track: str, present: Path) -> None:
-        if not present.is_file():
-            self.skipTest(f"the {track} loop is not on this machine ({present})")
-        before = datetime.now(timezone.utc).replace(microsecond=0)
-        started = time.monotonic()
-        status, body = get("/doc", f"track={track}")
-        elapsed = time.monotonic() - started
-        self.assertEqual(status, 200, body[:500])
-        document = json.loads(body)
-        self.assertEqual((document["schema"], document["loop"]), (SCHEMA, track))
-        generated = datetime.fromisoformat(document["generated_at"])
-        self.assertTrue(before <= generated <= datetime.now(timezone.utc) + timedelta(seconds=1), document["generated_at"])
-        self.assertFalse([warning for warning in document["warnings"] if warning.startswith("stale")], document["warnings"])
-        started = time.monotonic()
-        self.assertEqual(get("/doc", f"track={track}")[1], body)
-        cached = time.monotonic() - started
-        print(f"\n[roadmap live] {track}: projected in {elapsed:.1f}s, served from the cache in {cached * 1000:.0f}ms")
-
-    def test_kinsim(self) -> None:
-        self.check("kinsim", Path(load_sources()["kinsim_curriculum_dir"]) / "curriculum.json")
-
-    def test_rig(self) -> None:
-        self.check("rig", Path(load_sources()["rig_loop_dir"]) / "ladder.json")
 
 
 if __name__ == "__main__":

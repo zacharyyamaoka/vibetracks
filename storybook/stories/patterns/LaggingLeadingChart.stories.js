@@ -1,5 +1,6 @@
 // project.js#VT.ui.laggingLeadingChart(props): a project's lagging north star over its tracks' leading KPIs, all on one
-// date axis. The page reads the project document (GET project?id=), and for a milestone north star its roadmap.
+// date axis. A component for now: the B2 page that fed it (GET project?id=) is gone, and the Overview wires it in when a
+// producer writes the numbers (docs/VIEWS.md, "Project page").
 import { expect } from 'storybook/test';
 import { partWithout, frame, softKpi, fixtureSet, useFixture, chip } from '../_shared/parts.js';
 import { PHONE } from '../_shared/layers.js';

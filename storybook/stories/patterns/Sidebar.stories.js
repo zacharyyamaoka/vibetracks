@@ -6,7 +6,7 @@ import { PART, live, fixtureSet, useFixture, until } from '../_shared/parts.js';
 import { PHONE } from '../_shared/layers.js';
 
 /** The route decides the selected row; width is --side-w (the viewer drags it between 220 and 480). */
-function render({ selected, width, collapsed, folded, menu, variant }, ctx) {
+function render({ selected, width, collapsed, folded, menu }, ctx) {
   const VT = window.VT;
   const set = fixtureSet(ctx.globals);
   useFixture(set);
@@ -18,7 +18,7 @@ function render({ selected, width, collapsed, folded, menu, variant }, ctx) {
   VT.S.tree = Object.assign({}, folded);
   VT.S.leaf = {};
   VT.pop = menu === 'none' ? null : menu;
-  const root = live(() => VT.ui.sidebar({ doc: set.doc, route, width, collapsed: VT.S.side, folded: VT.S.tree, opened: VT.S.leaf, variant })
+  const root = live(() => VT.ui.sidebar({ doc: set.doc, route, width, collapsed: VT.S.side, folded: VT.S.tree, opened: VT.S.leaf })
     + (VT.pop ? VT.pages.sidebar.overlay(VT.pop) : ''), { bare: true });
   root.style.setProperty('--side-w', `${width}px`);
   root.style.minHeight = '640px';
@@ -38,9 +38,8 @@ export default {
     collapsed: { control: 'object', description: '`props.collapsed` (VT.S.side): folded project groups by id, "__other" for Other' },
     folded: { control: 'object', description: '`props.folded` (VT.S.tree): folded tree rows by track id' },
     menu: { control: 'inline-radio', options: ['none', 'acct', 'newproject'], description: 'The page\'s overlay beside it: the account menu or New project (VT.pop)' },
-    variant: { control: 'inline-radio', options: ['v1', 'v2', 'v3'], description: '`props.variant`: the project model (v1 a project is a top-level row, v2 a section header, v3 v1 + a Needs-you shelf)' },
   },
-  args: { selected: 'home', width: 288, collapsed: {}, folded: {}, menu: 'none', variant: 'v1' },
+  args: { selected: 'home', width: 288, collapsed: {}, folded: {}, menu: 'none' },
   render,
 };
 
@@ -57,7 +56,7 @@ export const Default = {
     if (fixtureSet(globals).name === 'synthetic') await expect(levels).toContain('3');
   },
 };
-/** A project folded (v1, a project row): only its row shows; one click on its chevron unfolds it. */
+/** A project folded (a project is a top-level row): only its row shows; one click on its chevron unfolds it. */
 export const Folded = {
   name: 'Project folded',
   args: { collapsed: { 'fixture-robotics': true } },
@@ -67,17 +66,6 @@ export const Folded = {
     await expect(tracks()).toBe(0);
     await userEvent.click(canvasElement.querySelector('[data-testid="vt-side-project"][data-project-id="fixture-robotics"] [data-testid="vt-tree-toggle"]'));
     await until(() => tracks() > 0, 'the unfolded project');
-  },
-};
-/** A project folded (v2, a section header): one click on the header toggles it, as before. */
-export const FoldedSection = {
-  name: 'Project folded · v2 header',
-  args: { collapsed: { 'fixture-robotics': true }, variant: 'v2' },
-  play: async ({ canvasElement, globals }) => {
-    if (fixtureSet(globals).name !== 'synthetic') return;
-    await expect(canvasElement.querySelector('[data-project="fixture-robotics"] [data-testid="vt-side-tree"]')).toBeNull();
-    await userEvent.click(canvasElement.querySelector('[data-testid="vt-side-project"][data-project-id="fixture-robotics"]'));
-    await until(() => canvasElement.querySelector('[data-project="fixture-robotics"] [data-testid="vt-side-tree"]'), 'the unfolded project');
   },
 };
 /** The account menu (Settings, theme, accounts on this machine) open. */

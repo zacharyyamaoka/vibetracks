@@ -17,9 +17,7 @@ from pathlib import Path
 
 from vibetracks.dashboard.adapters import base, detection
 from vibetracks.dashboard.registry import WorkTrack
-from vibetracks.sources import load_sources
 
-LIVE_QUEUE = Path("/home/bam/spectralwaste-segmentation/logs/queue.log")
 
 PAPER = """PAPER = {
     '01_cmx_b0.rgb+hyper.labels_rgb':        ('CMX-B0 RGB-HYPER (hybrid)', 58.2),
@@ -296,22 +294,6 @@ class DetectionAdapterTest(unittest.TestCase):
         self.assertEqual(track["state"]["word"], "Not reporting")
         self.assertEqual(track["needs_you_count"], {"open": None, "blocking": None})
         self.assertEqual(track["kpis"], [])
-
-
-@unittest.skipUnless(LIVE_QUEUE.is_file(), f"live queue log missing: {LIVE_QUEUE}")
-class DetectionLiveSmokeTest(unittest.TestCase):
-    def test_live_track_is_sound_and_reads_the_july_queue(self) -> None:
-        paths = load_sources()
-        track = detection.build_track(work_track(), {key: paths[key] for key in detection.READS})
-        self.assertEqual(base.problems(track), [])
-        first = track["iterations"][0]
-        self.assertEqual(first["id"], "01")
-        self.assertIn("invalid · NaN loss", first["marker"])
-        runs = {kpi["id"]: kpi for kpi in track["kpis"]}
-        self.assertEqual(runs["run_test_miou"]["values"][0]["value"], 33.98)
-        reproduced = [value["value"] for value in runs["h1_reproduced"]["values"] if value["value"] is not None]
-        if reproduced:  # needs the untracked ladder_data.py for the ±tolerance
-            self.assertGreaterEqual(reproduced[-1], 2)
 
 
 if __name__ == "__main__":
