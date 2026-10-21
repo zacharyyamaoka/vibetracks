@@ -1,0 +1,597 @@
+"""Core lane D (PEP 0011 §1, §3, §7, §8): the machine id, config.toml, vt init, the spaces, vt ingest, vt tick.
+
+Every test runs in a throwaway HOME and VT_HOME, so nothing here reads or writes this machine's real
+``~/.folder-sync``, ``~/.vibetracks`` or spaces.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import types
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from vibetracks.core import check, config as cfg, ingest, init as vt_init, schema, service, space
+
+REPO = Path(__file__).resolve().parents[1]
+T0 = datetime(2026, 10, 20, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def ts(when: datetime) -> str:
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(cwd), *args],
+                          capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+def event(host: str, kind: str, when: datetime, sid: str = "fake:s1", key: str | None = None, **extra) -> dict:
+    line = {"schema": "vt-event/1", "id": key or f"{kind}-{sid}-{when.timestamp():.0f}".replace(":", "-").replace(".", "-"),
+            "ts": ts(when), "host": host, "src": "fake/log", "sid": sid, "type": kind}
+    if kind == "session.start":
+        line.update(agent="fake", kind="interactive")
+    if kind == "beat":
+        line.update(t0=ts(when - timedelta(minutes=1)), t1=ts(when), n=1)
+    if kind == "ask.open":
+        line.update(ask="a1", kind="permission", label="run tests")
+    return {**line, **extra}
+
+
+def record(track: str, when: datetime, key: str, **extra) -> dict:
+    return {"schema": "vt-record/1", "id": key, "ts": ts(when), "type": "claim", "track": track, "kind": "note",
+            "text": "a note", "by": {"person": "owner@example.com"}, **extra}
+
+
+class Machine:
+    """A fake machine: its own HOME (so its own ~/.folder-sync/host.json) and VT_HOME."""
+
+    def __init__(self, base: Path, name: str) -> None:
+        self.home = base / name
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.env = {"HOME": str(self.home), "VT_HOME": str(self.home / ".vibetracks"), "USERPROFILE": str(self.home)}
+
+    def __enter__(self) -> "Machine":
+        self.patch = mock.patch.dict(os.environ, self.env)
+        self.patch.start()
+        os.environ.pop("VT_SPOOL", None)
+        os.environ.pop("VIBETRACKS_WORKSPACE", None)
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.patch.stop()
+
+    @property
+    def host(self) -> str:
+        return cfg.load_host(self.home / ".folder-sync" / "host.json")["id"]
+
+    def init(self, **kwargs) -> dict:
+        kwargs.setdefault("person", "owner@example.com")
+        kwargs.setdefault("no_scan", True)
+        return vt_init.init(**kwargs)
+
+
+class TempCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="vt-laneD-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(ingest.DayLog._cache.clear)
+
+
+# ------------------------------------------------------------------------------------------------ the machine id
+
+
+class HostFileTest(TempCase):
+    def test_minted_in_folder_sync_format_and_never_reminted(self) -> None:
+        path = self.tmp / ".folder-sync" / "host.json"
+        host, minted = cfg.ensure_host(path)
+        self.assertTrue(minted)
+        raw = path.read_bytes()
+        # Go's json.MarshalIndent(h, "", "  ") + "\n", fields in host.go's struct order
+        self.assertEqual(raw, ('{\n  "schema": "folder-sync-host/1",\n  "id": "%s",\n  "name": "%s",\n'
+                               '  "created_at": "%s"\n}\n' % (host["id"], host["name"], host["created_at"])).encode())
+        self.assertRegex(host["id"], cfg.HOST_ID)
+        self.assertRegex(host["created_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        again, minted_again = cfg.ensure_host(path)
+        self.assertFalse(minted_again)
+        self.assertEqual(again["id"], host["id"])
+        self.assertEqual(path.read_bytes(), raw, "an existing host.json is never rewritten")
+        self.assertEqual([p.name for p in path.parent.iterdir()], ["host.json"], "the temp file is removed")
+
+    def test_a_corrupt_file_is_an_error_not_a_new_id(self) -> None:
+        path = self.tmp / "host.json"
+        path.write_text('{"id": "not-a-uuid"}')
+        with self.assertRaises(cfg.ConfigError):
+            cfg.ensure_host(path)
+        self.assertEqual(path.read_text(), '{"id": "not-a-uuid"}')
+
+    def test_go_escapes(self) -> None:
+        text = cfg.encode_host({"schema": "s", "id": "i", "name": "a<b>&c\u2028é", "created_at": "t"}).decode()
+        self.assertIn('"a\\u003cb\\u003e\\u0026c\\u2028é"', text)
+
+
+# ------------------------------------------------------------------------------------------------ config.toml + init
+
+
+class ConfigTest(TempCase):
+    def test_render_reads_back_and_keeps_unknown_keys(self) -> None:
+        text = textwrap.dedent('''\
+            # my header
+            person = "owner@example.com"
+            home = "home"
+            extra = [1, 2]
+
+            [spaces.home]
+            path = "/x/home"
+            writer = "b55e9683-7854-4121-a56a-9bae7c3ab1da"
+
+            [repos]
+            "github.com/o/n" = "/x/n"
+
+            [ingest]
+            spools = ["/x/s"]
+            ''')
+        path = self.tmp / "config.toml"
+        path.write_text(text)
+        loaded = cfg.read_config(path)
+        self.assertEqual(cfg.render_config(loaded.data, loaded.header), text)
+        self.assertFalse(cfg.write_config(loaded), "unchanged content is never rewritten")
+        loaded.set_space("work", Path("/x/work"), "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f")
+        self.assertTrue(cfg.write_config(loaded))
+        self.assertEqual(cfg.read_config(path).spaces["work"].writer, "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f")
+        self.assertEqual(cfg.read_config(path).data["extra"], [1, 2])
+
+    def test_resolve_space_order(self) -> None:
+        with Machine(self.tmp, "m") as machine:
+            with self.assertRaises(cfg.ConfigError):
+                cfg.resolve_space()
+            machine.init()
+            self.assertEqual(cfg.resolve_space(), machine.home / "vt" / "home")
+            self.assertEqual(cfg.resolve_space("home"), machine.home / "vt" / "home")
+            self.assertEqual(cfg.resolve_space(self.tmp / "elsewhere"), self.tmp / "elsewhere")
+            other = self.tmp / "other-vt-home"
+            other.mkdir()
+            (other / "config.toml").write_text(f'home = "w"\n[spaces.w]\npath = "{self.tmp / "w"}"\n')
+            with mock.patch.dict(os.environ, {"VT_HOME": str(other)}):
+                self.assertEqual(cfg.resolve_space(), self.tmp / "w", "$VT_HOME/config.toml wins over ~/.vibetracks")
+
+    def test_legacy_workspace(self) -> None:
+        with mock.patch.dict(os.environ, {"VIBETRACKS_WORKSPACE": str(self.tmp)}):
+            self.assertEqual(cfg.legacy_workspace(), self.tmp)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("VIBETRACKS_WORKSPACE", None)
+            self.assertEqual(cfg.legacy_workspace(), REPO / "workspace")
+
+    def test_no_workspace_default_is_computed_from_a_modules_own_place(self) -> None:
+        hits = []
+        for path in (REPO / "vibetracks").rglob("*.py"):
+            text = path.read_text(encoding="utf-8")
+            if 'parents[2] / "workspace"' in text and path.name != "config.py":
+                hits.append(str(path.relative_to(REPO)))
+        self.assertEqual(hits, [], "one data-path resolver: vibetracks/core/config.py")
+        api = (REPO / "vibetracks" / "home" / "api.py").read_text(encoding="utf-8")
+        self.assertNotIn("/home/bam/", api, "no literal font folders")
+
+
+class InitTest(TempCase):
+    def test_init_is_idempotent_and_writes_a_valid_space(self) -> None:
+        with Machine(self.tmp, "m") as machine:
+            first = machine.init()
+            self.assertTrue(first["host_minted"])
+            config_bytes = (machine.home / ".vibetracks" / "config.toml").read_bytes()
+            root = machine.home / "vt" / "home"
+            space_yaml = (root / "space.yaml").read_bytes()
+            second = machine.init()
+            self.assertFalse(second["host_minted"])
+            self.assertEqual(second["changes"], [])
+            self.assertEqual((machine.home / ".vibetracks" / "config.toml").read_bytes(), config_bytes)
+            self.assertEqual((root / "space.yaml").read_bytes(), space_yaml)
+            config = cfg.read_config()
+            self.assertEqual(config.person, "owner@example.com")
+            self.assertEqual(config.home, "home")
+            self.assertEqual(config.spaces["home"].writer, machine.host, "the first machine pins itself as writer")
+            self.assertEqual(check.main([str(root), "--strict"]), 0, "vt check --strict passes on the new space")
+
+    def test_repos_from_remotes_by_realpath(self) -> None:
+        with Machine(self.tmp, "m") as machine:
+            code = self.tmp / "code"
+            (code / "alpha").mkdir(parents=True)
+            git(code / "alpha", "init", "-q", "-b", "main")
+            git(code / "alpha", "remote", "add", "origin", "git@github.com:Example/alpha.git")
+            (code / "beta").mkdir()
+            git(code / "beta", "init", "-q", "-b", "main")
+            (code / "beta" / "f").write_text("x")
+            git(code / "beta", "add", "f")
+            git(code / "beta", "commit", "-q", "-m", "x")
+            git(code / "beta", "worktree", "add", "-q", "--detach", str(code / "beta-lane"))
+            os.symlink(code / "beta", code / "beta-link")
+            result = machine.init(no_scan=False, scan=[str(code)])
+            repos = cfg.read_config().repos
+            self.assertEqual(repos["github.com/Example/alpha"], (code / "alpha").resolve())
+            self.assertEqual(repos["local/beta"], (code / "beta").resolve(),
+                             "a worktree and a symlink give the main checkout's id")
+            self.assertEqual(len(repos), 2, repos)
+            self.assertEqual(result["repos"], 2)
+            before = (machine.home / ".vibetracks" / "config.toml").read_bytes()
+            machine.init(no_scan=False, scan=[str(code)])
+            self.assertEqual((machine.home / ".vibetracks" / "config.toml").read_bytes(), before)
+
+    def test_the_cli_routes_init_by_its_flags(self) -> None:
+        with Machine(self.tmp, "m") as machine:
+            out = io.StringIO()
+            with redirect_stdout(out), self.assertRaises(SystemExit) as done:
+                from vibetracks.cli import main  # noqa: PLC0415
+
+                main(["init", "--person", "owner@example.com", "--no-scan"])
+            self.assertEqual(done.exception.code, 0)
+            self.assertIn("home space home", out.getvalue())
+            self.assertTrue((machine.home / ".folder-sync" / "host.json").is_file())
+
+    def test_doctor_names_what_is_missing(self) -> None:
+        with Machine(self.tmp, "m") as machine:
+            rows = vt_init.doctor()
+            self.assertEqual([r["level"] for r in rows if r["what"] == "machine"], ["fail"])
+            machine.init()
+            with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "empty")}):
+                rows = {r["what"]: r for r in vt_init.doctor()}
+            self.assertEqual(rows["machine"]["level"], "ok")
+            self.assertIn("not synced", rows["space home"]["text"])
+            self.assertIn("no vt-adapter-*", rows["adapters"]["text"])
+
+
+# ------------------------------------------------------------------------------------------------ ingest
+
+
+class IngestTest(TempCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.machine = Machine(self.tmp, "m").__enter__()
+        self.addCleanup(self.machine.__exit__)
+        self.machine.init()
+        self.host = self.machine.host
+        self.root = self.machine.home / "vt" / "home"
+        self.local = self.machine.home / ".vibetracks"
+
+    def day(self, kind: str = "events", day: str = "2026-10-20") -> Path:
+        return self.root / kind / self.host / f"{day}.jsonl"
+
+    def lines(self, path: Path) -> list[dict]:
+        return [json.loads(l) for l in path.read_text().splitlines() if l.strip()] if path.exists() else []
+
+    def test_spool_to_log_then_batched_flush(self) -> None:
+        ingest.spool([event(self.host, "session.start", T0), event(self.host, "beat", T0 + timedelta(minutes=1))],
+                     now=T0)
+        first = ingest.run_once(now=T0, poll=False)
+        self.assertEqual(first.spooled_events, 2)
+        self.assertEqual(first.flushed, 2, "the first pass flushes")
+        self.assertEqual([l["type"] for l in self.lines(self.day())], ["session.start", "beat"])
+        self.assertEqual(list((self.local / "spool").glob("*.jsonl")), [], "a drained spool file is deleted")
+        # 10 s later: an ordinary beat waits for the minute
+        ingest.spool([event(self.host, "beat", T0 + timedelta(minutes=2))], now=T0)
+        second = ingest.run_once(now=T0 + timedelta(seconds=10), poll=False)
+        self.assertEqual((second.pending_added, second.flushed), (1, 0))
+        self.assertEqual(len(self.lines(self.local / "pending.jsonl")), 1, "it is in pending.jsonl for local views")
+        # an ask goes out on the next poll
+        ingest.spool([event(self.host, "ask.open", T0 + timedelta(minutes=3))], now=T0)
+        third = ingest.run_once(now=T0 + timedelta(seconds=20), poll=False)
+        self.assertEqual(third.flushed, 2)
+        self.assertEqual(self.lines(self.local / "pending.jsonl"), [])
+        # and the minute rule flushes the rest
+        ingest.spool([event(self.host, "beat", T0 + timedelta(minutes=4))], now=T0)
+        self.assertEqual(ingest.run_once(now=T0 + timedelta(seconds=50), poll=False).flushed, 0)
+        self.assertEqual(ingest.run_once(now=T0 + timedelta(seconds=81), poll=False).flushed, 1)
+        self.assertEqual(check.main([str(self.root), "--strict", "--now", ts(T0 + timedelta(hours=1))]), 0)
+
+    def test_records_go_to_the_space_of_their_track(self) -> None:
+        work = self.tmp / "work"
+        config = cfg.read_config()
+        config.set_space("work", work, self.host)
+        cfg.write_config(config)
+        (work / "tracks").mkdir(parents=True)
+        (work / "tracks" / "arm.md").write_text("---\nvibe-track: 1\nvibe-id: arm\nvibe-title: Arm\n---\n")
+        ingest.spool([record("arm", T0, "rec-arm-0001")], now=T0)
+        ingest.spool([record("nowhere", T0, "rec-none-0001")], now=T0)
+        ingest.spool([record("nowhere", T0, "rec-routed-01")], space="work", now=T0)
+        result = ingest.run_once(now=T0, poll=False)
+        self.assertEqual(result.records_written, 3)
+        work_ids = [l["id"] for l in self.lines(work / "records" / self.host / "2026-10-20.jsonl")]
+        home_ids = [l["id"] for l in self.lines(self.day("records"))]
+        self.assertEqual(sorted(work_ids), ["rec-arm-0001", "rec-routed-01"])
+        self.assertEqual(home_ids, ["rec-none-0001"])
+        self.assertNotIn("spool_space", (work / "records" / self.host / "2026-10-20.jsonl").read_text())
+
+    def test_a_kill_between_append_and_delete_adds_no_line_on_the_next_drain(self) -> None:
+        path = ingest.spool([event(self.host, "session.start", T0), record("x", T0, "rec-kill-0001")], now=T0)
+        script = textwrap.dedent(f'''
+            import os, sys
+            from datetime import datetime, timezone
+            from vibetracks.core import ingest
+            ingest._after_append = lambda path: os._exit(9)
+            ingest.run_once(now=datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc), poll=False)
+            ''')
+        env = {**os.environ, "PYTHONPATH": str(REPO), "PYTHONDONTWRITEBYTECODE": "1"}
+        done = subprocess.run([sys.executable, "-c", script], env=env, cwd=str(self.tmp), capture_output=True, text=True)
+        self.assertEqual(done.returncode, 9, done.stderr)
+        self.assertTrue(path.exists(), "killed before the delete: the spool file is still there")
+        pending = (self.local / "pending.jsonl").read_bytes()
+        records = self.day("records").read_bytes()
+        self.assertEqual(len(pending.splitlines()), 1)
+        self.assertEqual(len(records.splitlines()), 1)
+        ingest.DayLog._cache.clear()
+        again = ingest.run_once(now=T0, poll=False)
+        self.assertFalse(path.exists(), "the next drain finishes the file")
+        self.assertEqual(again.pending_added, 0)
+        self.assertEqual(again.records_written, 0)
+        self.assertEqual(self.day("records").read_bytes(), records, "0 lines added")
+        self.assertEqual(len(self.lines(self.day())), 1, "flushed once, never twice")
+
+    def test_a_stale_lock_file_never_blocks_and_a_live_holder_does(self) -> None:
+        (self.local / "ingest.lock").write_text("pid 999999 since 2026-01-01T00:00:00Z\n")
+        self.assertIsNotNone(ingest.run_once(now=T0, poll=False), "a lock file nobody holds is just a file")
+        holder = subprocess.Popen([sys.executable, "-c", textwrap.dedent(f'''
+            import fcntl, sys, time
+            handle = open({str(self.local / "ingest.lock")!r}, "a+")
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            print("held", flush=True)
+            time.sleep(30)
+            ''')], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            with self.assertRaises(ingest.Busy):
+                ingest.run_once(now=T0, poll=False)
+            err = io.StringIO()
+            with redirect_stderr(err):
+                self.assertEqual(ingest.main(["--once", "--no-adapters"]), ingest.BUSY_EXIT)
+            self.assertIn("another vt ingest", err.getvalue())
+        finally:
+            holder.kill()
+            holder.wait()
+            holder.stdout.close()
+        self.assertIsNotNone(ingest.run_once(now=T0, poll=False), "the kernel released it with the process")
+
+    def test_day_files_roll_and_a_torn_line_stays_one_bad_line(self) -> None:
+        folder = self.root / "events" / self.host
+        folder.mkdir(parents=True)
+        torn = folder / "2026-10-20.jsonl"
+        good = json.dumps(event(self.host, "session.start", T0, key="first-line-01"), separators=(",", ":"))
+        torn.write_text(good + "\n" + '{"schema": "vt-event/1", "id": "half')
+        read = space.read_log(self.root)
+        self.assertEqual((len(read.lines), read.torn), (1, 1), "a torn last line is skipped and counted")
+        ingest.spool([event(self.host, "beat", T0, key="after-torn-01")], now=T0)
+        ingest.run_once(now=T0, poll=False)
+        read = space.read_log(self.root)
+        self.assertEqual([l["id"] for l in read.lines], ["first-line-01", "after-torn-01"])
+        self.assertEqual((read.torn, read.bad), (0, 1), "the torn fragment became one bad line, the new one intact")
+        with mock.patch.object(ingest, "ROLL_BYTES", torn.stat().st_size + 10):
+            ingest.spool([event(self.host, "beat", T0 + timedelta(minutes=5), key="rolled-line-01")], now=T0)
+            ingest.run_once(now=T0 + timedelta(minutes=2), poll=False)
+        self.assertTrue((folder / "2026-10-20.1.jsonl").is_file(), "past the size, <date>.1.jsonl")
+        self.assertEqual([l["id"] for l in space.read_log(self.root).lines][-1], "rolled-line-01")
+
+    def test_lines_land_in_their_utc_day(self) -> None:
+        late = datetime(2026, 10, 20, 23, 59, 30, tzinfo=timezone.utc)
+        ingest.spool([event(self.host, "beat", late, key="day-one-0001"),
+                      event(self.host, "beat", late + timedelta(minutes=1), key="day-two-0001")], now=late)
+        ingest.run_once(now=late + timedelta(minutes=2), poll=False)
+        self.assertEqual([l["id"] for l in self.lines(self.day(day="2026-10-20"))], ["day-one-0001"])
+        self.assertEqual([l["id"] for l in self.lines(self.day(day="2026-10-21"))], ["day-two-0001"])
+
+    def test_bad_and_foreign_lines_never_reach_the_log(self) -> None:
+        folder = self.local / "spool"
+        folder.mkdir(parents=True, exist_ok=True)
+        other = "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f"
+        (folder / "20261020T120000000000Z-1-aaaa.jsonl").write_text(
+            json.dumps(event(self.host, "beat", T0, key="good-line-0001")) + "\n"
+            + json.dumps(event(other, "beat", T0, key="foreign-0001")) + "\n" + "not json\n")
+        result = ingest.run_once(now=T0, poll=False)
+        self.assertEqual((result.spooled_events, result.bad_lines, result.bad_files), (1, 2, 1))
+        self.assertTrue((folder / "bad" / "20261020T120000000000Z-1-aaaa.jsonl").is_file(), "kept, never deleted")
+        self.assertEqual([l["id"] for l in self.lines(self.day())], ["good-line-0001"])
+
+    def test_vt_spool_and_the_temp_fallback_are_drained(self) -> None:
+        sandbox = self.tmp / "sandbox-spool"
+        with mock.patch.dict(os.environ, {"VT_SPOOL": str(sandbox)}):
+            written = ingest.spool([event(self.host, "beat", T0, key="from-vt-spool")], now=T0)
+            self.assertEqual(written.parent, sandbox)
+            fallback = self.tmp / "tmpdir"
+            with mock.patch.object(ingest, "fallback_spool", return_value=fallback):
+                fallback.mkdir()
+                (fallback / "20261020T120000000000Z-1-bbbb.jsonl").write_text(
+                    json.dumps(event(self.host, "beat", T0, key="from-fallback")) + "\n")
+                ingest.run_once(now=T0, poll=False)
+        self.assertEqual(sorted(l["id"] for l in self.lines(self.day())), ["from-fallback", "from-vt-spool"])
+
+    def test_an_id_minted_at_spool_time_never_changes(self) -> None:
+        path = ingest.spool([{"schema": "vt-event/1", "src": "fake/hook", "sid": "fake:s9", "type": "beat",
+                              "t0": ts(T0), "t1": ts(T0), "n": 1, "ts": ts(T0)}], now=T0)
+        minted = json.loads(path.read_text())["id"]
+        ingest.run_once(now=T0, poll=False)
+        self.assertEqual([l["id"] for l in self.lines(self.day())], [minted])
+        with self.assertRaises(ValueError):
+            ingest.spool([{"schema": "vt-event/1", "type": "beat"}])   # a beat with no times is no line
+
+    def test_adapters_on_path_feed_events_and_the_live_file(self) -> None:
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        state = self.tmp / "open.json"
+        state.write_text(json.dumps(["fake:s1"]))
+        adapter = bin_dir / "vt-adapter-fake"
+        adapter.write_text(textwrap.dedent(f'''\
+            #!{sys.executable}
+            import json, os, sys
+            assert sys.argv[1:] == ["poll"]
+            host = os.environ["VT_HOST_ID"]
+            line = {json.dumps(json.dumps(event("HOST", "session.start", T0, key="adapter-start")))}
+            print(line.replace("HOST", host))
+            opened = json.load(open({str(state)!r}))
+            print(json.dumps({{"schema": "vt-adapter/1", "name": "fake", "ok": True, "sees_all": True,
+                               "open": opened, "unsure": [], "session_env": "FAKE_SESSION"}}))
+            '''))
+        adapter.chmod(0o755)
+        broken = bin_dir / "vt-adapter-broken"
+        broken.write_text(f"#!{sys.executable}\nimport sys\nprint('boom', file=sys.stderr)\nsys.exit(3)\n")
+        broken.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(bin_dir)}):   # only these adapters, never a real one
+            first = ingest.run_once(now=T0)
+            local_live = json.loads((self.local / "live.json").read_text())
+            synced = self.root / "events" / self.host / "live.json"
+            self.assertTrue(first.live_copied)
+            by_name = {a["name"]: a for a in local_live["adapters"]}
+            self.assertEqual(by_name["fake"]["open"], ["fake:s1"])
+            self.assertFalse(by_name["broken"]["ok"])
+            self.assertIn("exited 3", by_name["broken"]["problem"])
+            self.assertEqual(schema.validator("vt-live-1").errors(local_live), [])
+            self.assertEqual(json.loads((self.local / "adapters.json").read_text())["fake"]["session_env"],
+                             "FAKE_SESSION")
+            # 10 s later, nothing changed: the synced copy waits for the minute
+            second = ingest.run_once(now=T0 + timedelta(seconds=10))
+            self.assertFalse(second.live_copied)
+            self.assertEqual(second.pending_added, 0, "a re-emitted line is deduped")
+            # an open list changes: copied on this poll
+            state.write_text(json.dumps([]))
+            third = ingest.run_once(now=T0 + timedelta(seconds=20))
+            self.assertTrue(third.live_copied)
+            synced_now = {a["name"]: a for a in json.loads(synced.read_text())["adapters"]}
+            self.assertEqual(synced_now["fake"]["open"], [])
+        self.assertEqual([l["id"] for l in self.lines(self.day())], ["adapter-start"])
+
+    def test_no_poll_never_refreshes_the_live_file(self) -> None:
+        ingest.run_once(now=T0, poll=False)
+        self.assertFalse((self.local / "live.json").exists())
+
+
+class TwoHostsTest(TempCase):
+    """Two fake machines in folder-sync's layout: each writes only its own folder; peers' copies land under hosts/."""
+
+    def sync(self, source: Path, source_host: str, target: Path) -> None:
+        """What folder-sync does for one machine's folder: its files, minus hosts/ and .folder-sync.toml, land
+        read-only at <target>/hosts/<source_host>/."""
+
+        dest = target / "hosts" / source_host
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(source, dest, ignore=shutil.ignore_patterns("hosts", ".folder-sync.toml"))
+
+    def test_two_hosts_give_one_deduped_log(self) -> None:
+        roots, hosts = {}, {}
+        for name in ("a", "b"):
+            with Machine(self.tmp, name) as machine:
+                machine.init(home_path=str(self.tmp / f"space-{name}"))
+                roots[name], hosts[name] = self.tmp / f"space-{name}", machine.host
+                (roots[name] / ".folder-sync.toml").write_text('project = "home"\npeers_dir = "hosts"\n')
+                for minute in range(3):
+                    ingest.spool([event(machine.host, "beat", T0 + timedelta(minutes=minute), sid=f"fake:{name}",
+                                        key=f"{name}-beat-{minute:04d}")], now=T0)
+                ingest.run_once(now=T0, poll=False)
+                # a backfill re-emits two of the same lines: readers keep the first
+                ingest.spool([event(machine.host, "beat", T0, sid=f"fake:{name}", key=f"{name}-beat-0000"),
+                              event(machine.host, "beat", T0 + timedelta(minutes=9), sid=f"fake:{name}",
+                                    key=f"{name}-beat-0009")], now=T0)
+                ingest.run_once(now=T0 + timedelta(minutes=2), poll=False)
+        self.sync(roots["a"], hosts["a"], roots["b"])
+        self.sync(roots["b"], hosts["b"], roots["a"])
+        # a torn last line on one peer's copy, as a pull caught mid-file
+        copy = roots["a"] / "hosts" / hosts["b"] / "events" / hosts["b"] / "2026-10-20.jsonl"
+        copy.write_bytes(copy.read_bytes() + b'{"schema":"vt-event/1","id":"b-torn')
+        seen = {}
+        for name in ("a", "b"):
+            read = space.read_log(roots[name])
+            seen[name] = sorted((l["host"], l["id"]) for l in read.lines)
+            self.assertEqual(read.dup, 0, "ingest never wrote a duplicate")
+        self.assertEqual(seen["a"], seen["b"], "both machines read one log")
+        self.assertEqual(len(seen["a"]), 8, "4 lines per host: 0-2 and 9, the re-emitted 0 once")
+        self.assertEqual(space.read_log(roots["a"]).torn, 1)
+        self.assertEqual(space.read_log(roots["b"]).torn, 0)
+        # a peer's copy holding a third machine's events is never read
+        stray = roots["a"] / "hosts" / hosts["b"] / "events" / "11111111-2222-4333-8444-555555555555"
+        stray.mkdir()
+        (stray / "2026-10-20.jsonl").write_text(json.dumps(event("11111111-2222-4333-8444-555555555555", "beat", T0,
+                                                                 key="stray-line-01")) + "\n")
+        self.assertEqual(len(space.read_log(roots["a"]).lines), 8)
+        with Machine(self.tmp, "b"):
+            self.assertEqual(check.main([str(roots["b"]), "--strict", "--now", ts(T0 + timedelta(hours=1))]), 0)
+
+
+class WriterTest(TempCase):
+    def test_join_then_move_the_writer_by_copying(self) -> None:
+        shared = self.tmp / "shared"
+        with Machine(self.tmp, "a") as a:
+            a.init(home_path=str(shared / "a"))
+            host_a = a.host
+            notes = shared / "a" / "tracks"
+            (notes / "arm.md").write_text("---\nvibe-track: 1\nvibe-id: arm\nvibe-title: Arm\n---\n")
+        with Machine(self.tmp, "b") as b:
+            b.init(home="laptop", home_path=str(self.tmp / "b-home"))
+            host_b = b.host
+            root = self.tmp / "b-work"
+            shutil.copytree(shared / "a", root / "hosts" / host_a)        # folder-sync pulled a's folder
+            joined = space.join(root, host_a, name="work")
+            self.assertEqual((joined["space"], joined["writer"], joined["writer_is_me"]), ("work", host_a, False))
+            self.assertEqual(space.find_track("arm")[1], root / "hosts" / host_a / "tracks" / "arm.md")
+            self.assertEqual(space.join(root, host_a, name="work")["config_changed"], False, "idempotent")
+            # move the writer to b: b adopts a's notes, space.yaml and shares, copied
+            moved = space.set_writer("self", ["work"])
+            self.assertEqual(moved[0]["changed"], True, moved)
+            self.assertIn("tracks/arm.md", moved[0]["copied"])
+            self.assertTrue((root / "hosts" / host_a / "tracks" / "arm.md").is_file(), "copied, never moved")
+            self.assertEqual((root / "tracks" / "arm.md").read_bytes(),
+                             (root / "hosts" / host_a / "tracks" / "arm.md").read_bytes())
+            self.assertIn(host_b, (root / "space.yaml").read_text(), "the new writer is an owner host")
+            self.assertEqual(cfg.read_config().spaces["work"].writer, host_b)
+            self.assertEqual(space.find_track("arm")[1], root / "tracks" / "arm.md")
+            # a differing own copy is a conflict, never overwritten
+            space.set_writer(host_a, ["work"])
+            (root / "tracks" / "arm.md").write_text("---\nvibe-track: 1\nvibe-id: arm\nvibe-title: Mine\n---\n")
+            refused = space.set_writer("self", ["work"])
+            self.assertIn("error", refused[0])
+            self.assertEqual(cfg.read_config().spaces["work"].writer, host_a)
+            self.assertIn("Mine", (root / "tracks" / "arm.md").read_text())
+
+
+class TickTest(TempCase):
+    def test_tick_runs_ingest_and_calls_each_built_step(self) -> None:
+        with Machine(self.tmp, "m") as machine, mock.patch.dict(os.environ, {"PATH": str(self.tmp / "no-bin")}):
+            machine.init()
+            ingest.spool([event(machine.host, "beat", T0, key="tick-beat-001")], now=T0)
+            calls = []
+            fake = types.ModuleType("vt_fake_state")
+            fake.tick = lambda *, config, now: calls.append(now) or {"tracks": 0}
+            with mock.patch.dict(sys.modules, {"vt_fake_state": fake}), \
+                    mock.patch.object(service, "STEPS", (("apply", "vt_absent_apply_module", "F"),
+                                                         ("state", "vt_fake_state", "A"))):
+                rows = service.tick(now=T0)
+            by = {r["step"]: r for r in rows}
+            self.assertEqual(by["ingest"]["status"], "done")
+            self.assertEqual(by["ingest"]["detail"]["flushed"], 1, "tick flushes, so the synced log is complete")
+            self.assertEqual(by["apply"]["status"], "not built")
+            self.assertEqual(by["state"], {"step": "state", "status": "done", "detail": {"tracks": 0}})
+            self.assertEqual(calls, [T0])
+
+    def test_service_run_passes(self) -> None:
+        with Machine(self.tmp, "m") as machine, mock.patch.dict(os.environ, {"PATH": str(self.tmp / "no-bin")}):
+            machine.init()
+            said = []
+            ingest.spool([event(machine.host, "ask.open", T0, key="svc-ask-0001")], now=T0)
+            with mock.patch.object(service, "STEPS", ()):
+                code = service.run_service(interval=0.05, passes=2, say=said.append)
+            self.assertEqual(code, 0)
+            self.assertEqual(len(said), 2)
+            day = machine.home / "vt" / "home" / "events" / machine.host
+            self.assertEqual(sum(1 for p in day.glob("*.jsonl") for _ in p.read_text().splitlines()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
