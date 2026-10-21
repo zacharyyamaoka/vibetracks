@@ -202,7 +202,8 @@ button.zopt:hover { background: var(--hover); box-shadow: 0 0 0 1px var(--alpha-
 .ev-hist .ev-bar { fill: var(--ink-3); }
 .ev-hist .ev-ax { fill: var(--ink-3); font: 10.5px var(--font); }
 .ev-par { display: flex; flex-direction: column; gap: 4px; }
-.ev-pr { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr) 28px 40px; column-gap: 8px; align-items: center; font-size: var(--fs-footnote); }
+.ev-pr { display: grid; grid-template-columns: minmax(0, 1fr) 72px 22px 42px; column-gap: 8px; align-items: center; font-size: var(--fs-footnote); }
+.ev-pr .num { white-space: nowrap; text-align: right; }
 .ev-pbar { height: 8px; border-radius: 4px; background: var(--alpha-1); overflow: hidden; }
 .ev-pbar b { display: block; height: 100%; background: color-mix(in srgb, var(--danger) 55%, var(--ink-3)); }
 .ev-worst { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }

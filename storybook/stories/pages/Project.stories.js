@@ -5,6 +5,8 @@
 import { expect } from 'storybook/test';
 import { page, projectRoute, until, HOME } from '../_shared/page.js';
 import { PAGE, PHONE } from '../_shared/layers.js';
+// the page's other files, as index.html loads them (the README, the kept frames)
+import { cleanup } from '../patterns/_tabs.js';
 
 export default {
   title: 'Pages/Project',
@@ -15,6 +17,7 @@ export default {
     sidebar: { control: 'boolean', description: 'Render the sidebar beside the page (the home always does; off shows the page alone)' },
   },
   args: { sidebar: true },
+  beforeEach: cleanup,
   render: ({ sidebar }, ctx) => page(ctx, (set) => ({ route: projectRoute(set), sidebar })),
 };
 

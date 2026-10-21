@@ -7,6 +7,8 @@ import { PART, frame } from '../_shared/parts.js';
 import { page, derive, clone, until, HOME } from '../_shared/page.js';
 import { PHONE } from '../_shared/layers.js';
 import SHARES from '../../fixtures/bundle/shares.json';
+// the page's other files, as index.html loads them (the page stories below render whole track pages)
+import { cleanup } from './_tabs.js';
 
 const covering = (id) => SHARES.shares.filter((s) => s.covers.includes(id));
 const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -21,6 +23,7 @@ export default {
     reading: { control: 'boolean', description: 'Story only: the share list still being read' },
   },
   args: { track: 't-claim', reading: false },
+  beforeEach: cleanup,
   render: ({ track, reading }) => frame(window.VT.ui.sharePanel({ track: { id: track, title: track }, shares: reading ? null : covering(track), problems: SHARES.problems }), { area: 'track', width: 560 }),
 };
 
