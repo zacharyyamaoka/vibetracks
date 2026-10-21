@@ -78,8 +78,9 @@ project's **dispatcher**: it finds (or scaffolds) the nearest track, serves the
 panel, hands you the URL, and from then on turns whatever context you paste
 into feature notes with honest dependencies — executing ready work, finishing
 each piece into `review` with a media-rich HTML review packet, and watching the
-files for your feedback. The full protocol is [`vibetracks/AGENT.md`](vibetracks/AGENT.md)
-(printed by `vibetracks agent`).
+files for your feedback. Under PEP 0011 the agent's whole protocol is one command,
+`vt brief <track>` ([docs/peps/0011](docs/peps/0011-file-contracts.md) §5), which folds in the old dispatcher
+briefing (`vibetracks agent` points at it).
 
 Concepts stay separate by design: the **feature** is the stable identity;
 worker **attempts**, **review packets/evidence**, **human feedback**, and the
@@ -95,8 +96,8 @@ vibetracks new "Title" [--area A]… [--depends-on X]… [--status S] [--descrip
 vibetracks status <id> <status>
 vibetracks comment <id> "text" [--author L]
 vibetracks inspect [descriptor] [--json]
-vibetracks track [area] [--panel URL]                 # list lanes, or brief one per-track agent
-vibetracks agent
+vibetracks track [--panel URL]                        # list lanes
+vt brief [track] [--full] [--json]                    # an agent's brief (PEP 0011 §5; `vibetracks agent` points here)
 ```
 
 Descriptor discovery: current folder → ancestors (stopping at the repo
@@ -111,12 +112,11 @@ in sync.
 
 ```bash
 vibetracks track                 # which lanes exist, and where the pressure is
-vibetracks track whiteboard      # a paste-ready brief for one per-track agent
+vt brief whiteboard              # a brief for the agent working the whiteboard track (PEP 0011 §5)
 ```
 
-The brief names the lane's features, which of them wait on *other* lanes, and a
-panel link scoped to it (`#kanban/whiteboard` — every view is deep-linkable).
-That is the seam between two workflows that look like rivals and are not: one
+The per-lane brief is folded into `vt brief`: one command tells any agent where
+its track stands, its next leg and its rules of the road. That is the seam between two workflows that look like rivals and are not: one
 pinned agent per track gives you liveness you can see directly — a spinner, a
 crash, a usage limit — and someone to talk to; the notes give durability those
 sessions do not have, surviving compaction, a closed tab, and the end of the
@@ -148,7 +148,7 @@ vibetracks:
   obsidianVault: My Vault   # enables obsidian:// note links
 ```
 
-Feature notes are plain Markdown ([full anatomy](vibetracks/AGENT.md)):
+Feature notes are plain Markdown:
 
 ```markdown
 ---

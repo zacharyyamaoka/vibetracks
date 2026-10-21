@@ -22,5 +22,5 @@ echo "Claude skill: ~/.claude/skills/vibetracks -> $REPO/agent/claude/vibetracks
 ln -sf "$REPO/agent/codex/vibetracks.md" "$HOME/.codex/prompts/vibetracks.md"
 echo "Codex prompt: ~/.codex/prompts/vibetracks.md -> $REPO/agent/codex/vibetracks.md"
 
-vibetracks agent >/dev/null 2>&1 && echo "OK: 'vibetracks agent' prints the dispatcher briefing" \
+vibetracks agent >/dev/null 2>&1 && echo "OK: 'vibetracks agent' points at the agent's protocol, vt brief <track>" \
   || echo "NOTE: open a new shell if 'vibetracks' is not on PATH yet"

@@ -132,4 +132,5 @@ human→dispatcher channel: agents watch feature notes for new feedback callouts
 The server exposes exactly three mutations — status, dependencies, comment —
 because those are the panel gestures. Everything else (creating features,
 attaching evidence, review packets, area memory) is done by writing Markdown
-directly, by a human or an agent. See `AGENT.md` for the dispatcher protocol.
+directly, by a human or an agent. The agent's protocol is now `vt brief <track>` (docs/peps/0011 §5), which folds in
+the Aug 25 dispatcher briefing (`AGENT.md`, removed).
