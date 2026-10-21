@@ -97,7 +97,9 @@ const stop = (child) => new Promise((resolve) => { if (child.exitCode != null) r
 /** Every element matching `selector` that has a box on the page (a width and a height), with its rect. */
 const boxes = (page, selector) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((el) => {
   const r = el.getBoundingClientRect(), cs = getComputedStyle(el)
-  return { w: r.width, h: r.height, x: r.x, y: r.y, visible: r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' }
+  // WHY the closed-details test: Chromium lays out a closed <details>' content (content-visibility: hidden) and reports
+  // its boxes, though none of it is painted
+  return { w: r.width, h: r.height, x: r.x, y: r.y, visible: r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('details:not([open])') }
 }).filter((b) => b.visible), selector)
 
 // VT_SHOTS=<dir>: also a screenshot of each measured state (evidence for a report; synthetic data only)
@@ -137,10 +139,14 @@ async function measure(page, label) {
   out.claudeLinks = await boxes(page, 'a[href^="claude://"]')
   out.agentRows = (await boxes(page, '[data-testid="vt-track-agent"]')).length
   await shot(page, label, '5-agents')
-  await go('#/review')
-  out.answer = await boxes(page, '[data-testid="vt-review-answer"], [data-testid="vt-review-answer-other"], [data-testid="vt-review-dismiss"]')
-  out.reviewItems = (await boxes(page, '[data-testid="vt-review-item"]')).length
+  // Review is Inbox -> Zen (docs/VIEWS.md): the decisions are rows of the unfolded inbox; the answer controls are Zen's
+  await go('#/review?open=all')
+  out.reviewItems = (await boxes(page, '[data-testid="vt-review-row"]')).length
   await shot(page, label, '6-review')
+  await go('#/review?zen=1')
+  out.answer = await boxes(page, '[data-testid="vt-review-answer"], [data-testid="vt-review-answer-other"], [data-testid="vt-review-dismiss"]')
+  out.zen = (await boxes(page, '[data-testid="vt-review-item"]')).length
+  await shot(page, label, '6b-zen')
   await go('#/track/t-claim?tab=overview')
   await page.waitForSelector('[data-testid="vt-readme"][data-state="ready"], [data-testid="vt-readme"][data-state="error"]', { timeout: 8000 }).catch(() => null)
   await shot(page, label, '7-track')
@@ -175,6 +181,7 @@ try {
   check(owner.proposal.length > 0 && share.proposal.length === owner.proposal.length, `the share page still shows the proposals its bundle carries (${share.proposal.length}), without their controls`)
   check(share.agentRows > 0, `the share page still lists the sessions (${share.agentRows}), without their links`)
   check(share.reviewItems > 0 && share.reviewItems === owner.reviewItems, `the share page still lists the needs (${share.reviewItems})`)
+  check(owner.zen === 1 && share.zen === 1, `Zen shows one decision on both pages (${owner.zen}, ${share.zen}), answerable on the owner's only`)
   check(owner.readmeState === 'ready' && share.readmeState === 'ready', `the README renders from f/ (owner: ${owner.readmeState}) and from evidence/ (share: ${share.readmeState})`)
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
