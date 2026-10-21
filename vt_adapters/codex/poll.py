@@ -69,17 +69,6 @@ def rollout_files(home: Path) -> tuple[list[tuple[str, os.stat_result]], int]:
     return found, compressed
 
 
-def _reader(path: str):
-    def read(offset: int) -> bytes | None:
-        try:
-            with open(path, "rb") as handle:
-                handle.seek(offset)
-                return handle.read()
-        except OSError:
-            return None
-    return read
-
-
 class Poller:
     def __init__(self, homes: list[Path], state: Path, host: str, now: datetime, tz: tzinfo | None = None,
                  since: datetime | None = None, proc_root: str = "/proc", settle_s: float = SETTLE_S,
@@ -125,6 +114,8 @@ class Poller:
         tombs: dict[str, list] = cursor.get("tombs") or {}
         window_start = fmt_ts(self.now - WINDOW)
         since_new = cursor["since"] if cursor["fresh"] else window_start
+        # a backfill (--since) reaches as far back as it asks; a steady poll looks at files touched in the window
+        scope = min(parse_ts(since_new) or self.now - WINDOW, self.now - WINDOW)
         watermark = fmt_ts(self.now - timedelta(seconds=self.settle_s))
         compressed = 0
         unreadable = 0
@@ -141,14 +132,12 @@ class Poller:
                     tomb = tombs.get(key)
                     if tomb is not None and tomb[1] == info.st_size:
                         continue                       # idle past the window and unchanged
-                    if tomb is None and datetime.fromtimestamp(info.st_mtime).astimezone() < self.now - WINDOW:
-                        continue                       # never in the window: nothing to emit
+                    if tomb is None and datetime.fromtimestamp(info.st_mtime).astimezone() < scope:
+                        continue                       # untouched since the scope began: nothing to emit
                     state = Rollout(key=key, path=path, home=str(home), since=since_new)
                     if tomb is not None:
                         # woken: its start was emitted before; read its meta for the sid, then go on from the offset
-                        state.quiet = True
-                        state.fold_bytes(self.ctx, _first_line(path))
-                        state.quiet = False
+                        state.identify(self.ctx, path)
                         state.offset, state.size = tomb[0], tomb[0]
                         state.since = window_start
                         tombs.pop(key, None)
@@ -157,7 +146,7 @@ class Poller:
                 if info.st_size < state.offset:
                     files[key] = state = Rollout(key=key, path=path, home=str(home), since=since_new)  # rewritten
                 if info.st_size != state.size:
-                    state.fold_bytes(self.ctx, _reader(path))
+                    state.fold_file(self.ctx, path)
                     state.size = info.st_size
                 unreadable += state.bad
         self._titles(cursor, files, {tomb[2] for tomb in tombs.values() if len(tomb) > 2})
@@ -231,16 +220,6 @@ class Poller:
                 titles[thread] = [updated, name.strip()]
         for thread in [t for t in titles if t not in by_thread and t not in resting]:
             del titles[thread]
-
-
-def _first_line(path: str):
-    def read(_offset: int) -> bytes | None:
-        try:
-            with open(path, "rb") as handle:
-                return handle.readline()
-        except OSError:
-            return None
-    return read
 
 
 def poll(homes: list[Path], state: Path, host: str, now: datetime, **kwargs: Any) -> Result:

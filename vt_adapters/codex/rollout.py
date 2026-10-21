@@ -27,7 +27,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from . import NAME
 from .common import SID, account_of, eid, floor_minute, fmt_ts, parse_ts, repo_of
@@ -43,6 +43,7 @@ RANK = {"session.start": 0, "session.update": 1, "turn.start": 2, "beat": 3, "as
 #: in; a title (from session_index.jsonl) after every line of its second.
 SEQ_BEAT = -1
 SEQ_TITLE = 1 << 50
+CHUNK = 8 << 20
 
 _HEAD_TS = re.compile(rb'"timestamp":"([^"]{10,40})"')
 _HEAD_TYPE = re.compile(rb'"type":"([a-z_]+)"')
@@ -210,7 +211,6 @@ class Rollout:
     pending: list[list] = field(default_factory=list)       # [seq, event] built, not yet emitted
     last_activity: str | None = None
     bad: int = 0                     # unreadable lines (counted, never fatal)
-    quiet: bool = False              # a file woken from a tombstone: its start was emitted before
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -318,7 +318,7 @@ class Rollout:
                 row = row or self._parse(raw)
                 payload = row.get("payload") if row and isinstance(row.get("payload"), dict) else None
                 if payload is not None:
-                    self.start_from_meta(ctx, payload, raw_ts, seq, emit=not self.quiet)
+                    self.start_from_meta(ctx, payload, raw_ts, seq)
             return
         if self.sid is None:
             return  # nothing before a thread's own meta belongs to it
@@ -371,10 +371,11 @@ class Rollout:
             cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) and payload.get("cwd") else None
             if model and model != self.model:
                 self.model = model
-                self._event(ctx, "session.update", f"model@{raw_ts}", stamp, seq, model=model)
+                # WHY the line's offset in the key: a model can flip and flip back within one millisecond
+                self._event(ctx, "session.update", f"model@{raw_ts}@{seq}", stamp, seq, model=model)
             if cwd and cwd != self.cwd:
                 self.cwd = cwd
-                self._event(ctx, "session.update", f"cwd@{raw_ts}", stamp, seq, cwd=cwd)
+                self._event(ctx, "session.update", f"cwd@{raw_ts}@{seq}", stamp, seq, cwd=cwd)
             return
         if line_type == "inter_agent_communication_metadata" and self.turn is not None:
             row = row or self._parse(raw)
@@ -393,24 +394,48 @@ class Rollout:
             return None
         return row
 
-    def fold_bytes(self, ctx: Context, read: Callable[[int], bytes | None]) -> int:
-        """Fold what was appended since ``offset``; ``read(offset)`` returns the bytes from there to the end (None
-        when the file can't be read). Returns the bytes consumed."""
+    def fold_file(self, ctx: Context, path: str) -> int:
+        """Fold what was appended to ``path`` since ``offset``, in chunks, up to the last complete line (a torn last
+        line is read again once it is complete). Returns the bytes consumed. WHY chunks: one real rollout is 379 MB,
+        and reading it whole took the process to 1.15 GB."""
 
-        data = read(self.offset)
-        if not data:
-            return 0
-        cut = data.rfind(b"\n")
-        if cut < 0:
-            return 0  # a torn line: read again once it is complete
-        start = self.offset
-        position = 0
-        for raw in data[:cut].split(b"\n"):
-            if raw.strip():
-                self.fold_line(ctx, raw, start + position)
-            position += len(raw) + 1
-        self.offset = start + cut + 1
-        return cut + 1
+        consumed = 0
+        try:
+            with open(path, "rb") as handle:
+                handle.seek(self.offset)
+                buffer = b""
+                while True:
+                    chunk = handle.read(CHUNK)
+                    if not chunk:
+                        break
+                    buffer += chunk
+                    cut = buffer.rfind(b"\n")
+                    if cut < 0:
+                        continue
+                    position = 0
+                    for raw in buffer[:cut].split(b"\n"):
+                        if raw.strip():
+                            self.fold_line(ctx, raw, self.offset + position)
+                        position += len(raw) + 1
+                    self.offset += cut + 1
+                    consumed += cut + 1
+                    buffer = buffer[cut + 1:]
+        except OSError:
+            return consumed
+        return consumed
+
+    def identify(self, ctx: Context, path: str) -> None:
+        """Only the sid, kind and cwd, from the first line: a file woken from a tombstone, whose start was emitted."""
+
+        try:
+            with open(path, "rb") as handle:
+                raw = handle.readline()
+        except OSError:
+            return
+        row = self._parse(raw) if raw.endswith(b"\n") else None
+        payload = row.get("payload") if row and row.get("type") == "session_meta" else None
+        if isinstance(payload, dict):
+            self.start_from_meta(ctx, payload, str(row.get("timestamp")), 0, emit=False)
 
     def close_minutes(self, ctx: Context, watermark: str) -> None:
         """Turn every counted minute that closed at or before the watermark into a beat (PEP 0011 §2.3: a beat only
@@ -435,7 +460,8 @@ class Rollout:
         when = parse_ts(updated_raw)
         if when is None or self.sid is None:
             return
-        self._event(ctx, "session.update", f"title@{updated_raw}", fmt_ts(when), SEQ_TITLE, title=title[:200])
+        self._event(ctx, "session.update", f"title@{updated_raw}={title}", fmt_ts(when), SEQ_TITLE,
+                    title=title[:200])
 
 
 def sort_key(item: list) -> tuple:
