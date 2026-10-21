@@ -211,6 +211,11 @@ def _run(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == ["check"]:
+        # PEP 0011 §7: `vt check` is core plumbing with its own parser and exit status (1 on any error).
+        from .core.check import main as check_main  # noqa: PLC0415
+
+        raise SystemExit(check_main(arguments[1:]))
     if not arguments:
         arguments = ["serve"]
     elif arguments[0] not in SUBCOMMANDS and arguments[0] not in {"-h", "--help"}:
