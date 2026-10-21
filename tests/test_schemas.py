@@ -700,27 +700,44 @@ class CheckCommandTest(unittest.TestCase):
         self.assertGreaterEqual(report.files, 6)
 
     def test_exit_1_on_any_error(self) -> None:
-        write(self.space / "events" / H1 / "2026-10-20.jsonl", jsonl({**BEAT, "id": "beat-0001", "tokens": 3}))
+        write(self.space / "events" / H1 / "2026-10-20.jsonl", jsonl({**BEAT, "id": "beat-0001", "n": "many"}))
         code, report = self.vt(str(self.space))
         self.assertEqual(code, 1)
+        self.assertProblem(report, "error", "n: expected integer")
+
+    def test_strict_refuses_an_unknown_field_in_own_files_and_the_default_shows_it(self) -> None:
+        write(self.space / "events" / H1 / "2026-10-20.jsonl", jsonl({**BEAT, "id": "beat-0001", "tokens": 3}))
+        code, report = self.vt(str(self.space), "--strict")
+        self.assertEqual(code, 1)
         self.assertProblem(report, "error", "tokens: unknown field")
+        code, report = self.vt(str(self.space))
+        self.assertEqual(code, 0, "without --strict it is shown, never silent, and never fatal")
+        self.assertProblem(report, "warning", "tokens: unknown field (--strict refuses it)")
 
     def test_a_newer_peers_line_is_kept_in_read_mode(self) -> None:
         peer = self.space / "hosts" / H2 / "events" / H2 / "2026-10-20.jsonl"
         write(peer, jsonl({**BEAT, "id": "beat-0002", "host": H2, "tokens": 3},
                           {**BEAT, "id": "span-0001", "host": H2, "type": "tool.span"}))
-        code, report = self.vt(str(self.space))
-        self.assertEqual(code, 0, [p.as_dict() for p in report.problems])
-        self.assertEqual(report.newer, 1, "the unknown type is skipped and counted, never fatal")
-        self.assertEqual(report.lines, 4)
+        for flags in ((), ("--strict",)):
+            code, report = self.vt(str(self.space), *flags)
+            self.assertEqual(code, 0, [p.as_dict() for p in report.problems])
+            self.assertEqual(report.newer, 1, "the unknown type is skipped and counted, never fatal")
+            self.assertEqual(report.lines, 4)
+            self.assertFalse([p for p in report.problems if p.level != "note" and H2 in p.where], report.problems)
+        # the same two lines as this host's own are refused by --strict
+        write(self.space / "events" / H1 / "2026-10-20.jsonl", jsonl({**BEAT, "id": "beat-0002", "tokens": 3},
+                                                                    {**BEAT, "id": "span-0001", "type": "tool.span"}))
         code, report = self.vt(str(self.space), "--strict")
-        self.assertEqual(code, 1, "--strict applies the strict schemas to peers' copies too")
+        self.assertEqual(code, 1)
         self.assertProblem(report, "error", "tokens: unknown field")
         self.assertProblem(report, "error", "unknown vt-event/1 type 'tool.span'")
 
-    def test_own_unknown_type_is_an_error(self) -> None:
+    def test_own_unknown_type_is_an_error_under_strict(self) -> None:
         write(self.space / "events" / H1 / "2026-10-20.jsonl", jsonl({**BEAT, "id": "span-0001", "type": "tool.span"}))
-        self.assertEqual(self.vt(str(self.space))[0], 1)
+        self.assertEqual(self.vt(str(self.space), "--strict")[0], 1)
+        code, report = self.vt(str(self.space))
+        self.assertEqual(code, 0)
+        self.assertProblem(report, "warning", "unknown vt-event/1 type 'tool.span' (--strict refuses it)")
 
     def test_pep_0010s_old_event_path_is_refused(self) -> None:
         write(self.space / "hosts" / H1 / "events" / "2026-10-20.jsonl", jsonl({**BEAT, "id": "beat-0009"}))
@@ -757,11 +774,22 @@ class CheckCommandTest(unittest.TestCase):
     def test_retired_keys_are_named(self) -> None:
         write(self.space / "tracks" / "arm.md", note("arm", **{"vibe-parent": "robot", "vibe-project": "Robot",
                                                               "vibe-audits": ["x/*.md"]}))
-        code, report = self.vt(str(self.space / "tracks" / "arm.md"))
+        code, report = self.vt(str(self.space / "tracks" / "arm.md"), "--strict")
         self.assertEqual(code, 1)
         self.assertProblem(report, "error", "vibe-project is retired: use vibe-parent")
         self.assertProblem(report, "error", "vibe-audits is retired: use audit claims")
         self.assertFalse([p for p in report.problems if "vibe-project: unknown field" in p.what], "named once, not twice")
+        code, report = self.vt(str(self.space / "tracks" / "arm.md"))
+        self.assertEqual(code, 0, "without --strict a retired key is a warning")
+        self.assertProblem(report, "warning", "vibe-project is retired")
+
+    def test_a_typo_inside_a_nested_key_is_never_silent(self) -> None:
+        write(self.space / "tracks" / "arm.md", note("arm", **{"vibe-parent": "robot",
+                                                              "vibe-sessions": {"brances": ["vt/arm-*"]}}))
+        code, report = self.vt(str(self.space))
+        self.assertEqual(code, 0)
+        self.assertProblem(report, "warning", "vibe-sessions.brances: unknown field (--strict refuses it)")
+        self.assertEqual(self.vt(str(self.space), "--strict")[0], 1)
 
     def test_an_old_note_is_refused_with_its_marker_named(self) -> None:
         write(self.space / "tracks" / "old.md", "---\nvibe-track: worktrack\nvibe-id: old\nvibe-title: Old\n"

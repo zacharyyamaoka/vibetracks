@@ -3,10 +3,12 @@
 PEP 0011 §7 lists what it validates. Paths are spaces, files or folders inside one, producer folders anywhere, or
 bundles; with none, the current folder.
 
-- **Schemas** (§2): strict on the files this host wrote, read mode on peers' copies under ``hosts/<peer>/``. Read mode
-  ignores unknown fields, skips unknown event and record types (counted "newer than me"), and only warns about an
-  unknown ``vibe-*`` key, so a newer peer's line is kept, never fatal. ``--strict`` applies the strict schemas to
-  peers' copies too.
+- **Schemas** (§2). ``--strict`` applies the strict schemas to the files this host wrote: an unknown field, type or
+  ``vibe-*`` key, or a retired key, is an error, so a typo never silently does nothing (the per-track C1 check runs
+  this). Peers' copies under ``hosts/<peer>/`` are always read in read mode, as ``vt state`` reads them: unknown fields
+  ignored, unknown event and record types skipped and counted "newer than me", an unknown ``vibe-*`` key a warning, so
+  a newer peer's line is kept, never fatal. Without ``--strict`` this host's files are read in read mode too, and
+  whatever only the strict schemas refuse is shown as a warning, never dropped silently.
 - **Files**: one JSON value per line, a torn last line (no newline) skipped and counted, each line's ``host`` equal to
   its folder, ``(host, id)`` unique, no time more than 2 minutes in the future, null (never 0) for an unmeasured point,
   an ask on one line, Windows-legal names with no two differing only in case, and nothing at PEP 0010's old event
@@ -245,6 +247,7 @@ class Checker:
         self.report = report
         self._repeats: dict[tuple[str, str], int] = {}
         self.notes: list[Note] = []
+        self.context: list[Note] = []      # a space's other notes, read silently so the tree rules see them
         self.shares: list[tuple[Path, str, dict]] = []
         self.producers: dict[tuple[Path, str], list[str]] = {}
         self.seen: set[Path] = set()
@@ -255,10 +258,21 @@ class Checker:
         loose: list[Path] = []
         for path in paths:
             root = _space_root(path)
-            if root is None:
-                loose.append(path)
-            else:
+            if root is not None:
                 spaces.setdefault(root, []).append(path)
+                continue
+            below = sorted({found.parent for name in ("space.yaml", ".folder-sync.toml") for found in path.rglob(name)
+                            if "hosts" not in found.relative_to(path).parts}) if path.is_dir() else []
+            if not below:
+                loose.append(path)
+                continue
+            # a folder of spaces (~/vt, fixtures/): each space whole, and whatever lies outside them as loose files
+            for space in below:
+                spaces.setdefault(space, []).append(space)
+                display.setdefault(space, f"{display.get(path, str(path))}/{space.relative_to(path).as_posix()}")
+            for child in sorted(path.iterdir()):
+                if child.name not in SKIP_DIRS and not any(child == s or child in s.parents for s in below):
+                    loose.append(child)
         for root, wanted in spaces.items():
             self._check_space(root, wanted, display)
         for path in loose:
@@ -291,6 +305,13 @@ class Checker:
             self.seen.add(path)
             rel = path.relative_to(root)
             self._check_space_file(root, path, rel.parts, self._where(root, path, label))
+        if not whole and (root / "tracks").is_dir():
+            for path in sorted((root / "tracks").glob("*.md")):
+                if path in self.seen:
+                    continue
+                data, _ = front_matter(path.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(data, dict) and data.get("vibe-track") == 1:
+                    self.context.append(Note(root, path, self._where(root, path, label), data, in_space=True))
         if self.sync and whole:
             self._check_sync(root, label)
 
@@ -313,7 +334,7 @@ class Checker:
             if not HOST_ID.match(peer):
                 self.report.add("warning", where, f"hosts/{peer}/ is not a machine id; vt reads peers only from "
                                 "hosts/<uuid>/")
-        mode = "strict" if (self.strict or peer is None) else "read"
+        mode = self._own_mode() if peer is None else "read"
         head = inner[0]
         if head.startswith("."):
             return
@@ -374,18 +395,18 @@ class Checker:
             where = self._where(root, file, label) if path.is_dir() else label
             self.report.files += 1
             if file.name in PRODUCER_FILES:
-                self._check_producer_file(file, where, file.name, "strict")
+                self._check_producer_file(file, where, file.name, self._own_mode())
             elif bundle_root is not None and file.suffix == ".json" and (
                     file.parent == bundle_root or (file.parent.name == "tracks" and file.parent.parent == bundle_root)):
-                self._check_bundle_file(file, file.relative_to(bundle_root).parts, where, "strict")
+                self._check_bundle_file(file, file.relative_to(bundle_root).parts, where, self._own_mode())
             elif file.suffix == ".md":
                 text = file.read_text(encoding="utf-8", errors="replace")
                 if re.match(r"^﻿?---\r?\n", text) and re.search(r"^vibe-track\s*:", text, re.M):
-                    data = self._check_note(file, where, "strict")
+                    data = self._check_note(file, where, self._own_mode())
                     if data is not None:
                         self.notes.append(Note(file.parent, file, where, data))
             elif file.name == "space.yaml":
-                self._check_yaml(file, where, "vt-space-1", "vt-space/1", "strict")
+                self._check_yaml(file, where, "vt-space-1", "vt-space/1", self._own_mode())
             elif file.suffix in (".json", ".jsonl", ".yaml", ".yml"):
                 self._check_by_schema_field(file, where)
 
@@ -404,7 +425,7 @@ class Checker:
                 if name is None:
                     self.report.add("error", where, why)
                 else:
-                    for _ in self._check_lines(path, where, name, value, "strict"):
+                    for _ in self._check_lines(path, where, name, value, self._own_mode()):
                         pass
             return
         try:
@@ -417,15 +438,26 @@ class Checker:
             if name is None:
                 self.report.add("error", where, why)
             else:
-                self._validate(data, name, "strict", where)
+                self._validate(data, name, self._own_mode(), where)
 
     # -- one contract each
+    def _own_mode(self) -> str:
+        """This host's files: strict with --strict; otherwise "own", read mode with strict-only findings as warnings."""
+
+        return "strict" if self.strict else "own"
+
     def _validate(self, data: Any, name: str, mode: str, where: str, skip: set[str] = frozenset()) -> bool:
-        errors = [e for e in schema.validator(name, mode).errors(data) if e.path.split(".")[0].split("[")[0] not in skip]
+        def found(which: str) -> list:
+            return [e for e in schema.validator(name, which).errors(data) if e.path.split(".")[0].split("[")[0] not in skip]
+
+        errors = found("strict" if mode == "strict" else "read")
         for error in errors[:8]:
-            self.report.add("error", where, f"{error} ({mode})")
+            self.report.add("error", where, f"{error} ({'strict' if mode == 'strict' else 'read'})")
         if len(errors) > 8:
-            self.report.add("error", where, f"{len(errors) - 8} more schema errors ({mode})")
+            self.report.add("error", where, f"{len(errors) - 8} more schema errors")
+        if mode == "own" and not errors:
+            for error in found("strict")[:8]:
+                self.report.add("warning", where, f"{error} (--strict refuses it)")
         return not errors
 
     def _check_yaml(self, path: Path, where: str, name: str, expect: str, mode: str) -> dict | None:
@@ -487,7 +519,8 @@ class Checker:
         if mode == "read":
             known = set(schema.load(schema.TRACK)["properties"])
             for key in sorted(k for k in data if k.startswith("vibe-") and k not in known and k not in named):
-                self.report.add("warning", where, f"unknown key {key} (a newer vt's?): the note still loads")
+                self.report.add("warning", where, f"unknown key {key} (a newer vt's, or a typo; --strict refuses it): "
+                                "the note still loads")
         stem = path.stem
         if data.get("vibe-id") != stem:
             self.report.add("error", where, f"vibe-id {data.get('vibe-id')!r} must equal the file name {stem!r}: "
@@ -627,8 +660,10 @@ class Checker:
                 if mode == "read":
                     self.report.newer += 1   # PEP 0011 §2: a newer peer's type is skipped and counted, never fatal
                     continue
-                self.report.add("error", where_line, f"unknown {expect} type {line.get('type')!r} (strict); this vt "
-                                f"knows {', '.join(sorted(types))}")
+                level = "error" if mode == "strict" else "warning"
+                self._line(level, where, where_line, f"{level}:an unknown {expect} type",
+                           f"unknown {expect} type {line.get('type')!r} ({'strict' if mode == 'strict' else '--strict refuses it'}); "
+                           f"this vt knows {', '.join(sorted(types))}")
                 continue
             if not self._validate(line, name, mode, where_line):
                 continue
@@ -722,16 +757,17 @@ class Checker:
                                 "room for hosts/<uuid>/ under a Windows profile")
 
     def _check_tree(self) -> None:
+        everything = self.notes + self.context
         by_id: dict[str, list[Note]] = {}
-        for note in self.notes:
+        for note in everything:
             by_id.setdefault(note.data.get("vibe-id"), []).append(note)
         for track, notes in by_id.items():
             if len(notes) > 1:
-                for note in notes:
+                for note in (n for n in notes if n in self.notes):
                     others = ", ".join(n.where for n in notes if n is not note)
                     self.report.add("error", note.where, f"track id {track!r} is also used by {others}: ids are unique "
                                     "across spaces")
-        index = {(n.space, n.data.get("vibe-id")): n for n in self.notes}
+        index = {(n.space, n.data.get("vibe-id")): n for n in everything}
         for note in self.notes:
             parent = note.data.get("vibe-parent")
             if parent is not None and (note.space, parent) not in index:
@@ -746,7 +782,7 @@ class Checker:
                 chain.append(cursor)
                 cursor = index[(note.space, cursor)].data.get("vibe-parent")
         children: dict[tuple[Path, str], list[str]] = {}
-        for note in self.notes:
+        for note in everything:
             if note.data.get("vibe-parent"):
                 children.setdefault((note.space, note.data["vibe-parent"]), []).append(note.data.get("vibe-id"))
 
@@ -788,8 +824,9 @@ class Checker:
 
     def _check_shares(self) -> None:
         children = getattr(self, "_children", {})
-        ids = {(n.space, n.data.get("vibe-id")) for n in self.notes}
-        anywhere = {n.data.get("vibe-id") for n in self.notes}
+        everything = self.notes + self.context
+        ids = {(n.space, n.data.get("vibe-id")) for n in everything}
+        anywhere = {n.data.get("vibe-id") for n in everything}
         for space, where, share in self.shares:
             listed = [t for t in share.get("tracks") or [] if isinstance(t, str)]
             for track in listed:
@@ -798,7 +835,7 @@ class Checker:
                 if track in anywhere:
                     self.report.add("note", where, f"track {track!r} is in another space: only the home space's shares "
                                     "may name it")
-                elif any(n.space == space for n in self.notes):
+                elif any(n.space == space for n in everything):
                     self.report.add("warning", where, f"track {track!r} is not a track here")
             audience = share.get("audience") or {}
             if audience.get("public") or audience.get("domains"):
@@ -928,7 +965,8 @@ def _producer_folders(paths: list[Path]) -> list[Path]:
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 SAFE_EMAIL = re.compile(r"@(?:[\w-]+\.)*(?:example\.(?:com|org|net)|example|invalid|test|localhost)$|^(?:no-?reply)@|"
                         r"@users\.noreply\.github\.com$", re.I)
-HOME_PATH = re.compile(r"(?:/home/|/Users/|[A-Za-z]:\\\\?Users\\\\?)([A-Za-z0-9._-]+)")
+#: An absolute home path: /home/<user>, /Users/<user>, C:\\Users\\<user> (also JSON-escaped). Not spaces/home/x.
+HOME_PATH = re.compile(r"(?:(?<![\w./~-])/home/|(?<![\w./~-])/Users/|\b[A-Za-z]:\\\\?Users\\\\?)([A-Za-z0-9._-]+)")
 #: Placeholder user names the synthetic fixtures and docs use; any other user's home path is private.
 PLACEHOLDER_USERS = {"fix", "me", "someone", "user", "you", "example", "runner", "name", "alice", "bob"}
 
@@ -1039,7 +1077,8 @@ def build_parser() -> argparse.ArgumentParser:
         "Check spaces, notes, producer folders and bundles against the vt-*/1 contracts (docs/peps/0011). "
         "Exit 1 on any error."))
     parser.add_argument("paths", nargs="*", help="spaces, files or folders (default: the current folder)")
-    parser.add_argument("--strict", action="store_true", help="strict schemas on peers' copies too (hosts/<peer>/)")
+    parser.add_argument("--strict", action="store_true", help="strict schemas on this host's files (peers' copies "
+                        "under hosts/<peer>/ are always read in read mode)")
     parser.add_argument("--summary", action="store_true", help="print each producer folder's latest L0/L1 values, "
                         "points, gate verdicts, needs groups and newest t")
     parser.add_argument("--sync", action="store_true", help="also check folder-sync's rules: peers_dir, the single "
