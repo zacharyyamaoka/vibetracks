@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-share-1.schema.json",
+  "title": "vt-share/1 — <space>/shares/<id>.yaml",
+  "description": "A view-only, precomputed export for an audience. Honoured from the writer host only. `vt export` writes exports/<id>/: the owner's computation restricted to these tracks, projected to the include levels, scanned for leaks before the first write. Cloudflare Access on /s/<space>/<id>/ enforces the audience, and the Worker checks the Access token for every non-public share. Tracks are listed one by one; subtree: true (children included as they come and go) is allowed only for an emails audience. A share in the home space may name tracks of any space; elsewhere only its own space's. Archived tracks are left out unless named.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "audience",
+    "tracks"
+  ],
+  "properties": {
+    "schema": {
+      "const": "vt-share/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "audience": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "public": {
+          "const": true
+        },
+        "emails": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/email"
+          }
+        },
+        "domains": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/domain"
+          }
+        }
+      }
+    },
+    "tracks": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "subtree": {
+      "type": "boolean",
+      "default": false
+    },
+    "include": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessions": {
+          "enum": [
+            "none",
+            "counts",
+            "rows"
+          ],
+          "default": "counts"
+        },
+        "needs": {
+          "enum": [
+            "none",
+            "counts",
+            "items"
+          ],
+          "default": "counts"
+        },
+        "memory": {
+          "type": "boolean",
+          "default": false
+        },
+        "claims": {
+          "type": "boolean",
+          "default": false
+        },
+        "evidence": {
+          "enum": [
+            "summary",
+            "runs",
+            "media"
+          ],
+          "default": "runs"
+        },
+        "readme": {
+          "type": "boolean",
+          "default": true
+        },
+        "tabs": {
+          "type": "boolean",
+          "default": false
+        },
+        "reports": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "expires": {
+      "$ref": "#/$defs/date"
+    }
+  },
+  "patternProperties": {
+    "^x-": {}
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "audience": {
+            "required": [
+              "public"
+            ]
+          }
+        },
+        "required": [
+          "audience"
+        ]
+      },
+      "then": {
+        "properties": {
+          "audience": {
+            "maxProperties": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "subtree": {
+            "const": true
+          }
+        },
+        "required": [
+          "subtree"
+        ]
+      },
+      "then": {
+        "properties": {
+          "audience": {
+            "required": [
+              "emails"
+            ],
+            "maxProperties": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "domain": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+([.][a-z0-9-]+)*[.][a-z]{2,}$"
+    },
+    "email": {
+      "type": "string",
+      "pattern": "^[^@ ]+@[^@ ]+[.][^@ ]+$"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Track, space or share id. Never changes; a rename changes the title only."
+    }
+  }
+}

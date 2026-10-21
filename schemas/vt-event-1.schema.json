@@ -1,0 +1,481 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-event-1.schema.json",
+  "title": "vt-event/1 — one line of <space>/events/<host>/<YYYY-MM-DD>.jsonl (UTC day)",
+  "description": "What an adapter observed: history. Written only by `vt ingest` on <host>, at most once a minute. Metadata only: never prompts, assistant text, tool input or output, commands or edited paths. Readers dedupe on (host, id), first line wins; skip a last line without a newline; count a bad line as a problem; and in read mode ignore unknown fields and count unknown types as 'newer than me'. Whether a session is running now is not an event: it is the host's live file (vt-live/1).",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "ts",
+    "host",
+    "src",
+    "sid",
+    "type"
+  ],
+  "properties": {
+    "schema": {
+      "const": "vt-event/1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 80,
+      "description": "Stable hash of the agent's own key (a session.start's key includes its incarnation), so re-runs and backfills collapse."
+    },
+    "ts": {
+      "$ref": "#/$defs/ts"
+    },
+    "host": {
+      "$ref": "#/$defs/host"
+    },
+    "src": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+/(hook|log|status|cli|ingest)$"
+    },
+    "sid": {
+      "$ref": "#/$defs/sid"
+    },
+    "type": {
+      "enum": [
+        "session.start",
+        "session.update",
+        "session.end",
+        "turn.start",
+        "turn.end",
+        "beat",
+        "ask.open",
+        "ask.close",
+        "bind"
+      ]
+    },
+    "agent": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "account": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[^@]*$",
+      "description": "A label such as 'work', never an email."
+    },
+    "kind": {
+      "type": "string"
+    },
+    "parent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/sid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "prev": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*:.+$",
+      "maxLength": 200,
+      "description": "The session this one continues in the same process (after a clear); binds carry over."
+    },
+    "cwd": {
+      "type": "string"
+    },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/repo_id"
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "branch": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "open": {
+      "$ref": "#/$defs/open"
+    },
+    "entrypoint": {
+      "type": "string"
+    },
+    "track_hint": {
+      "$ref": "#/$defs/id"
+    },
+    "parent_hint": {
+      "$ref": "#/$defs/sid"
+    },
+    "reason": {
+      "enum": [
+        "exit",
+        "gone",
+        "unknown"
+      ]
+    },
+    "last_seen": {
+      "$ref": "#/$defs/ts"
+    },
+    "turn": {
+      "type": "string"
+    },
+    "by": {
+      "type": "string"
+    },
+    "outcome": {
+      "enum": [
+        "done",
+        "interrupted",
+        "error"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "rate_limit",
+            "auth",
+            "overloaded",
+            "invalid_request",
+            "other"
+          ]
+        },
+        "resets_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "t0": {
+      "$ref": "#/$defs/ts"
+    },
+    "t1": {
+      "$ref": "#/$defs/ts"
+    },
+    "n": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "ask": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "Ask text: opt-in per host only."
+    },
+    "how": {
+      "enum": [
+        "answered",
+        "denied",
+        "cancelled",
+        "auto",
+        "gone",
+        "dismissed",
+        "unknown"
+      ]
+    },
+    "track": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "session.start"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "agent",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "interactive",
+              "background",
+              "headless",
+              "subagent"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "session.end"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "turn.start"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "turn"
+        ],
+        "properties": {
+          "by": {
+            "enum": [
+              "human",
+              "agent",
+              "schedule",
+              "unknown"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "turn.end"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "turn",
+          "outcome"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "beat"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "t0",
+          "t1",
+          "n"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "ask.open"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "ask",
+          "kind",
+          "label"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "permission",
+              "question",
+              "plan",
+              "input",
+              "auth",
+              "other"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "ask.close"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "ask",
+          "how"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "bind"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "track",
+          "by"
+        ],
+        "properties": {
+          "by": {
+            "enum": [
+              "human",
+              "env",
+              "agent"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "host": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "A machine's id: the lowercase UUID v4 in ~/.folder-sync/host.json (folder-sync-host/1). vt reads it, or writes that file in folder-sync's format when it is absent, so both tools share one id."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Track, space or share id. Never changes; a rename changes the title only."
+    },
+    "open": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "href": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "href"
+            ]
+          },
+          {
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      }
+    },
+    "repo_id": {
+      "type": "string",
+      "pattern": "^([a-z0-9-]+([.][a-z0-9-]+)+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|local/[A-Za-z0-9_.-]+)$",
+      "description": "Portable repo id: the normalised origin (github.com/<owner>/<name>), or local/<name> for a repo with no remote, where <name> is the folder name of the main checkout (from the realpath of git's common dir), never the cwd's."
+    },
+    "sid": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*:.+$",
+      "maxLength": 200,
+      "description": "<agent>:<native id>; opaque to the core."
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    }
+  }
+}

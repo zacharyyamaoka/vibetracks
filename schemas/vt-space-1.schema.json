@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-space-1.schema.json",
+  "title": "vt-space/1 — space.yaml at the root of a space",
+  "description": "A space is one data folder that is one folder-sync project: the unit of sync. In v1 only the owner's machines sync it (folder-sync v0 has one key for the whole bucket). It is read from the space's writer host, which each machine pins in its own ~/.vibetracks/config.toml; a space.yaml found under any other host is ignored and reported.",
+  "type": "object",
+  "required": [
+    "schema",
+    "name",
+    "owner",
+    "owner_hosts"
+  ],
+  "properties": {
+    "schema": {
+      "const": "vt-space/1"
+    },
+    "name": {
+      "$ref": "#/$defs/id"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "owner": {
+      "$ref": "#/$defs/email"
+    },
+    "owner_hosts": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/host"
+      },
+      "description": "The owner's machines. The writer host applies edit and create records only from these; records from any other host are shown as from an unlisted machine and never applied."
+    }
+  },
+  "patternProperties": {
+    "^x-": {}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "email": {
+      "type": "string",
+      "pattern": "^[^@ ]+@[^@ ]+[.][^@ ]+$"
+    },
+    "host": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "A machine's id: the lowercase UUID v4 in ~/.folder-sync/host.json (folder-sync-host/1). vt reads it, or writes that file in folder-sync's format when it is absent, so both tools share one id."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Track, space or share id. Never changes; a rename changes the title only."
+    }
+  }
+}

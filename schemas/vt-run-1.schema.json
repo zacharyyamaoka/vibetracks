@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-run-1.schema.json",
+  "title": "vt-run/1 — one line of <producer>/runs_table.jsonl",
+  "description": "Unchanged from PEP 0005. Metrics are additive sufficient statistics (counts and sums). A run is identified by (folder, run_id). In anything exported, items.path and media[].path are relative to the producer folder; an absolute path stays legal but shows on its own host only.",
+  "type": "object",
+  "required": [
+    "schema",
+    "run_id"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {
+      "const": "vt-run/1"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "t": {
+      "$ref": "#/$defs/ts"
+    },
+    "facets": {
+      "type": "object"
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/number_or_null"
+      }
+    },
+    "items": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "path"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schema": {
+              "type": "string"
+            },
+            "n": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "media": {
+      "$ref": "#/$defs/media"
+    }
+  },
+  "$defs": {
+    "media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "path"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "image | video | audio | html | pdf | 3d | file"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "caption": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "number_or_null": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    }
+  }
+}

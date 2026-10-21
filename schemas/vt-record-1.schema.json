@@ -1,0 +1,589 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-record-1.schema.json",
+  "title": "vt-record/1 — one line of <space>/records/<host>/<YYYY-MM-DD>.jsonl (UTC day)",
+  "description": "What a person or an agent said: memory, claims, answers, note edits and new notes, and decisions about earlier records. Written only by `vt ingest` on <host>, from its spool; the id is minted when the spool file is written. The state word, health, KPIs and gates never read records. Answers feed the waiting count, claims are checked and shown apart, memory feeds the brief, and edit and create reach a note only through the writer host's `vt apply`. Every edit or create made by an agent is a proposal until a person accepts it.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "ts",
+    "host",
+    "type",
+    "track",
+    "by"
+  ],
+  "properties": {
+    "schema": {
+      "const": "vt-record/1"
+    },
+    "id": {
+      "$ref": "#/$defs/record_id"
+    },
+    "ts": {
+      "$ref": "#/$defs/ts"
+    },
+    "host": {
+      "$ref": "#/$defs/host"
+    },
+    "type": {
+      "enum": [
+        "memory",
+        "claim",
+        "answer",
+        "edit",
+        "create",
+        "accept",
+        "reject",
+        "ack"
+      ]
+    },
+    "track": {
+      "$ref": "#/$defs/id"
+    },
+    "by": {
+      "$ref": "#/$defs/by"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "why": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "evidence": {
+      "$ref": "#/$defs/evidence"
+    },
+    "supersedes": {
+      "$ref": "#/$defs/record_id"
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "test",
+            "feature",
+            "gate",
+            "kpi",
+            "need"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "op": {
+          "enum": [
+            ">=",
+            ">",
+            "<=",
+            "<",
+            "==",
+            "passes"
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/number_or_null"
+        }
+      }
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail",
+        "mixed",
+        "blocked"
+      ]
+    },
+    "file": {
+      "$ref": "#/$defs/ref"
+    },
+    "effort": {
+      "type": "string",
+      "maxLength": 20
+    },
+    "of": {
+      "$ref": "#/$defs/of"
+    },
+    "choice": {
+      "enum": [
+        "recommended",
+        "default",
+        "option",
+        "other"
+      ]
+    },
+    "option": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "key": {
+      "enum": [
+        "vibe-title",
+        "vibe-status",
+        "vibe-priority",
+        "vibe-parent",
+        "vibe-goal",
+        "vibe-done-when",
+        "vibe-target",
+        "vibe-targets",
+        "vibe-stall-hours",
+        "vibe-headline"
+      ],
+      "description": "Keys whose values cannot point at a file. Ref-bearing keys (vibe-kpi, -readme, -tabs, -reports, -spec) and vibe-sessions are edited on the writer host only."
+    },
+    "value": {},
+    "base": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "sha256 of the note bytes the edit was made against."
+    },
+    "note": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 65536,
+      "description": "create: the whole new note, front matter and body; vt checks it before spooling."
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "memory"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kind",
+          "text"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "decision",
+              "dead_end",
+              "gotcha",
+              "convention"
+            ]
+          },
+          "text": {
+            "maxLength": 280
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "claim"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kind",
+          "text"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "done",
+              "audit",
+              "note"
+            ]
+          },
+          "text": {
+            "maxLength": 280
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "claim"
+          },
+          "kind": {
+            "const": "done"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "target"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "claim"
+          },
+          "kind": {
+            "const": "audit"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "verdict"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "answer"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "of",
+          "choice"
+        ],
+        "properties": {
+          "of": {
+            "properties": {
+              "kind": {
+                "const": "need"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "answer"
+          },
+          "choice": {
+            "const": "option"
+          }
+        },
+        "required": [
+          "choice"
+        ]
+      },
+      "then": {
+        "required": [
+          "option"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "answer"
+          },
+          "choice": {
+            "const": "other"
+          }
+        },
+        "required": [
+          "choice"
+        ]
+      },
+      "then": {
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "edit"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "key",
+          "value",
+          "base"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "create"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "note"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "accept",
+              "reject"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "of"
+        ],
+        "properties": {
+          "of": {
+            "properties": {
+              "kind": {
+                "const": "record"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "ack"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "of"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "by": {
+      "type": "object",
+      "required": [
+        "person"
+      ],
+      "additionalProperties": false,
+      "description": "Who said it. vt stamps it, never the caller: person from the host's config; agent, model and sid when the command ran inside an agent session (the env var the adapter names); via 'page' for a click on vt serve's page. Honest-actor, not authentication.",
+      "properties": {
+        "person": {
+          "$ref": "#/$defs/email"
+        },
+        "agent": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "model": {
+          "type": "string"
+        },
+        "sid": {
+          "$ref": "#/$defs/sid"
+        },
+        "account": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[^@]*$"
+        },
+        "via": {
+          "enum": [
+            "cli",
+            "page"
+          ]
+        }
+      }
+    },
+    "email": {
+      "type": "string",
+      "pattern": "^[^@ ]+@[^@ ]+[.][^@ ]+$"
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "pattern": "^(test|feature|gate|kpi|run|commit|pep|session|need|file|url):.+$"
+      }
+    },
+    "host": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "A machine's id: the lowercase UUID v4 in ~/.folder-sync/host.json (folder-sync-host/1). vt reads it, or writes that file in folder-sync's format when it is absent, so both tools share one id."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Track, space or share id. Never changes; a rename changes the title only."
+    },
+    "local": {
+      "type": "object",
+      "required": [
+        "local"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "local": {
+          "type": "string",
+          "minLength": 2,
+          "pattern": "^(~|/|[A-Za-z]:)"
+        }
+      }
+    },
+    "need_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "number_or_null": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "of": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "track",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "need"
+            },
+            "track": {
+              "$ref": "#/$defs/id"
+            },
+            "id": {
+              "$ref": "#/$defs/need_id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "record"
+            },
+            "id": {
+              "$ref": "#/$defs/record_id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "sid",
+            "ask"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ask"
+            },
+            "sid": {
+              "$ref": "#/$defs/sid"
+            },
+            "ask": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        }
+      ],
+      "description": "What an answer, ack, accept or reject is about."
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 150,
+      "pattern": "^(?![/~])(?!.*(?:^|/)[.][.](?:/|$))[^:<>|?*\\x00-\\x1f\\x22\\x5c]+$"
+    },
+    "record_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,80}$"
+    },
+    "ref": {
+      "description": "Where a file is. A plain string is relative to the space root and syncs everywhere. {repo, path} is inside a code repo, resolved per host through ~/.vibetracks/config.toml [repos]. {local} is an absolute or ~ path on one host only. vt check warns for both: they show only where they resolve, and never in an export unless the exporting host has them.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/path"
+        },
+        {
+          "type": "object",
+          "required": [
+            "repo",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "repo": {
+              "$ref": "#/$defs/repo_id"
+            },
+            "path": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/local"
+        }
+      ]
+    },
+    "repo_id": {
+      "type": "string",
+      "pattern": "^([a-z0-9-]+([.][a-z0-9-]+)+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|local/[A-Za-z0-9_.-]+)$",
+      "description": "Portable repo id: the normalised origin (github.com/<owner>/<name>), or local/<name> for a repo with no remote, where <name> is the folder name of the main checkout (from the realpath of git's common dir), never the cwd's."
+    },
+    "sid": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*:.+$",
+      "maxLength": 200,
+      "description": "<agent>:<native id>; opaque to the core."
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    }
+  }
+}

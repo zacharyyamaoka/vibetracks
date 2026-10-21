@@ -1,0 +1,413 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-track-1.schema.json",
+  "title": "vt-track/1 — the YAML front matter of <space>/tracks/<id>.md",
+  "description": "What a person declares about a track: its name, place in the tree, destination, where its evidence is and how sessions join it. No numbers. The body is the README unless vibe-readme says otherwise. Strict mode refuses and names an unknown vibe-* key; read mode warns and still loads the track. Keys without the vibe- prefix (Obsidian's tags, aliases) are ignored.",
+  "type": "object",
+  "required": [
+    "vibe-track",
+    "vibe-id",
+    "vibe-title"
+  ],
+  "properties": {
+    "vibe-track": {
+      "const": 1,
+      "description": "Marker and major version (replaces worktrack | activity)."
+    },
+    "vibe-id": {
+      "$ref": "#/$defs/id"
+    },
+    "vibe-title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "vibe-parent": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Absent = a top-level track (shown as a project). Same space only; cycles refused and named."
+    },
+    "vibe-status": {
+      "enum": [
+        "paused",
+        "done",
+        "archived"
+      ],
+      "description": "A person's verdict only; every other word is computed."
+    },
+    "vibe-priority": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 99,
+      "description": "Row order on the home. Not a ticket field."
+    },
+    "vibe-goal": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 280,
+      "description": "The destination, in words. Set by a person."
+    },
+    "vibe-done-when": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "pattern": "^(kpi:[^ ]+ (>=|<=|>|<|==) -?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?|gate:[^ ]+|feature:[^ ]+|test:[^ ]+)( in [a-z0-9][a-z0-9-]{0,62})?$",
+        "description": "kpi:<id> <op> <value> | gate:<id> (its latest evaluation passes) | feature:<id> (all its tests pass) | test:<id>, optionally followed by ' in <track>' to read it from a descendant track's computed state."
+      }
+    },
+    "vibe-target": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Due date. Absent: the earliest due of the gates the done-when names, else of the named descendants' destinations."
+    },
+    "vibe-targets": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_.:/-]{1,120}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "op",
+          "value"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "enum": [
+              ">=",
+              ">",
+              "<=",
+              "<",
+              "=="
+            ]
+          },
+          "value": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "vibe-stall-hours": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "vibe-kpi": {
+      "description": "Producer folders (vt-kpi/1 and/or needs.jsonl). Several merge: a KPI or gate id defined twice takes the first folder's entry; series and runs are unioned.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ref"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ref"
+          }
+        }
+      ]
+    },
+    "vibe-headline": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:/-]{1,120}( in [a-z0-9][a-z0-9-]{0,62})?$",
+      "description": "A KPI id, optionally ' in <descendant track>'. Absent: the first folder's level-0 KPI; no producer: null."
+    },
+    "vibe-readme": {
+      "$ref": "#/$defs/ref"
+    },
+    "vibe-tabs": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "title",
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "path": {
+            "$ref": "#/$defs/ref"
+          }
+        }
+      }
+    },
+    "vibe-reports": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/ref_glob"
+      }
+    },
+    "vibe-spec": {
+      "type": "object",
+      "required": [
+        "repo",
+        "suites"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "$ref": "#/$defs/repo_id"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Only clean runs on this branch count toward the headline; others are lane runs. Default: the repo's default branch."
+        },
+        "features": {
+          "$ref": "#/$defs/path"
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "suites": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^(?!all$)[a-z][a-z0-9_-]{0,31}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "runner"
+            ],
+            "additionalProperties": false,
+            "description": "PEP 0007's suite allowlist; a suite never carries a command. A repo whose tests use another tool wraps them in a harness file in that repo.",
+            "properties": {
+              "runner": {
+                "enum": [
+                  "unittest",
+                  "pytest",
+                  "vitest",
+                  "harness"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "start": {
+                "$ref": "#/$defs/path"
+              },
+              "dir": {
+                "$ref": "#/$defs/path"
+              },
+              "project": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]{1,60}$"
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^VITE_[A-Z0-9_]{1,60}$"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/path"
+                }
+              },
+              "timeout_s": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 14400
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "runner": {
+                      "enum": [
+                        "unittest",
+                        "pytest"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "start"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "runner": {
+                      "const": "vitest"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "dir"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "runner": {
+                      "const": "harness"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "files"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "vibe-sessions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Join rules on neutral fields, tried in this order after binds: branches, then the parent session's track, then cwds, titles, and repos (the project catch-all).",
+      "properties": {
+        "branches": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "cwds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 2
+          },
+          "description": "Path prefixes (globs allowed), longest first; one host only."
+        },
+        "titles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 3
+          },
+          "description": "Case-insensitive substrings."
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repo_id"
+          },
+          "description": "Whole repos: any session in one of them, a catch-all."
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^(?!vibe-)": {}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "glob": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 150,
+      "pattern": "^(?![/~])(?!.*(?:^|/)[.][.](?:/|$))[^:<>|\\x00-\\x1f\\x22\\x5c]+$",
+      "description": "Like a path, but * ? [ ] are allowed."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Track, space or share id. Never changes; a rename changes the title only."
+    },
+    "local": {
+      "type": "object",
+      "required": [
+        "local"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "local": {
+          "type": "string",
+          "minLength": 2,
+          "pattern": "^(~|/|[A-Za-z]:)"
+        }
+      }
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 150,
+      "pattern": "^(?![/~])(?!.*(?:^|/)[.][.](?:/|$))[^:<>|?*\\x00-\\x1f\\x22\\x5c]+$"
+    },
+    "ref": {
+      "description": "Where a file is. A plain string is relative to the space root and syncs everywhere. {repo, path} is inside a code repo, resolved per host through ~/.vibetracks/config.toml [repos]. {local} is an absolute or ~ path on one host only. vt check warns for both: they show only where they resolve, and never in an export unless the exporting host has them.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/path"
+        },
+        {
+          "type": "object",
+          "required": [
+            "repo",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "repo": {
+              "$ref": "#/$defs/repo_id"
+            },
+            "path": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/local"
+        }
+      ]
+    },
+    "ref_glob": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/glob"
+        },
+        {
+          "type": "object",
+          "required": [
+            "repo",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "repo": {
+              "$ref": "#/$defs/repo_id"
+            },
+            "path": {
+              "$ref": "#/$defs/glob"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/local"
+        }
+      ]
+    },
+    "repo_id": {
+      "type": "string",
+      "pattern": "^([a-z0-9-]+([.][a-z0-9-]+)+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|local/[A-Za-z0-9_.-]+)$",
+      "description": "Portable repo id: the normalised origin (github.com/<owner>/<name>), or local/<name> for a repo with no remote, where <name> is the folder name of the main checkout (from the realpath of git's common dir), never the cwd's."
+    }
+  }
+}

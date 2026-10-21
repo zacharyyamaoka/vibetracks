@@ -1,0 +1,1351 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-state-track-1.schema.json",
+  "title": "vt-state-track/1 — tracks/<id>.json in a bundle",
+  "description": "Everything the track page, the side peek, `vt status <id>` and `vt brief <id>` show for one track. Evidence (series, runs, items, media) is fetched by the bundle-relative refs listed here, never recomputed in the browser. No compute time (see vt-state/1).",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "summary"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "vt-state-track/1"
+    },
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "summary": {
+      "$ref": "#/$defs/track_summary"
+    },
+    "destination": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "goal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "due": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "cond",
+              "met"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "cond": {
+                "type": "string"
+              },
+              "met": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "record",
+              "key",
+              "by",
+              "ts"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "record": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "value": {},
+              "by": {
+                "$ref": "#/$defs/by"
+              },
+              "ts": {
+                "$ref": "#/$defs/ts"
+              }
+            }
+          }
+        }
+      }
+    },
+    "kpis": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "level",
+          "latest"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "level": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "higher",
+              "lower",
+              null
+            ]
+          },
+          "folder": {
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "t",
+                  "value"
+                ],
+                "properties": {
+                  "t": {
+                    "$ref": "#/$defs/ts"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/number_or_null"
+                  },
+                  "status": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "n": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "best": {
+            "$ref": "#/$defs/number_or_null"
+          },
+          "change": {
+            "$ref": "#/$defs/number_or_null"
+          },
+          "trend": {
+            "enum": [
+              "improving",
+              "flat",
+              "worse",
+              null
+            ]
+          },
+          "target": {
+            "$ref": "#/$defs/number_or_null"
+          },
+          "slices": {
+            "type": "object",
+            "description": "facet -> [{value, kpi_value, n_runs}], for the facets the catalog declares; capped.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "value",
+                  "kpi_value"
+                ],
+                "properties": {
+                  "value": {},
+                  "kpi_value": {
+                    "$ref": "#/$defs/number_or_null"
+                  },
+                  "n_runs": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "omitted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Slice rows past the cap; the page says 'N more'."
+          }
+        }
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "pass"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pass": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "t": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "due": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "milestone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "needs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "target",
+          "source",
+          "ask",
+          "group"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "producer",
+              "session",
+              "core"
+            ]
+          },
+          "ask": {
+            "type": "string"
+          },
+          "question_md": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "enum": [
+              "blocking",
+              "no_default",
+              "waiting",
+              "defaulted",
+              "answered",
+              "done"
+            ]
+          },
+          "created": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recommendation_md": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "options": {
+            "type": "array"
+          },
+          "default": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/bundle_ref"
+            }
+          },
+          "answer": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "session_ended": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/session"
+      }
+    },
+    "worked_daily": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "required": [
+          "date",
+          "s"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "$ref": "#/$defs/date"
+          },
+          "s": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": [
+          "ts",
+          "kind",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ts": {
+            "$ref": "#/$defs/ts"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/$defs/bundle_ref"
+          }
+        }
+      }
+    },
+    "memory": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "scope",
+          "kind",
+          "text",
+          "by",
+          "ts",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "project",
+              "track"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "by": {
+            "$ref": "#/$defs/by"
+          },
+          "ts": {
+            "$ref": "#/$defs/ts"
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence"
+          },
+          "status": {
+            "enum": [
+              "current",
+              "stale",
+              "superseded",
+              "retired"
+            ]
+          }
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "by",
+          "ts",
+          "check"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "done",
+              "audit",
+              "note"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "target": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "verdict": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/bundle_ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "by": {
+            "$ref": "#/$defs/by"
+          },
+          "ts": {
+            "$ref": "#/$defs/ts"
+          },
+          "check": {
+            "enum": [
+              "agrees",
+              "disagrees",
+              "unchecked",
+              "uncheckable"
+            ]
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "spec": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "pass",
+            "fail"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "pass": {
+              "type": "integer"
+            },
+            "fail": {
+              "type": "integer"
+            },
+            "notrun": {
+              "type": "integer"
+            },
+            "notests": {
+              "type": "integer"
+            },
+            "sha": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "branch": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lane_runs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Runs off the declared branch or on a dirty tree: shown, never counted."
+            },
+            "tree": {
+              "$ref": "#/$defs/bundle_ref"
+            }
+          }
+        }
+      ]
+    },
+    "refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/bundle_ref"
+        },
+        "readme": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bundle_ref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kpi": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "folder"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "folder": {
+                "type": "string"
+              },
+              "catalog": {
+                "$ref": "#/$defs/bundle_ref"
+              },
+              "series": {
+                "$ref": "#/$defs/bundle_ref"
+              },
+              "runs": {
+                "$ref": "#/$defs/bundle_ref"
+              },
+              "needs": {
+                "$ref": "#/$defs/bundle_ref"
+              },
+              "items": {
+                "$ref": "#/$defs/bundle_ref"
+              },
+              "media": {
+                "$ref": "#/$defs/bundle_ref"
+              },
+              "local_only": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "tabs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "ref"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "ref": {
+                "$ref": "#/$defs/bundle_ref"
+              }
+            }
+          }
+        },
+        "reports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bundle_ref"
+          }
+        }
+      }
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "where",
+          "what"
+        ],
+        "properties": {
+          "where": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "bundle_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600,
+      "pattern": "^(?![/~])(?!.*(?:^|/)[.][.](?:/|$))[^:<>|?*\\x00-\\x1f\\x22\\x5c]+$",
+      "description": "Relative to the bundle root. The page fetches it as is: vt serve maps f/... to the file, an export holds a copy under evidence/."
+    },
+    "by": {
+      "type": "object",
+      "required": [
+        "person"
+      ],
+      "additionalProperties": false,
+      "description": "Who said it. vt stamps it, never the caller: person from the host's config; agent, model and sid when the command ran inside an agent session (the env var the adapter names); via 'page' for a click on vt serve's page. Honest-actor, not authentication.",
+      "properties": {
+        "person": {
+          "$ref": "#/$defs/email"
+        },
+        "agent": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "model": {
+          "type": "string"
+        },
+        "sid": {
+          "$ref": "#/$defs/sid"
+        },
+        "account": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[^@]*$"
+        },
+        "via": {
+          "enum": [
+            "cli",
+            "page"
+          ]
+        }
+      }
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "email": {
+      "type": "string",
+      "pattern": "^[^@ ]+@[^@ ]+[.][^@ ]+$"
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "pattern": "^(test|feature|gate|kpi|run|commit|pep|session|need|file|url):.+$"
+      }
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Track, space or share id. Never changes; a rename changes the title only."
+    },
+    "number_or_null": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "open": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "href": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "href"
+            ]
+          },
+          {
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": [
+        "sid",
+        "agent",
+        "word",
+        "live",
+        "as_of",
+        "join"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sid": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*:.+$",
+          "maxLength": 200,
+          "description": "In an export, <agent>:<12-hex hash>, never the native id."
+        },
+        "agent": {
+          "type": "string"
+        },
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "Owner bundle only."
+        },
+        "host_name": {
+          "type": "string",
+          "description": "Owner bundle only."
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "word": {
+          "enum": [
+            "needs_you",
+            "error",
+            "working",
+            "idle",
+            "ended",
+            "unknown"
+          ]
+        },
+        "live": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "null = no process proof or a stale live file: unknown, never false by default."
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "join": {
+          "type": "object",
+          "required": [
+            "by"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "enum": [
+                "bind:human",
+                "bind:env",
+                "bind:agent",
+                "branch",
+                "parent",
+                "cwd",
+                "title",
+                "repo",
+                "hint"
+              ]
+            },
+            "rule": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "worked_s_24h": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "open": {
+          "$ref": "#/$defs/open"
+        }
+      }
+    },
+    "sid": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*:.+$",
+      "maxLength": 200,
+      "description": "<agent>:<native id>; opaque to the core."
+    },
+    "track_summary": {
+      "type": "object",
+      "required": [
+        "id",
+        "space",
+        "title",
+        "parent",
+        "state",
+        "health",
+        "answer",
+        "headline",
+        "destination",
+        "as_of",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "space": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "status": {
+          "enum": [
+            "paused",
+            "done",
+            "archived",
+            null
+          ]
+        },
+        "priority": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "object",
+          "required": [
+            "word",
+            "rule",
+            "why"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "word": {
+              "$ref": "#/$defs/word"
+            },
+            "label": {
+              "type": "string"
+            },
+            "rule": {
+              "type": "string"
+            },
+            "why": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "health": {
+          "enum": [
+            "green",
+            "yellow",
+            "red",
+            "none"
+          ]
+        },
+        "rollup": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "word"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "$ref": "#/$defs/word"
+                },
+                "counts": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Worst state over this subtree only (in an export: over the shared tracks only)."
+        },
+        "answer": {
+          "type": "object",
+          "required": [
+            "moving",
+            "improving",
+            "waiting"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "moving": {
+              "type": "object",
+              "required": [
+                "word",
+                "why"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "enum": [
+                    "moving",
+                    "still",
+                    null
+                  ]
+                },
+                "worked_s_24h": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "worked_s_7d": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "last_activity": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ts"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "improving": {
+              "type": "object",
+              "required": [
+                "word",
+                "why"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "enum": [
+                    "improving",
+                    "flat",
+                    "worse",
+                    null
+                  ]
+                },
+                "kpi": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "from": {
+                  "$ref": "#/$defs/number_or_null"
+                },
+                "to": {
+                  "$ref": "#/$defs/number_or_null"
+                },
+                "window_d": {
+                  "type": "integer"
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "waiting": {
+              "type": "object",
+              "required": [
+                "count",
+                "why"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "blocking": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "live": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "oldest": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ts"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "headline": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "kpi",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kpi": {
+                  "type": "string"
+                },
+                "track": {
+                  "$ref": "#/$defs/id"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "value": {
+                  "$ref": "#/$defs/number_or_null"
+                },
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "t": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ts"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "delta_7d": {
+                  "$ref": "#/$defs/number_or_null"
+                },
+                "direction": {
+                  "enum": [
+                    "higher",
+                    "lower",
+                    null
+                  ]
+                },
+                "target": {
+                  "$ref": "#/$defs/number_or_null"
+                }
+              }
+            }
+          ]
+        },
+        "destination": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "unset",
+                "set",
+                "proposed",
+                "reached"
+              ]
+            },
+            "goal": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "due": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/date"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "met": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "of": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "sessions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "live": {
+              "type": "integer"
+            },
+            "working": {
+              "type": "integer"
+            },
+            "total_7d": {
+              "type": "integer"
+            }
+          }
+        },
+        "last_producer_write": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Newest series, run or needs t. Never the catalog's generated_at."
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Newest input time behind this record (data time, not compute time)."
+        },
+        "detail": {
+          "$ref": "#/$defs/bundle_ref"
+        }
+      }
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    },
+    "word": {
+      "enum": [
+        "needs_you",
+        "error",
+        "stale",
+        "working",
+        "idle",
+        "paused",
+        "done",
+        "archived"
+      ]
+    }
+  }
+}

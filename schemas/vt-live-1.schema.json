@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-live-1.schema.json",
+  "title": "vt-live/1 — <space>/events/<host>/live.json, rewritten in place",
+  "description": "What is running on <host> now: the adapters' latest status lines. A session is live when its sid is in a fresh file's open list (ts + ttl_s >= the reader's now); null when it is in unsure, the file is stale or missing, or its adapter doesn't see all; false otherwise. The host keeps its own current copy in ~/.vibetracks/live.json (every poll) and copies it here at most once a minute, or within 10 s when an open list changes.",
+  "type": "object",
+  "required": [
+    "schema",
+    "ts",
+    "ttl_s",
+    "host",
+    "adapters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "vt-live/1"
+    },
+    "ts": {
+      "$ref": "#/$defs/ts"
+    },
+    "ttl_s": {
+      "type": "integer",
+      "minimum": 30,
+      "maximum": 3600
+    },
+    "host": {
+      "$ref": "#/$defs/host"
+    },
+    "host_name": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "os": {
+      "enum": [
+        "linux",
+        "darwin",
+        "windows",
+        "other"
+      ]
+    },
+    "vt": {
+      "type": "string"
+    },
+    "adapters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "ok",
+          "sees_all",
+          "open"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "false only when the adapter can't read its agent at all; one bad file is a problem, not ok=false."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "sees_all": {
+            "type": "boolean",
+            "description": "The adapter sees every session of its agent on this host, so a sid in neither list has ended."
+          },
+          "open": {
+            "type": "array",
+            "maxItems": 500,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/sid"
+            },
+            "description": "Running, with process proof."
+          },
+          "unsure": {
+            "type": "array",
+            "maxItems": 500,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/sid"
+            },
+            "description": "Believed running, no process proof (live reads null)."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "host": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "A machine's id: the lowercase UUID v4 in ~/.folder-sync/host.json (folder-sync-host/1). vt reads it, or writes that file in folder-sync's format when it is absent, so both tools share one id."
+    },
+    "sid": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*:.+$",
+      "maxLength": 200,
+      "description": "<agent>:<native id>; opaque to the core."
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    }
+  }
+}

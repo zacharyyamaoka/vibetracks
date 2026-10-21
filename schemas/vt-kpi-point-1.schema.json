@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-kpi-point-1.schema.json",
+  "title": "vt-kpi-point/1 — one line of <producer>/kpi_series.jsonl (append-only)",
+  "description": "Unchanged from PEP 0005. A gate evaluation is a line whose kpi is the gate id, with pass. Missing is null, never 0. A headline point has no slice, a labels.role other than 'reference', and the KPI's headline_role when the catalog declares one.",
+  "type": "object",
+  "required": [
+    "schema",
+    "kpi",
+    "t",
+    "value"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {
+      "const": "vt-kpi-point/1"
+    },
+    "kpi": {
+      "type": "string",
+      "minLength": 1
+    },
+    "t": {
+      "$ref": "#/$defs/ts"
+    },
+    "value": {
+      "$ref": "#/$defs/number_or_null"
+    },
+    "ci": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/number_or_null"
+      },
+      "maxItems": 2
+    },
+    "n": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "status": {
+      "type": "string",
+      "description": "measured | sealed | estimate | stand-in | not_measured"
+    },
+    "slice": {
+      "type": "object"
+    },
+    "labels": {
+      "type": "object"
+    },
+    "source": {
+      "type": "object"
+    },
+    "pass": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "$defs": {
+    "number_or_null": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    }
+  }
+}

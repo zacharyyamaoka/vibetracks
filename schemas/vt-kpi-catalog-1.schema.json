@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-kpi-catalog-1.schema.json",
+  "title": "vt-kpi-catalog/1 — <producer>/kpi_catalog.json (PEP 0005, addenda K and K2)",
+  "description": "Unchanged except five additive, optional fields: generated_at; headline_role on a KPI; order, due and milestone on a gate. Readers that ignore them stay correct. Other keys are the producer's own and are kept. generated_at is display only: it never counts as activity.",
+  "type": "object",
+  "required": [
+    "schema",
+    "kpis"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {
+      "const": "vt-kpi-catalog/1"
+    },
+    "generated_at": {
+      "$ref": "#/$defs/ts"
+    },
+    "unit_of_iteration": {
+      "type": "string"
+    },
+    "kpis": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "level"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "higher",
+              "lower",
+              null
+            ]
+          },
+          "level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "null = retired"
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "aggregate": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "headline_role": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "description": "Only points whose labels.role equals this count as headline points."
+          }
+        }
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "bound": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "applies_to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Rung ladder position. The brief's next leg is the lowest-order failing gate."
+          },
+          "due": {
+            "$ref": "#/$defs/date"
+          },
+          "milestone": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Deep links into the producer's own viewer; owner bundle only, never in an export."
+    },
+    "facet_catalogs": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    }
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-adapter-1.schema.json",
+  "title": "vt-adapter/1 — the last stdout line of `vt-adapter-<agent> poll`",
+  "description": "Every earlier line is a vt-event/1 line. `vt ingest` copies the status into the host's live file (vt-live/1).",
+  "type": "object",
+  "required": [
+    "schema",
+    "ok",
+    "sees_all",
+    "open"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "vt-adapter/1"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "ok": {
+      "type": "boolean",
+      "description": "false only when the adapter can't read its agent at all; one bad file is a problem, not ok=false."
+    },
+    "problem": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    },
+    "sees_all": {
+      "type": "boolean",
+      "description": "The adapter sees every session of its agent on this host, so a sid in neither list has ended."
+    },
+    "open": {
+      "type": "array",
+      "maxItems": 500,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/sid"
+      },
+      "description": "Running, with process proof."
+    },
+    "unsure": {
+      "type": "array",
+      "maxItems": 500,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/sid"
+      },
+      "description": "Believed running, no process proof (live reads null)."
+    },
+    "session_env": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z][A-Z0-9_]{1,60}$",
+      "description": "The env var that holds the current session id inside an agent session."
+    }
+  },
+  "$defs": {
+    "sid": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*:.+$",
+      "maxLength": 200,
+      "description": "<agent>:<native id>; opaque to the core."
+    }
+  }
+}

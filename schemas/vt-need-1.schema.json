@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-need-1.schema.json",
+  "title": "vt-need/1 — one line of <producer>/needs.jsonl (optional, written only by the producer)",
+  "description": "A decision the loop wants from a person. Append-only; the latest line per id wins. The core computes the group, first match wins: done (closed) > answered (answered, or a person's answer record) > defaulted (applied_default, or default.applies_at passed) > blocking > no_default (default is null) > waiting. Waiting on you = blocking + no_default + waiting. blocking means the loop can't climb a rung, package or gate until this is answered; an item that holds only its own cell or download is not blocking.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "t",
+    "ask"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {
+      "const": "vt-need/1"
+    },
+    "id": {
+      "$ref": "#/$defs/need_id"
+    },
+    "t": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "When this version of the item was written."
+    },
+    "created": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "First asked. null is shown as 'age unknown', never as now."
+    },
+    "ask": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "One line: the item's title."
+    },
+    "question_md": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 16000,
+      "description": "The full question, shown in Review and the peek."
+    },
+    "recommendation_md": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 8000
+    },
+    "options": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,40}$"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "recommended": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "default": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "option": {
+              "type": "string"
+            },
+            "applies_at": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ts"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "applies_when": {
+              "type": "string",
+              "maxLength": 120,
+              "description": "When the default takes effect, in the loop's words ('after wave 4'). The producer sets applied_default when it does."
+            }
+          }
+        }
+      ],
+      "description": "null: there is no default, so silence never moves the loop."
+    },
+    "blocking": {
+      "type": "boolean",
+      "default": false
+    },
+    "evidence": {
+      "$ref": "#/$defs/evidence"
+    },
+    "media": {
+      "$ref": "#/$defs/media"
+    },
+    "answered": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ts"
+        },
+        {
+          "const": true
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Set by the producer when the loop got an answer by another channel."
+    },
+    "applied_default": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ts"
+        },
+        {
+          "const": true
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Set by the producer when the default is in effect (an answer is still welcome)."
+    },
+    "closed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ts"
+        },
+        {
+          "const": true
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Set by the producer when it acted on an answer or dropped the item."
+    }
+  },
+  "$defs": {
+    "evidence": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "pattern": "^(test|feature|gate|kpi|run|commit|pep|session|need|file|url):.+$"
+      }
+    },
+    "media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "path"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "image | video | audio | html | pdf | 3d | file"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "caption": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "need_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    }
+  }
+}
