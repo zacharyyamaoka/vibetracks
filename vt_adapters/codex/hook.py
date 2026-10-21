@@ -76,9 +76,9 @@ class Hook:
         self.events.append({"schema": "vt-event/1", "id": eid(sid, etype, key), "ts": fmt_ts(self.now),
                             "host": self.host, "src": SRC, "sid": sid, "type": etype, **fields})
 
-    def record(self, thread: str, root: str, kind: str, source: str | None) -> Record:
+    def record(self, thread: str, root: str, kind: str, source: str | None, sid: str | None = None) -> Record:
         found = find_agent(self.start_pid, self.proc_root)
-        record = Record(sid=_sid(thread, root), thread=thread, root=root, kind=kind,
+        record = Record(sid=sid or _sid(thread, root), thread=thread, root=root, kind=kind,
                         pid=found[0] if found else None, start=found[1] if found else None,
                         boot=boot_id(self.proc_root), pidns=pid_namespace(self.proc_root), at=fmt_ts(self.now),
                         source=source)
@@ -138,10 +138,17 @@ class Hook:
             return []
         thread, root = ids
         sid = _sid(thread, root)
+        meta = self.meta() if not self.payload.get("agent_id") else None
+        found = sids_of(meta) if meta is not None else None
+        if found is not None:
+            # WHY the rollout's own meta first: it is what poll reads, so the hook and the log name the same sid
+            # whatever Codex puts in session_id; session_id (and agent_id, inside a subagent) is the fallback
+            sid, thread = found[0], meta["id"]
+            root = meta["session_id"] if isinstance(meta.get("session_id"), str) and meta["session_id"] else thread
         if len(sid) > 200 or not SID.match(sid):
             return []
         if name == "SessionStart":
-            self.session_start(thread, root, sid)
+            self.session_start(thread, root, sid, meta)
         elif name == "SubagentStart":
             self.record(thread, root, "subagent", "subagent")
         elif name == "SubagentStop":
@@ -164,12 +171,11 @@ class Hook:
         self.mark_seen(name)
         return self.events
 
-    def session_start(self, thread: str, root: str, sid: str) -> None:
+    def session_start(self, thread: str, root: str, sid: str, meta: dict | None) -> None:
         source = self.payload.get("source") if isinstance(self.payload.get("source"), str) else None
         previous = [r for _p, r in records(self.state) if r.kind == "session" and r.thread != thread]
-        record = self.record(thread, root, "session", source)
+        record = self.record(thread, root, "session" if thread == root else "subagent", source, sid)
         if source == "resume":
-            meta = self.meta()
             if meta is not None and sids_of(meta) is not None:
                 kind = kind_of(meta)
                 parent = sids_of(meta)[1]

@@ -473,6 +473,14 @@ class HookTest(unittest.TestCase):
         self.assertEqual(start[0]["id"], common.eid(SID["T1"], "session.start", "proc:boot-1:100:5000"))
         self.assertEqual(strict_errors("vt-event-1", start[0]), [])
 
+    def test_the_sid_comes_from_the_rollout_the_hook_names(self):
+        """Whatever Codex puts in session_id, a hook that names its rollout gets the sid poll reads from it."""
+
+        s1_rollout = next(HOME.rglob(f"rollout-*-{S1}.jsonl"))
+        self.call("SessionStart", session_id="something-else", source="startup", transcript_path=str(s1_rollout))
+        self.assertEqual(self.status().open, [SID["S1"]])
+        self.assertTrue((self.state / "pids" / f"{S1}.json").exists())
+
     def test_a_codex_run_from_claude_names_its_parent(self):
         events = self.call("SessionStart", source="startup",
                            env={"CLAUDE_CODE_SESSION_ID": "11111111-0000-4000-8000-000000000001"})
