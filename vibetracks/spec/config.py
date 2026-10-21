@@ -8,7 +8,7 @@ A track note declares it in its frontmatter (docs/peps/0007):
         python:    {runner: unittest, start: tests, title: Python tests}
         clank:     {runner: unittest, start: clank/backend, title: Backend tests}
         storybook: {runner: vitest, dir: storybook, project: storybook, env: {VITE_VT_SB_DATA: synthetic}}
-        browser:   {runner: harness, files: [tests/browser/home_b2.py, tests/browser/home_r3.py]}
+        browser:   {runner: harness, files: [tests/browser/views_capabilities.mjs, tests/browser/one_view_per_pick.mjs]}
 
 A note in a space (PEP 0011 §2.1) also names the repo its suites live in, and the branch whose clean runs count:
 
@@ -70,13 +70,16 @@ class Suite:
     dir: str | None = None                   # vitest: the package directory (its node_modules/.bin/vitest)
     project: str | None = None               # vitest: --project
     env: tuple[tuple[str, str], ...] = ()    # vitest: VITE_* variables only
-    files: tuple[str, ...] = ()              # harness: the browser harness files, run in this order
+    files: tuple[str, ...] = ()              # harness: the browser harness files (.py or .mjs), run in this order
     timeout_s: int = DEFAULT_TIMEOUT_S
 
     @property
     def needs_target(self) -> bool:
-        """A browser suite runs against a page; the others are headless and ignore ``--target``."""
-        return self.runner == "harness"
+        """A Python browser harness runs against a page (``--target``); the other suites are headless and ignore it.
+
+        WHY not an ``.mjs`` harness: the bundle-page harnesses (tests/browser/*.mjs) start their own ``vt serve`` on
+        ``VT_PORT`` over the fixtures they need, so a lane page started for them would be unused (P-05)."""
+        return self.runner == "harness" and any(f.endswith(".py") for f in self.files)
 
     def paths(self) -> list[str]:
         """The files and folders this suite reads its checks from (relative to the root)."""
@@ -170,8 +173,8 @@ def _suite(root: Path, suite_id: str, raw: Any) -> Suite:
     if not isinstance(files, list) or not files:
         raise SpecError(f"suite {suite_id}: a harness suite lists its files")
     checked = tuple(_inside(root, f, f"suite {suite_id} file") for f in files)
-    if any(not f.endswith(".py") for f in checked):
-        raise SpecError(f"suite {suite_id}: harness files are Python files")
+    if any(not f.endswith((".py", ".mjs")) for f in checked):
+        raise SpecError(f"suite {suite_id}: harness files are Python (.py) or Node (.mjs) files")
     return Suite(suite_id, runner, title, files=checked, timeout_s=timeout)
 
 

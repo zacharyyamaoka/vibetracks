@@ -9,12 +9,15 @@ Each suite of the track's ``vibe-spec`` (vibetracks/spec/config.py) runs with a 
   test; the same tests ``python3 -m unittest discover -s START`` runs);
 - ``vitest``: the package's own ``node_modules/.bin/vitest run --reporter=default --reporter=json`` (Storybook's
   play tests through ``@storybook/addon-vitest``); a story's ``tags: ['proves:VT-024']`` are read from its file;
-- ``harness``: each browser harness under ``uv run --no-project --with playwright==1.55.0`` with ``--json``, against
-  the target page; its module-level ``PROVES`` is read with ``ast``.
+- ``harness``: each browser harness file. A ``.py`` one runs under ``uv run --no-project --with playwright==1.55.0``
+  with the target page and ``--json``; its module-level ``PROVES`` is read with ``ast``. A ``.mjs`` one runs as
+  ``node <file> --json <out>`` with ``VT_PORT`` a free lane port (the bundle-page harnesses in tests/browser start
+  their own ``vt serve`` there); when it writes no JSON, its own ``ok  <check>`` / ``FAIL <check>`` lines are its checks.
 
-``--target lane`` (the default) starts an ephemeral home backend from this checkout on a free port (4494 first) for
-the browser suites and stops it after; ``preview`` points them at the Preview channel's home; a URL is used as given
-(loopback only). The headless suites ignore the target.
+``--target lane`` (the default) starts ``vt serve`` from this checkout's code over the fixture bundle
+(fixtures/expected/bundle) on a free port (4494 first) for the Python browser harnesses, waits on ``/health``, and
+stops it after; ``preview`` points them at the Preview channel's home; a URL is used as given (loopback only). The
+headless suites, and a harness suite with only ``.mjs`` files, ignore the target.
 
 Every suite run is stamped: its log's first line is ``HEAD <sha>;`` or ``HEAD <sha> + dirty;`` (the line
 vibetracks/roadmap/projector/evaluate.py reads), and its row carries the sha, so a green is proven at a commit,
@@ -240,7 +243,8 @@ def _free(port: int) -> bool:
     return True
 
 
-def lane_port(first: int = LANE_PORT) -> int:
+def lane_port(first: int | None = None) -> int:
+    first = first or LANE_PORT              # read now: a caller (a test, a lane with its own port) may move it
     for port in range(first, first + 40):
         if port not in RESERVED_PORTS and _free(port):
             return port
@@ -256,47 +260,79 @@ def _get(url: str, timeout: float) -> int:
         return 0
 
 
+#: The synthetic bundle and spaces a lane page shows (fixtures/README.md): the checkout's own, else this package's.
+FIXTURES = Path("fixtures")
+LANE_READY_S = 60
+
+
+def lane_fixture(root: Path) -> tuple[Path, dict[str, Any], Path]:
+    """``(bundle, context, fixtures folder)``: ``fixtures/expected/bundle`` and its ``context.json`` (host, person,
+    spaces) from the checkout under test, else from the checkout this runner lives in."""
+
+    for base in (root / FIXTURES, PACKAGE_ROOT / FIXTURES):
+        bundle, context = base / "expected" / "bundle", base / "expected" / "context.json"
+        if (bundle / "bundle.json").is_file() and context.is_file():
+            try:
+                return bundle, json.loads(context.read_text(encoding="utf-8")), base
+            except (OSError, ValueError):
+                continue
+    raise RuntimeError(f"no fixture bundle for the lane page: {root / FIXTURES / 'expected/bundle'} and "
+                       f"{PACKAGE_ROOT / FIXTURES / 'expected/bundle'} are missing")
+
+
 @contextmanager
-def lane_server(root: Path, log: Path, port: int | None = None) -> Iterator[str]:
-    """The home backend from ``root`` on a free port, its workspace ``root/workspace``; stopped by pid on exit."""
+def lane_server(root: Path, log: Path, port: int | None = None, scratch: Path | None = None) -> Iterator[str]:
+    """``vt serve`` from ``root``'s code over the fixture bundle on a free port, ready when ``/health`` answers; stopped
+    by pid on exit. Yields the page's URL.
+
+    WHY vt serve and the fixture bundle: the page is the bundle page now (PEP 0011 §6), and the Clank backend and its
+    computed ``/home/doc`` are retired (P-05). WHY its own VT_HOME and spool under ``scratch``: a lane page never reads
+    this machine's config.toml or bundle, and a click on it never reaches this machine's spool."""
 
     port = port or lane_port()
-    env = dict(os.environ, PYTHONPATH=python_path(root))
-    env.pop("VIBETRACKS_WORKSPACE", None)
-    with open(log, "a", encoding="utf-8") as sink:
-        sink.write(f"$ python3 clank/backend/server.py --port {port} --workspace {root / 'workspace'}\n")
-        sink.flush()
-        process = subprocess.Popen([sys.executable, str(root / "clank/backend/server.py"), "--port", str(port),
-                                    "--workspace", str(root / "workspace")], cwd=str(root), env=env, stdout=sink,
-                                   stderr=subprocess.STDOUT, start_new_session=True)
-    base = f"http://127.0.0.1:{port}"
-    try:
-        deadline = time.monotonic() + 240
-        while time.monotonic() < deadline and _get(base + "/health", 2) != 200:
-            if process.poll() is not None:
-                raise RuntimeError(f"the lane backend exited ({process.returncode}); see {log}")
-            if CONTROL.cancelled:
-                raise Cancelled("stopped while the lane backend was starting")
-            time.sleep(0.3)
-        # WHY wait for the document: the first read after a start indexes transcripts (~15 s cold); a harness that
-        # opens the page before it answers would measure a boot screen.
-        while time.monotonic() < deadline and _get(base + "/home/doc", 120) != 200:
-            if process.poll() is not None:
-                raise RuntimeError(f"the lane backend exited ({process.returncode}); see {log}")
-            if CONTROL.cancelled:
-                raise Cancelled("stopped while the lane backend was starting")
-            time.sleep(1)
-        if time.monotonic() >= deadline:
-            raise RuntimeError(f"the lane backend on {port} did not answer /home/doc within 240 s")
-        yield f"{base}/home/"
-    finally:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+    bundle, context, fixtures = lane_fixture(root)
+    with ExitStack() as cleanup:
+        if scratch is None:
+            scratch = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="vt-lane-")))
+        command = [sys.executable, "-m", "vibetracks.views", "serve", "--bundle", str(bundle), "--port", str(port),
+                   "--spool", str(scratch / "lane-spool")]
+        if context.get("host"):
+            command += ["--host-id", str(context["host"])]
+        if context.get("person"):
+            command += ["--person", str(context["person"])]
+        for name, space in sorted((context.get("spaces") or {}).items()):
+            if isinstance(space, dict) and isinstance(space.get("path"), str):
+                command += ["--space", f"{name}={fixtures / space['path']}"]
+        env = dict(os.environ, PYTHONPATH=python_path(root), VT_HOME=str(scratch / "lane-vthome"),
+                   VIBETRACKS_SPEC_HOME=str(scratch / "lane-spec"))
+        env.pop("VIBETRACKS_WORKSPACE", None)
+        env.pop(registry.ENV, None)
+        with open(log, "a", encoding="utf-8") as sink:
+            sink.write("$ " + " ".join(["python3", *command[1:]]) + "\n")
+            sink.flush()
+            process = subprocess.Popen(command, cwd=str(root), env=env, stdout=sink, stderr=subprocess.STDOUT,
+                                       stdin=subprocess.DEVNULL, start_new_session=True)
+        base = f"http://127.0.0.1:{port}"
+        try:
+            deadline = time.monotonic() + LANE_READY_S
+            while _get(base + "/health", 2) != 200:
+                if process.poll() is not None:
+                    raise RuntimeError(f"the lane page (vt serve) exited ({process.returncode}); see {log}")
+                if CONTROL.cancelled:
+                    raise Cancelled("stopped while the lane page was starting")
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"the lane page (vt serve) on {port} did not answer /health within "
+                                       f"{LANE_READY_S} s")
+                time.sleep(0.3)
+            yield f"{base}/"
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
 
 
 def check_url(target: str) -> str:
@@ -638,10 +674,43 @@ def _uv() -> str | None:
     return str(fallback) if fallback.exists() else None
 
 
+def _node() -> str | None:
+    return shutil.which("node")
+
+
+#: An ``.mjs`` harness's own report line (tests/browser/*.mjs: ``console.log(`${ok ? 'ok  ' : 'FAIL'} ${message}`)``).
+CONSOLE_CHECK = re.compile(r"^(ok  |FAIL) (.*)$")
+
+
+def console_results(text: str) -> list[dict[str, Any]]:
+    """The ``ok  <check>`` / ``FAIL <check>`` lines of a harness's output as ``--json``'s ``results``.
+
+    WHY: the bundle-page harnesses report on the console, the way a person runs them (``node tests/browser/x.mjs``);
+    reading that report is what lets the runner use them as they are (P-05). A harness that writes ``--json`` wins."""
+
+    found = []
+    for line in text.splitlines():
+        match = CONSOLE_CHECK.match(line)
+        if match and match.group(2).strip():
+            found.append({"name": match.group(2).strip(), "ok": match.group(1) == "ok  "})
+    return found
+
+
+def _since(log: Path, offset: int) -> str:
+    """What ``log`` gained after ``offset``: one harness's own output (every harness of a suite shares the log)."""
+
+    try:
+        with open(log, "rb") as handle:
+            handle.seek(offset)
+            return handle.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def run_harness(suite: Suite, root: Path, log: Path, scratch: Path, url: str, art: Path,
                 debug: bool = False) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
     uv = _uv()
-    if uv is None:
+    if uv is None and all(f.endswith(".py") for f in suite.files):
         return [], None, 127, "uv is not installed (the browser harnesses run under uv with Playwright)"
     items: list[dict[str, Any]] = []
     reported = 0
@@ -653,24 +722,52 @@ def run_harness(suite: Suite, root: Path, log: Path, scratch: Path, url: str, ar
         path = root / relative
         stem = Path(relative).stem
         out = scratch / f"{suite.id}-{stem}.json"
+        node_harness = relative.endswith(".mjs")
+        tool = _node() if node_harness else uv
+        if tool is None:
+            why = ("node is not installed (an .mjs harness runs under node)" if node_harness
+                   else "uv is not installed (a .py harness runs under uv with Playwright)")
+            problems.append(why)
+            worst_code = worst_code or 127
+            items.append(_item(suite, f"{stem}::(harness)", f"{stem} did not run", relative, None, [], "error", None,
+                               why, holder=True))
+            continue
+        if node_harness:
+            # WHY a free lane port in VT_PORT: the bundle-page harnesses start their own vt serve there and refuse a
+            # port that already answers; VT_URL is the lane page when one is up, for a harness that wants it
+            marks: list = []
+            command = [tool, str(path), "--json", str(out)]
+            extra = [("VT_PORT", str(lane_port()))] + ([("VT_URL", url)] if url else [])
+        else:
+            try:
+                marks = harness_marks(path)
+            except ValueError as error:
+                marks, problems = [], problems + [str(error)]
+            command = [tool, "run", "--no-project", "--with", PLAYWRIGHT, "python", str(path), url, "--json", str(out)]
+            extra = []
         try:
-            marks = harness_marks(path)
-        except ValueError as error:
-            marks, problems = [], problems + [str(error)]
-        command = [uv, "run", "--no-project", "--with", PLAYWRIGHT, "python", str(path), url, "--json", str(out)]
-        code, problem = _execute(command, root, _env(root, _artifact_env(art, debug)), log, suite.timeout_s)
+            offset = log.stat().st_size
+        except OSError:
+            offset = 0
+        code, problem = _execute(command, root, _env(root, [*_artifact_env(art, debug), *extra]), log,
+                                 suite.timeout_s)
         worst_code = worst_code or code
+        output = _since(log, offset)
         try:
             report = json.loads(out.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            text = log.read_text(encoding="utf-8", errors="replace")
-            skipped = next((line for line in reversed(text.splitlines()) if line.startswith(f"SKIP {stem}") or line.startswith("SKIP")), None)
-            status = "skip" if skipped and code == 0 else "error"
-            items.append(_item(suite, f"{stem}::(harness)", f"{stem} did not report", relative, None, [], status,
-                               None, skipped or problem or f"exit {code}: no --json report (see the log)", holder=True))
-            continue
+            found = console_results(output) if node_harness else []
+            if not found:
+                skipped = next((line for line in reversed(output.splitlines()) if line.startswith("SKIP")), None)
+                status = "skip" if skipped and code == 0 else "error"
+                items.append(_item(suite, f"{stem}::(harness)", f"{stem} did not report", relative, None, [], status,
+                                   None, skipped or problem or f"exit {code}: no --json report (see the log)",
+                                   holder=True))
+                continue
+            report = {"results": found}
         seen: dict[str, int] = {}
-        for result in report.get("results") or []:
+        results = [r for r in report.get("results") or [] if isinstance(r, dict)]
+        for result in results:
             name = str(result.get("name") or "")
             seen[name] = seen.get(name, 0) + 1
             label = name + (f" #{seen[name]}" if seen[name] > 1 else "")
@@ -680,6 +777,10 @@ def run_harness(suite: Suite, root: Path, log: Path, scratch: Path, url: str, ar
                                "pass" if ok else "fail", None, None if ok else (result.get("detail") or "failed"),
                                kept=_kept(art, f"{stem}/{artifacts.folder_for(label)}")))
             reported += 1
+        if node_harness and code not in (0, CANCEL_EXIT) and all(r.get("ok") for r in results):
+            # a crash after its checks is never hidden behind their greens
+            items.append(_item(suite, f"{stem}::(exit)", f"{stem} exited {code} after its checks", relative, None,
+                               [], "error", None, problem or f"exit {code} (see the log)", holder=True))
     return items, reported, worst_code, "; ".join(problems) or None
 
 
@@ -844,9 +945,9 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
                 if needs_page:
                     if target == "lane":
                         server_log.write_text(line + "\n", encoding="utf-8")
-                        stack.callback(say, "lane backend stopped")
-                        url = stack.enter_context(lane_server(config.root, server_log))
-                        say(f"lane backend up: {url}")
+                        stack.callback(say, "lane page stopped")
+                        url = stack.enter_context(lane_server(config.root, server_log, scratch=Path(scratch_dir)))
+                        say(f"lane page up (vt serve over the fixture bundle): {url}")
                     else:
                         url = PREVIEW_URL if target == "preview" else check_url(target)
                 for suite_id in suites:

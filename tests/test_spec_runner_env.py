@@ -136,5 +136,130 @@ class ImportProblemTest(unittest.TestCase):
         self.assertEqual(row["problem"], "no test could import (No module named 'vt_missing_module_xyz')")
 
 
+class LaneServerTest(unittest.TestCase):
+    """P-05: the ephemeral lane is ``vt serve`` over the fixture bundle, ready when ``/health`` answers."""
+
+    def test_p05_the_lane_is_vt_serve_ready_on_health(self) -> None:
+        started: list[tuple[list[str], dict]] = []
+        probes: list[str] = []
+
+        class Process:
+            pid = 4242
+            returncode = None
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.returncode = -15
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        def popen(command, **kwargs):
+            started.append((list(command), dict(kwargs.get("env") or {})))
+            return Process()
+
+        def get(url, timeout):
+            probes.append(url)
+            return 200
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "lane.txt"
+            with mock.patch.object(run.subprocess, "Popen", popen), mock.patch.object(run, "_get", get):
+                with run.lane_server(REPO, log, port=4824, scratch=Path(tmp)) as url:
+                    self.assertEqual(url, "http://127.0.0.1:4824/")
+            text = log.read_text()
+        command, env = started[0]
+        self.assertEqual(command[1:4], ["-m", "vibetracks.views", "serve"])
+        self.assertNotIn("clank/backend/server.py", " ".join(command))
+        flags = dict(zip(command[4::2], command[5::2]))
+        self.assertEqual(flags["--port"], "4824")
+        self.assertEqual(Path(flags["--bundle"]), REPO / "fixtures" / "expected" / "bundle")
+        self.assertTrue(Path(flags["--spool"]).is_relative_to(Path(tmp)), "act/* from a lane page never reach "
+                        "this machine's spool")
+        self.assertEqual(Path(env["VT_HOME"]).parent, Path(tmp), "nor its config.toml or bundle")
+        self.assertEqual(probes, ["http://127.0.0.1:4824/health"])
+        self.assertNotIn("/home/doc", text)
+        self.assertIn("vibetracks.views serve", text)
+
+
+class MjsHarnessTest(unittest.TestCase):
+    """P-05: an ``.mjs`` harness runs under node, on a free lane port, its ``ok`` / ``FAIL`` lines its checks."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="vt-spec-mjs-")).resolve()
+        self.root = self.tmp / "repo"
+        (self.root / "tests" / "browser").mkdir(parents=True)
+        (self.root / "tests" / "browser" / "page_check.mjs").write_text(
+            "console.log(`ok   the page draws (VT_PORT ${process.env.VT_PORT})`)\n"
+            "console.log('FAIL the Stop button has no box')\n"
+            "console.log('page_check: FAIL (1)')\nprocess.exit(1)\n", encoding="utf-8")
+        self.scratch = self.tmp / "scratch"
+        self.scratch.mkdir()
+        self.art = self.tmp / "art"
+        self.art.mkdir()
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_p05_harness_files_may_be_mjs(self) -> None:
+        suite = spec_config._suite(self.root, "browser", {"runner": "harness", "files": ["tests/browser/page_check.mjs"]})
+        self.assertEqual(suite.files, ("tests/browser/page_check.mjs",))
+        self.assertFalse(suite.needs_target, "an .mjs harness starts its own vt serve: no lane page to start")
+        with self.assertRaisesRegex(spec_config.SpecError, "harness files"):
+            spec_config._suite(self.root, "browser", {"runner": "harness", "files": ["tests/browser/x.sh"]})
+
+    def test_p05_an_mjs_harness_runs_with_node_on_the_lane_port(self) -> None:
+        def write(command, log):
+            with open(log, "a", encoding="utf-8") as sink:
+                sink.write("ok   the page draws\nFAIL the Stop button has no box\npage_check: FAIL (1)\n")
+            return 1, None
+
+        recorded = Recorded(write)
+        suite = Suite("browser", "harness", "Browser", files=("tests/browser/page_check.mjs",))
+        log = self.tmp / "log.txt"
+        log.write_text("HEAD abc;\n")
+        with mock.patch.object(run, "_execute", recorded), mock.patch.object(run, "lane_port", lambda *a, **k: 4824), \
+                mock.patch.object(run, "_node", lambda: "/usr/bin/node"):
+            items, reported, code, problem = run.run_harness(suite, self.root, log, self.scratch, "", self.art)
+        command, env = recorded.calls[0]
+        self.assertEqual(command, ["/usr/bin/node", str(self.root / "tests/browser/page_check.mjs"), "--json",
+                                   str(self.scratch / "browser-page_check.json")])
+        self.assertEqual(env["VT_PORT"], "4824")
+        self.assertEqual([(i["title"], i["status"]) for i in items],
+                         [("the page draws", "pass"), ("the Stop button has no box", "fail")])
+        self.assertEqual((reported, code), (2, 1))
+
+    def test_p05_a_real_node_run(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        suite = Suite("browser", "harness", "Browser", files=("tests/browser/page_check.mjs",))
+        log = self.tmp / "log.txt"
+        log.write_text("HEAD abc;\n")
+        with mock.patch.object(run, "lane_port", lambda *a, **k: 4824):
+            items, reported, code, problem = run.run_harness(suite, self.root, log, self.scratch, "", self.art)
+        self.assertEqual([(i["title"], i["status"]) for i in items],
+                         [("the page draws (VT_PORT 4824)", "pass"), ("the Stop button has no box", "fail")])
+        self.assertEqual((reported, code, problem), (2, 1, None))
+
+    def test_p05_a_crash_after_greens_and_a_skip_are_said(self) -> None:
+        if shutil.which("node") is None:
+            self.skipTest("node is not installed")
+        browser = self.root / "tests" / "browser"
+        (browser / "crash.mjs").write_text("console.log('ok   the page draws')\nthrow new Error('boom')\n")
+        (browser / "skipped.mjs").write_text("console.log('SKIP skipped: no Playwright here')\nprocess.exit(0)\n")
+        suite = Suite("browser", "harness", "Browser", files=("tests/browser/crash.mjs", "tests/browser/skipped.mjs"))
+        log = self.tmp / "log.txt"
+        log.write_text("HEAD abc;\n")
+        with mock.patch.object(run, "lane_port", lambda *a, **k: 4824):
+            items, reported, code, problem = run.run_harness(suite, self.root, log, self.scratch, "", self.art)
+        self.assertEqual([(i["title"], i["status"]) for i in items],
+                         [("the page draws", "pass"), ("crash exited 1 after its checks", "error"),
+                          ("skipped did not report", "skip")])
+        self.assertEqual(items[2]["message"], "SKIP skipped: no Playwright here")
+
+
 if __name__ == "__main__":
     unittest.main()
