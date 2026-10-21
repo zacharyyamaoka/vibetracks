@@ -15,8 +15,8 @@ the process dies, so a stale ``ingest.lock`` file never blocks):
    A failed append leaves the file for the next pass; repeated failures show in the live file (an ``ingest`` entry).
    A file with a bad line is moved to ``bad/`` beside it after its good lines are taken.
 2. **Poll the adapters.** Each ``vt-adapter-<agent>`` executable on PATH (on Windows through PATHEXT; config.toml's
-   ``[ingest] adapters`` may name the ones to run) is run as ``vt-adapter-<agent> poll`` with ``VT_HOST_ID`` and
-   ``VT_HOME`` set. Every stdout line but the last is a ``vt-event/1`` line (into ``pending.jsonl``); the last is its
+   ``[ingest] adapters`` may name the ones to run) is run as ``vt-adapter-<agent> poll`` with ``VT_HOST_ID``,
+   ``VT_HOST`` (the name the adapters read) and ``VT_HOME`` set. Every stdout line but the last is a ``vt-event/1`` line (into ``pending.jsonl``); the last is its
    ``vt-adapter/1`` status, which goes into the live file. An adapter that fails is ``ok: false`` with its problem.
 3. **This host's own files, every poll:** ``~/.vibetracks/live.json`` (``vt-live/1``) and ``pending.jsonl``, so local
    views are never behind the flush.
@@ -436,7 +436,10 @@ def poll_adapter(name: str, exe: Path, host: str, timeout: int = ADAPTER_TIMEOUT
     """Run ``<exe> poll`` and split its stdout into events and its status line (a failure is ``ok: false``)."""
 
     result = AdapterPoll(name)
-    env = dict(os.environ, VT_HOST_ID=host, VT_HOME=str(cfg.local_dir()))
+    # WHY VT_HOST too: the adapters read ``--host`` > ``$VT_HOST`` > host.json. Without overriding it, a VT_HOST left in
+    # this process's environment made every adapter line name another host; they were all dropped below, after the
+    # adapter had already saved its cursor past them, so they were lost.
+    env = dict(os.environ, VT_HOST_ID=host, VT_HOST=host, VT_HOME=str(cfg.local_dir()))
     try:
         done = subprocess.run([str(exe), "poll"], capture_output=True, timeout=timeout, env=env,
                               stdin=subprocess.DEVNULL)
@@ -481,10 +484,13 @@ def poll_adapter(name: str, exe: Path, host: str, timeout: int = ADAPTER_TIMEOUT
                      "sees_all": bool(status.get("sees_all")),
                      "open": list(dict.fromkeys(status.get("open") or []))[:500],
                      "unsure": list(dict.fromkeys(status.get("unsure") or []))[:500]}
+    if result.dropped:
+        # WHY first, never only when there is no other problem: the codex adapter always reports its skipped .zst
+        # rollouts, and that note hid a drop of every line it printed.
+        dropped = f"{result.dropped} line(s) were not vt-event/1 lines for this host; dropped"
+        result.status["problem"] = f"{dropped}; {result.status['problem']}" if result.status["problem"] else dropped
     if result.status["problem"]:
         result.status["problem"] = str(result.status["problem"])[:200]
-    if result.dropped and not result.status["problem"]:
-        result.status["problem"] = f"{result.dropped} line(s) were not vt-event/1 lines for this host; dropped"
     return result
 
 
