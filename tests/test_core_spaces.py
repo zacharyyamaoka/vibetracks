@@ -468,6 +468,26 @@ class IngestTest(TempCase):
             self.assertEqual(synced_now["fake"]["open"], [])
         self.assertEqual([l["id"] for l in self.lines(self.day())], ["adapter-start"])
 
+    def test_a_failed_append_stays_in_the_spool_and_shows_after_three_passes(self) -> None:
+        blocker = self.root / "records"
+        blocker.write_text("not a folder")                  # records/<host>/ can't be made: every append fails
+        path = ingest.spool([record("x", T0, "rec-retry-0001")], now=T0)
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "no-bin")}):
+            for attempt in range(3):
+                result = ingest.run_once(now=T0 + timedelta(seconds=10 * attempt))
+                self.assertTrue(result.failures, "the append failed")
+                self.assertTrue(path.exists(), "the spool file stays for the next pass")
+            live = json.loads((self.local / "live.json").read_text())
+            entry = {a["name"]: a for a in live["adapters"]}["ingest"]
+            self.assertFalse(entry["ok"])
+            self.assertIn("3 passes failed", entry["problem"])
+            self.assertEqual(schema.validator("vt-live-1").errors(live), [])
+            blocker.unlink()
+            healed = ingest.run_once(now=T0 + timedelta(seconds=40))
+        self.assertEqual((healed.failures, healed.records_written), ([], 1))
+        self.assertFalse(path.exists())
+        self.assertNotIn("ingest", {a["name"] for a in json.loads((self.local / "live.json").read_text())["adapters"]})
+
     def test_no_poll_never_refreshes_the_live_file(self) -> None:
         ingest.run_once(now=T0, poll=False)
         self.assertFalse((self.local / "live.json").exists())
