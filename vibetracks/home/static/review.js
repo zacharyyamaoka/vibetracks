@@ -204,6 +204,7 @@
         <button class="btn small ghost" data-act="rvstep" data-to="${i + 1}" data-testid="vt-review-skip" ${i < list.length - 1 ? '' : 'disabled'}>Skip <kbd>S</kbd></button></div>
       ${VT.ui.reviewItem({ need: x.need, track: x.track.id, trackTitle: x.track.title, project: x.project, position: { i: i + 1, n: list.length },
         answer: answerOf(x.need, x.track.id), openLinks: sessionLinks(x.need, x.file), refUrl: VT.B.ref })}
+      <p class="pg-note" data-testid="vt-review-freshness">${esc(VT.B.freshness())}</p>
       <p class="pg-note">${VT.B.can('answer') ? 'Enter takes the recommendation · 1–9 an option · S or → skips · ← back · Esc the inbox.' : 'Read-only: this page cannot answer (an export, or a page without the answer capability). Copy a decision as Markdown for the loop\'s own channel.'}</p></div>`;
   }
 
@@ -230,11 +231,13 @@
         if (ev.key === 'Enter' && !ev.target.closest('a, button')) { VT.actions.rvzen({ dataset: {} }); return true; }
         return false;
       }
+      // WHY: Enter on a focused button or link is that control's own click; taking the recommendation too would answer twice
+      if (ev.key === 'Enter' && ev.target.closest && ev.target.closest('a, button')) return false;
       const data = collect(r.query.track || null);
       const list = run(data.projects, r.query.project || null);
       const i = Math.max(0, Math.min(list.length - 1, parseInt(r.query.i || '0', 10) || 0));
       const x = list[i];
-      if (ev.key === 'Escape') { VT.go(routeQs({ track: r.query.track, open: r.query.project })); return false; }
+      if (ev.key === 'Escape') { navigate(routeQs({ track: r.query.track, open: r.query.project })); return false; }
       if (ev.key === 's' || ev.key === 'S' || ev.key === 'ArrowRight') { step(i + 1, list.length); return false; }
       if (ev.key === 'ArrowLeft') { step(i - 1, list.length); return false; }
       if (!x) return false;
@@ -248,6 +251,15 @@
       return false;
     },
   });
+  /** Between the inbox and Zen: a history entry (Back returns), the route read from it, the page drawn at its top.
+   *  WHY pushState and not location.hash: the same page in Storybook, where no hashchange listener routes (lib/home.js). */
+  function navigate(hash) {
+    try { history.pushState(null, '', hash); } catch (e) { /* file:// */ }
+    VT.route = VT.parseRoute();
+    VT.pop = null;
+    window.scrollTo(0, 0);
+    VT.render();
+  }
   /** Moves the Zen run to position `to` (clamped): replaceState, so stepping fills no history. */
   function step(to, n) {
     const r = VT.route;
@@ -269,7 +281,7 @@
     /** Starts Zen: over everything, one project (data-project), at one decision (data-at). */
     rvzen(el) {
       const r = VT.route, d = el.dataset || {};
-      VT.go(routeQs({ zen: '1', track: r.query.track, project: d.project, i: d.at }));
+      navigate(routeQs({ zen: '1', track: r.query.track, project: d.project, i: d.at }));
       return false;
     },
     rvstep(el) {

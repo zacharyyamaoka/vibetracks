@@ -628,7 +628,7 @@
   function reportsTab(t, d, r) {
     const list = (d.refs && d.refs.reports) || [];
     const i = Math.max(0, Math.min(list.length - 1, parseInt(r.query.report || '0', 10) || 0));
-    return `${VT.ui.reportsList({ reports: list, selected: i })}${list.length ? `${VT.keep.slot(`report:${t.id}`, { mode: 'slot', cls: 'pg-tabframe-slot', testid: 'vt-report-slot' })}
+    return `${VT.ui.reportsList({ reports: list, selected: i })}${list.length && VT.keep ? `${VT.keep.slot(`report:${t.id}`, { mode: 'slot', cls: 'pg-tabframe-slot', testid: 'vt-report-slot' })}
       <div class="pg-note">The report as its track wrote it, sandboxed: its scripts run; it cannot reach this page.</div>` : ''}`;
   }
   const reportFrames = new Map();

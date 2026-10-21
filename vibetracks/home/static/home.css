@@ -252,7 +252,7 @@ a[data-rename], button[data-rename] { cursor: pointer; }
   }
   @container main (max-width: 971px) {
     .tree .thead, .tree .tr { grid-template-columns: var(--cols-narrow); }
-    .tree .c-agents, .tree .c-moving { display: none; }
+    .tree .c-agents { display: none; }
     .board { grid-template-columns: 112px repeat(var(--bcols), minmax(0, 1fr)); }
   }
   @container main (max-width: 579px) {

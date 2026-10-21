@@ -109,10 +109,10 @@
   // width shrinks (the window, or a wider sidebar), the lowest-priority columns drop out, Due and Health first, then
   // Agents and the spin strip, and the remaining tracks keep one template so every column stays aligned. home.css picks the
   // template by a container query on main, not the window, because the sidebar's width is Zach's to drag.
-  const DROPS = { mid: ['target', 'health'], narrow: ['target', 'health', 'agents', 'moving'] };
+  const DROPS = { mid: ['target', 'health'], narrow: ['target', 'health', 'agents'], compact: ['target', 'health', 'agents', 'moving'] };
   const template = (name, drop) => `${name} ` + COLS.filter(([k]) => S.props[k] && !drop.includes(k)).map(([k]) => WIDTH[k]).join(' ');
   const colStyle = () => `--cols: ${template('minmax(220px,1fr)', [])}; --cols-mid: ${template('minmax(200px,1fr)', DROPS.mid)}; `
-    + `--cols-narrow: ${template('minmax(180px,1fr)', DROPS.narrow)}`;
+    + `--cols-narrow: ${template('minmax(180px,1fr)', DROPS.narrow)}; --cols-compact: ${template('minmax(160px,1fr)', DROPS.compact)}`;
   const cells = (o) => COLS.filter(([k]) => S.props[k]).map(([k]) => `<div class="c-${k}">${o[k] || ''}</div>`).join('');
   function indent(depth) {
     if (!depth) return '';
