@@ -28,8 +28,8 @@
   const pivots = new Map();   // track id -> {el, stamp, loading, error, notes, skipped, total, shown}
   const KEY = (id) => `results:${id}`;
 
-  const docUrl = (id) => (VT.kpi && VT.kpi.docUrl ? VT.kpi.docUrl(id) : `../kpi/doc?track=${encodeURIComponent(id)}`);
-  const kpiDoc = (id) => VT.load(docUrl(id), 30000);
+  // the track's KPI document, assembled from the bundle by kpi-chart.js (VT.kpi.load): the same one the Overview reads
+  const kpiDoc = (id) => (VT.kpi && VT.kpi.load ? VT.kpi.load(id) : { data: null, error: 'the KPI view is not loaded' });
 
   // ------------------------------------------------------------------ catalog KPIs -> pivot KPIs
   const isPercent = (k) => k.format === 'percent' || (k.display && k.display.format === 'percent') || k.unit === '%' || k.unit === 'probability';
@@ -98,23 +98,17 @@
     return p;
   }
 
-  /** Fetch the runs and facets (when the stamp changed) and map the catalog; the data waits in p.pending for apply(). */
-  function feed(t, p, stamp, catalog) {
+  /** The runs (the rows of the track's runs files, as the bundle carries them) and the facets, mapped once per KPI
+   *  document (its stamp); the data waits in p.pending for apply(). WHY rows and not a route: /kpi/runs is retired on
+   *  vt serve, and the pivot is the one place the page aggregates, over rows it was given, labelled "from rows" (P6). */
+  function feed(t, p, stamp, doc) {
     if (p.loading || p.stamp === stamp) return;
     p.loading = true;
-    const url = `../kpi/runs?track=${encodeURIComponent(t.id)}`;
-    const runsP = fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then(async (r) => {
-      const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error((body && body.error) || `runs: HTTP ${r.status}`);
-      return body || {};
-    });
-    // a changed stamp re-reads the catalogs too (a new model or environment brings its card)
-    const facetsP = p.stamp && VT.cards ? fetch(`../kpi/facets?track=${encodeURIComponent(t.id)}`).then((r) => (r.ok ? r.json() : {}))
-      .then((b) => VT.cards.provide((b && b.facets) || b || {}, t.id)).catch(() => VT.cards.load(t.id))
-      : (VT.cards ? VT.cards.load(t.id) : Promise.resolve({}));
+    const runsP = Promise.resolve({ runs: (doc && doc.runs) || [] });
+    const facetsP = VT.cards ? VT.cards.load(t.id) : Promise.resolve({});
     Promise.all([runsP, facetsP]).then(([body, facets]) => {
       const runs = Array.isArray(body.runs) ? body.runs : [];
-      const mapped = kpis(catalog, runs);
+      const mapped = kpis(doc && doc.catalog, runs);
       p.notes = mapped.notes; p.skipped = mapped.skipped; p.total = body.total != null ? body.total : runs.length; p.shown = runs.length;
       p.error = null; p.stamp = stamp;
       // WHY "Tier": an environment catalog's roll-up is its tier (docs/peps/0006, decision 5: environment -> tier)
@@ -162,16 +156,15 @@
     const summary = [p.notes.length ? 'How a cell is computed' : '', p.skipped.length ? `${p.skipped.length} KPI${p.skipped.length === 1 ? '' : 's'} not in the pivot` : ''].filter(Boolean).join(' · ');
     const foot = items.length ? `<details class="pg-note vt-results-foot" data-testid="vt-results-foot"><summary>${summary}</summary><ul>${items.join('')}</ul></details>` : '';
     const msg = p.error ? `<div class="banner">The runs could not be read: ${esc(p.error)}</div>` : '';
-    return `<p class="pg-p faint vt-results-lede">Every run of the track, pivoted: rows roll up to model families, columns to tiers, both in rung order. Click a group to open it, a column header to sort by it; ⤢ or <kbd>f</kbd> fills the window.</p>${msg}
+    return `<p class="pg-p faint vt-results-lede">Every run of the track, pivoted <b data-testid="vt-results-from-rows">from rows</b>: rows roll up to model families, columns to tiers, both in rung order. A cell is computed here from the runs it holds; the headline KPIs come from vt state, never from this table. Click a group to open it, a column header to sort by it; ⤢ or <kbd>f</kbd> fills the window.</p>${msg}
       ${VT.keep.slot(KEY(t.id), { mode: 'host', cls: 'vt-results-slot', testid: 'vt-results-slot' })}${counted}${foot}`;
   }
 
   /** After the Results tab rendered: the pivot into its kept host over the slot, fed when the run table's stamp moved. */
   function after(t, d) {
-    const files = (d && d.files) || {};
     const e = kpiDoc(t.id);
     const p = pivotFor(t);
-    if (e.data) feed(t, p, files.runs_stamp || 'unknown', e.data.catalog);
+    if (e.data) feed(t, p, String(e.at), e.data);
     const host = VT.keep.mount(KEY(t.id), p.el, { mode: 'host' });
     host.setAttribute('data-entity-track', t.id);
     host.dataset.testid = 'vt-results-host';
@@ -190,7 +183,7 @@
       p.prefetching = false;
       const e = kpiDoc(t.id);
       if (VT.pivot && VT.pivot.preload) VT.pivot.preload().catch(() => {});
-      if (e.data) feed(t, p, files.runs_stamp || 'unknown', e.data.catalog);
+      if (e.data) feed(t, p, String(e.at), e.data);
     };
     if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 800);
   }

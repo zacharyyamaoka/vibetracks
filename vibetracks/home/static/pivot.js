@@ -553,15 +553,14 @@
     }
 
     // ---------------------------------------------------------------- data + engine
+    /** With a `track` attribute: that track's run rows and facets as the bundle carries them (kpi-chart.js assembles
+     *  them from the track file's refs; the computing /kpi routes are retired, PEP 0011 §6). */
     async _fetchData(track) {
-      const runsP = fetch(`../kpi/runs?track=${encodeURIComponent(track)}`, { headers: { Accept: 'application/json' } }).then((r) => {
-        if (!r.ok) throw new Error(`runs: HTTP ${r.status}`);
-        return r.json();
-      });
-      const facetsP = VT.cards ? VT.cards.load(track) : fetch(`../kpi/facets?track=${encodeURIComponent(track)}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-      const [rows, facets] = await Promise.all([runsP, facetsP]);
-      const runs = Array.isArray(rows) ? rows : (rows && (rows.runs || rows.rows)) || [];
-      return { runs, facets: facets || {} };
+      if (!(VT.kpi && VT.kpi.whenLoaded)) throw new Error('the KPI view is not loaded');
+      const e = await VT.kpi.whenLoaded(track);
+      if (!e || !e.data) throw new Error((e && e.error) || `no run rows for ${track} in this bundle`);
+      const facets = VT.cards ? await VT.cards.load(track) : {};
+      return { runs: e.data.runs || [], facets: facets || {} };
     }
 
     async _boot() {

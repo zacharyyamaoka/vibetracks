@@ -76,37 +76,96 @@
   const ENTITY_FACETS = new Set(['model', 'env']);
   const facetValue = (facet, value) => (ENTITY_FACETS.has(facet) ? entity(facet, value) : `<span title="${esc(value)}">${esc(value == null ? 'none' : value)}</span>`);
 
-  // ================================================================== the doc
-  K.docUrl = (trackId) => `../kpi/doc?track=${encodeURIComponent(trackId)}`;
+  // ================================================================== the doc, from the bundle (PEP 0011 §6)
+  // The chart's document {catalog, series, summary, sources, activity} is assembled from what the bundle carries, never
+  // fetched from a computing route (/kpi/doc is retired on vt serve):
+  //   catalog.kpis  the track file's kpis[] (vt state already merged the vibe-kpi folders: first folder wins), each with
+  //                 its display fields (format, display, reference, formula, …) looked up in the catalog of its folder;
+  //   catalog.gates the track file's gates[], each with its bound from the first catalog that defines it;
+  //   series        every folder's kpi_series.jsonl rows, unioned (series are unioned, PEP 0011 §2.1), as written;
+  //   summary       the track file's kpis[] latest / best / change, as vt state computed them.
+  // Nothing here computes a value: the chart draws points it was given (P6).
+  K.docUrl = (trackId) => `tracks/${encodeURIComponent(trackId)}.json`;
   const docs = {};
-  /** The cached doc, VT.load's entry shape; 30 s, so a poll re-reads it every third time. WHY its own loader (lane K2):
-   *  grasping's doc is ~1.8 MB, so a re-read sends If-None-Match and an unchanged doc answers 304 with no body; only a
-   *  changed doc (or a changed error) re-renders the page. */
+  const refsOf = (f) => ((f && f.refs && f.refs.kpi) || []).filter((k) => k && k.catalog);
+  /** Whether a track file names any producer catalog: no catalog, no KPI chart (the 404 of the old route). */
+  K.has = (f) => refsOf(f).length > 0;
+  async function assemble(f) {
+    const refs = refsOf(f);
+    const read = await Promise.all(refs.map(async (k) => {
+      const [catalog, series, runs] = await Promise.all([
+        VT.B.text(k.catalog).then((t) => JSON.parse(t)),
+        k.series ? VT.B.jsonl(k.series).catch(() => []) : Promise.resolve([]),
+        k.runs ? VT.B.jsonl(k.runs).catch(() => []) : Promise.resolve([]),
+      ]);
+      return { ref: k, catalog: catalog || {}, series, runs };
+    }));
+    const byFolder = {};
+    read.forEach((x) => { byFolder[x.ref.folder] = x; });
+    const first = read[0] ? read[0].catalog : {};
+    const findIn = (list, id) => { for (const x of read) { const hit = ((x.catalog[list]) || []).find((k) => k && k.id === id); if (hit) return hit; } return null; };
+    const kpis = (f.kpis || []).map((k) => {
+      const own = ((byFolder[k.folder] || {}).catalog || {}).kpis || [];
+      const entry = own.find((c) => c && c.id === k.id) || findIn('kpis', k.id) || {};
+      return Object.assign({}, entry, { id: k.id, title: k.title || entry.title || k.id, level: k.level, unit: k.unit != null ? k.unit : entry.unit,
+        direction: k.direction || entry.direction, target: k.target != null ? k.target : entry.target, folder: k.folder });
+    });
+    const gates = (f.gates || []).map((g) => Object.assign({}, findIn('gates', g.id) || {}, { id: g.id, title: g.title || g.id, order: g.order, due: g.due,
+      milestone: g.milestone }));
+    const summary = {};
+    for (const k of f.kpis || []) {
+      summary[k.id] = { latest: k.latest ? { t: k.latest.t, value: k.latest.value, status: k.latest.status, n_runs: k.latest.n } : null,
+        best: k.best == null ? null : { value: k.best }, change: k.change, trend: k.trend, slices: k.slices || null, omitted: k.omitted || 0 };
+    }
+    const series = read.flatMap((x) => x.series.filter((p) => p && p.kpi));
+    // A run's media and the facet catalogs name files relative to their producer folder: joined onto its refs here.
+    const runs = read.flatMap((x) => x.runs.filter((r) => r && r.run_id).map((r) => Object.assign({}, r, { folder: x.ref.folder,
+      media: (r.media || []).map((m) => Object.assign({}, m, { url: m.url || VT.B.ref(VT.B.refJoin(x.ref.runs || x.ref.catalog, m.path)) })) })));
+    const facets = {};
+    for (const x of read) {
+      for (const [facet, rel] of Object.entries(x.catalog.facet_catalogs || {})) if (!(facet in facets)) facets[facet] = VT.B.refJoin(x.ref.catalog, rel);
+    }
+    return { track: f.id, catalog: Object.assign({}, first, { kpis, gates, marks: first.marks }), series, summary, runs, facets,
+      sources: refs.map((k) => ({ kind: 'vt-kpi/1', folder: k.folder, local_only: !!k.local_only })), activity: [], problems: [] };
+  }
+  /** The KPI document of a track, VT.load's entry shape, rebuilt when its track file changed. */
   K.load = (trackId) => {
-    const url = K.docUrl(trackId);
-    const e = docs[url] || (docs[url] = { data: null, error: null, at: 0, inflight: false, status: null, etag: null });
-    if (!e.inflight && (!e.at || Date.now() - e.at > 30000)) {
+    const e = docs[trackId] || (docs[trackId] = { data: null, error: null, at: 0, inflight: false, status: null, of: null });
+    const te = VT.B ? VT.B.track(trackId) : null;
+    const f = te && te.data;
+    if (!f) { if (te && te.error) { e.error = te.error; e.status = 404; } return e; }
+    if (!K.has(f)) { e.data = null; e.status = 404; e.error = 'this track names no producer folder'; e.of = f; return e; }
+    if (e.of !== f && !e.inflight) {
       e.inflight = true;
-      const headers = { Accept: 'application/json' };
-      if (e.data && e.etag) headers['If-None-Match'] = e.etag;
-      let changed = false;
-      fetch(url, { headers, cache: 'no-store' })
-        .then(async (r) => {
-          if (r.status === 304) { changed = e.error != null; e.error = null; return; }
-          e.status = r.status;
-          const body = await r.json().catch(() => null);
-          if (!r.ok) throw new Error((body && (body.detail || body.error)) || `HTTP ${r.status}`);
-          e.data = body; e.error = null; e.etag = r.headers.get('ETag'); changed = true;
-        })
-        .catch((err) => { const msg = err && err.message ? err.message : String(err); changed = changed || msg !== e.error; e.error = msg; })
-        .finally(() => { e.inflight = false; e.at = Date.now(); if (changed && VT.render) VT.render(); });
+      const of = f;
+      assemble(f).then((doc) => { e.data = doc; e.error = null; e.status = 200; })
+        .catch((err) => { e.error = err && err.message ? err.message : String(err); e.status = 500; })
+        .finally(() => {
+          e.inflight = false; e.of = of; e.at = Date.now();
+          (e.waiters || []).splice(0).forEach((resolve) => resolve(e));
+          if (VT.render) VT.render();
+        });
     }
     return e;
   };
+  /** Resolves with the track's KPI entry once its doc has been assembled (or failed): cards.js, results.js. */
+  K.whenLoaded = (trackId) => new Promise((resolve) => {
+    const t0 = Date.now();
+    (function poll() {
+      const e = K.load(trackId);
+      if ((e.data || e.error) && !e.inflight) { resolve(e); return; }
+      if (e.inflight) { (e.waiters || (e.waiters = [])).push(resolve); return; }
+      // the track file is still on its way: ask again shortly (the file's arrival is what starts the assembly)
+      if (Date.now() - t0 > 15000) { resolve(e); return; }
+      setTimeout(poll, 100);
+    })();
+  });
+  /** The precomputed slices of a KPI (the track file's kpis[].slices: vt state's, for the latest point). */
+  K.slicesOf = (doc, id) => (doc && doc.summary && doc.summary[id] && doc.summary[id].slices) || null;
   // The Refresh action (VT.invalidate) reaches this cache as it reached VT.load's.
   if (typeof VT.invalidate === 'function' && !VT.invalidate.kpi) {
     const invalidate = VT.invalidate;
-    VT.invalidate = Object.assign((prefix) => { invalidate(prefix); for (const k of Object.keys(docs)) if (k.startsWith(prefix)) docs[k].at = 0; }, { kpi: true });
+    VT.invalidate = Object.assign((prefix) => { invalidate(prefix); for (const k of Object.keys(docs)) docs[k].of = null; }, { kpi: true });
   }
   K.kpisOf = (doc) => (doc.catalog.kpis || []).filter((k) => k && k.id);
   K.byId = (doc) => { const o = {}; K.kpisOf(doc).forEach((k) => { o[k.id] = k; }); return o; };
@@ -844,17 +903,41 @@
   }
   if (!customElements.get('vt-kpi-progress')) customElements.define('vt-kpi-progress', VtKpiProgress);
 
-  // ================================================================== small fetch cache for the drill-down
-  const got = {};
-  function getJson(url) {
-    const e = got[url];
-    // An answer (or a failure, for 30 s) is kept: a 10 s poll never refetches what it already has.
-    if (e && (e.data || e.inflight || (e.error && Date.now() - e.at < 30000))) return e;
-    const entry = (got[url] = { data: null, error: null, inflight: true, status: null, at: Date.now() });
-    entry.promise = fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
-      .then(async (r) => { entry.status = r.status; const body = await r.json().catch(() => null); if (!r.ok) throw new Error((body && body.error) || `HTTP ${r.status}`); entry.data = body; })
-      .catch((err) => { entry.error = err.message || String(err); })
-      .finally(() => { entry.inflight = false; entry.at = Date.now(); });
+  // ================================================================== the drill-down's questions, answered from the bundle
+  // The old /kpi/runs, /kpi/slice and /kpi/items routes computed on request; under PEP 0011 the page answers them from
+  // what the bundle carries: runs by SELECTING rows of the runs file (by id, or by a time range), slices from the track
+  // file's precomputed kpis[].slices (the latest point only: "N more" when capped), items only when the bundle has them.
+  function answer(doc, path, q) {
+    if (path === 'runs') {
+      const all = (doc && doc.runs) || [];
+      let list;
+      if (q.ids) { const want = new Set(String(q.ids).split(',')); list = all.filter((r) => want.has(String(r.run_id))); }
+      else if (q.from || q.to) { const a = ms(q.from), b = ms(q.to); list = all.filter((r) => { const t = ms(r.t); return t != null && (a == null || t >= a) && (b == null || t <= b); }); }
+      else list = all;
+      return { status: 200, data: { track: doc.track, runs: list, total: list.length } };
+    }
+    if (path === 'slice') {
+      const s = K.slicesOf(doc, q.kpi);
+      if (q.by && !q.ids_given_for_point && s && s[q.by]) {
+        const omitted = (doc.summary[q.kpi] || {}).omitted || 0;
+        return { status: 200, data: { track: doc.track, kpi: q.kpi, by: q.by, rows: s[q.by], basis: `vt state's slices of the latest point${omitted ? ` (${omitted} more not shown)` : ''}`, whole: null } };
+      }
+      return { status: 404, error: q.by ? `the bundle holds no ${q.by} slices for this point (vt state precomputes the latest point's)` : 'the bundle carries no per-point recomputation' };
+    }
+    if (path === 'items') return { status: 404, error: 'this bundle carries no items for that run' };
+    return { status: 404, error: `no ${path} in the bundle` };
+  }
+  /** An answer, synchronously, from the doc in hand (selection is cheap; nothing is cached, so a new bundle answers
+   *  anew). While the doc is still being read the entry says so (inflight); the doc's arrival re-renders. */
+  function getJson(key) {
+    const entry = { data: null, error: null, inflight: false, status: null, at: Date.now(), promise: Promise.resolve() };
+    const m = /^bundle:([a-z]+):([^?]*)\?(.*)$/.exec(key);
+    if (!m) { entry.error = `not a bundle question: ${key}`; entry.status = 400; return entry; }
+    const [, path, track, qs] = m;
+    const docEntry = K.load(decodeURIComponent(track));
+    if (!docEntry.data) { entry.inflight = !docEntry.error; entry.error = docEntry.error; return entry; }
+    const a = answer(docEntry.data, path, Object.fromEntries(new URLSearchParams(qs)));
+    entry.status = a.status; entry.data = a.data || null; entry.error = a.error || null;
     return entry;
   }
   K.getJson = getJson;
@@ -963,8 +1046,8 @@
     kpi() { return K.byId(this.doc)[this.stack[0].id]; }
     points() { const id = this.stack[0].id; return (this.doc.series || []).filter((p) => p.kpi === id && whole(p) && !isRef(p)); }
     _q(path, params) {
-      const qs = new URLSearchParams(Object.assign({ track: this.track }, params)).toString();
-      return `../kpi/${path}?${qs}`;
+      // a question to the bundle (getJson above), never a URL: the computing /kpi routes are retired (PEP 0011 §6)
+      return `bundle:${path}:${encodeURIComponent(this.track)}?${new URLSearchParams(params || {}).toString()}`;
     }
     _later(entry) { if (entry.inflight && entry.promise && !entry._wired) { entry._wired = true; entry.promise.then(() => this.isConnected && this._refresh()); } return entry; }
     _refresh() { if (this.stack.length > 1) this._deep(); else { this._head(); this._break(); } }
@@ -1002,7 +1085,9 @@
       const kpi = this.kpi();
       // the facets /kpi/slice recomputes by, then those only the producer's own slices carry (grasping's bench_version:
       // its sealed header reading is a slice value, lane K2)
-      const facets = (K.hasAggregate(this.doc, kpi.id) ? (kpi.facets || []).filter(Boolean) : []).slice();
+      // the facets vt state precomputed slices by (the track file's kpis[].slices), then those only the producer's own
+      // slices carry
+      const facets = Object.keys(K.slicesOf(this.doc, kpi.id) || {});
       for (const g of this._sliceSeries()) if (!facets.includes(g.facet)) facets.push(g.facet);
       const zoomed = this.progress.dataset.zoomed === 'true';
       this.querySelector('.vtk-controls').innerHTML = `<span class="seg" role="group" aria-label="Time window">${PRESETS.map(([k, label]) => `<button class="${this.state.window === k ? 'on' : ''}" data-vtk="window" data-id="${k}" aria-pressed="${this.state.window === k}" data-testid="vtk-window-${k}">${label}</button>`).join('')}</span>
@@ -1040,7 +1125,9 @@
       const series = pick ? `<h3 class="vtk-h3">${esc(by)} ${esc(pick.value)} <span class="faint">· as the producer emitted it, ${pick.points.length} point${pick.points.length === 1 ? '' : 's'} in this window</span></h3>
         <div class="vtk-scroll"><table class="vtk-tbl" data-testid="vtk-slice-series"><thead><tr><th>when</th><th>model</th><th>status</th><th class="r">${esc(kpi.title)}</th></tr></thead>
         <tbody>${pick.points.slice().reverse().map((p) => `<tr><td class="num">${esc(when(p.t))}</td><td>${(p.labels || {}).model ? entity('model', p.labels.model) : '<span class="faint">—</span>'}</td><td>${esc(p.status || '')}</td><td class="r num">${esc(withUnit(p.value, kpi))}</td></tr>`).join('')}</tbody></table></div>` : '';
-      const recompute = K.hasAggregate(this.doc, kpi.id) && (kpi.facets || []).includes(by);
+      // WHY precomputed and never recomputed here: the browser computes no KPI value (P6); vt state writes the latest
+      // point's slices into the track file (PEP 0011 §2.6, "Precomputed slices")
+      const recompute = !!(K.slicesOf(this.doc, kpi.id) || {})[by];
       if (!recompute) {
         if (!emitted.length) { host.innerHTML = `<p class="pg-note">${esc(kpi.title)} has no aggregate: it can only be shown on the slices its producer emitted, and none is by ${esc(by)} in this window.</p>`; return; }
         host.innerHTML = `<h3 class="vtk-h3">${esc(kpi.title)} by ${esc(by)} <span class="faint">· ${emitted.length} value${emitted.length === 1 ? '' : 's'}, as the producer emitted them (latest in this window)</span></h3>
@@ -1050,9 +1137,13 @@
         return;
       }
       const pts = this.points(), last = pts[pts.length - 1];
-      const ids = pointIds || (last && last.source ? last.source.run_ids : []);
-      if (!ids || !ids.length) { host.innerHTML = '<p class="faint">This point names no runs to slice.</p>' + series; return; }
-      const e = this._later(getJson(this._q('slice', { kpi: kpi.id, by, ids: ids.join(',') })));
+      const latestIds = last && last.source ? last.source.run_ids || [] : [];
+      if (pointIds && JSON.stringify(pointIds) !== JSON.stringify(latestIds)) {
+        host.innerHTML = '<p class="pg-note">vt state precomputes the slices of the latest point only; this point\'s are not in the bundle.</p>' + series;
+        return;
+      }
+      const ids = latestIds;
+      const e = this._later(getJson(this._q('slice', { kpi: kpi.id, by })));
       if (e.status === 422) { host.innerHTML = `<p class="pg-note">${esc(kpi.title)} has no aggregate: it can only be shown on the slices its producer emitted.</p>` + series; return; }
       if (!e.data) { host.innerHTML = (e.error ? `<div class="banner">${esc(e.error)}</div>` : '<p class="faint">Slicing…</p>') + series; return; }
       // The oracle per slice value, when the producer emitted one for this facet (the catalog's primary model first).

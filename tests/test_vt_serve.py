@@ -112,6 +112,7 @@ class ReadTest(ServeCase):
         status, headers, body = self.server.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn(f'<meta name="vt-token" content="{self.server.served.token}">'.encode(), body)
+        self.assertIn(b"static/bundle.js", body, "the page reads the bundle")
         other = Server(self.root / "second")
         self.addCleanup(other.close)
         self.assertNotEqual(other.served.token, self.server.served.token, "a token per launch")

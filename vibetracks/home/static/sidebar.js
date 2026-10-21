@@ -50,11 +50,12 @@
   }
   const lead = (k) => `<span class="sd lead">${VT.ui.icon({ name: k })}</span>`;
 
-  /** Where a session row goes: the session itself in Claude (Desktop's link, else Remote Control), like Claude's
-   *  sidebar opens a chat; with neither, the project page that lists it. */
+  /** Where a session row goes: the first link its adapter gave (open[], where the bundle grants open_links), like
+   *  Claude's sidebar opens a chat; without one, the project page that lists it. The page names no agent. */
+  const firstLink = (s) => (VT.B && VT.B.can('open_links') ? (Array.isArray(s.open) ? s.open : []).find((o) => o && o.href) : null);
   function sessionHref(s, p) {
-    const o = s.open || {};
-    return o.desktop || o.remote_control || (p ? `#/project/${encodeURIComponent(p.id)}` : '#/');
+    const o = firstLink(s);
+    return (o && o.href) || (p ? `#/project/${encodeURIComponent(p.id)}` : '#/');
   }
   /** `depth` steps the rows in under a project row (v1, v3); 0 or left out: flush, as under a header. */
   function sessionRows(list, p, cls, depth) {
@@ -63,10 +64,11 @@
     if (depth) cls = `${cls} sind`;
     const at = (s) => Math.max(s.last_action ? Date.parse(s.last_action.ts) : 0, s.remote && s.remote.last_event_ts ? Date.parse(s.remote.last_event_ts) : 0);
     return list.slice().sort((a, b) => (rank[a.state.word] ?? 3) - (rank[b.state.word] ?? 3) || at(b) - at(a)).map((s) => {
-      const title = s.title || s.branch || s.id.slice(0, 8);
+      const title = s.title || s.branch || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
       const host = s.remote ? `<span class="host" title="on ${esc(s.remote.host)}, as of ${esc(VT.ago(s.remote.as_of))}">${esc(s.remote.host)}</span>` : '';
       const where = s.remote ? `on ${s.remote.host} · as of ${VT.ago(s.remote.as_of)}` : (s.live ? `live · ${s.status || 'unknown status'}` : 'ended');
-      return row({ href: sessionHref(s, p), cls, testid: 'vt-side-session', extra: `${ind} data-session-id="${esc(s.id)}"${(s.open || {}).remote_control && !(s.open || {}).desktop ? ' target="_blank" rel="noopener"' : ''}`,
+      const web = /^https?:/i.test((firstLink(s) || {}).href || '');
+      return row({ href: sessionHref(s, p), cls, testid: 'vt-side-session', extra: `${ind} data-session-id="${esc(s.id)}"${web ? ' target="_blank" rel="noopener"' : ''}`,
         title: `${title} · ${VT.WORD[s.state.word] || s.state.word} · ${where} · no track rule matches${s.cwd ? ' · ' + s.cwd : ''}`,
         lead: VT.ui.statusDot({ kind: VT.sessionDot(s) }), text: esc(title), meta: host });
     }).join('');
@@ -113,18 +115,20 @@
     const members = tree.all(t);
     return members.length ? members.map((x) => VT.trackDot(x, seen)).sort((a, b) => (DOTRANK[a] ?? 9) - (DOTRANK[b] ?? 9))[0] : VT.trackDot(t, seen);
   };
-  /** The roll-up pip: set when a non-group parent's subtree holds a sub-track whose dot is MORE severe than the
-   *  parent's own. `{dot, from}` names that dot and the worst sub-track; null means no pip. */
+  /** The dot a roll-up word wears (vt state's rollup.word over the subtree). */
+  const ROLLDOT = { needs_you: 'awaiting', error: 'error', working: 'running' };
+  /** The roll-up pip: set when vt state's roll-up of a parent's subtree (state.json rollup.word) is MORE severe than
+   *  the parent's own dot. `{dot, word, counts}`; null means no pip.
+   *  WHY vt state's word and never a walk over the children here: the browser computes no state word (P6); the roll-up
+   *  is computed once, in state.json, and the page only draws it. */
   VT.treeRoll = (t, tree) => {
-    if (!tree || (t.tree && t.tree.group)) return null;
-    let from = null, dot = VT.trackDot(t, tree.seenAt);
-    for (const k of tree.all(t)) {
-      const d = VT.trackDot(k, tree.seenAt);
-      if ((DOTRANK[d] ?? 9) < (DOTRANK[dot] ?? 9)) { dot = d; from = k; }
-    }
-    return from ? { dot, from } : null;
+    if (!t || !t.rollup || (t.tree && t.tree.group)) return null;
+    const dot = ROLLDOT[t.rollup.word] || 'idle';
+    const own = VT.trackDot(t, tree && tree.seenAt);
+    return (DOTRANK[dot] ?? 9) < (DOTRANK[own] ?? 9) ? { dot, word: t.rollup.word, counts: t.rollup.counts || {} } : null;
   };
-  VT.pipTitle = (roll) => `Sub-track ${roll.from.title}: ${VT.WORD[roll.from.state.word] || roll.from.state.word}`;
+  const countsText = (counts) => Object.entries(counts || {}).filter(([, n]) => n).map(([w, n]) => `${n} ${(VT.WORD[w] || w).toLowerCase()}`).join(', ');
+  VT.pipTitle = (roll) => `Sub-tracks: ${VT.WORD[roll.word] || roll.word}${countsText(roll.counts) ? ` (${countsText(roll.counts)})` : ''}`;
   /** Puts the pip inside the first status dot of `html` (a VT.sd or a VT.stateWord), at its lower right. The pip is a
    *  <b>, not a .sd, so the dot stays the row's one dot. */
   VT.withPip = (html, roll) => {
@@ -135,9 +139,9 @@
   };
   /** The words for a parent's roll-up: how many sub-tracks, and which one sets its state. */
   VT.treeWhy = (t, tree) => {
-    const all = tree.all(t), roll = t.rollup || {};
-    const from = roll.from && roll.from !== t.id ? VT.findTrack(roll.from) : null;
-    return `${all.length} sub-track${all.length === 1 ? '' : 's'}${from ? ` · worst: ${from.title} (${VT.WORD[from.state.word] || from.state.word})` : ''}`;
+    const all = tree ? tree.all(t) : [], roll = t.rollup || {};
+    const counts = countsText(roll.counts);
+    return `${all.length} sub-track${all.length === 1 ? '' : 's'}${roll.word ? ` · subtree ${VT.WORD[roll.word] || roll.word}${counts ? ` (${counts})` : ''}` : ''}`;
   };
   /** The leading slot: the status dot (plus the roll-up pip when a sub-track is worse), or for a group (a parent with
    *  nothing of its own) the folder glyph wearing its subtree's dot as a badge, so a group's title lines up with every
@@ -146,8 +150,7 @@
     if (t.tree && t.tree.group) {
       return `<span class="sd tgroup" data-dot="${dot}" data-testid="vt-tree-folder" title="A group: no KPIs or work of its own">${VT.ui.icon({ name: 'folder' })}<span class="badge">${VT.ui.statusDot({ kind: dot })}</span></span>`;
     }
-    const project = !tree && t.tree && t.tree.children && t.tree.children.length ? VT.projectOf(t) : null;
-    return VT.withPip(VT.ui.statusDot({ kind: dot }), VT.treeRoll(t, tree || (project ? VT.treeOf(project.tracks) : null)));
+    return VT.withPip(VT.ui.statusDot({ kind: dot }), VT.treeRoll(t, tree));
   };
 
   // ------------------------------------------------------------------ Notion's row (Zach, Oct 16)
@@ -189,7 +192,7 @@
     // WHY the counts roll up only while folded: open, each sub-track shows its own right below; the dot always rolls up
     const folded = !!roll && !open;
     const members = [t].concat(folded ? tree.all(t) : []);
-    const n = folded ? roll.sessions_live : VT.liveCount(t);
+    const n = VT.liveCount(t);
     const ages = members.filter((x) => x.state.word === 'needs_you').map((x) => VT.needAge(x, doc)).filter((x) => x != null);
     const age = dot === 'awaiting' && ages.length ? VT.ui.ageBadge({ seconds: Math.max(...ages) }) : '';
     const up = t.tree && t.tree.parent ? `track:${t.tree.parent}` : off ? `project:${ui.pid}` : '';
@@ -241,7 +244,7 @@
       : `<div class="sgh-row${ui.menu === 'project:' + p.id ? ' menu-open' : ''}"><button class="sgh" data-act="sidefold" data-id="${esc(p.id)}" aria-expanded="${closed ? 'false' : 'true'}" data-testid="vt-side-project" data-project-id="${esc(p.id)}" data-rename="project:${encodeURIComponent(p.id)}:side" title="${esc(`${p.name} · ${where} · click to ${closed ? 'expand' : 'collapse'}, double-click to rename`)}">`
       + `<span class="nm">${esc(p.name)}</span><span class="caret ${closed ? '' : 'open'}">${VT.ui.icon({ name: 'caret' })}</span></button>${more('project', p.id, p.name)}</div>`;
     if (closed) return `<div class="sgroup closed" data-project="${esc(p.id)}">${head}</div>`;
-    let h = trackRows(p, r, Object.assign({}, ui, { off: 0, pid: p.id }), VT.treeOf(p.tracks, VT.ACTIVE, ui.seenAt));
+    let h = trackRows(p, r, Object.assign({}, ui, { off: 0, pid: p.id }), VT.treeOf(below(p), VT.ACTIVE, ui.seenAt));
     // WHY role=tree (docs/peps/0005, "Nested tracks": a tree with disclosure, the way Storybook's sidebar does it): the
     // rows carry aria-level and aria-expanded, and ←/→ fold and unfold the focused row (keydown below).
     if (h) h = `<div class="stree" role="tree" aria-label="${esc(p.name)} tracks" data-testid="vt-side-tree">${h}</div>`;
@@ -250,12 +253,13 @@
     return `<div class="sgroup" data-project="${esc(p.id)}">${head}${h}</div>`;
   }
 
-  /** A project's dot in v1: it has no state of its own, so it wears its active tracks' worst OWN dot (the rule a group's
-   *  folder glyph follows), and its tooltip names how many tracks and which one. */
+  /** A project's tracks below its own row: a project IS its top-level track (PEP 0008), so its row is that track and
+   *  the tree under it is everything else in its subtree. */
+  const below = (p) => p.tracks.filter((t) => t !== p.track);
+  /** A project's dot in v1: its top-level track's OWN dot, with vt state's roll-up as the pip (never a walk here). */
   function projectRoll(p, seenAt) {
-    const own = p.tracks.filter((t) => VT.ACTIVE(t) && !(t.tree && t.tree.group));
-    const ranked = own.map((t) => ({ t, dot: VT.trackDot(t, seenAt) })).sort((a, b) => (DOTRANK[a.dot] ?? 9) - (DOTRANK[b.dot] ?? 9));
-    return ranked.length ? { dot: ranked[0].dot, from: ranked[0].t, n: own.length } : { dot: 'idle', from: null, n: 0 };
+    const t = p.track;
+    return { dot: VT.trackDot(t, seenAt), from: t, n: below(p).length, roll: VT.treeRoll(t, null) };
   }
 
   /** v1 · every row is a track (Zach, Oct 16: "unify … to basically just have a Track … perhaps we call the top level
@@ -263,26 +267,28 @@
    *  project page, its chevron folds it. View only: projects stay descriptors in workspace/projects/. */
   function projectRow(p, r, ui) {
     const open = !ui.collapsed[p.id];
-    const tree = VT.treeOf(p.tracks, VT.ACTIVE, ui.seenAt);
+    const tree = VT.treeOf(below(p), VT.ACTIVE, ui.seenAt);
     const roll = projectRoll(p, ui.seenAt);
     const kids = tree.roots.length;
     const item = ` role="treeitem" aria-level="1" aria-expanded="${open ? 'true' : 'false'}" style="--depth:0" data-node="${esc('project:' + p.id)}" data-up=""`
-      + ` data-kids="${kids}" data-dot="${roll.dot}" data-testid="vt-side-project" data-project-id="${esc(p.id)}"`;
+      + ` data-kids="${kids}" data-dot="${roll.dot}" data-own-dot="${roll.dot}"${p.track.rollup ? ` data-rollup="${esc(p.track.rollup.word)}"` : ''} data-testid="vt-side-project" data-project-id="${esc(p.id)}" data-track-id="${esc(p.id)}"`;
+    const leadDot = VT.withPip(VT.ui.statusDot({ kind: roll.dot }), roll.roll);
     let head;
-    if (VT.isRenaming('project', p.id, 'side')) {
-      head = `<div class="srow tnode nrow prow sel editing"${item}>${leadSlot(VT.ui.statusDot({ kind: roll.dot }), null)}${VT.rnInput()}</div>`;
+    if (VT.isRenaming('project', p.id, 'side') || VT.isRenaming('track', p.id, 'side')) {
+      head = `<div class="srow tnode nrow prow sel editing"${item}>${leadSlot(leadDot, null)}${VT.rnInput()}</div>`;
     } else {
-      const why = roll.n ? `${VT.WORD[roll.from.state.word] || roll.from.state.word}, rolled up from ${roll.n} track${roll.n === 1 ? '' : 's'} (worst: ${roll.from.title})` : 'no active tracks';
-      const sel = r.name === 'project' && r.id === p.id;
-      head = `<a class="srow tnode nrow prow${sel ? ' sel' : ''}${ui.menu === 'project:' + p.id ? ' menu-open' : ''}" href="#/project/${encodeURIComponent(p.id)}" data-rename="project:${encodeURIComponent(p.id)}:side"${item}`
-        + ` title="${esc(`${p.name} · ${why} · click to open the project page, double-click to rename`)}">`
-        + `${leadSlot(VT.ui.statusDot({ kind: roll.dot }), { kind: 'project', id: p.id, kids, open, noun: 'track', name: p.name })}`
+      const why = `${VT.dotTitle(p.track)}${roll.roll ? ` · ${VT.pipTitle(roll.roll)}` : ''}`;
+      const sel = (r.name === 'project' || r.name === 'track') && r.id === p.id;
+      // WHY rename as a track: a project is its top-level track, renamed through act/set like any other (rename.js)
+      head = `<a class="srow tnode nrow prow${sel ? ' sel' : ''}${ui.menu === 'project:' + p.id ? ' menu-open' : ''}" href="#/project/${encodeURIComponent(p.id)}" data-rename="track:${encodeURIComponent(p.id)}:side"${item}`
+        + ` title="${esc(`${p.name} · ${why} · click to open the project page${VT.canRename() ? ', double-click to rename' : ''}`)}">`
+        + `${leadSlot(leadDot, { kind: 'project', id: p.id, kids, open, noun: 'track', name: p.name })}`
         + `<span class="t nm" title="${esc(p.name)}">${esc(p.name)}</span>${more('project', p.id, p.name)}</a>`;
     }
     let body = '';
     if (open) {
       body = trackRows(p, r, Object.assign({}, ui, { off: 1, pid: p.id }), tree);
-      if (!kids) body += emptyLine('No active tracks', 1);
+      if (!kids) body += emptyLine('No sub-tracks', 1);
     }
     const loose = open ? sessionRows(p.sessions_unpinned || [], p, 'loose', 1) : '';
     return `<div class="sgroup v1${open ? '' : ' closed'}" data-project="${esc(p.id)}"><div class="stree" role="tree" aria-label="${esc(p.name)}" data-testid="vt-side-tree">${head}${body}</div>${loose}</div>`;
@@ -291,8 +297,8 @@
   /** v3 · a Notion-Favorites-style shelf on top: only the tracks whose derived state needs Zach, oldest wait first, so
    *  the first glance answers "what needs me". Each row opens its track; the tree below is v1's. */
   function needsShelf(d, r, ui) {
-    const list = d.projects.flatMap((p) => p.tracks.filter((t) => VT.ACTIVE(t) && VT.trackDot(t, ui.seenAt) === 'awaiting')
-      .map((t) => ({ t, p, age: VT.needAge(t, d) })));
+    const list = VT.tracks().filter((t) => VT.ACTIVE(t) && VT.trackDot(t, ui.seenAt) === 'awaiting')
+      .map((t) => ({ t, p: VT.projectOf(t) || { name: '' }, age: VT.needAge(t) }));
     list.sort((a, b) => (b.age ?? -1) - (a.age ?? -1));
     const rows = list.map(({ t, p, age }) => row({ href: `#/track/${encodeURIComponent(t.id)}`, sel: r.name === 'track' && r.id === t.id, cls: 'shelf',
       testid: 'vt-side-shelf-row', extra: ` data-shelf-id="${esc(t.id)}"`, title: `${t.title} · ${p.name} · ${VT.dotTitle(t)}`,
@@ -327,23 +333,21 @@
     let h = `<aside class="side" data-testid="vt-home-sidebar" data-variant="${v}" aria-label="Navigation"><div class="side-resize" data-testid="vt-side-resize" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" aria-valuemin="${VT.SIDE.min}" aria-valuemax="${VT.SIDE.max}" aria-valuenow="${w}" tabindex="0" title="Drag to resize · double-click to reset"></div><nav class="side-top">`;
     h += row({ href: '#/', sel: r.name === 'home', testid: 'vt-side-home', lead: lead('home'), text: 'Home' });
     if (d) {
-      const rv = d.review;
-      const meta = rv.open ? `${VT.ui.ageBadge({ seconds: rv.oldest_age_s != null ? rv.oldest_age_s + (Date.now() - Date.parse(d.generated_at)) / 1000 : null, title: 'the oldest open question has waited this long' })}<span class="count" data-testid="vt-side-review-count">${rv.open}</span>` : '';
-      h += row({ href: '#/review', sel: r.name === 'review', testid: 'vt-side-review', lead: lead('review'), text: 'Review', meta,
-        title: rv.open ? `${rv.open} open decisions · ${rv.blocking} blocking now` : 'No loop triage file wants an answer' });
+      // WHY no count on Review: state.json carries no total across tracks (PEP 0011 §2.6) and the page sums none (P6);
+      // each track's own waiting count is on its row.
+      h += row({ href: '#/review', sel: r.name === 'review', testid: 'vt-side-review', lead: lead('review'), text: 'Review',
+        title: 'Everything waiting on you, track by track' });
     }
-    h += row({ act: 'pop', id: 'newproject', testid: 'vt-side-newproject', lead: lead('plus'), text: 'New project' });
+    // WHY only with edit: a new track is a note the writer host writes (vt new); the dialog prints that command
+    if (VT.B && VT.B.can('edit')) h += row({ act: 'pop', id: 'newproject', testid: 'vt-side-newproject', lead: lead('plus'), text: 'New project' });
     h += '</nav><div class="side-list">';
     if (d) {
       if (v === 'v3') h += needsShelf(d, r, ui);
-      for (const p of d.projects) h += v === 'v2' ? projectSection(p, r, ui) : projectRow(p, r, ui);
-      const nowhere = d.other_sessions.filter((s) => !(s.projects || []).length);
-      if (nowhere.length) {
-        // Claude's "Other" group: a header that folds, a + on it, one row per session.
-        const closed = !!ui.collapsed.__other;
-        h += `<div class="sgroup${closed ? ' closed' : ''}" data-group="other"><div class="sgh-row"><button class="sgh" data-act="sidefold" data-id="__other" data-testid="vt-side-other" aria-expanded="${closed ? 'false' : 'true'}" title="Sessions whose folder no project lists · click to ${closed ? 'expand' : 'collapse'}"><span class="nm">Other</span><span class="caret ${closed ? '' : 'open'}">${VT.ui.icon({ name: 'caret' })}</span><span class="fc">${nowhere.length}</span></button>`
-          + `<button class="sgh-go" data-act="pop" data-id="newproject" data-testid="vt-side-other-add" title="New project: give these sessions' folders a home" aria-label="New project">${VT.ui.icon({ name: 'plus' })}</button></div>`
-          + (closed ? '' : sessionRows(nowhere, null, '')) + '</div>';
+      for (const p of VT.B.projects()) h += v === 'v2' ? projectSection(p, r, ui) : projectRow(p, r, ui);
+      const other = typeof d.other_sessions === 'number' ? d.other_sessions : 0;
+      if (other) {
+        // "Other sessions" (PEP 0011 §2.4, step 9): sessions no track's rules join, a count only, never listed.
+        h += `<div class="sgroup" data-group="other"><div class="srow empty" data-testid="vt-side-other" title="sessions no track's rules join: a local count, never listed or exported"><span class="lead-slot"></span><span class="t">Other sessions</span><span class="meta"><span class="fc">${other}</span></span></div></div>`;
       }
     }
     h += '</div>';
@@ -374,20 +378,17 @@
     const ico = (n) => `<span class="sd">${VT.ui.icon({ name: n })}</span>`;
     const act = (icon, text, attrs) => `<button class="mi" role="menuitem" ${attrs}>${ico(icon)}<span>${text}</span></button>`;
     let items = '';
+    // WHY rename only when the bundle grants it, and through act/set: absent, never greyed (docs/VIEWS.md)
     if (m.kind === 'track') {
       const t = VT.findTrack(m.id);
       if (!t) return '';
-      if (VT.canRename() && t.revision) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
-      if (t.links && t.links.track) items += `<a class="mi" role="menuitem" href="${esc(t.links.track)}" target="_blank" rel="noopener" data-testid="vt-rowmenu-clank" title="The track's deep-dive dashboard">${ico('open')}<span>Open in Clank</span></a>`;
-      const note = t.provenance && t.provenance.note;
-      if (note) items += act('copy', 'Copy note path', `data-act="rowcopy" data-text="${esc(note)}" data-what="the note path" data-testid="vt-rowmenu-copy" title="${esc(note)}"`);
+      if (VT.canRename()) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
     } else {
       const p = VT.findProject(m.id);
       if (!p) return '';
       // v2's header folds on click, so the project page is here; in v1 and v3 the row's title opens it
       if (VT.sideVariant === 'v2') items += `<a class="mi" role="menuitem" href="#/project/${encodeURIComponent(p.id)}" data-testid="vt-rowmenu-open">${ico('open')}<span>Open project page</span></a>`;
-      if (VT.canRename() && p.revision) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
-      if (p.descriptor) items += act('copy', 'Copy project file path', `data-act="rowcopy" data-text="${esc(p.descriptor)}" data-what="the project file path" data-testid="vt-rowmenu-copy" title="${esc(p.descriptor)}"`);
+      if (VT.canRename()) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
     }
     if (!items) items = '<div class="mi faint">Nothing to do here yet</div>';
     const anchor = document.querySelector(`[data-testid="vt-side-more"][data-node="${CSS.escape(m.key)}"]`);
@@ -402,75 +403,71 @@
     const d = VT.doc, t = VT.S.theme;
     const seg = (k, l) => `<button class="${t === k ? 'on' : ''}" data-act="theme" data-id="${k}" aria-pressed="${t === k}">${l}</button>`;
     return `<div class="menu acctmenu" data-pop data-testid="vt-home-settings" role="menu">
-      ${machines(d)}<div class="mh">Claude Code accounts on this machine</div>
-      ${d.accounts.map((a) => `<div class="mi">${VT.ui.statusDot({ kind: a.sessions_live ? 'running' : 'idle' })}<span class="ell" title="${esc(a.home)}">${esc(a.id)}</span><span class="r">${a.sessions_live} live</span></div>`).join('')}
-      <div class="sep"></div>
+      ${machines(d)}${adapters(d)}
       <div class="mh">Settings</div>
       <div class="mi"><span class="sd">${VT.ui.icon({ name: 'sun' })}</span><span>Theme</span><span class="seg r">${seg('system', 'System')}${seg('light', 'Light')}${seg('dark', 'Dark')}</span></div>
-      ${d.links.workbench ? `<a class="mi" href="${esc(d.links.workbench)}" title="Clank: the older dashboard, its track pages and files (a deep-dive)"><span class="sd">${VT.ui.icon({ name: 'grid' })}</span><span>Open Clank workbench</span></a>` : ''}
-      ${d.links.machines ? `<a class="mi" href="${esc(d.links.machines)}" title="The hub's machine view: every machine's sync and session cards"><span class="sd">${VT.ui.icon({ name: 'grid' })}</span><span>Open the machine view</span></a>` : ''}
       <div class="sep"></div>
       <div class="mh">Keys</div>
       <div class="mi keys"><span><kbd>1</kbd>–<kbd>4</kbd> home views · <kbd>K</kbd> KPI cards / rows · <kbd>Esc</kbd> close</span></div>
     </div>`;
   }
 
-  // Other machines (r3): each one's status as of its own last sync; never "live".
-  function machines(d) {
-    if (!d.remote) return '';
-    const rows = d.remote.hosts.map((h) => `<div class="mi" data-testid="vt-machine" data-host="${esc(h.host)}">${VT.ui.statusDot({ kind: h.status === 'online' ? 'ready' : 'idle' })}<span class="ell" title="${esc(`${h.host}: ${h.status}; last sync ${h.last_sync || 'never'}${h.platform ? ' · ' + h.platform : ''}${h.error ? ' · error: ' + h.error : ''}`)}">${esc(h.host)}</span><span class="r">${h.sessions_current} · ${h.last_sync ? esc(VT.ago(h.last_sync)) : 'never'}</span></div>`).join('');
-    return `<div class="mh">Other machines in the share</div>${rows || '<div class="mi faint">None has synced yet</div>'}<div class="sep"></div>`;
+  /** The machines the bundle was computed from, each "as of" its own newest input (bundle.json as_of): never "live". */
+  function machines() {
+    const list = ((VT.B && VT.B.bundle && VT.B.bundle.as_of) || []).filter((x) => x && x.name);
+    if (!list.length) return '';
+    const rows = list.map((x, i) => `<div class="mi" data-testid="vt-machine" data-host="${esc(x.name)}">${VT.ui.statusDot({ kind: i === 0 ? 'ready' : 'idle' })}<span class="ell">${esc(x.name)}</span><span class="r">${x.as_of ? 'as of ' + esc(VT.ago(x.as_of)) : 'never'}</span></div>`).join('');
+    return `<div class="mh">Machines</div>${rows}<div class="sep"></div>`;
+  }
+  /** The agent adapters each machine ran (state.json inputs[].adapters), owner bundle only. */
+  function adapters(d) {
+    const seen = new Map();
+    for (const input of (d && d.inputs) || []) {
+      for (const a of input.adapters || []) seen.set(`${input.host_name || input.host}:${a.name}`, { host: input.host_name || input.host, a });
+    }
+    if (!seen.size) return '';
+    const rows = [...seen.values()].map(({ host, a }) => `<div class="mi" data-testid="vt-adapter">${VT.ui.statusDot({ kind: a.ok ? 'ready' : 'error' })}<span class="ell" title="${esc(a.problem || (a.sees_all ? 'sees every session of its agent' : 'does not see every session: liveness reads unknown'))}">${esc(a.name)}</span><span class="r">${esc(host)}</span></div>`).join('');
+    return `<div class="mh">Agent adapters</div>${rows}<div class="sep"></div>`;
   }
 
-  // ------------------------------------------------------------------ New project (Codex-style)
-  // WHY print and not write: the backend's mounts are GET-only by contract (clank/backend/mounts.py) and there is
-  // no fenced write route for project descriptors yet, so the dialog shows the exact file it would write and copies it.
+  // ------------------------------------------------------------------ New project (a top-level track, PEP 0008)
+  // WHY print and not write: a note is written by its space's writer host only (PEP 0011 §5), through `vt new` (lane F);
+  // vt serve's writes are records, and a new note is never one of them. The dialog shows the command and copies it.
   const NP = { name: '', folders: [], draft: '' };
-  function descriptorText() {
-    const roots = NP.folders;
-    const base = roots.length === 1 ? roots[0].replace(/\/+$/, '').split('/').pop() : '';
-    const name = NP.name.trim();
-    const lines = ['vibetracks:', '  version: 1', '  kind: project'];
-    if (name && name !== base) lines.push(`  name: ${JSON.stringify(name)}`);
-    lines.push(`  roots: [${roots.map((r) => JSON.stringify(r)).join(', ')}]`);
-    return lines.join('\n') + '\n';
+  function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63) || 'project'; }
+  /** The spaces this bundle was computed from (state.json inputs), the home space first when it names one. */
+  function spaces() {
+    const list = [...new Set(((VT.doc && VT.doc.inputs) || []).map((x) => x.space).filter(Boolean))];
+    return list.length ? list : ['<space>'];
   }
-  function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project'; }
+  function descriptorText() {
+    const name = NP.name.trim();
+    const space = NP.space || spaces()[0];
+    return `vt new ${space} ${slug(name || 'project')} --title ${JSON.stringify(name || 'New project')}\n`;
+  }
   function newProject() {
-    const roots = NP.folders;
-    const base = roots.length === 1 ? roots[0].replace(/\/+$/, '').split('/').pop() : '';
-    const name = NP.name.trim() || base;
-    const ok = roots.length >= 1 && (name || roots.length === 1);
-    const problem = !roots.length ? 'Add at least one folder.' : (!NP.name.trim() && roots.length > 1) ? 'A project with several folders needs a name.' : '';
+    const name = NP.name.trim();
+    const ok = !!name;
+    const space = NP.space || spaces()[0];
     return `<div class="dialog-scrim"><div class="dialog" data-pop data-testid="vt-newproject" role="dialog" aria-label="New project">
       <div class="dh"><b>New project</b><button class="btn icon ghost" data-act="pop" data-id="newproject" aria-label="Close">${VT.ui.icon({ name: 'x' })}</button></div>
-      <p class="dsub">A project is a name and one or more folders. Sessions started in any of its folders show under it.</p>
-      <label class="fl">Name<input data-np="name" value="${esc(NP.name)}" placeholder="${esc(base || 'Defaults to the folder’s name')}" autocomplete="off"></label>
-      <div class="fl">Folders</div>
-      <div class="folders">${roots.map((f, i) => `<div class="frow">${VT.ui.icon({ name: 'folder' })}<span class="ell" title="${esc(f)}">${esc(f)}</span><button class="btn icon ghost" data-act="npdel" data-id="${i}" aria-label="Remove ${esc(f)}">${VT.ui.icon({ name: 'x' })}</button></div>`).join('') || '<div class="frow none">No folders yet</div>'}</div>
-      <div class="addrow"><input data-np="folder" value="${esc(NP.draft)}" placeholder="/home/bam/your-repo" autocomplete="off"><button class="btn" data-act="npadd">${VT.ui.icon({ name: 'plus' })}Add folder</button></div>
-      <div class="fl">Descriptor <span class="faint">· it would be written to workspace/projects/${esc(slug(name || 'project'))}.vibetrack</span></div>
+      <p class="dsub">A project is a top-level track: a note in a space. Its id is the file name and never changes; a rename changes its title only.</p>
+      <label class="fl">Name<input data-np="name" value="${esc(NP.name)}" placeholder="What the project is called" autocomplete="off"></label>
+      <div class="fl">Space</div>
+      <div class="folders">${spaces().map((s) => `<button class="frow${s === space ? ' on' : ''}" data-act="npspace" data-id="${esc(s)}" aria-pressed="${s === space}">${VT.ui.icon({ name: 'folder' })}<span class="ell">${esc(s)}</span></button>`).join('')}</div>
+      <div class="fl">Command <span class="faint">· run it on the space's writer machine</span></div>
       <pre class="desc" data-testid="vt-newproject-descriptor">${esc(descriptorText())}</pre>
-      <p class="dnote">${problem ? `<span class="warnword">${esc(problem)}</span> ` : ''}Nothing is written from here: this page's backend is read-only. Copy the descriptor into that file, or ask an agent to.</p>
-      <div class="dfoot"><button class="btn" data-act="pop" data-id="newproject">Cancel</button><button class="btn primary" data-act="copy" data-what="the project descriptor" data-text="${esc(descriptorText())}" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy descriptor</button></div>
+      <p class="dnote">${ok ? '' : '<span class="warnword">Give it a name.</span> '}Nothing is written from here: the writer host writes notes. Copy the command, or ask an agent to run it (an agent's note is a proposal you accept).</p>
+      <div class="dfoot"><button class="btn" data-act="pop" data-id="newproject">Cancel</button><button class="btn primary" data-act="copy" data-what="the vt new command" data-text="${esc(descriptorText())}" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy command</button></div>
     </div></div>`;
   }
   document.addEventListener('input', (ev) => {
     const k = ev.target.dataset && ev.target.dataset.np;
     if (!k) return;
-    if (k === 'name') NP.name = ev.target.value; else NP.draft = ev.target.value;
+    if (k === 'name') NP.name = ev.target.value;
     const pre = document.querySelector('[data-testid="vt-newproject-descriptor"]');
     if (pre) pre.textContent = descriptorText();
   });
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter' && ev.target.dataset && ev.target.dataset.np === 'folder') { ev.preventDefault(); addFolder(); VT.render(); focusDraft(); }
-  });
-  function addFolder() {
-    const v = NP.draft.trim().replace(/\/+$/, '');
-    if (v && !NP.folders.includes(v)) NP.folders.push(v);
-    NP.draft = '';
-  }
-  function focusDraft() { const el = document.querySelector('[data-np="folder"]'); if (el) el.focus(); }
   Object.assign(VT.actions, {
     // WHY skip a click with detail > 1: the second click of a double-click (a rename, rename.js) must not fold back.
     sidefold(el, ev) { if (ev && ev.detail > 1) return false; const id = el.dataset.id; VT.S.side[id] = !VT.S.side[id]; },
@@ -493,8 +490,7 @@
     rowrename() { const m = VT.rowMenu; VT.pop = null; if (!m) return; VT.startRename(m.kind, m.id, 'side'); return false; },
     rowcopy(el) { VT.pop = null; VT.copy(el.dataset.text, el.dataset.what); },
     theme(el) { VT.S.theme = el.dataset.id; VT.applyTheme(); },
-    npadd() { addFolder(); setTimeout(focusDraft, 0); },
-    npdel(el) { NP.folders.splice(+el.dataset.id, 1); },
+    npspace(el) { NP.space = el.dataset.id; },
   });
   // ------------------------------------------------------------------ the tree's keys (WAI-ARIA tree view pattern)
   // ← folds an open row, else moves to its parent; → unfolds a folded row, else moves to its first sub-row; ↑ ↓ move;

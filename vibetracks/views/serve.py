@@ -425,6 +425,16 @@ def _spec_live(served: Served, subpath: str, query: Mapping[str, list[str]], hea
     one = lambda name: ((query.get(name) or [""])[0] or "").strip()  # noqa: E731
     if subpath == "/artifact":
         return spec_api.artifact(spec, one("path"), headers)
+    if subpath == "/log" and one("run") and not one("process"):
+        # one suite run's log, only a run the track's own results table lists
+        from ..spec.tree import read_jsonl  # noqa: PLC0415
+        row = next((r for r in read_jsonl(spec.out / "runs_table.jsonl") if r.get("run_id") == one("run")), None)
+        if row is None or not isinstance(row.get("log"), str):
+            return answer(404, {"error": f"no run {one('run')!r} in track {track!r}"})
+        path = (spec.out / row["log"]).resolve()
+        if not path.is_relative_to(spec.out.resolve()) or not path.is_file():
+            return answer(404, {"error": "the log is missing"})
+        return spec_api._log_answer(path, one("offset"))  # noqa: SLF001
     record = spec_api._process_of(spec, one("process"))  # noqa: SLF001 - the one registry lookup, track-checked
     if record is None:
         return answer(404, {"error": f"no process {one('process')!r} of track {track!r}"})

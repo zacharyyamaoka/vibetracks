@@ -1,11 +1,10 @@
-/* Vibe Tracks home · app (B2): boots the page, polls GET doc (vibetracks-home/1) every 10 s, and renders the
-   sidebar plus the routed area. One document, no fixture. Area files register with VT.page(); their buttons use
-   data-act="<name>" handled by VT.actions[<name>](el, ev) (return false to skip the re-render). */
+/* Vibe Tracks home · app (B2; the bundle, PEP 0011 §6): boots the page, polls bundle.json every 10 s (bundle.js reads
+   state.json when it changed), and renders the sidebar plus the routed area. Area files register with VT.page(); their
+   buttons use data-act="<name>" handled by VT.actions[<name>](el, ev) (return false to skip the re-render). */
 (function () {
   'use strict';
   const VT = window.VT;
   const root = document.getElementById('vt-home');
-  const DOC_URL = 'doc';
   let inflight = false;
   VT.pop = null;          // the open popover: 'display' | 'acct' | 'newproject' | null
   VT.drawer = false;      // the phone drawer
@@ -14,7 +13,7 @@
     const r = VT.route;
     const area = VT.pages[r.name] || VT.pages.home;
     if (!VT.doc) {
-      return `<div class="page"><h1>Tracks</h1>${VT.error ? `<div class="banner">The home could not be read: ${VT.esc(VT.error)}. Retrying every ${VT.POLL_MS / 1000} s.</div>` : '<p class="sub">Reading sessions and transcripts… the first read after a restart takes about 15 s.</p>'}</div>`;
+      return `<div class="page"><h1>Tracks</h1>${VT.error ? `<div class="banner" data-testid="vt-bundle-error">The bundle could not be read: ${VT.esc(VT.error)}. Retrying every ${VT.POLL_MS / 1000} s.</div>` : '<p class="sub">Reading the bundle…</p>'}</div>`;
     }
     return area.render(r);
   }
@@ -32,6 +31,7 @@
     const r = VT.route;
     root.className = 'vlm' + (VT.drawer ? ' drawer' : '');
     root.dataset.route = r.name;
+    root.dataset.audience = VT.B && VT.B.bundle && VT.B.bundle.audience ? VT.B.bundle.audience.kind : '';
     const area = VT.pages[r.name] || VT.pages.home;
     const sidebar = VT.pages.sidebar ? VT.pages.sidebar.render(r) : '';
     root.innerHTML = `${sidebar}<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
@@ -49,21 +49,30 @@
     if (VT.panel) VT.panel.sync();
   };
 
+  let panelMounted = false;
+  /** The run panel only where the bundle shows processes (a local capability; an export has none): absent otherwise. */
+  function mountPanel() {
+    if (panelMounted || !VT.panel || !VT.B.can('processes')) return;
+    panelMounted = true;
+    VT.panel.mount();   // test results, output and processes (panel.js; Ctrl+J; docs/peps/0007, "Processes")
+  }
+
   async function refresh() {
     if (inflight) return;
     inflight = true;
+    let changed = true;
     try {
-      const response = await fetch(DOC_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) throw new Error((body && (body.detail || body.error)) || `HTTP ${response.status}`);
-      if (!body || body.schema !== 'vibetracks-home/1') throw new Error('not a vibetracks-home/1 document');
-      VT.doc = body; window.__vtHomeDoc = body; VT.error = null; VT.fetchedAt = Date.now();
+      changed = await VT.B.refresh();
+      VT.doc = VT.B.state; window.__vtHomeDoc = VT.B.state; VT.error = null; VT.fetchedAt = VT.B.fetchedAt;
     } catch (e) {
       VT.error = e && e.message ? e.message : String(e);
+      VT.B.error = VT.error;
     } finally {
       inflight = false;
     }
+    mountPanel();
     VT.render();
+    return changed;
   }
   VT.refresh = refresh;
 
@@ -126,7 +135,6 @@
 
   const first = VT.pages[VT.route.name];
   if (first && first.enter) first.enter(VT.route);
-  if (VT.panel) VT.panel.mount();   // test results, output and processes (panel.js; Ctrl+J; docs/peps/0007, "Processes")
   VT.render();
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, VT.POLL_MS);

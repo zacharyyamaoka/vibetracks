@@ -10,13 +10,13 @@
 
    CONTRACT
      VT.readme.block(track, info) -> HTML string (a part: it survives the home's whole-page re-render)
-       info = trackDoc.files.readme: {path, href, bytes, mtime, missing, too_big} (vibetracks/home/detail.py), or null
+       info = {path: the README's bundle ref (refs.readme), href: its URL, mtime: null}, or null (track.js)
      VT.readme.after(main): measures whether the collapsed body hides anything (the "Show all" control shows only then)
      VT.readme.lib() -> Promise<{marked, DOMPurify}>   VT.readme.html(markdown, {track, dir}) -> sanitised HTML string
-   The file is fetched from info.href (GET ../trackfile?track=&kind=readme) once per mtime. Collapsed by default to
+   The file is fetched from info.href (the bundle ref, f/… or evidence/…) once per bundle. Collapsed by default to
    about its first 12 lines, so the KPIs stay above the fold; "Show all" opens it for this visit. Headings move one
-   level down (the README's # is the page's h2), since the track title is the page's h1. Relative images are served
-   through ../media (the track's roots); relative links are not followed (they would land on the home's own routes)
+   level down (the README's # is the page's h2), since the track title is the page's h1. Relative images are bundle
+   refs beside the README; relative links are not followed (they would land on the page's own routes)
    and keep their target in a title. */
 (function () {
   'use strict';
@@ -56,9 +56,12 @@
       }
       if (node.tagName === 'IMG' && node.hasAttribute('src')) {
         const src = node.getAttribute('src');
-        if (!/^(https?:|data:|blob:)/i.test(src) && context.dir && context.track) {
-          const abs = src.startsWith('/') ? src : new URL(src, `file://${context.dir}/`).pathname;
-          node.setAttribute('src', `../media?track=${encodeURIComponent(context.track)}&path=${encodeURIComponent(decodeURIComponent(abs))}`);
+        if (!/^(https?:|data:|blob:)/i.test(src)) {
+          // WHY a bundle ref: a README's image is a file beside it in the space, reached the way the README itself is
+          // (f/… under vt serve, evidence/… in an export); an absolute path names one machine's disk and is not shown
+          const ref = context.ref && VT.B ? VT.B.ref(VT.B.refJoin(context.ref, decodeURIComponent(src))) : null;
+          if (ref) node.setAttribute('src', ref);
+          else { node.removeAttribute('src'); node.setAttribute('alt', `${node.getAttribute('alt') || 'image'} (${src}: not in this bundle)`); }
         }
         node.setAttribute('loading', 'lazy');
         node.setAttribute('decoding', 'async');
@@ -67,12 +70,12 @@
     return parser;
   }
 
-  /** Markdown -> sanitised HTML (lib() must have resolved). opts.track and opts.dir resolve relative images. */
+  /** Markdown -> sanitised HTML (lib() must have resolved). opts.ref (the README's bundle ref) resolves relative images. */
   function html(markdown, opts) {
     const m = window.marked, purify = window.DOMPurify;
     if (!m || !purify) throw new Error('marked and DOMPurify are not loaded');
     const p = setup(m, purify);
-    context = { track: (opts && opts.track) || null, dir: (opts && opts.dir) || null };
+    context = { track: (opts && opts.track) || null, dir: (opts && opts.dir) || null, ref: (opts && opts.ref) || null };
     try {
       return purify.sanitize(p.parse(String(markdown || '')), {
         USE_PROFILES: { html: true },
@@ -92,7 +95,7 @@
       const body = await r.text();
       if (!r.ok) { let why = body; try { why = JSON.parse(body).error || body; } catch (err) { /* plain text */ } throw new Error(why || `HTTP ${r.status}`); }
       return body;
-    })]).then(([, text]) => { e.html = html(text, { track: t.id, dir }); e.error = null; })
+    })]).then(([, text]) => { e.html = html(text, { track: t.id, dir, ref: info.path }); e.error = null; })
       .catch((err) => { e.error = err && err.message ? err.message : String(err); })
       .finally(() => { e.inflight = false; if (VT.render) VT.render(); });
     return e;
