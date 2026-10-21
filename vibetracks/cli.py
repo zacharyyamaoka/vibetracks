@@ -216,6 +216,11 @@ def main(argv: list[str] | None = None) -> None:
         from .core.check import main as check_main  # noqa: PLC0415
 
         raise SystemExit(check_main(arguments[1:]))
+    if arguments[:1] == ["state"]:
+        # PEP 0011 §7: `vt state` is core plumbing too (files in, the owner bundle out).
+        from .core.state import main as state_main  # noqa: PLC0415
+
+        raise SystemExit(state_main(arguments[1:]))
     if not arguments:
         arguments = ["serve"]
     elif arguments[0] not in SUBCOMMANDS and arguments[0] not in {"-h", "--help"}:

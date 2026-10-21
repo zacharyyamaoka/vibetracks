@@ -1,0 +1,441 @@
+"""``vt state`` (core lane A): the golden bundle byte for byte, the rulers that must stay red when the fold is wrong,
+and read mode on the files PEP 0011 names.
+
+    python3 -m pytest -q tests/test_state.py          (from the repo root)
+
+WHY the golden is the ruler: ``fixtures/expected/bundle`` was computed by ``fixtures/make_spaces.py`` from in-memory
+sessions, before any ``vt state`` existed, and held against today's home and a hand table (tests/test_fixture_spaces.py).
+``vt state`` computes it again from the files alone. Two parts are not pinned and are dropped before comparing:
+``timeline`` and the KPI ``slices`` / ``omitted`` (fixtures/README.md); they are checked against the schemas instead.
+
+The three rulers the build plan names (each mutation-tested red once by hand, see the lane's handoff):
+
+- a claim wired into the state word turns ClaimsNeverMoveStateTest red;
+- a frozen folder that reads "flat" turns FrozenFolderTest red;
+- a catalog rewrite that reads as activity turns CatalogRewriteTest red.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from vibetracks.core import check, rules, schema, state
+
+try:
+    from jsonschema import Draft202012Validator as Oracle
+except ImportError:  # pragma: no cover
+    Oracle = None
+
+REPO = Path(__file__).resolve().parents[1]
+FIXTURES = REPO / "fixtures"
+GOLDEN = FIXTURES / "expected" / "bundle"
+CONTEXT = json.loads((FIXTURES / "expected" / "context.json").read_text(encoding="utf-8"))
+H1, H2 = "b55e9683-7854-4121-a56a-9bae7c3ab1da", "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f"
+NOW = rules.parse_ts(CONTEXT["now"])
+
+
+def context(root: Path = FIXTURES, *, now: datetime = NOW, local: Path | None = None,
+            writers: dict[str, str] | None = None) -> state.Context:
+    spaces = [state.Space(name, root / value["path"], (writers or {}).get(name, value["writer"]))
+              for name, value in sorted(CONTEXT["spaces"].items())]
+    return state.Context(now=now, host=CONTEXT["host"], host_name=CONTEXT["host_name"], person=CONTEXT["person"],
+                         vt=CONTEXT["vt"], home=CONTEXT["home_space"], spaces=spaces, local_dir=local,
+                         hosts=CONTEXT["hosts"])
+
+
+def unpinned(doc: dict) -> dict:
+    """The golden leaves out the timeline and the KPI slices (fixtures/README.md); so does the comparison."""
+
+    doc = json.loads(json.dumps(doc))
+    if doc.get("schema") == "vt-state-track/1":
+        doc.pop("timeline", None)
+        for kpi in doc.get("kpis", []):
+            kpi.pop("slices", None)
+            kpi.pop("omitted", None)
+    return doc
+
+
+def tracks(result: dict) -> dict[str, dict]:
+    return {t["id"]: t for t in result["state"]["tracks"]}
+
+
+def verdicts(result: dict) -> dict[str, tuple]:
+    return {t["id"]: (t["state"], t["health"], t["rollup"], t["answer"], t["headline"]) for t in result["state"]["tracks"]}
+
+
+class Scratch(unittest.TestCase):
+    """A writable copy of fixtures/spaces: a test may plant lines or edit a note without touching the golden."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        shutil.copytree(FIXTURES / "spaces", self.root / "spaces")
+        self.home = self.root / "spaces" / "home"
+        self.work = self.root / "spaces" / "work"
+        self.local = self.root / "local"
+        self.local.mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def compute(self, **kwargs) -> dict:
+        return state.compute(context(self.root, local=self.local, **kwargs))
+
+    def append(self, path: Path, *lines: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            for line in lines:
+                handle.write(json.dumps(line) + "\n")
+
+    def record(self, **fields) -> dict:
+        return {"schema": "vt-record/1", "host": H1, "by": {"person": CONTEXT["person"], "via": "cli"}, **fields}
+
+    def event(self, **fields) -> dict:
+        return {"schema": "vt-event/1", "host": H1, "src": "claude-code/log", **fields}
+
+
+# ---------------------------------------------------------------- the golden
+
+
+class GoldenTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.result = state.compute(context())
+        cls.files = state.bundle_files({"bundle": cls.result["bundle"], "state": cls.result["state"],
+                                        "tracks": {t: unpinned(d) for t, d in cls.result["tracks"].items()}})
+
+    def test_the_same_files_as_the_golden(self) -> None:
+        golden = sorted(p.relative_to(GOLDEN).as_posix() for p in GOLDEN.rglob("*.json"))
+        self.assertEqual(sorted(self.files), golden)
+
+    def test_every_file_byte_for_byte(self) -> None:
+        for rel, text in sorted(self.files.items()):
+            with self.subTest(rel):
+                self.assertEqual(text, (GOLDEN / rel).read_text(encoding="utf-8"))
+
+    def test_the_full_output_validates_both_ways(self) -> None:
+        docs = [("vt-bundle-1", self.result["bundle"]), ("vt-state-1", self.result["state"])]
+        docs += [("vt-state-track-1", doc) for doc in self.result["tracks"].values()]
+        for name, doc in docs:
+            with self.subTest(doc.get("id") or name):
+                self.assertEqual(schema.validator(name).errors(doc), [])
+                if Oracle is not None:
+                    self.assertEqual([e.message for e in Oracle(schema.load(name)).iter_errors(doc)], [])
+
+    def test_two_passes_give_the_same_bytes(self) -> None:
+        again = state.bundle_files(state.compute(context()))
+        self.assertEqual(again, state.bundle_files(self.result))
+
+    def test_slices_recompute_the_headline_from_its_runs(self) -> None:
+        # An oracle from outside the fold: kpi.aggregate recomputes sppm from the three runs behind the latest point;
+        # their one tier, "full", must give the producer's own headline value.
+        claim = self.result["tracks"]["t-claim"]
+        sppm = next(k for k in claim["kpis"] if k["id"] == "sppm")
+        self.assertEqual(sppm["slices"]["tier"], [{"value": "full", "kpi_value": sppm["latest"]["value"], "n_runs": 3}])
+        self.assertEqual({row["value"] for row in sppm["slices"]["env"]},
+                         {"clutter6d/hard", "graspnet1b/novel", "graspnet1b/seen"})
+
+    def test_the_timeline_is_newest_first_and_capped(self) -> None:
+        for tid, doc in self.result["tracks"].items():
+            with self.subTest(tid):
+                times = [rules.parse_ts(e["ts"]) for e in doc["timeline"]]
+                self.assertEqual(times, sorted(times, reverse=True))
+                self.assertLessEqual(len(times), state.TIMELINE_MAX)
+
+    def test_vt_check_accepts_the_written_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            out = Path(name) / "bundle"
+            state.write_bundle(self.result, out)
+            with redirect_stdout(io.StringIO()):
+                code, report, _ = check.run([str(out), "--strict", "--now", CONTEXT["now"]])
+            self.assertEqual(code, 0, [p.as_dict() for p in report.problems])
+
+
+# ---------------------------------------------------------------- the three rulers of the build plan
+
+
+class ClaimsNeverMoveStateTest(Scratch):
+    """What was said never becomes what was measured (PEP 0011 §2.5): claims feed their own column, nothing else."""
+
+    def test_a_done_claim_on_every_track_changes_no_verdict(self) -> None:
+        before = self.compute()
+        day = self.work / "records" / H1 / "2026-10-09.jsonl"
+        for n, tid in enumerate(sorted(tracks(before))):
+            self.append(day, self.record(id=f"rec-planted-{n:02d}", ts="2026-10-09T18:30:00Z", type="claim", track=tid,
+                                         kind="done", text="Everything is done and passing",
+                                         target={"kind": "gate", "id": "gate.success_floor", "op": "passes"}))
+        after = self.compute()
+        self.assertEqual(verdicts(after), verdicts(before))
+        claims = after["tracks"]["t-busy"]["claims"]
+        self.assertEqual([c["check"] for c in claims if c["id"].startswith("rec-planted")], ["unchecked"])
+
+    def test_the_contradicted_claim_reads_disagrees_and_the_track_stays_stale(self) -> None:
+        claim = state.compute(context())["tracks"]["t-claim"]
+        self.assertEqual({c["id"]: c["check"] for c in claim["claims"]}["rec-fixture-0004"], "disagrees")
+        self.assertEqual(claim["summary"]["state"]["word"], "stale")
+
+
+class FrozenFolderTest(unittest.TestCase):
+    """A frozen folder is unknown, not flat (PEP 0011 §2.6): past the window, "improving" is null and says why."""
+
+    def test_ten_days_on_the_headline_reads_no_measurement(self) -> None:
+        later = tracks(state.compute(context(now=NOW + timedelta(days=10))))
+        for tid in ("t-claim", "fixture-robotics"):
+            with self.subTest(tid):
+                improving = later[tid]["answer"]["improving"]
+                self.assertIsNone(improving["word"])
+                self.assertEqual(improving["why"], "no measurement in the last 7 d")
+                self.assertIsNone(improving["from"])
+                self.assertEqual(later[tid]["headline"]["value"], improving["to"], "the last value is still shown")
+
+    def test_inside_the_window_it_reads_improving(self) -> None:
+        self.assertEqual(tracks(state.compute(context()))["t-claim"]["answer"]["improving"]["word"], "improving")
+
+
+class CatalogRewriteTest(Scratch):
+    """The catalog's generated_at never counts as a producer write, and no file time is read (PEP 0011 §1, §2.2)."""
+
+    def test_a_catalog_rewritten_now_and_touched_changes_nothing(self) -> None:
+        before = self.compute()
+        path = self.work / "producers" / "syn" / "kpi_catalog.json"
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        catalog["generated_at"] = "2026-10-09T18:59:00Z"
+        path.write_text(json.dumps(catalog, indent=1), encoding="utf-8")
+        for file in path.parent.iterdir():
+            os.utime(file, (NOW.timestamp(), NOW.timestamp()))       # every mtime "now": never read
+        after = self.compute()
+        self.assertEqual(verdicts(after), verdicts(before))
+        claim = tracks(after)["t-claim"]
+        self.assertEqual(claim["state"]["word"], "stale")
+        self.assertEqual(claim["last_producer_write"], "2026-10-07T16:33:06Z")
+        self.assertEqual(claim["answer"]["moving"]["word"], "still")
+
+
+# ---------------------------------------------------------------- read mode, liveness, joins, records
+
+
+class ReadModeTest(Scratch):
+    def test_a_newer_type_is_counted_a_torn_line_skipped_an_unknown_major_named(self) -> None:
+        day = self.home / "hosts" / H2 / "events" / H2 / "2026-10-09.jsonl"
+        with day.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"schema": "vt-event/2", "id": "x" * 16, "ts": "2026-10-09T00:54:00Z", "host": H2,
+                                     "src": "claude-code/log", "sid": "claude-code:x", "type": "beat"}) + "\n")
+            handle.write('{"schema": "vt-event/1", "id": "torn')
+        laptop = next(i for i in self.compute()["state"]["inputs"] if i["host"] == H2)
+        self.assertIn("1 line of a type newer than this vt, skipped", laptop["problems"])
+        self.assertTrue(any("vt-event/2 is a version this vt does not read" in p for p in laptop["problems"]))
+        self.assertTrue(any("no newline" in p for p in laptop["problems"]))
+
+    def test_a_line_filed_under_another_host_is_skipped(self) -> None:
+        self.append(self.home / "events" / H1 / "2026-10-09.jsonl",
+                    self.event(host=H2, id="foreign-line-0001", ts="2026-10-09T18:00:00Z", sid="claude-code:z",
+                               type="session.start", agent="claude-code", kind="interactive"))
+        ws = next(i for i in self.compute()["state"]["inputs"] if i["host"] == H1 and i["space"] == "home")
+        self.assertTrue(any("in " + H1 + "'s folder" in p for p in ws["problems"]))
+
+    def test_duplicates_are_read_once(self) -> None:
+        day = self.home / "events" / H1 / "2026-10-09.jsonl"
+        lines = day.read_text(encoding="utf-8")
+        day.write_text(lines + lines, encoding="utf-8")
+        self.assertEqual(state.bundle_files(self.compute())["state.json"],
+                         state.bundle_files(state.compute(context(self.root, local=self.local)))["state.json"])
+        self.assertEqual(verdicts(self.compute()), verdicts(state.compute(context())))
+
+
+class WriterPinTest(Scratch):
+    def test_notes_come_from_the_pinned_writer_only(self) -> None:
+        result = self.compute(writers={"work": H2})
+        self.assertEqual(sorted(tracks(result)), ["side-project"], "the laptop has no notes for work")
+        self.assertTrue(any("the writer of work is " + H2 in p["what"] for p in result["state"]["problems"]))
+
+    def test_a_peer_writers_notes_are_read_from_its_copy(self) -> None:
+        shutil.copytree(self.work / "tracks", self.work / "hosts" / H2 / "tracks")
+        shutil.rmtree(self.work / "tracks")
+        result = self.compute(writers={"work": H2})
+        self.assertIn("t-claim", tracks(result))
+        self.assertEqual(result["tracks"]["t-claim"]["refs"]["note"], f"f/work/{H2}/tracks/t-claim.md")
+
+
+class LiveTest(Scratch):
+    def live(self, at: datetime, open_: list[str], unsure: list[str] | None = None, sees_all: bool = True) -> None:
+        (self.local / "live.json").write_text(json.dumps({
+            "schema": "vt-live/1", "ts": rules.fmt_ts(at), "ttl_s": 600, "host": H1, "host_name": "ws", "os": "linux",
+            "vt": "0.4.0", "adapters": [{"name": "claude-code", "ok": True, "problem": None, "sees_all": sees_all,
+                                         "open": open_, "unsure": unsure or []}]}), encoding="utf-8")
+
+    def test_this_hosts_own_live_file_wins_over_the_synced_copy(self) -> None:
+        self.live(NOW - timedelta(seconds=5), [])
+        result = self.compute()
+        ws = next(i for i in result["state"]["inputs"] if i["host"] == H1 and i["space"] == "home")
+        self.assertEqual(ws["live_ts"], "2026-10-09T18:59:55Z")
+        busy = result["tracks"]["t-busy"]["sessions"][0]
+        self.assertEqual((busy["live"], busy["word"]), (False, "ended"))
+
+    def test_a_dead_sessions_input_ask_closes_as_gone_a_question_stays(self) -> None:
+        self.live(NOW - timedelta(seconds=5), [])
+        result = tracks(self.compute())
+        self.assertEqual(result["t-waiting"]["answer"]["waiting"]["count"], 0, "its input ask closed as gone")
+        self.assertNotEqual(result["t-waiting"]["state"]["word"], "needs_you")
+        self.assertEqual(result["t-openask"]["state"]["word"], "needs_you", "an unanswered question stays")
+
+    def test_unsure_and_a_blind_adapter_read_null_never_false(self) -> None:
+        sid = "claude-code:11111111-0000-4000-8000-000000000004"
+        self.live(NOW - timedelta(seconds=5), [], unsure=[sid])
+        self.assertIsNone(self.compute()["tracks"]["t-busy"]["sessions"][0]["live"])
+        self.live(NOW - timedelta(seconds=5), [], sees_all=False)
+        self.assertIsNone(self.compute()["tracks"]["t-busy"]["sessions"][0]["live"])
+
+    def test_a_stale_live_file_reads_null(self) -> None:
+        self.live(NOW - timedelta(hours=1), ["claude-code:11111111-0000-4000-8000-000000000004"])
+        os.remove(self.home / "events" / H1 / "live.json")
+        busy = self.compute()["tracks"]["t-busy"]["sessions"][0]
+        self.assertEqual((busy["live"], busy["word"]), (None, "unknown"))
+
+    def test_pending_lines_are_read_before_the_flush(self) -> None:
+        sid = "claude-code:11111111-0000-4000-8000-000000000004"
+        self.append(self.local / "pending.jsonl", self.event(id="pending-beat-0001", ts="2026-10-09T18:59:00Z", sid=sid,
+                                                             type="beat", t0="2026-10-09T18:58:10Z",
+                                                             t1="2026-10-09T18:58:40Z", n=2))
+        busy = tracks(self.compute())["t-busy"]
+        self.assertEqual(busy["answer"]["moving"]["last_activity"], "2026-10-09T18:58:40Z")
+
+
+class JoinTest(Scratch):
+    def test_a_human_bind_moves_an_other_session_onto_a_track(self) -> None:
+        sid = "claude-code:22222222-0000-4000-8000-000000000002"           # the laptop's scratch session
+        before = self.compute()
+        self.assertEqual(before["state"]["other_sessions"], 1)
+        self.append(self.local / "pending.jsonl", self.event(id="bind-scratch-0001", ts="2026-10-09T18:00:00Z", sid=sid,
+                                                             type="bind", track="side-project", by="human"))
+        after = self.compute()
+        self.assertEqual(after["state"]["other_sessions"], 0)
+        row = next(s for s in after["tracks"]["side-project"]["sessions"] if s["sid"] == sid)
+        self.assertEqual(row["join"], {"by": "bind:human", "rule": "2026-10-09T18:00:00Z"})
+
+    def test_binds_carry_over_a_clear(self) -> None:
+        old, new = "claude-code:33333333-0000-4000-8000-000000000001", "claude-code:33333333-0000-4000-8000-000000000002"
+        self.append(self.local / "pending.jsonl",
+                    self.event(id="clear-start-0001", ts="2026-10-09T18:00:00Z", sid=old, type="session.start",
+                               agent="claude-code", kind="interactive", cwd="/srv/x", branch="main"),
+                    self.event(id="clear-bind-0001", ts="2026-10-09T18:01:00Z", sid=old, type="bind", track="t-busy",
+                               by="env"),
+                    self.event(id="clear-start-0002", ts="2026-10-09T18:10:00Z", sid=new, type="session.start",
+                               agent="claude-code", kind="interactive", cwd="/srv/x", branch="main", prev=old))
+        joined = {s["sid"]: s["join"]["by"] for s in self.compute()["tracks"]["t-busy"]["sessions"]}
+        self.assertEqual((joined.get(old), joined.get(new)), ("bind:env", "bind:env"))
+
+    def test_the_lane_subagent_joins_by_its_own_branch(self) -> None:
+        stale = state.compute(context())["tracks"]["t-stale"]["sessions"]
+        sub = next(s for s in stale if s["kind"] == "subagent")
+        self.assertEqual(sub["join"], {"by": "branch", "rule": "claude/t-stale-*"})
+
+
+class RecordsTest(Scratch):
+    def test_records_are_read_across_spaces(self) -> None:
+        self.append(self.home / "records" / H1 / "2026-10-09.jsonl",
+                    self.record(id="rec-home-0001", ts="2026-10-09T18:10:00Z", type="memory", track="t-claim",
+                                kind="gotcha", text="The fixture bench is cut at 03:00 PDT"))
+        memory = {m["id"] for m in self.compute()["tracks"]["t-claim"]["memory"]}
+        self.assertIn("rec-home-0001", memory)
+
+    def test_an_agents_answer_is_ignored_and_flagged(self) -> None:
+        self.append(self.work / "records" / H1 / "2026-10-09.jsonl",
+                    self.record(id="rec-agent-answer", ts="2026-10-09T18:10:00Z", type="answer", track="t-needs",
+                                by={"person": CONTEXT["person"], "agent": "claude-code", "via": "cli"},
+                                of={"kind": "need", "track": "t-needs", "id": "n-nodefault"}, choice="recommended"))
+        result = self.compute()
+        groups = {n["target"]: n["group"] for n in result["tracks"]["t-needs"]["needs"]}
+        self.assertEqual(groups["need:t-needs/n-nodefault"], "no_default")
+        self.assertTrue(any("made by an agent" in p["what"] for p in result["state"]["problems"]))
+
+    def test_an_ack_dismisses_a_need(self) -> None:
+        self.append(self.work / "records" / H1 / "2026-10-09.jsonl",
+                    self.record(id="rec-ack-0001", ts="2026-10-09T18:10:00Z", type="ack", track="t-needs",
+                                of={"kind": "need", "track": "t-needs", "id": "n-waiting"}))
+        self.assertEqual(tracks(self.compute())["t-needs"]["answer"]["waiting"]["count"], 2)
+
+    def test_an_accepted_proposal_is_no_longer_open(self) -> None:
+        self.assertEqual(tracks(self.compute())["t-needs"]["destination"]["status"], "proposed")
+        self.append(self.work / "records" / H1 / "2026-10-09.jsonl",
+                    self.record(id="rec-reject-0001", ts="2026-10-09T18:10:00Z", type="reject", track="t-needs",
+                                of={"kind": "record", "id": "rec-fixture-0009"}))
+        result = self.compute()
+        self.assertEqual(tracks(result)["t-needs"]["destination"]["status"], "unset")
+        self.assertEqual(result["tracks"]["t-needs"]["destination"]["proposals"], [])
+
+
+class DestinationTest(Scratch):
+    def edit_note(self, tid: str, **keys) -> None:
+        path = self.work / "tracks" / f"{tid}.md"
+        text = path.read_text(encoding="utf-8")
+        head, body = text.split("\n---\n", 1)
+        for key, value in keys.items():
+            head += f"\n{key}: {json.dumps(value)}"
+        path.write_text(head + "\n---\n" + body, encoding="utf-8")
+
+    def test_a_reached_destination_raises_a_core_need(self) -> None:
+        self.edit_note("t-claim", **{"vibe-done-when": ["kpi:sppm >= 1"]})
+        result = self.compute()
+        claim = tracks(result)["t-claim"]
+        self.assertEqual(claim["destination"]["status"], "reached")
+        self.assertEqual(claim["state"]["word"], "needs_you")
+        core = [n for n in result["tracks"]["t-claim"]["needs"] if n["source"] == "core"]
+        self.assertEqual([n["target"] for n in core], ["need:t-claim/destination-reached"])
+
+    def test_the_due_date_is_inherited_from_a_named_descendant(self) -> None:
+        self.edit_note("t-claim", **{"vibe-target": "2026-10-22"})
+        self.edit_note("fixture-robotics", **{})
+        result = tracks(self.compute())
+        self.assertEqual(result["t-claim"]["destination"]["due"], "2026-10-22")
+        self.assertEqual(result["fixture-robotics"]["destination"]["due"], "2026-10-22",
+                         "fixture-robotics's done-when reads gate:… in t-claim")
+
+
+class CommandTest(unittest.TestCase):
+    def test_vt_state_json_prints_state_and_out_writes_only_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            config = root / "config.toml"
+            lines = [f'person = "{CONTEXT["person"]}"', f'home = "{CONTEXT["home_space"]}"']
+            for space, value in sorted(CONTEXT["spaces"].items()):
+                lines += [f"[spaces.{space}]", f'path = "{(FIXTURES / value["path"]).as_posix()}"',
+                          f'writer = "{value["writer"]}"']
+            config.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            hosts = root / "home" / ".folder-sync"
+            hosts.mkdir(parents=True)
+            (hosts / "host.json").write_text(json.dumps({"schema": "folder-sync-host/1", "id": H1, "name": "ws"}),
+                                             encoding="utf-8")
+            old = os.environ.get("HOME")
+            os.environ["HOME"] = str(root / "home")
+            try:
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = state.main(["--json", "--config", str(config), "--now", CONTEXT["now"]])
+                self.assertEqual(code, 0, err.getvalue())
+                self.assertEqual(json.loads(out.getvalue())["schema"], "vt-state/1")
+                bundle = root / "bundle"
+                with redirect_stderr(io.StringIO()):
+                    state.main(["--config", str(config), "--now", CONTEXT["now"], "--out", str(bundle)])
+                first = {p: p.stat().st_mtime_ns for p in bundle.rglob("*.json")}
+                self.assertEqual(len(first), 13)
+                with redirect_stderr(io.StringIO()):
+                    state.main(["--config", str(config), "--now", CONTEXT["now"], "--out", str(bundle)])
+                self.assertEqual({p: p.stat().st_mtime_ns for p in bundle.rglob("*.json")}, first,
+                                 "unchanged content: no file rewritten")
+            finally:
+                if old is None:
+                    os.environ.pop("HOME", None)
+                else:
+                    os.environ["HOME"] = old
+
+
+if __name__ == "__main__":
+    unittest.main()

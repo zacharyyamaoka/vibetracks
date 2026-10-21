@@ -1,0 +1,1475 @@
+"""``vt state``: files in, the owner bundle out (PEP 0011 §2.6, §2.7; core build plan step 1, lane A).
+
+    vt state --json                       # state.json on stdout, nothing written
+    vt state --out ~/.vibetracks/bundle   # bundle.json, state.json, tracks/<id>.json (a file is rewritten only when
+                                          # its bytes change; bundle.json, which holds the compute time, every pass)
+
+A pure fold. It reads, and only reads:
+
+- **notes** (``vt-track/1``) from each space's pinned writer host only: ``tracks/`` when this host is the writer, else
+  ``hosts/<writer>/tracks/``. A note anywhere else is ignored and reported (PEP 0011 §1, "Reading").
+- **events** (``vt-event/1``), **live files** (``vt-live/1``) and **records** (``vt-record/1``) from this host's own
+  folders, every ``hosts/<peer>/`` copy, and this host's ``~/.vibetracks/live.json`` and ``pending.jsonl`` (so a local
+  view is never behind the minute-long flush). Read mode: unknown fields ignored, unknown types skipped and counted
+  "newer than me", a bad or torn line counted, never fatal; lines deduped on ``(host, id)``, first wins.
+- **producer folders** (``vt-kpi/1``, ``needs.jsonl``) named by each note's ``vibe-kpi``. Several merge: a KPI or gate
+  defined twice takes the first folder's entry; series and runs are unioned.
+
+It computes, per track, PEP 0010's one question in three parts (moving, improving, waiting), the state word with its
+why, the destination with its due date, gates in order, needs with their groups, sessions with ``join.by``, worked
+time, memory and claims (checked, never trusted), precomputed KPI slices and a timeline, plus each subtree's rollup.
+
+**What never happens here** (each a WHY from PEP 0011):
+
+- Records never feed the state word, health, KPIs, gates or the headline (§2.5: what was said never becomes what was
+  measured). Answers close needs; claims get their own column; memory goes to the brief.
+- The catalog's ``generated_at`` never counts as a producer write, and a file's modification time is never read (§1,
+  "Time"; §2.2): activity is the ``t`` inside series, runs and needs lines and the beats inside events.
+- No compute time in ``state.json`` or ``tracks/<id>.json``: only ``bundle.json`` carries it (§2.6), so an export
+  changes bytes only when its content changes.
+- No agent is named: sessions are joined on neutral fields by :mod:`vibetracks.activity.join`; links to open a session
+  are the adapter's ``open[]``, passed through.
+
+The rule order of the state word is ``derive.track_state``'s with ``paused`` added as a person's verdict (§2.6); the
+wording follows the golden bundle's calls (``fixtures/README.md``): every why names the declared parameter it used.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+from ..activity.derive import fmt_duration
+from ..activity.join import Bind, match, parse_rules
+from . import rules, schema
+from .check import DAY_FILE, HOST_ID, _this_host, front_matter
+
+UTC = timezone.utc
+DAY = timedelta(days=1)
+WEEK = timedelta(days=rules.WINDOW_D)
+DEFAULT_STALL_HOURS = 24
+LABELS = {"needs_you": "Needs you", "error": "Error", "stale": "Stale", "working": "Working", "idle": "Idle",
+          "paused": "Paused", "done": "Done", "archived": "Archived"}
+HEALTH = {"needs_you": "yellow", "error": "red", "stale": "red", "working": "green", "idle": "green",
+          "paused": "none", "done": "none", "archived": "none"}
+PERSON_VERDICTS = ("paused", "done", "archived")
+ROLLUP_ORDER = ("needs_you", "error", "stale", "working", "idle")
+ERROR_WORDS = {"rate_limit": "rate limit", "auth": "not signed in", "overloaded": "API overloaded",
+               "invalid_request": "invalid request", "other": "API error"}
+#: Asks that close as ``gone`` when their session is no longer live; only a question stays (PEP 0011 §2.6).
+GONE_KINDS = ("permission", "plan", "input", "auth")
+CAPABILITIES = {"rerun": True, "stop": True, "rename": True, "answer": True, "edit": True, "open_links": True,
+                "processes": True}
+TIMELINE_MAX = 200
+SLICE_CAP = 12
+DESTINATION_NEED = "destination-reached"
+
+
+# ---------------------------------------------------------------- context: where the spaces are, who this host is
+
+
+@dataclass
+class Space:
+    name: str
+    path: Path
+    writer: str | None
+
+
+@dataclass
+class Context:
+    """Everything ``vt state`` needs besides the files. ``load_context`` reads it from ``config.toml`` and
+    ``~/.folder-sync/host.json``; tests build it from ``fixtures/expected/context.json``."""
+
+    now: datetime
+    host: str | None
+    host_name: str | None = None
+    person: str | None = None
+    vt: str = "dev"
+    home: str | None = None
+    spaces: list[Space] = field(default_factory=list)
+    #: this host's ~/.vibetracks: its current live.json and pending.jsonl (None: read the spaces only)
+    local_dir: Path | None = None
+    #: repo id -> checkout path, for {repo, path} refs (config.toml [repos])
+    repos: dict[str, str] = field(default_factory=dict)
+    #: host id -> name, for machines whose live file is not here yet
+    hosts: dict[str, str] = field(default_factory=dict)
+
+
+def _vt_version() -> str:
+    try:
+        from importlib.metadata import version  # noqa: PLC0415
+
+        return version("vibetracks")
+    except Exception:  # noqa: BLE001 - a checkout that was never installed
+        return "dev"
+
+
+def config_dir() -> Path:
+    home = os.environ.get("VT_HOME")
+    return Path(home) if home else Path.home() / ".vibetracks"
+
+
+def load_context(config: Path | None = None, now: datetime | None = None) -> Context:
+    """The context from ``config.toml`` (``person``, ``home``, ``[spaces.<name>] path, writer``, ``[repos]``) and the
+    machine id both tools share. WHY here and small: core lane D's data-path resolver replaces this reader; until then
+    ``vt state`` reads the same two files ``vt check`` reads."""
+
+    path = config or config_dir() / "config.toml"
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise SystemExit(f"vt state: cannot read {path}: {exc}") from exc
+    host, name = _this_host()
+    spaces = []
+    for space_name, entry in sorted((data.get("spaces") or {}).items()):
+        if isinstance(entry, dict) and isinstance(entry.get("path"), str):
+            spaces.append(Space(space_name, Path(os.path.expanduser(entry["path"])), entry.get("writer")))
+    repos = {str(k): os.path.expanduser(str(v)) for k, v in (data.get("repos") or {}).items()}
+    return Context(now=now or datetime.now(UTC), host=host, host_name=name, person=data.get("person"),
+                   vt=_vt_version(), home=data.get("home"), spaces=spaces, local_dir=path.parent, repos=repos)
+
+
+# ---------------------------------------------------------------- small helpers
+
+
+def ts(when: datetime) -> str:
+    return rules.fmt_ts(when)
+
+
+def parse(value: str) -> datetime:
+    return rules.parse_ts(value).astimezone(UTC)
+
+
+def _parse_or_none(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return parse(value)
+    except ValueError:
+        return None
+
+
+def dumps_doc(value: Any) -> str:
+    """The one serialisation of a bundle file (the golden's): one-space indent, UTF-8 kept, a final newline."""
+
+    return json.dumps(value, indent=1, ensure_ascii=False) + "\n"
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'s' if n != 1 else ''}"
+
+
+# ---------------------------------------------------------------- reading lines (read mode, PEP 0011 §1, §2)
+
+
+@dataclass
+class Input:
+    """One ``(space, host)`` input row of ``state.json``: what was read from that machine's folders in that space."""
+
+    space: str
+    host: str
+    times: list[str] = field(default_factory=list)
+    live: dict | None = None
+    newer: int = 0
+    torn: int = 0
+    bad: int = 0
+    problems: list[str] = field(default_factory=list)
+
+
+class Reader:
+    """Reads ``vt-event/1`` and ``vt-record/1`` day files and ``vt-live/1`` files in read mode, deduped on (host, id)."""
+
+    def __init__(self, ctx: Context) -> None:
+        self.ctx = ctx
+        self.inputs: dict[tuple[str, str], Input] = {}
+        self.events: list[dict] = []
+        self.records: list[dict] = []
+        self.lives: dict[str, dict] = {}            # host -> the newest live file seen for it
+        self.problems: list[dict[str, str]] = []
+        self._seen: dict[str, set[tuple[str, str]]] = {"vt-event/1": set(), "vt-record/1": set()}
+
+    def input(self, space: str, host: str) -> Input:
+        return self.inputs.setdefault((space, host), Input(space, host))
+
+    def lines(self, path: Path, expect: str, name: str, row: Input) -> Iterable[dict]:
+        try:
+            text = path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            row.problems.append(f"{path.name}: unreadable ({exc})")
+            return
+        bodies = text.split("\n")
+        if bodies and bodies[-1].strip():
+            row.torn += 1                    # a last line with no newline: a write in progress, skipped
+            bodies = bodies[:-1]
+        known = schema.known_types(name)
+        check = schema.validator(name, "read")
+        for body in bodies:
+            if not body.strip():
+                continue
+            try:
+                line = json.loads(body)
+            except ValueError:
+                row.bad += 1
+                continue
+            if not isinstance(line, dict):
+                row.bad += 1
+                continue
+            if line.get("schema") != expect:
+                _contract, why = schema.contract_for(line.get("schema"))
+                if why and schema.family(line.get("schema")):
+                    row.problems.append(f"{path.name}: {why}")      # an unknown major version: refused, said plainly
+                else:
+                    row.bad += 1
+                continue
+            if line.get("type") not in known:
+                row.newer += 1                   # a newer peer's type: skipped and counted, never fatal
+                continue
+            if check.errors(line):
+                row.bad += 1
+                continue
+            if line.get("host") != row.host:
+                row.problems.append(f"{path.name}: a line of host {line.get('host')} in {row.host}'s folder, skipped")
+                continue
+            key = (line["host"], line["id"])
+            if key in self._seen[expect]:
+                continue
+            self._seen[expect].add(key)
+            row.times.append(line["ts"])
+            yield line
+
+    def day_files(self, folder: Path, expect: str, name: str, space: str, host: str) -> list[dict]:
+        out: list[dict] = []
+        row = self.input(space, host)
+        for path in sorted(folder.iterdir()):
+            if path.is_file() and DAY_FILE.match(path.name):
+                out += list(self.lines(path, expect, name, row))
+        return out
+
+    def live_file(self, path: Path, space: str | None, host: str) -> None:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            if space is not None:
+                self.input(space, host).problems.append(f"live.json unreadable ({exc})")
+            return
+        if not isinstance(data, dict) or data.get("schema") != "vt-live/1" or schema.validator("vt-live-1", "read").errors(data):
+            if space is not None:
+                self.input(space, host).problems.append("live.json is not vt-live/1, ignored")
+            return
+        if data.get("host") != host:
+            if space is not None:
+                self.input(space, host).problems.append(f"live.json names host {data.get('host')}, ignored")
+            return
+        if space is not None:
+            self.input(space, host).live = data
+        held = self.lives.get(host)
+        if held is None or parse(data["ts"]) > parse(held["ts"]):
+            self.lives[host] = data
+
+    def space(self, space: Space) -> None:
+        """This host's folders at the space root and every peer's copy under ``hosts/<peer>/``."""
+
+        roots = [space.path] + sorted(p for p in (space.path / "hosts").glob("*") if p.is_dir()) \
+            if (space.path / "hosts").is_dir() else [space.path]
+        for root in roots:
+            for kind, expect, name in (("events", "vt-event/1", "vt-event-1"), ("records", "vt-record/1", "vt-record-1")):
+                base = root / kind
+                if not base.is_dir():
+                    continue
+                for folder in sorted(p for p in base.iterdir() if p.is_dir() and HOST_ID.match(p.name)):
+                    lines = self.day_files(folder, expect, name, space.name, folder.name)
+                    (self.events if kind == "events" else self.records).extend(lines)
+                    if kind == "events" and (folder / "live.json").is_file():
+                        self.live_file(folder / "live.json", space.name, folder.name)
+
+    def local(self) -> None:
+        """This host's own current files (~/.vibetracks/live.json, pending.jsonl), refreshed every 10 s."""
+
+        local, host = self.ctx.local_dir, self.ctx.host
+        if local is None or host is None:
+            return
+        if (local / "live.json").is_file():
+            self.live_file(local / "live.json", None, host)
+        if (local / "pending.jsonl").is_file() and self.ctx.home:
+            row = self.input(self.ctx.home, host)
+            self.events.extend(self.lines(local / "pending.jsonl", "vt-event/1", "vt-event-1", row))
+
+
+# ---------------------------------------------------------------- sessions, folded from events
+
+
+@dataclass
+class Ask:
+    id: str
+    at: datetime
+    kind: str
+    label: str
+    text: str | None
+    closed: datetime | None = None
+    how: str | None = None
+
+
+@dataclass
+class Session:
+    sid: str
+    host: str
+    fields: dict = field(default_factory=dict)
+    beats: list[tuple[datetime, datetime]] = field(default_factory=list)
+    turns: list[tuple[datetime, int, dict]] = field(default_factory=list)   # (ts, 0 start | 1 end, line)
+    asks: dict[str, Ask] = field(default_factory=dict)
+    binds: list[Bind] = field(default_factory=list)
+    ended: datetime | None = None
+    times: list[str] = field(default_factory=list)
+    live: bool | None = None
+    track: str | None = None
+    join: dict[str, Any] = field(default_factory=dict)
+
+    def get(self, key: str) -> Any:
+        return self.fields.get(key)
+
+    @property
+    def agent(self) -> str:
+        return self.fields.get("agent") or self.sid.split(":", 1)[0]
+
+    @property
+    def parent(self) -> str | None:
+        return self.fields.get("parent") or self.fields.get("parent_hint")
+
+    @property
+    def activity(self) -> list[datetime]:
+        """Every beat's t0 and t1: worked time is the 15-minute gap rule over their union (PEP 0011 §2.3)."""
+
+        return [t for beat in self.beats for t in beat]
+
+    @property
+    def last_activity(self) -> datetime | None:
+        return max((t1 for _t0, t1 in self.beats), default=None)
+
+    @property
+    def error(self) -> tuple[datetime, str, datetime | None] | None:
+        """The latest turn that ended in an error: (when, kind, resets_at)."""
+
+        ends = [(when, line) for when, phase, line in self.turns if phase == 1 and line.get("outcome") == "error"]
+        if not ends:
+            return None
+        when, line = max(ends, key=lambda pair: pair[0])
+        error = line.get("error") or {}
+        return when, error.get("kind") or "other", _parse_or_none(error.get("resets_at"))
+
+    @property
+    def open_turn(self) -> bool:
+        """A turn.start with no turn.end after it (an end at the same second closes it)."""
+
+        if not self.turns:
+            return False
+        return max(self.turns, key=lambda turn: (turn[0], turn[1]))[1] == 0
+
+
+def fold_sessions(events: list[dict]) -> dict[str, Session]:
+    sessions: dict[str, Session] = {}
+    for line in sorted(events, key=lambda e: (parse(e["ts"]), e["type"] != "session.start", e["id"])):
+        session = sessions.get(line["sid"])
+        if session is None:
+            session = sessions[line["sid"]] = Session(line["sid"], line["host"])
+        when = parse(line["ts"])
+        session.times.append(line["ts"])
+        kind = line["type"]
+        if kind in ("session.start", "session.update"):
+            session.fields.update({k: v for k, v in line.items()
+                                   if k not in ("schema", "id", "ts", "host", "src", "sid", "type")})
+            if kind == "session.start":
+                session.ended = None          # a resumed sid gets a fresh start line
+        elif kind == "session.end":
+            session.ended = when
+        elif kind == "beat":
+            t0, t1 = _parse_or_none(line.get("t0")), _parse_or_none(line.get("t1"))
+            if t0 and t1:
+                session.beats.append((t0, t1))
+        elif kind == "turn.start":
+            session.turns.append((when, 0, line))
+        elif kind == "turn.end":
+            session.turns.append((when, 1, line))
+        elif kind == "ask.open":
+            session.asks[line["ask"]] = Ask(line["ask"], when, line.get("kind") or "other", line.get("label") or "",
+                                            line.get("text"))
+        elif kind == "ask.close":
+            ask = session.asks.get(line["ask"])
+            if ask is not None and ask.closed is None:
+                ask.closed, ask.how = when, line.get("how")
+        elif kind == "bind":
+            session.binds.append(Bind(line.get("track"), line.get("by") or "agent", line["ts"]))
+    return sessions
+
+
+# ---------------------------------------------------------------- notes and producer folders
+
+
+@dataclass
+class Track:
+    id: str
+    space: str
+    data: dict
+    owner: str                      # "self" or the writer host id: where the note was read from (refs)
+    parent: str | None = None
+    depth: int = 0
+    sessions: list[Session] = field(default_factory=list)
+    folders: list[dict] = field(default_factory=list)
+    problems: list[dict[str, str]] = field(default_factory=list)
+
+
+def _jsonl(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    text = path.read_text(encoding="utf-8")
+    bodies = text.split("\n")
+    if bodies and bodies[-1].strip():
+        bodies = bodies[:-1]                  # torn last line: skipped, as every reader does
+    out = []
+    for body in bodies:
+        try:
+            line = json.loads(body) if body.strip() else None
+        except ValueError:
+            continue
+        if isinstance(line, dict):
+            out.append(line)
+    return out
+
+
+def _times_ok(lines: Iterable[dict], key: str = "t") -> list[dict]:
+    return [line for line in lines if _parse_or_none(line.get(key)) is not None]
+
+
+def read_folder(path: Path, label: str, refs: dict[str, str] | None, local_only: bool) -> dict:
+    catalog = None
+    if (path / "kpi_catalog.json").is_file():
+        try:
+            catalog = json.loads((path / "kpi_catalog.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            catalog = None
+    return {"ref": label, "path": path, "catalog": catalog if isinstance(catalog, dict) else None,
+            "series": _times_ok(_jsonl(path / "kpi_series.jsonl")), "runs": _times_ok(_jsonl(path / "runs_table.jsonl")),
+            "needs": [n for n in _times_ok(_jsonl(path / "needs.jsonl")) if isinstance(n.get("id"), str)],
+            "refs": refs or {}, "local_only": local_only}
+
+
+# ---------------------------------------------------------------- the fold
+
+
+class State:
+    """One pass: ``State(ctx).compute()`` -> ``{"bundle", "state", "tracks": {id: doc}}``."""
+
+    def __init__(self, ctx: Context) -> None:
+        self.ctx = ctx
+        self.now = ctx.now.astimezone(UTC)
+        self.reader = Reader(ctx)
+        self.problems: list[dict[str, str]] = []
+        self.tracks: dict[str, Track] = {}
+        self.spaces = {space.name: space for space in ctx.spaces}
+
+    # -- inputs
+    def read_notes(self) -> None:
+        for space in self.ctx.spaces:
+            writer = space.writer or self.ctx.host
+            own = writer == self.ctx.host
+            folder = space.path / "tracks" if own else space.path / "hosts" / str(writer) / "tracks"
+            owner = "self" if own else str(writer)
+            if not own and (space.path / "tracks").is_dir() and any((space.path / "tracks").glob("*.md")):
+                self.problems.append({"where": f"{space.name}/tracks", "what": f"notes at this machine's root, but "
+                                      f"the writer of {space.name} is {writer}: ignored (use vt new or vt set)"})
+            for peer in sorted((space.path / "hosts").glob("*")) if (space.path / "hosts").is_dir() else []:
+                if peer.name != writer and (peer / "tracks").is_dir() and any((peer / "tracks").glob("*.md")):
+                    self.problems.append({"where": f"{space.name}/hosts/{peer.name}/tracks", "what":
+                                          f"notes from {peer.name}, which is not the writer of {space.name}: ignored"})
+            for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+                where = f"{space.name}/tracks/{path.name}"
+                data, why = front_matter(path.read_text(encoding="utf-8"))
+                if data is None:
+                    self.problems.append({"where": where, "what": why})
+                    continue
+                if data.get("vibe-track") != 1:
+                    self.problems.append({"where": where, "what": "not a vt-track/1 note (vibe-track: 1); skipped"})
+                    continue
+                tid = data.get("vibe-id")
+                if tid != path.stem or not isinstance(data.get("vibe-title"), str):
+                    self.problems.append({"where": where, "what": "vibe-id must equal the file name and vibe-title "
+                                          "must be set; skipped"})
+                    continue
+                if tid in self.tracks:
+                    self.problems.append({"where": where, "track": tid, "what": f"id {tid} is also in space "
+                                          f"{self.tracks[tid].space}: ids are unique across spaces; skipped"})
+                    continue
+                track = Track(tid, space.name, data, owner)
+                for invalid in schema.validator("vt-track-1", "read").errors(data):
+                    track.problems.append({"where": f"tracks/{tid}.md", "what": f"{invalid.path or 'note'}: {invalid.message}"})
+                unknown = sorted(k for k in data if k.startswith("vibe-")
+                                 and k not in schema.load("vt-track-1")["properties"])
+                if unknown:
+                    track.problems.append({"where": f"tracks/{tid}.md", "what": f"unknown keys {unknown} (a newer vt?): "
+                                           "ignored"})
+                self.tracks[tid] = track
+
+    def check_tree(self) -> None:
+        for track in self.tracks.values():
+            parent = track.data.get("vibe-parent")
+            if parent is None:
+                continue
+            if parent not in self.tracks or self.tracks[parent].space != track.space:
+                track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-parent {parent!r} is no track "
+                                       f"in space {track.space}; shown at top level"})
+                continue
+            track.parent = parent
+        for track in self.tracks.values():
+            seen, cursor = [track.id], track.parent
+            while cursor is not None:
+                if cursor in seen:
+                    track.problems.append({"where": f"tracks/{track.id}.md", "what": "vibe-parent makes a cycle; shown "
+                                           "at top level"})
+                    track.parent = None
+                    break
+                seen.append(cursor)
+                cursor = self.tracks[cursor].parent
+        for track in self.tracks.values():
+            track.depth = len(self.ancestors(track.id))
+
+    def ancestors(self, tid: str) -> list[str]:
+        out, cursor = [], self.tracks[tid].parent
+        while cursor is not None and cursor not in out:
+            out.append(cursor)
+            cursor = self.tracks[cursor].parent
+        return out
+
+    def top(self, tid: str) -> str:
+        chain = self.ancestors(tid)
+        return chain[-1] if chain else tid
+
+    def children(self, tid: str) -> list[str]:
+        return sorted((t.id for t in self.tracks.values() if t.parent == tid), key=self.priority_key)
+
+    def descendants(self, tid: str) -> list[str]:
+        out, todo = [], self.children(tid)
+        while todo:
+            child = todo.pop(0)
+            out.append(child)
+            todo.extend(self.children(child))
+        return out
+
+    def priority_key(self, tid: str) -> tuple:
+        priority = self.tracks[tid].data.get("vibe-priority")
+        return (priority if isinstance(priority, int) and not isinstance(priority, bool) else 99, tid)
+
+    def folders_of(self, track: Track) -> list[dict]:
+        """The note's ``vibe-kpi`` folders. A space path is read from every machine that holds it, the writer host's
+        copy first (PEP 0011 §2.2); ``{local}`` and ``{repo, path}`` resolve on this host only."""
+
+        raw = track.data.get("vibe-kpi")
+        refs = raw if isinstance(raw, list) else [raw] if raw is not None else []
+        space = self.spaces[track.space]
+        out = []
+        for entry in refs:
+            if isinstance(entry, str):
+                holders = [("self", space.path / entry)] if (space.path / entry).is_dir() else []
+                hosts = space.path / "hosts"
+                for peer in sorted(hosts.glob("*")) if hosts.is_dir() else []:
+                    if (peer / entry).is_dir():
+                        holders.append((peer.name, peer / entry))
+                writer = space.writer if space.writer != self.ctx.host else "self"
+                holders.sort(key=lambda pair: pair[0] != writer)
+                if not holders:
+                    track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-kpi {entry}: no such folder "
+                                           "in the space yet"})
+                for owner, path in holders:
+                    out.append(read_folder(path, entry, self._refs(track.space, owner, entry, path), False))
+            elif isinstance(entry, dict) and isinstance(entry.get("local"), str):
+                path = Path(os.path.expanduser(entry["local"]))
+                if path.is_dir():
+                    out.append(read_folder(path, entry["local"], self._local_refs(path), True))
+                else:
+                    track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-kpi {{local}} "
+                                           f"{entry['local']} is not on this host"})
+            elif isinstance(entry, dict) and isinstance(entry.get("repo"), str):
+                checkout = self.ctx.repos.get(entry["repo"])
+                path = Path(checkout) / str(entry.get("path") or "") if checkout else None
+                if path is not None and path.is_dir():
+                    out.append(read_folder(path, f"{entry['repo']}/{entry.get('path')}", self._local_refs(path), True))
+                else:
+                    track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-kpi {entry['repo']} is not "
+                                           "checked out on this host ([repos] in config.toml)"})
+        return out
+
+    def _refs(self, space: str, owner: str, rel: str, path: Path) -> dict[str, str]:
+        out = {}
+        for key, name in (("catalog", "kpi_catalog.json"), ("series", "kpi_series.jsonl"), ("runs", "runs_table.jsonl"),
+                          ("needs", "needs.jsonl")):
+            if (path / name).is_file():
+                out[key] = f"f/{space}/{owner}/{rel}/{name}"
+        return out
+
+    def _local_refs(self, path: Path) -> dict[str, str]:
+        # WHY f/local/<path>: a host-local folder is served by this host's vt serve only and never reaches an export
+        # (the export allowlist and its leak scan refuse absolute paths, PEP 0011 §4).
+        base = "f/local/" + path.resolve().as_posix().lstrip("/")
+        return {key: f"{base}/{name}" for key, name in (("catalog", "kpi_catalog.json"), ("series", "kpi_series.jsonl"),
+                                                        ("runs", "runs_table.jsonl"), ("needs", "needs.jsonl"))
+                if (path / name).is_file()}
+
+    def ref(self, track: Track, path: str) -> str:
+        return f"f/{track.space}/{track.owner}/{path}"
+
+    # -- joins
+    def join_sessions(self, sessions: dict[str, Session]) -> int:
+        rule_set = [parse_rules(t.id, t.data.get("vibe-sessions"), t.depth) for t in self.tracks.values()]
+        known = set(self.tracks)
+
+        def depth(session: Session) -> int:
+            """Parents are joined before their children (a subagent reads its parent's track)."""
+            n, cursor, seen = 0, session.parent, {session.sid}
+            while cursor and cursor not in seen:
+                seen.add(cursor)
+                n, cursor = n + 1, sessions[cursor].parent if cursor in sessions else None
+            return n
+
+        other = 0
+        for session in sorted(sessions.values(), key=lambda s: (depth(s), s.sid)):
+            binds = list(session.binds)
+            cursor, seen = session.get("prev"), {session.sid}
+            while cursor in sessions and cursor not in seen:      # binds carry over a clear (PEP 0011 §2.3, prev)
+                seen.add(cursor)
+                binds += sessions[cursor].binds
+                cursor = sessions[cursor].get("prev")
+            parent = session.parent
+            parent_pair = (parent, sessions[parent].track if parent in sessions else None) if parent else None
+            repo = (session.get("repo") or {}).get("id") if isinstance(session.get("repo"), dict) else None
+            track, join = match(rule_set, branch=session.get("branch"), cwd=session.get("cwd"),
+                                title=session.get("title"), repo=repo, binds=binds, parent=parent_pair,
+                                hint=session.get("track_hint"), known=known)
+            session.track, session.join = track, {"by": join["by"], "rule": join["value"]}
+            if track is None:
+                other += 1
+            else:
+                self.tracks[track].sessions.append(session)
+        return other
+
+    # -- per-session rules
+    def acked(self, kind: str, *key: str) -> bool:
+        return key in self.acks.get(kind, set())
+
+    def open_asks(self, session: Session) -> list[Ask]:
+        """Asks of the last 7 days that are neither closed nor acked. A session that is no longer live (False, not
+        null) closes its permission, plan, input or auth asks as gone; only a question stays (PEP 0011 §2.6)."""
+
+        out = []
+        for ask in session.asks.values():
+            if ask.closed is not None or self.now - ask.at > WEEK or self.acked("ask", session.sid, ask.id):
+                continue
+            if session.live is False and ask.kind != "question":
+                continue                      # closed as gone: nobody can answer it (GONE_KINDS, and "other")
+            out.append(ask)
+        return out
+
+    def busy(self, session: Session) -> bool:
+        """A live session in an open turn."""
+
+        return session.live is True and session.open_turn
+
+    def session_word(self, session: Session) -> str:
+        if self.open_asks(session):
+            return "needs_you"
+        if session.live is False:
+            return "ended"
+        if session.live is None:
+            return "unknown"
+        last = session.last_activity
+        error = session.error
+        if error and (last is None or last <= error[0]):
+            return "error"
+        if self.busy(session) or (last is not None and self.now - last <= timedelta(seconds=rules.GAP_S)):
+            return "working"
+        return "idle"
+
+    def worked(self, sessions: Iterable[Session], since: datetime, until: datetime | None = None) -> int:
+        return rules.worked_seconds([t for s in sessions for t in s.activity], since, until or self.now)
+
+    # -- the state word (derive.track_state's order, with paused)
+    def state_word(self, track: Track, needs: list[dict]) -> dict[str, str]:
+        data, now = track.data, self.now
+        stall = data.get("vibe-stall-hours", DEFAULT_STALL_HOURS)
+
+        def out(word: str, rule: str, why: str) -> dict[str, str]:
+            return {"word": word, "label": LABELS[word], "rule": rule, "why": why}
+
+        status = data.get("vibe-status")
+        if status in PERSON_VERDICTS:
+            return out(status, "person", f"marked {status} in the note (vibe-status)")
+        reasons, names = [], []
+        waiting_live = [(s, a) for s in track.sessions for a in self.open_asks(s) if a.kind != "question" and s.live is True]
+        if waiting_live:
+            detail = ", ".join(sorted({a.label for _s, a in waiting_live}))
+            count = len({s.sid for s, _a in waiting_live})
+            reasons.append(f"{count} live session{'s' if count > 1 else ''} waiting ({detail})")
+            names.append("waiting")
+        questions = [a for s in track.sessions for a in self.open_asks(s) if a.kind == "question"]
+        if questions:
+            newest = max(questions, key=lambda a: a.at)
+            more = len(questions) - 1
+            text = f"“{newest.text}”" if newest.text else f"({newest.label})"
+            reasons.append(f"unanswered question {text} ({fmt_duration((now - newest.at).total_seconds())} ago)"
+                           + (f" and {more} more" if more else ""))
+            names.append("open_question")
+        counts = self.need_counts(track, needs)
+        if counts["waiting_on_you"]:
+            where = ", ".join(f["ref"] for f in track.folders if f["needs"]) or "the core"
+            reasons.append(f"{counts['waiting_on_you']} need{'s' if counts['waiting_on_you'] > 1 else ''} waiting on "
+                           f"you ({counts['blocking']} blocking) in {where}")
+            names.append("needs")
+        if reasons:
+            return out("needs_you", "+".join(names), " · ".join(reasons))
+        errored = [s for s in track.sessions if s.error]
+        last = self.last_activity(track)
+        if errored:
+            session = max(errored, key=lambda s: s.error[0])
+            when, kind, resets = session.error
+            if last is None or last <= when:
+                why = f"last agent entry is an error, {fmt_duration((now - when).total_seconds())} ago · " \
+                      f"{ERROR_WORDS.get(kind, kind.replace('_', ' '))}"
+                if resets is not None:
+                    why += (f" · resets in {fmt_duration((resets - now).total_seconds())}" if resets > now
+                            else " · its reset has passed; not resumed since")
+                return out("error", "error_entry", why)
+        broken = self.not_reporting(track)
+        if broken:
+            return out("error", "not_reporting", broken)
+        writes = [parse(w) for w in (self.producer_write([f]) for f in track.folders) if w]
+        newest = max([t for t in [last, *writes] if t is not None], default=None)
+        if newest is None:
+            return out("stale", "stale", f"no activity observed (vibe-stall-hours {stall:g})")
+        if now - newest > timedelta(hours=stall):
+            return out("stale", "stale", f"no activity for {fmt_duration((now - newest).total_seconds())} "
+                                         f"(vibe-stall-hours {stall:g})")
+        busy = sum(1 for s in track.sessions if self.busy(s))
+        if busy:
+            return out("working", "busy", f"{busy} live session{'s' if busy > 1 else ''} busy")
+        if now - newest <= timedelta(seconds=rules.GAP_S):
+            return out("working", "recent", f"last activity {fmt_duration((now - newest).total_seconds())} ago")
+        return out("idle", "idle", f"last activity {fmt_duration((now - newest).total_seconds())} ago · nothing open")
+
+    def not_reporting(self, track: Track) -> str | None:
+        """Error, "including not reporting" (PEP 0011 §2.6): every adapter that could see this track's sessions says
+        it cannot read its agent at all (``ok: false`` in a fresh live file)."""
+
+        hosts = {s.host for s in track.sessions if s.live is not False}
+        broken = []
+        for host in sorted(hosts):
+            live = self.reader.lives.get(host)
+            if live is None or parse(live["ts"]) + timedelta(seconds=live["ttl_s"]) < self.now:
+                continue
+            agents = {s.agent for s in track.sessions if s.host == host}
+            for adapter in live.get("adapters") or []:
+                if adapter.get("name") in agents and adapter.get("ok") is False:
+                    broken.append(f"{adapter['name']} on {self.host_name(host)}: {adapter.get('problem') or 'cannot read'}")
+        return ("adapter not reporting: " + "; ".join(broken)) if broken and len(broken) == len(hosts) else None
+
+    def last_activity(self, track: Track) -> datetime | None:
+        return max((s.last_activity for s in track.sessions if s.last_activity), default=None)
+
+    @staticmethod
+    def producer_write(folders: list[dict]) -> str | None:
+        return rules.last_producer_write([p for f in folders for p in f["series"]], [r for f in folders for r in f["runs"]],
+                                         [n for f in folders for n in f["needs"]])
+
+    # -- needs
+    def need_counts(self, track: Track, needs: list[dict]) -> dict[str, int]:
+        counts = dict.fromkeys(rules.NEED_GROUPS, 0)
+        for need in needs:
+            counts[self.need_group(track, need)] += 1
+        counts["waiting_on_you"] = sum(counts[g] for g in rules.WAITING_GROUPS)
+        return counts
+
+    def need_group(self, track: Track, need: dict) -> str:
+        if self.acked("need", track.id, need["id"]):
+            return "done"                      # a person dismissed it (ack)
+        return rules.need_group(need, self.now, (track.id, need["id"]) in self.answered)
+
+    # -- KPIs, gates, headline
+    @staticmethod
+    def merged(folders: list[dict]) -> tuple[list[tuple[dict, dict]], list[dict], list[dict]]:
+        """(kpi entries with their folder, first folder wins; gate entries likewise; the union of every series)."""
+
+        kpis, gates, seen_k, seen_g = [], [], set(), set()
+        for folder in folders:
+            for entry in (folder["catalog"] or {}).get("kpis") or []:
+                if isinstance(entry, dict) and entry.get("id") not in seen_k:
+                    seen_k.add(entry.get("id"))
+                    kpis.append((entry, folder))
+            for gate in (folder["catalog"] or {}).get("gates") or []:
+                if isinstance(gate, dict) and gate.get("id") not in seen_g:
+                    seen_g.add(gate.get("id"))
+                    gates.append(gate)
+        return kpis, gates, [p for f in folders for p in f["series"]]
+
+    def gates_of(self, folders: list[dict]) -> dict[str, dict]:
+        _kpis, gates, series = self.merged(folders)
+        if not gates:
+            return {}
+        return {g["id"]: {**g, "t": ts(parse(g["t"])) if g["t"] else None}
+                for g in rules.gate_verdicts({"gates": gates}, series)}
+
+    def headline_of(self, track: Track, computed: dict[str, dict]) -> tuple[dict | None, list[dict]]:
+        name = track.data.get("vibe-headline")
+        if isinstance(name, str) and " in " in name:
+            kpi, _, other = name.partition(" in ")
+            source = computed.get(other)
+            if source is None or other not in self.descendants(track.id):
+                track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-headline reads {other!r}, "
+                                       "which is not a track below this one"})
+                return None, []
+            if source["headline"] and source["headline"]["kpi"] == kpi:
+                return {**source["headline"], "track": other}, source["points"]
+            head, points = self.headline_for(self.tracks[other].folders, kpi, track)
+            return ({**head, "track": other} if head else None), points
+        return self.headline_for(track.folders, name if isinstance(name, str) else None, track)
+
+    def headline_for(self, folders: list[dict], name: str | None, track: Track) -> tuple[dict | None, list[dict]]:
+        """The headline (PEP 0011 §2.1): ``vibe-headline``, else the first folder's level-0 KPI; none: null, never 0."""
+
+        kpis, _gates, series = self.merged(folders)
+        for folder in folders:
+            entries = [e for e, f in kpis if f is folder and (e.get("id") == name if name else e.get("level") == 0)]
+            if not entries:
+                continue
+            entry = entries[0]
+            points = rules.headline_points(series, entry["id"], entry.get("headline_role"))
+            latest = points[-1] if points else None
+            change = rules.improving(points, self.now, entry.get("direction"))
+            delta = latest["value"] - change["from"] if latest and change["from"] is not None else None
+            head = {"kpi": entry["id"], "title": entry.get("title"), "value": latest["value"] if latest else None,
+                    "unit": entry.get("unit"), "status": latest.get("status") if latest else None,
+                    "t": ts(parse(latest["t"])) if latest else None, "delta_7d": delta,
+                    "direction": entry.get("direction"), "target": self.target(track, entry)}
+            return head, points
+        return None, []
+
+    @staticmethod
+    def target(track: Track, entry: dict) -> Any:
+        targets = track.data.get("vibe-targets") or {}
+        own = targets.get(entry.get("id")) if isinstance(targets, dict) else None
+        return own.get("value") if isinstance(own, dict) else entry.get("target")
+
+    def kpis_of(self, track: Track) -> list[dict]:
+        kpis, _gates, series = self.merged(track.folders)
+        out = []
+        for entry, folder in kpis:
+            if entry.get("level") is None:
+                continue
+            points = rules.headline_points(series, entry["id"], entry.get("headline_role"))
+            latest = points[-1] if points else None
+            change = rules.improving(points, self.now, entry.get("direction"))
+            values = [p["value"] for p in points]
+            best = (min(values) if entry.get("direction") == "lower" else max(values)) if values else None
+            row = {"id": entry["id"], "title": entry.get("title"), "level": entry["level"], "unit": entry.get("unit"),
+                   "direction": entry.get("direction"), "folder": folder["ref"],
+                   "latest": {"t": ts(parse(latest["t"])), "value": latest["value"], "status": latest.get("status"),
+                              "n": latest.get("n")} if latest else None,
+                   "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
+                   "trend": change["word"], "target": self.target(track, entry)}
+            slices, omitted = self.slices(entry, kpis, series, track.folders, latest)
+            if slices:
+                row["slices"] = slices
+            if omitted:
+                row["omitted"] = omitted
+            out.append(row)
+        return out
+
+    @staticmethod
+    def slices(entry: dict, kpis: list[tuple[dict, dict]], series: list[dict], folders: list[dict],
+               latest: dict | None) -> tuple[dict[str, list[dict]], int]:
+        """Precomputed slices for each facet the catalog declares on this KPI (PEP 0011 §2.6; replaces /kpi/slice).
+
+        With an ``aggregate``, the KPI is recomputed per facet value on the runs behind its latest headline point (all
+        runs when the point names none); without one, the producer's own slice points are read, the latest per value.
+        Capped at SLICE_CAP rows per facet, the rest counted in ``omitted``."""
+
+        from ..kpi import aggregate  # noqa: PLC0415 - pure, stdlib
+
+        facets = [f for f in entry.get("facets") or [] if isinstance(f, str)]
+        if not facets:
+            return {}, 0
+        by_id = {e["id"]: e for e, _f in kpis if isinstance(e.get("id"), str)}
+        runs = [r for f in folders for r in f["runs"]]
+        wanted = set(((latest or {}).get("source") or {}).get("run_ids") or [])
+        population = [r for r in runs if r.get("run_id") in wanted] or runs
+        out, omitted = {}, 0
+        for facet in facets:
+            rows: list[dict] = []
+            if aggregate.has_aggregate(entry["id"], by_id) and any(facet in (r.get("facets") or {}) for r in population):
+                try:
+                    rows = [{"value": r["value"], "kpi_value": r["kpi_value"], "n_runs": r["n_runs"]}
+                            for r in aggregate.slice_by(entry["id"], by_id, population, facet)]
+                except aggregate.NoAggregate:
+                    rows = []
+            if not rows:
+                latest_by_value: dict[str, dict] = {}
+                for point in sorted((p for p in series if p.get("kpi") == entry["id"] and isinstance(p.get("slice"), dict)
+                                     and list(p["slice"]) == [facet]), key=lambda p: parse(p["t"])):
+                    latest_by_value[json.dumps(point["slice"][facet])] = point
+                rows = [{"value": p["slice"][facet], "kpi_value": p.get("value"), "n_runs": p.get("n")}
+                        for _k, p in sorted(latest_by_value.items())]
+            if rows:
+                out[facet] = rows[:SLICE_CAP]
+                omitted += max(0, len(rows) - SLICE_CAP)
+        return out, omitted
+
+    # -- destination
+    def condition(self, cond: str, track: Track, computed: dict[str, dict]) -> dict:
+        body, _, other = cond.partition(" in ")
+        kind, _, name = body.partition(":")
+        if other and other not in self.descendants(track.id):
+            return {"cond": cond, "met": None, "why": f"{other} is not a track below this one"}
+        source = computed[other] if other else computed[track.id]
+        where = f" in {other}" if other else ""
+        if kind == "gate":
+            gate = source["gates"].get(name)
+            if gate is None or gate["pass"] is None:
+                return {"cond": cond, "met": None, "why": "not evaluated yet"}
+            verdict = "pass" if gate["pass"] else "fail"
+            return {"cond": cond, "met": gate["pass"], "why": f"{name}{where} last evaluated {verdict} ({gate['t']})"}
+        if kind == "kpi":
+            kpi, op, value = (name.split(" ") + ["", ""])[:3]
+            latest = self.latest_value(source["track"], kpi)
+            if latest is None:
+                return {"cond": cond, "met": None, "why": f"{kpi}{where} not measured yet"}
+            met = _compare(latest["value"], op, float(value))
+            return {"cond": cond, "met": met, "why": f"{kpi}{where} is {latest['value']:g} ({ts(parse(latest['t']))})"}
+        return {"cond": cond, "met": None, "why": f"{kind} conditions are read from spec results, not read yet"}
+
+    def latest_value(self, track: Track, kpi: str) -> dict | None:
+        kpis, _gates, series = self.merged(track.folders)
+        entry = next((e for e, _f in kpis if e.get("id") == kpi), None)
+        points = rules.headline_points(series, kpi, (entry or {}).get("headline_role"))
+        return points[-1] if points else None
+
+    def due_of(self, track: Track, conds: list[str], computed: dict[str, dict]) -> str | None:
+        """``vibe-target``; else the earliest due of the gates the done-when names; else the earliest due of the
+        destinations of the descendants it names (PEP 0011 §2.1)."""
+
+        target = track.data.get("vibe-target")
+        if isinstance(target, str):
+            return target
+        gate_dues, named = [], []
+        for cond in conds:
+            body, _, other = cond.partition(" in ")
+            kind, _, name = body.partition(":")
+            if other and other not in computed:
+                continue
+            if kind == "gate":
+                gate = (computed[other] if other else computed[track.id])["gates"].get(name)
+                if gate and gate.get("due"):
+                    gate_dues.append(gate["due"])
+            if other:
+                named.append(other)
+        if gate_dues:
+            return min(gate_dues)
+        dues = [computed[o]["due"] for o in named if computed[o].get("due")]
+        return min(dues) if dues else None
+
+    # -- the pass
+    def compute(self) -> dict[str, Any]:
+        ctx = self.ctx
+        for space in ctx.spaces:
+            self.reader.space(space)
+        self.reader.local()
+        self.read_notes()
+        self.check_tree()
+        sessions = fold_sessions(self.reader.events)
+        for session in sessions.values():
+            live = self.reader.lives.get(session.host)
+            session.live = rules.liveness(session.sid, live, self.now) if live else None
+        recent = {sid: s for sid, s in sessions.items() if self.in_window(s)}
+        other_sessions = self.join_sessions(recent)
+        records = sorted(self.reader.records, key=lambda r: (r["ts"], r["id"]))
+        self.records = records
+        self.answered = {(r["of"].get("track"), r["of"].get("id")) for r in records
+                         if r["type"] == "answer" and "agent" not in r["by"]}
+        for r in records:
+            if r["type"] in ("answer", "accept", "reject") and "agent" in r["by"]:
+                self.problems.append({"where": f"records/{r['host']}", "track": r.get("track"), "what":
+                                      f"{r['type']} {r['id']} was made by an agent: ignored (persons only)"})
+        self.answers = {(r["of"].get("track"), r["of"].get("id")): r for r in records
+                        if r["type"] == "answer" and "agent" not in r["by"]}
+        self.acks: dict[str, set[tuple]] = {"ask": set(), "need": set(), "record": set()}
+        for r in records:
+            if r["type"] == "ack" and "agent" not in r["by"]:
+                of = r.get("of") or {}
+                if of.get("kind") == "ask":
+                    self.acks["ask"].add((of.get("sid"), of.get("ask")))
+                elif of.get("kind") == "need":
+                    self.acks["need"].add((of.get("track"), of.get("id")))
+                elif of.get("kind") == "record":
+                    self.acks["record"].add((of.get("id"),))
+        self.decided = {(r.get("of") or {}).get("id") for r in records
+                        if r["type"] in ("accept", "reject") and "agent" not in r["by"]}
+        for track in self.tracks.values():
+            track.folders = self.folders_of(track)
+
+        computed: dict[str, dict] = {}
+        for tid in sorted(self.tracks, key=lambda t: (-self.tracks[t].depth, t)):      # descendants first
+            track = self.tracks[tid]
+            needs = rules.latest_needs([n for f in track.folders for n in f["needs"]])
+            computed[tid] = {"track": track, "gates": self.gates_of(track.folders), "needs": needs}
+            head, points = self.headline_of(track, computed)
+            computed[tid].update({"headline": head, "points": points})
+            conds = [c for c in track.data.get("vibe-done-when") or [] if isinstance(c, str)]
+            computed[tid]["conds"] = [self.condition(c, track, computed) for c in conds]
+            computed[tid]["due"] = self.due_of(track, conds, computed)
+            if conds and all(c["met"] for c in computed[tid]["conds"]) and not self.acked("need", tid, DESTINATION_NEED):
+                needs = needs + [self.destination_need(computed[tid]["conds"])]
+                computed[tid]["needs"] = needs
+            computed[tid]["state"] = self.state_word(track, needs)
+
+        summaries, details = {}, {}
+        for tid in sorted(self.tracks, key=lambda t: (self.space_rank(self.tracks[t].space), *self.priority_key(t))):
+            summaries[tid] = self.summary(self.tracks[tid], computed)
+        for tid, summary in summaries.items():
+            details[tid] = self.detail(self.tracks[tid], computed[tid], summary)
+        problems = list(self.problems) + [{**p, "track": t.id} for t in self.tracks.values() for p in t.problems]
+        state = {"schema": "vt-state/1",
+                 "generated_on": {"host": ctx.host, **({"host_name": ctx.host_name} if ctx.host_name else {}),
+                                  "vt": ctx.vt},
+                 "inputs": self.inputs(), "tracks": list(summaries.values()), "other_sessions": other_sessions,
+                 "problems": problems}
+        bundle = {"schema": "vt-bundle/1", "generated_at": ts(self.now), "vt": ctx.vt, "audience": {"kind": "owner"},
+                  "capabilities": dict(CAPABILITIES), "state": "state.json", "as_of": self.as_of()}
+        return {"bundle": bundle, "state": state, "tracks": details}
+
+    def in_window(self, session: Session) -> bool:
+        """Sessions with an event in the last 7 days, or running now: older ones are history, not rows."""
+
+        last = max((parse(t) for t in session.times), default=None)
+        return session.live is not False or (last is not None and self.now - last <= WEEK)
+
+    def space_rank(self, name: str) -> tuple:
+        return (name,)
+
+    @staticmethod
+    def destination_need(conds: list[dict]) -> dict:
+        """PEP 0011 §5, "Reaching the destination": the core raises a need when every done-when condition is met."""
+
+        return {"schema": "vt-need/1", "id": DESTINATION_NEED, "ask": "Destination reached: raise it or retire it?",
+                "created": None, "default": None, "blocking": False, "source": "core"}
+
+    # -- documents
+    def host_name(self, host: str) -> str:
+        if host == self.ctx.host and self.ctx.host_name:
+            return self.ctx.host_name
+        live = self.reader.lives.get(host)
+        if live and live.get("host_name"):
+            return live["host_name"]
+        return self.ctx.hosts.get(host) or host[:8]
+
+    def host_order(self, hosts: Iterable[str]) -> list[str]:
+        return sorted(set(hosts), key=lambda h: (h != self.ctx.host, h))
+
+    def inputs(self) -> list[dict]:
+        out = []
+        for space in sorted({s for s, _h in self.reader.inputs}):
+            for host in self.host_order(h for s, h in self.reader.inputs if s == space):
+                row = self.reader.inputs[(space, host)]
+                problems = list(row.problems)
+                if row.newer:
+                    problems.append(f"{_plural(row.newer, 'line')} of a type newer than this vt, skipped")
+                if row.torn:
+                    problems.append(f"{_plural(row.torn, 'last line')} with no newline (a write in progress), skipped")
+                if row.bad:
+                    problems.append(f"{_plural(row.bad, 'line')} not a valid {('vt-event/1 or vt-record/1')}, skipped")
+                live = row.live
+                if host == self.ctx.host and space == self.ctx.home:
+                    live = self.reader.lives.get(host) or live     # this host's newest: ~/.vibetracks/live.json first
+                entry: dict[str, Any] = {"space": space, "host": host, "host_name": self.host_name(host),
+                                         "read_to": rules.newest(row.times),
+                                         "live_ts": live["ts"] if live else None,
+                                         "live_fresh": (parse(live["ts"]) + timedelta(seconds=live["ttl_s"]) >= self.now)
+                                         if live else None}
+                if live:
+                    entry["adapters"] = live.get("adapters") or []
+                entry["problems"] = problems
+                out.append(entry)
+        return out
+
+    def as_of(self) -> list[dict]:
+        hosts = self.host_order(list(self.reader.lives) + [h for _s, h in self.reader.inputs])
+        out = []
+        for host in hosts:
+            live = self.reader.lives.get(host)
+            when = live["ts"] if live else rules.newest(t for (s, h), row in self.reader.inputs.items() if h == host
+                                                         for t in row.times)
+            out.append({"name": self.host_name(host), "as_of": when})
+        return out
+
+    def summary(self, track: Track, computed: dict[str, dict]) -> dict:
+        info = computed[track.id]
+        data, now = track.data, self.now
+        folders, needs = track.folders, info["needs"]
+        observable = bool(data.get("vibe-sessions")) or bool(track.sessions) or bool(folders)
+        last = self.last_activity(track)
+        lpw = self.producer_write(folders)
+        has_rules = bool(data.get("vibe-sessions") or track.sessions)
+        w24 = self.worked(track.sessions, now - DAY) if has_rules else None
+        w7 = self.worked(track.sessions, now - WEEK) if has_rules else None
+        activity_24 = last is not None and now - last <= DAY
+        write_24 = lpw is not None and now - parse(lpw) <= DAY
+        newest_any = max([t for t in [last, parse(lpw) if lpw else None] if t is not None], default=None)
+        if not observable:
+            moving = {"word": None, "why": "nothing to observe: no vibe-sessions rules and no producer"}
+        elif activity_24 or write_24:
+            parts = []
+            if w24:
+                parts.append(f"{fmt_duration(w24)} of agent time in 24 h")
+            elif activity_24:
+                parts.append(f"agent activity {fmt_duration((now - last).total_seconds())} ago")
+            if write_24:
+                parts.append(f"a producer write {fmt_duration((now - parse(lpw)).total_seconds())} ago")
+            moving = {"word": "moving", "why": " · ".join(parts)}
+        else:
+            since = (f"last activity {fmt_duration((now - newest_any).total_seconds())} ago" if newest_any
+                     else "none observed")
+            moving = {"word": "still", "why": f"no agent time or producer write in 24 h ({since})"}
+        moving.update({"worked_s_24h": w24, "worked_s_7d": w7, "last_activity": ts(newest_any) if newest_any else None})
+        moving = {k: moving[k] for k in ("word", "worked_s_24h", "worked_s_7d", "last_activity", "why")}
+        head, points = info["headline"], info["points"]
+        if head:
+            change = rules.improving(points, now, head["direction"])
+            improving = {"word": change["word"], "kpi": head["kpi"], "from": change["from"], "to": change["to"],
+                         "window_d": change["window_d"], "why": change["why"]}
+        else:
+            improving = {"word": None, "kpi": None, "from": None, "to": None, "window_d": rules.WINDOW_D,
+                         "why": "no headline KPI"}
+        asks = [(s, a) for s in track.sessions for a in self.open_asks(s)]
+        counts = self.need_counts(track, needs)
+        waiting_needs = [n for n in needs if self.need_group(track, n) in rules.WAITING_GROUPS]
+        created = [parse(n["created"]) for n in waiting_needs if n.get("created")] + [a.at for _s, a in asks]
+        parts = []
+        live_asks = [a for s, a in asks if s.live is True]
+        if live_asks:
+            labels = ", ".join(sorted({a.label for a in live_asks}))
+            parts.append(f"{len(live_asks)} live session{'s' if len(live_asks) > 1 else ''} waiting ({labels})")
+        ended_q = [a for s, a in asks if s.live is not True]
+        if ended_q:
+            parts.append(f"{len(ended_q)} unanswered question{'s' if len(ended_q) > 1 else ''} (session ended)")
+        if counts["waiting_on_you"]:
+            parts.append(f"{counts['waiting_on_you']} need{'s' if counts['waiting_on_you'] > 1 else ''} "
+                         f"({counts['blocking']} blocking)")
+        waiting = {"count": counts["waiting_on_you"] + len(asks), "blocking": counts["blocking"],
+                   "live": len(live_asks), "oldest": ts(min(created)) if created else None,
+                   "why": " · ".join(parts) if parts else "nothing waiting on you"}
+        conds = info["conds"]
+        proposals = self.proposals(track)
+        goal = data.get("vibe-goal")
+        if conds and all(c["met"] for c in conds):
+            status = "reached"
+        elif goal or conds:
+            status = "set"
+        elif proposals:
+            status = "proposed"
+        else:
+            status = "unset"
+        destination = {"status": status, "goal": goal, "due": info["due"], "met": sum(1 for c in conds if c["met"]),
+                       "of": len(conds)}
+        words = [self.session_word(s) for s in track.sessions]
+        session_times = [t for s in track.sessions for t in s.times]
+        record_times = [r["ts"] for r in self.records if r.get("track") == track.id]
+        as_of = rules.newest(session_times + record_times + ([ts(parse(lpw))] if lpw else []))
+        rollup = None
+        children = self.children(track.id)
+        if children:
+            tally: dict[str, int] = {}
+            for member in [track.id, *self.descendants(track.id)]:
+                word = computed[member]["state"]["word"]
+                tally[word] = tally.get(word, 0) + 1
+            worst = next((w for w in ROLLUP_ORDER if tally.get(w)), None)
+            rollup = {"word": worst or computed[track.id]["state"]["word"],
+                      "counts": {w: tally[w] for w in LABELS if w in tally}}
+        state = info["state"]
+        status_word = data.get("vibe-status") if data.get("vibe-status") in PERSON_VERDICTS else None
+        priority = data.get("vibe-priority") if isinstance(data.get("vibe-priority"), int) else None
+        return {
+            "id": track.id, "space": track.space, "title": data["vibe-title"], "parent": track.parent,
+            "children": children, "status": status_word, "priority": priority, "state": state,
+            "health": HEALTH[state["word"]], "rollup": rollup,
+            "answer": {"moving": moving, "improving": improving, "waiting": waiting},
+            "headline": head, "destination": destination,
+            "sessions": {"live": sum(1 for s in track.sessions if s.live is True), "working": words.count("working"),
+                         "total_7d": sum(1 for s in track.sessions if s.last_activity and now - s.last_activity <= WEEK)},
+            "last_producer_write": ts(parse(lpw)) if lpw else None, "as_of": as_of, "detail": f"tracks/{track.id}.json"}
+
+    def proposals(self, track: Track) -> list[dict]:
+        """Agent edits not yet accepted or rejected (PEP 0011 §2.5: every agent edit is a proposal)."""
+
+        return [{"record": r["id"], "key": r["key"], "value": r["value"], "by": r["by"], "ts": r["ts"]}
+                for r in self.records if r["type"] == "edit" and r.get("track") == track.id and "agent" in r["by"]
+                and r["id"] not in self.decided]
+
+    def detail(self, track: Track, info: dict, summary: dict) -> dict:
+        data, now = track.data, self.now
+        group_rank = {g: i for i, g in enumerate(rules.NEED_GROUPS)}
+        need_rows = []
+        for need in info["needs"]:
+            group = self.need_group(track, need)
+            answer = self.answers.get((track.id, need["id"]))
+            need_rows.append({"target": f"need:{track.id}/{need['id']}", "source": need.get("source", "producer"),
+                              "ask": need["ask"], "question_md": need.get("question_md"), "group": group,
+                              "created": need.get("created"), "recommendation_md": need.get("recommendation_md"),
+                              "options": need.get("options", []), "default": need.get("default"), "media": [],
+                              "answer": {"record": answer["id"], "choice": answer["choice"], "ts": answer["ts"]}
+                              if answer else None})
+        for session in track.sessions:
+            for ask in self.open_asks(session):
+                need_rows.append({"target": f"ask:{session.sid}#{ask.id}", "source": "session",
+                                  "ask": ask.text or ask.label, "question_md": None, "group": "waiting",
+                                  "created": ts(ask.at), "recommendation_md": None, "options": [], "default": None,
+                                  "media": [], "answer": None, "session_ended": session.live is False})
+        need_rows.sort(key=lambda n: (group_rank[n["group"]], n["created"] or "", n["target"]))
+        session_rows = []
+        for session in sorted(track.sessions, key=lambda s: (-(s.last_activity or datetime.min.replace(tzinfo=UTC))
+                                                             .timestamp(), s.sid)):
+            row = {"sid": session.sid, "agent": session.agent, "account": session.get("account"), "host": session.host,
+                   "host_name": self.host_name(session.host), "kind": session.get("kind"), "title": session.get("title"),
+                   "branch": session.get("branch"), "model": session.get("model"), "word": self.session_word(session),
+                   "live": session.live, "as_of": rules.newest(session.times), "join": dict(session.join),
+                   "worked_s_24h": self.worked([session], now - DAY)}
+            if session.get("open"):
+                row["open"] = session.get("open")          # the adapter's links, passed through (local only)
+            session_rows.append(row)
+        worked_daily = []
+        if data.get("vibe-sessions") or track.sessions:
+            for back in range(rules.WINDOW_D - 1, -1, -1):
+                day = (now - timedelta(days=back)).date()
+                start = datetime(day.year, day.month, day.day, tzinfo=UTC)
+                worked_daily.append({"date": day.isoformat(), "s": self.worked(track.sessions, start, min(start + DAY, now))})
+        return {"schema": "vt-state-track/1", "id": track.id, "summary": summary,
+                "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"],
+                                "conditions": info["conds"], "proposals": self.proposals(track)},
+                "kpis": self.kpis_of(track), "gates": sorted(info["gates"].values(),
+                                                             key=lambda g: (g.get("order") is None, g.get("order") or 0)),
+                "needs": need_rows, "sessions": session_rows, "worked_daily": worked_daily,
+                "timeline": self.timeline(track, info), "memory": self.memory(track, info), "claims": self.claims(track, info),
+                "spec": None, "refs": self.refs(track), "problems": list(track.problems)}
+
+    def memory(self, track: Track, info: dict) -> list[dict]:
+        """The project's memory first (its top-level track's), then the track's own, newest first. Superseded when a
+        later entry names it; retired when a person acks it; stale when a gate it cites now says otherwise."""
+
+        project = self.top(track.id)
+        out = []
+        for scope, owner in (("project", project), ("track", track.id)):
+            if scope == "track" and owner == project:
+                continue
+            mine = [r for r in self.records if r["type"] == "memory" and r.get("track") == owner]
+            superseded = {r["supersedes"] for r in mine if r.get("supersedes")}
+            for r in sorted(mine, key=lambda r: r["ts"], reverse=True):
+                status = "superseded" if r["id"] in superseded else "retired" if self.acked("record", r["id"]) \
+                    else "stale" if self.cites_changed(r, self.tracks.get(owner)) else "current"
+                out.append({"id": r["id"], "scope": scope, "kind": r["kind"], "text": r["text"], "why": r.get("why"),
+                            "by": r["by"], "ts": r["ts"], "evidence": r.get("evidence", []), "status": status})
+        return out
+
+    def cites_changed(self, record: dict, owner: Track | None) -> bool:
+        """A gate the memory cites was evaluated one way when it was written and the other way now."""
+
+        if owner is None:
+            return False
+        _kpis, gates, series = self.merged(owner.folders)
+        written = parse(record["ts"])
+        for cite in record.get("evidence") or []:
+            if not cite.startswith("gate:"):
+                continue
+            gate = cite.split(":", 1)[1]
+            points = sorted((p for p in series if p.get("kpi") == gate and "pass" in p), key=lambda p: parse(p["t"]))
+            then = [p for p in points if parse(p["t"]) <= written]
+            if then and points and then[-1].get("pass") is not points[-1].get("pass"):
+                return True
+        return False
+
+    def claims(self, track: Track, info: dict) -> list[dict]:
+        out = []
+        for r in sorted((r for r in self.records if r["type"] == "claim" and r.get("track") == track.id),
+                        key=lambda r: r["ts"], reverse=True):
+            if r["kind"] == "done":
+                check, why = self.check_claim(track, info, r.get("target") or {})
+            else:
+                check, why = "uncheckable", {"audit": "an audit claim carries a verdict, not a target",
+                                             "note": "a note claim carries no target"}.get(r["kind"], "no target")
+            out.append({"id": r["id"], "kind": r["kind"], "text": r["text"], "target": r.get("target"),
+                        "verdict": r.get("verdict"),
+                        "file": self.ref(track, r["file"]) if isinstance(r.get("file"), str) else None,
+                        "by": r["by"], "ts": r["ts"], "check": check, "why": why})
+        return out
+
+    def check_claim(self, track: Track, info: dict, target: dict) -> tuple[str, str]:
+        """A done claim against what was measured: agrees, disagrees or unchecked (PEP 0011 §2.5)."""
+
+        kind, name = target.get("kind"), target.get("id")
+        if kind == "gate":
+            gate = info["gates"].get(name)
+            if gate is None or gate["pass"] is None:
+                return "unchecked", "its target has no evaluation yet"
+            return ("agrees" if gate["pass"] else "disagrees",
+                    f"gate {gate['id']} last evaluated {'pass' if gate['pass'] else 'fail'} ({gate['t']})")
+        if kind == "kpi":
+            latest = self.latest_value(track, name)
+            if latest is None or target.get("op") in (None, "passes") or target.get("value") is None:
+                return "unchecked", "its target has no evaluation yet"
+            met = _compare(latest["value"], target["op"], float(target["value"]))
+            return ("agrees" if met else "disagrees", f"kpi {name} is {latest['value']:g} ({ts(parse(latest['t']))})")
+        if kind == "need":
+            need = next((n for n in info["needs"] if n["id"] == name), None)
+            if need is None:
+                return "unchecked", "its target has no evaluation yet"
+            group = self.need_group(track, need)
+            return ("agrees" if group in ("answered", "done", "defaulted") else "disagrees", f"need {name} is {group}")
+        return "unchecked", f"{kind} results are read from spec runs, not read yet"
+
+    def refs(self, track: Track) -> dict:
+        data, space = track.data, self.spaces[track.space]
+        kpi_refs = []
+        for folder in track.folders:
+            kpi_refs.append({"folder": folder["ref"], **folder["refs"], "local_only": folder["local_only"]})
+        root = space.path if track.owner == "self" else space.path / "hosts" / track.owner
+        reports = []
+        for pattern in data.get("vibe-reports") or []:
+            if isinstance(pattern, str):
+                reports += [self.ref(track, p.relative_to(root).as_posix()) for p in sorted(root.glob(pattern))]
+        readme = data.get("vibe-readme")
+        return {"note": self.ref(track, f"tracks/{track.id}.md"),
+                "readme": self.ref(track, readme) if isinstance(readme, str) else None,
+                "kpi": kpi_refs,
+                "tabs": [{"title": t["title"], "ref": self.ref(track, t["path"])} for t in data.get("vibe-tabs") or []
+                         if isinstance(t, dict) and isinstance(t.get("path"), str)],
+                "reports": reports}
+
+    def timeline(self, track: Track, info: dict) -> list[dict]:
+        """At most TIMELINE_MAX entries, newest first: session starts and ends, asks, error turns, headline points,
+        gate changes, needs, and what was said (styled apart by kind: ``claim``, ``memory``, ``answer``, ``proposal``)."""
+
+        out: list[dict] = []
+        for session in track.sessions:
+            name = session.get("title") or session.sid
+            for line_ts in session.times[:1]:
+                out.append({"ts": line_ts, "kind": "session", "text": f"session started: {name}"})
+            if session.ended is not None:
+                out.append({"ts": ts(session.ended), "kind": "session", "text": f"session ended: {name}"})
+            for ask in session.asks.values():
+                out.append({"ts": ts(ask.at), "kind": "session", "text": f"asked: {ask.label}"})
+            error = session.error
+            if error:
+                out.append({"ts": ts(error[0]), "kind": "session", "text": f"error: {ERROR_WORDS.get(error[1], error[1])}"})
+        head = info["headline"]
+        for point in info["points"][-20:]:
+            out.append({"ts": ts(parse(point["t"])), "kind": "kpi", "text": f"{head['kpi']} = {point['value']:g}"})
+        for gate in info["gates"].values():
+            if gate.get("t"):
+                out.append({"ts": gate["t"], "kind": "gate",
+                            "text": f"{gate['id']} {'pass' if gate['pass'] else 'fail' if gate['pass'] is False else 'not evaluated'}"})
+        for need in info["needs"]:
+            if need.get("created"):
+                out.append({"ts": ts(parse(need["created"])), "kind": "need", "text": f"need: {need['ask'][:120]}"})
+        for r in self.records:
+            if r.get("track") != track.id:
+                continue
+            kind = {"edit": "proposal" if "agent" in r["by"] else "edit"}.get(r["type"], r["type"])
+            text = r.get("text") or (f"{r.get('key')} → {json.dumps(r.get('value'), ensure_ascii=False)}"
+                                     if r["type"] == "edit" else r["type"])
+            out.append({"ts": r["ts"], "kind": kind, "text": str(text)[:200]})
+        out.sort(key=lambda e: (parse(e["ts"]), e["kind"], e["text"]), reverse=True)
+        return out[:TIMELINE_MAX]
+
+
+def _compare(value: Any, op: str, bound: float) -> bool | None:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    return {">=": value >= bound, ">": value > bound, "<=": value <= bound, "<": value < bound,
+            "==": value == bound}.get(op)
+
+
+# ---------------------------------------------------------------- writing the bundle
+
+
+def bundle_files(result: dict[str, Any]) -> dict[str, str]:
+    """Published path -> text, for every file of the owner bundle."""
+
+    files = {"bundle.json": dumps_doc(result["bundle"]), "state.json": dumps_doc(result["state"])}
+    for tid, doc in result["tracks"].items():
+        files[f"tracks/{tid}.json"] = dumps_doc(doc)
+    return files
+
+
+def write_bundle(result: dict[str, Any], out: Path) -> list[str]:
+    """Writes the bundle into ``out``: a file only when its bytes change (bundle.json, which carries the compute time,
+    on every pass), atomically (a temp file, then rename); a track file of a track that is gone is removed. Returns the
+    paths it wrote."""
+
+    files = bundle_files(result)
+    written = []
+    for rel, text in files.items():
+        path = out / rel
+        data = text.encode("utf-8")
+        if path.is_file() and path.read_bytes() == data:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+        written.append(rel)
+    tracks = out / "tracks"
+    for path in sorted(tracks.glob("*.json")) if tracks.is_dir() else []:
+        if f"tracks/{path.name}" not in files:
+            path.unlink()
+            written.append(f"tracks/{path.name} (removed)")
+    return written
+
+
+def compute(ctx: Context) -> dict[str, Any]:
+    return State(ctx).compute()
+
+
+# ---------------------------------------------------------------- the command
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="vt state", description="Fold the spaces into the owner bundle (PEP 0011).")
+    parser.add_argument("--json", action="store_true", help="print state.json (or --track's file) on stdout")
+    parser.add_argument("--track", help="with --json: print this track's tracks/<id>.json instead")
+    parser.add_argument("--out", type=Path, help="write the bundle here (default: ~/.vibetracks/bundle unless --json)")
+    parser.add_argument("--config", type=Path, help="config.toml (default: $VT_HOME or ~/.vibetracks)")
+    parser.add_argument("--now", help="compute as of this RFC 3339 time (tests, replays)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    now = rules.parse_ts(args.now).astimezone(UTC) if args.now else None
+    ctx = load_context(args.config, now)
+    if ctx.host is None:
+        print("vt state: no machine id (~/.folder-sync/host.json); run vt init", file=sys.stderr)
+        return 2
+    result = compute(ctx)
+    if args.json:
+        doc = result["tracks"].get(args.track) if args.track else result["state"]
+        if doc is None:
+            print(f"vt state: no track {args.track!r}", file=sys.stderr)
+            return 1
+        sys.stdout.write(dumps_doc(doc))
+    out = args.out or (None if args.json else config_dir() / "bundle")
+    if out is not None:
+        written = write_bundle(result, out)
+        print(f"vt state: {len(result['tracks'])} tracks -> {out} ({len(written)} files written)", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
