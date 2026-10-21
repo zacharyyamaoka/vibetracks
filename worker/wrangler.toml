@@ -1,0 +1,28 @@
+# The Vibe Tracks share Worker (PEP 0011 §4): /s/<space>/<id>/<path> -> exports/<id>/<path> in the writer host's
+# folder-sync manifest, behind Cloudflare Access. `vt share apply` prints the values to set below and the deploy
+# command; deploying, and creating the Access apps, is the owner's step (never an agent's).
+name = "vibetracks-shares"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+
+# WHY both off: a workers.dev or preview URL is a route Cloudflare Access doesn't cover, so it would skip the
+# Access apps on /s/<space>/<id>/* (PEP 0011 §4). Only the routes `vt share apply` names may reach this Worker.
+workers_dev = false
+preview_urls = false
+
+[assets]
+# The page's code (python3 worker/build_app.py): app/<version>/index.html, app/<version>/static/**, app/vendor/**
+directory = "./public"
+binding = "ASSETS"
+# WHY: every request runs the Worker first (GET/HEAD only, no-referrer, the token check); an asset never skips it
+run_worker_first = true
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "folder-sync"
+
+[vars]
+ACCESS_TEAM_DOMAIN = ""
+APP_VERSION = ""
+# {"<space>/<id>": {"writer": "<host id>", "project": "<folder-sync project>", "public": false, "aud": "<AUD tag>"}}
+SHARES = "{}"

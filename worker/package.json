@@ -1,0 +1,12 @@
+{
+  "name": "vibetracks-shares",
+  "private": true,
+  "type": "module",
+  "description": "The Vibe Tracks share Worker (PEP 0011 §4): view-only exports from a folder-sync bucket, behind Cloudflare Access.",
+  "scripts": {
+    "test": "node --test test/worker.test.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

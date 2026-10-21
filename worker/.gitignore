@@ -1,0 +1,8 @@
+# built by build_app.py from vibetracks/home/static
+public/
+# wrangler's local state and build output
+.wrangler/
+dist/
+node_modules/
+# the token-check mutation test writes one of these and removes it
+src/.mutant-*

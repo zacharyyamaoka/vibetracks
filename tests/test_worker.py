@@ -1,0 +1,76 @@
+"""The share Worker (worker/, core lane G; PEP 0011 §4) inside the Python gate.
+
+- ``worker/wrangler.toml`` keeps ``workers_dev`` and ``preview_urls`` off (a route Access doesn't cover would skip it)
+  and runs the Worker before any asset;
+- ``node --test worker/test/worker.test.ts`` passes: the stand-in bucket, the Access token boundary, ``..`` and
+  ``%2e%2e``, Range and ETag, and the mutation that drops the token check and must go red (skipped, and said so, on a
+  machine without Node 22.18+, which runs TypeScript's erasable syntax natively);
+- ``worker/build_app.py`` lays the page out where the Worker and the page's own relative URLs look for it.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+WORKER = REPO / "worker"
+
+
+def node_version() -> tuple[int, ...] | None:
+    node = shutil.which("node")
+    if node is None:
+        return None
+    try:
+        out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.match(r"v(\d+)\.(\d+)", out)
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+class WranglerConfigTest(unittest.TestCase):
+    def test_no_route_skips_access(self) -> None:
+        config = tomllib.loads((WORKER / "wrangler.toml").read_text(encoding="utf-8"))
+        self.assertIs(config["workers_dev"], False)
+        self.assertIs(config["preview_urls"], False)
+        self.assertIs(config["assets"]["run_worker_first"], True)
+        self.assertTrue((WORKER / config["main"]).is_file())
+        self.assertNotIn("routes", config, "routes are the owner's to add (vt share apply prints them)")
+
+
+class WorkerTest(unittest.TestCase):
+    def test_node_suite(self) -> None:
+        version = node_version()
+        if version is None or version < (22, 18):
+            self.skipTest(f"Node 22.18+ is needed to run worker/test (found {version})")
+        result = subprocess.run(["node", "--test", "test/worker.test.ts"], cwd=WORKER, capture_output=True, text=True,
+                                timeout=300)
+        tail = "\n".join((result.stdout + result.stderr).splitlines()[-30:])
+        self.assertEqual(result.returncode, 0, tail)
+        self.assertRegex(result.stdout, r"# pass (\d+)")
+        self.assertIn("# fail 0", result.stdout, tail)
+        self.assertFalse(list((WORKER / "src").glob(".mutant-*")), "the mutation test left its mutant behind")
+
+    def test_build_app_lays_out_the_page(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            result = subprocess.run(["python3", str(WORKER / "build_app.py"), "--version", "0.0.0-test", "--out",
+                                     str(out)], capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            app = out / "app" / "0.0.0-test"
+            self.assertIn('src="static/app.js"', (app / "index.html").read_text(encoding="utf-8"))
+            self.assertTrue((app / "static" / "bundle.js").is_file())
+            self.assertTrue((app / "static" / "vendor" / "echarts").is_dir())
+            # pivot.js resolves ../../vendor/perspective/ from /app/<version>/static/pivot.js
+            self.assertTrue((out / "app" / "vendor" / "perspective").is_dir())
+            self.assertFalse(list(app.rglob("*.woff2")), "a local-only font must never ship")
+
+
+if __name__ == "__main__":
+    unittest.main()

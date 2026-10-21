@@ -706,11 +706,8 @@
     },
     "by": {
       "type": "object",
-      "required": [
-        "person"
-      ],
       "additionalProperties": false,
-      "description": "Who said it. vt stamps it, never the caller: person from the host's config; agent, model and sid when the command ran inside an agent session (the env var the adapter names); via 'page' for a click on vt serve's page. Honest-actor, not authentication.",
+      "description": "Who said it. vt stamps it, never the caller: person from the host's config; agent, model and sid when the command ran inside an agent session (the env var the adapter names); via 'page' for a click on vt serve's page. Honest-actor, not authentication. The owner bundle always carries person (vt-record/1 requires it); an export keeps agent and model only, never the person's email (PEP 0011 §4), so person is not required here.",
       "properties": {
         "person": {
           "$ref": "#/$defs/email"

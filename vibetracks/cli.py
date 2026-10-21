@@ -239,6 +239,9 @@ CORE_VERBS = {
     "accept": ("vibetracks.core.records", "accept_main"),
     "reject": ("vibetracks.core.records", "reject_main"),
     "ack": ("vibetracks.core.records", "ack_main"),
+    # PEP 0011 §4, §7: a share's view-only export and the steps that put it online; core lane G.
+    "export": ("vibetracks.core.export", "main"),
+    "share": ("vibetracks.core.share", "main"),
 }
 #: ``vt new <space> <id> --title …`` (PEP 0011 §7) shares its name with the Aug 25 ``vibetracks new "<title>"``.
 NEW_FLAGS = ("--title", "--parent", "--goal", "--done-when", "--target", "--json")
