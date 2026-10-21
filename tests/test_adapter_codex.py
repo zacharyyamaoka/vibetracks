@@ -642,9 +642,16 @@ class UnitTest(unittest.TestCase):
             old = time.time() - 9 * 86400
             for path in home.rglob("rollout-*.jsonl"):
                 os.utime(path, (old, old))
-            result = Poller([home], Path(tmp) / "state", HOST, datetime.now().astimezone(), tz=UTC).run()
+            now = datetime.now().astimezone()
+            result = Poller([home], Path(tmp) / "state", HOST, now, tz=UTC).run()
+            reach = Poller([home], Path(tmp) / "state2", HOST, now, tz=UTC, since=SINCE).run()
         self.assertEqual(result.events, [])
         self.assertEqual(result.stats["files"], 0)
+        self.assertEqual(lines(reach.events), lines(backfill().events))   # a --since backfill reaches back
+
+    def test_lines_longer_than_a_chunk_read_the_same(self):
+        with mock.patch.object(rollout, "CHUNK", 97):     # every line spans chunks; most chunks hold no newline
+            self.assertEqual(lines(backfill().events), (FIX / "expected-events.jsonl").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
