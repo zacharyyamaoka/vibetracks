@@ -61,16 +61,24 @@ class Machine:
     def __init__(self, base: Path, name: str) -> None:
         self.home = base / name
         self.home.mkdir(parents=True, exist_ok=True)
-        self.env = {"HOME": str(self.home), "VT_HOME": str(self.home / ".vibetracks"), "USERPROFILE": str(self.home)}
+        self.tmp = self.home / "tmp"
+        self.tmp.mkdir(exist_ok=True)
+        # WHY TMPDIR too: ingest drains <tempdir>/vt-spool-<user> (the sandboxed sessions' fallback spool), so a fake
+        # machine that kept the real temp dir drained a real session's spool file (fix round C-16).
+        self.env = {"HOME": str(self.home), "VT_HOME": str(self.home / ".vibetracks"), "USERPROFILE": str(self.home),
+                    "TMPDIR": str(self.tmp), "TEMP": str(self.tmp), "TMP": str(self.tmp)}
 
     def __enter__(self) -> "Machine":
         self.patch = mock.patch.dict(os.environ, self.env)
         self.patch.start()
         os.environ.pop("VT_SPOOL", None)
         os.environ.pop("VIBETRACKS_WORKSPACE", None)
+        self._tempdir = tempfile.tempdir
+        tempfile.tempdir = str(self.tmp)          # gettempdir() caches; reset it to the sandbox, restored on exit
         return self
 
     def __exit__(self, *exc) -> None:
+        tempfile.tempdir = self._tempdir
         self.patch.stop()
 
     @property
@@ -580,6 +588,21 @@ class WriterTest(TempCase):
             self.assertIn("error", refused[0])
             self.assertEqual(cfg.read_config().spaces["work"].writer, host_a)
             self.assertIn("Mine", (root / "tracks" / "arm.md").read_text())
+
+
+class SandboxTest(TempCase):
+    def test_every_spool_ingest_drains_is_inside_the_sandbox(self) -> None:
+        # WHY (fix round C-16): ingest also drains <tempdir>/vt-spool-<user>; a Machine that left TMPDIR alone drained,
+        # or moved to bad/, a real sandboxed session's spool file during the gate.
+        with Machine(self.tmp, "m"):
+            for folder in ingest.spool_dirs():
+                with self.subTest(str(folder)):
+                    self.assertTrue(Path(folder).resolve().is_relative_to(self.tmp), folder)
+        self.assertFalse(Path(ingest.fallback_spool()).is_relative_to(self.tmp), "restored on exit")
+
+    def test_the_gate_itself_never_reaches_the_real_temp_spool(self) -> None:
+        # tests/conftest.py: any test that runs ingest outside a Machine still drains only the gate's own temp dir
+        self.assertIn("vt-gate-", str(ingest.fallback_spool()))
 
 
 class TickTest(TempCase):
