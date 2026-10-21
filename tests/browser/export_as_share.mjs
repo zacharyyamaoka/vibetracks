@@ -118,10 +118,15 @@ async function measure(page, share, label) {
   out.claudeLinks = await boxes(page, 'a[href^="claude://"]')
   out.agentRows = (await boxes(page, '[data-testid="vt-track-agent"]')).length
   await shot(page, label, '3-agents')
-  await go('#/review')
-  out.answer = await boxes(page, '[data-testid="vt-review-answer"], [data-testid="vt-review-answer-other"], [data-testid="vt-review-dismiss"]')
-  out.reviewItems = (await boxes(page, '[data-testid="vt-review-item"]')).length
+  // Review is Inbox -> Zen (docs/VIEWS.md, lane E2): the needs are the unfolded inbox's rows, and the answer controls
+  // live only in Zen's card, so the absence of answers is measured there (on #/review alone it would hold vacuously)
+  await go('#/review?open=all')
+  out.reviewItems = (await boxes(page, '[data-testid="vt-review-row"]')).length
   await shot(page, label, '4-review')
+  await go('#/review?zen=1')
+  out.zen = (await boxes(page, '[data-testid="vt-review-item"]')).length
+  out.answer = await boxes(page, '[data-testid="vt-review-answer"], [data-testid="vt-review-answer-other"], [data-testid="vt-review-dismiss"]')
+  await shot(page, label, '4b-zen')
   out.freshness = await page.evaluate(() => (window.VT && VT.B && VT.B.freshness) ? VT.B.freshness() : null)
   page.off('request', onRequest)
   out.forbidden = requests.filter((p) => /^\/(f|act|processes|spec)\//.test(p) || p === '/processes')
@@ -157,6 +162,7 @@ try {
   check(results['work/public'].agentRows === 0, `work/public (sessions: none): the agents tab lists none (${results['work/public'].agentRows})`)
   check(results['home/me'].reviewItems > 0, `home/me (needs: items): review lists the needs (${results['home/me'].reviewItems})`)
   check(results['work/public'].reviewItems === 0, `work/public (needs: counts): review lists no needs (${results['work/public'].reviewItems})`)
+  check(results['home/me'].zen === 1, `home/me: Zen shows one decision, read-only (${results['home/me'].zen} cards, ${results['home/me'].answer.length} answer controls)`)
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   if (server) await stop(server)
