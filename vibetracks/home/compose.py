@@ -230,6 +230,10 @@ def read_tracks_uncached(workspace: str | os.PathLike[str]) -> tuple[list[HomeTr
         out[-1].parent = activity_parent(track_id)
     out.sort(key=lambda t: (t.priority is None, t.priority or 0, t.id))
     problems += resolve_tree(out)
+    # WHY depth on the rules: on a join tie the deepest track wins (PEP 0011 §2.4), so join.py needs the checked tree.
+    parents = {track.id: track.parent for track in out}
+    for track in out:
+        track.rules.depth = len(_ancestors(track.id, parents))
     return out, problems, registry.descriptor
 
 
