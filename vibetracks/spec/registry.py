@@ -27,13 +27,13 @@ import json
 import os
 import re
 import secrets
-import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .config import results_home
+from .files import write_atomic
 
 SCHEMA = "vt-process/1"
 STATES = ("queued", "running", "passed", "failed", "cancelled")
@@ -86,10 +86,8 @@ def write(record: dict[str, Any]) -> dict[str, Any]:
     path = _path(record["id"])
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {"schema": SCHEMA, **record}
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(record, handle, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    # WHY not mkstemp: its 0600 differs from every other file vt writes here (P-03); the umask decides
+    write_atomic(path, json.dumps(record, ensure_ascii=False, indent=1))
     return record
 
 

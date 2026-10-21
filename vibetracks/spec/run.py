@@ -74,6 +74,7 @@ from typing import Any, Iterator
 from . import artifacts, history, registry
 from .collect import harness_features, harness_marks, story_marks, story_name
 from .config import SpecConfig, Suite
+from .files import write_atomic
 from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_channel, run_items
 
 LANE_PORT = 4494
@@ -643,10 +644,9 @@ def _append(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
 
 
 def _write_atomic(path: Path, text: str) -> None:
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
-    os.replace(tmp, path)
+    # WHY files.write_atomic and not mkstemp: mkstemp's 0600 made the producer folder unreadable to anyone but its
+    # writer (P-03); the mode follows the umask, like the files this runner appends to
+    write_atomic(path, text)
 
 
 def catalog(config: SpecConfig) -> dict[str, Any]:
