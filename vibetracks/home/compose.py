@@ -635,8 +635,9 @@ def _session_entries(record: Record, now: float) -> list[dict[str, Any]]:
         "worked": {"h24_s": worked(record.files, now - DAY_S, now), "d7_s": worked(record.files, now - harness.WINDOW_S, now)},
         "join": dict(record.join),
     }
-    home = next((s.home for s in record.live), None) or f"{Path.home()}/.claude-{record.account}"
-    resume = f"CLAUDE_CONFIG_DIR={home} claude --resume {record.session}"
+    # WHY no "open" links here any more: how to open a session is the agent adapter's (PEP 0011 §9, "Moved to the
+    # Claude Code adapter"): vt-adapter-claude-code emits open[] on session.start and vt state passes it through to the
+    # bundle's sessions[].open. The page's VT.openLinks reads a missing ``open`` as "no link".
     out = []
     for live in record.live or [None]:
         word = _session_word(record, live, now)
@@ -647,11 +648,6 @@ def _session_entries(record: Record, now: float) -> list[dict[str, Any]]:
             "status_since": harness.iso(live.status_since) if live and live.status_since else None,
             "entrypoint": live.entrypoint if live else None,
             "state": {"word": word, "label": "Ended" if word == "ended" else LABELS[word]},
-            # WHY desktop first: claude://code/continue?session=<hostSessionId> is Claude Desktop's own deep link (the
-            # 200x sidebar's handoff route); the system handler (claude-url-router) gives it to the primary profile.
-            "open": {"desktop": f"claude://code/continue?session={live.host_session}" if live and live.host_session else None,
-                     "remote_control": f"https://claude.ai/code/{live.bridge}" if live and live.bridge else None,
-                     "resume": resume},
         })
         out.append(entry)
     return out
