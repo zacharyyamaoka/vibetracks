@@ -47,6 +47,7 @@ from ..edits import read_note_exact
 from ..errors import VibeTracksError
 from ..notes import first_paragraph, parse_frontmatter
 from ..project import load_project
+from .axes import AxesError, roadmap_axes
 from .config import SpecConfig
 from .history import load as load_history, verdict
 
@@ -130,10 +131,8 @@ def feature_index(config: SpecConfig) -> dict[str, Any]:
     declared = dict(project.config.areas)
     axes = {}
     try:
-        from ..roadmap.projector.features import roadmap_axes  # noqa: PLC0415 - the axis titles, when declared
-
-        axes = roadmap_axes(descriptor)
-    except Exception:  # noqa: BLE001 - titles are a nicety; the area id stands in
+        axes = roadmap_axes(descriptor)   # the axis titles, when declared (spec/axes.py; never the roadmap package)
+    except AxesError:  # titles are a nicety; the area id stands in
         axes = {}
     features: dict[str, Any] = {}
     problems: list[str] = [f"{p.get('path')}: {p.get('error')}" for p in project.problems]
@@ -202,14 +201,27 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def latest_runs(out: Path, suites: Iterable[str]) -> dict[str, dict[str, Any]]:
-    """The last row of ``runs_table.jsonl`` for each suite (the order the runner appended them)."""
+def run_channel(row: Mapping[str, Any], release_branch: str | None = None) -> str:
+    """``release`` or ``lane`` for one run row (PEP 0011 §2.1): its ``channel`` facet, or, for a row written before
+    runs carried one, a clean tree on ``release_branch``."""
+
+    facets = row.get("facets") or {}
+    if facets.get("channel") in ("release", "lane"):
+        return facets["channel"]
+    clean = facets.get("dirty") is False
+    return "release" if clean and release_branch and facets.get("branch") == release_branch else "lane"
+
+
+def latest_runs(out: Path, suites: Iterable[str], channel: str | None = None,
+                release_branch: str | None = None) -> dict[str, dict[str, Any]]:
+    """The last row of ``runs_table.jsonl`` for each suite (the order the runner appended them); with ``channel``,
+    the last row of that channel only (``release``: the runs that count)."""
 
     wanted = set(suites)
     latest: dict[str, dict[str, Any]] = {}
     for row in read_jsonl(out / "runs_table.jsonl"):
         suite = (row.get("facets") or {}).get("suite")
-        if suite in wanted:
+        if suite in wanted and (channel is None or run_channel(row, release_branch) == channel):
             latest[suite] = row
     return latest
 
