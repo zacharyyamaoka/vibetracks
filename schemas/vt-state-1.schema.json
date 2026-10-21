@@ -29,6 +29,10 @@
         },
         "vt": {
           "type": "string"
+        },
+        "tz": {
+          "type": "string",
+          "description": "The IANA zone whose calendar days worked_daily uses (config.toml tz, else this host's local zone)."
         }
       }
     },
@@ -266,11 +270,62 @@
                     "type": "integer",
                     "minimum": 0
                   }
+                },
+                "waiting": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "blocking"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "blocking": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "description": "Waiting on you over the subtree, the track itself included."
+                },
+                "worked_s_24h": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "Agent time over the subtree in 24 h (the 15-min gap rule over the union of every member's beats); null when nothing was ingested."
+                },
+                "worked_s_7d": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "The same over 7 days."
+                },
+                "live": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Sessions running now (live true) in the subtree."
+                },
+                "last_activity": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ts"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The newest agent activity or producer write in the subtree; the stale rule of a track with children reads it."
                 }
               }
             }
           ],
-          "description": "Worst state over this subtree only (in an export: over the shared tracks only)."
+          "description": "Over this subtree only (in an export: over the shared tracks only): the worst state and a count per word, the track itself included; waiting, worked time, live sessions and the last activity."
         },
         "answer": {
           "type": "object",
@@ -467,6 +522,13 @@
                 },
                 "target": {
                   "$ref": "#/$defs/number_or_null"
+                },
+                "format": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The catalog KPI's format (e.g. percent), so every view prints the value the same way."
                 }
               }
             }
@@ -524,7 +586,11 @@
               "type": "integer"
             },
             "total_7d": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Sessions with activity in 7 days; null when no agent events were ingested on this machine (not observed, never 0)."
             }
           }
         },

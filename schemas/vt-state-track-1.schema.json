@@ -166,6 +166,14 @@
                       "integer",
                       "null"
                     ]
+                  },
+                  "runs": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "How many runs the latest point was computed from (its source.run_ids); null when the point names none. n is its sample size."
                   }
                 }
               }
@@ -218,6 +226,13 @@
             "type": "integer",
             "minimum": 0,
             "description": "Slice rows past the cap; the page says 'N more'."
+          },
+          "headline_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The catalog's headline_role: only points with labels.role equal to it count; views draw the others hollow, 'not counted (<role>)'."
           }
         }
       }
@@ -562,22 +577,41 @@
           "additionalProperties": false,
           "properties": {
             "pass": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Summed over each suite's latest release run (clean, on the declared branch); null with no release run: not measured."
             },
             "fail": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
             },
             "notrun": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
             },
             "notests": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Features with no test, from tree.json; null when there is no tree."
             },
             "sha": {
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "description": "The newest release run's commit."
             },
             "branch": {
               "type": [
@@ -588,7 +622,93 @@
             "lane_runs": {
               "type": "integer",
               "minimum": 0,
-              "description": "Runs off the declared branch or on a dirty tree: shown, never counted."
+              "description": "Non-release runs newer than the newest release run (all of them when there is none): shown, never counted."
+            },
+            "t": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ts"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The newest release run's time."
+            },
+            "lane": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "pass",
+                    "fail"
+                  ],
+                  "properties": {
+                    "pass": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "fail": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "notrun": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "sha": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "t": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/ts"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "description": "Each suite's latest lane run, summed: shown apart, never counted."
+            },
+            "failing": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "purpose": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "description": "Tests failing in the latest release runs (at most 20); absent with no release run."
             },
             "tree": {
               "$ref": "#/$defs/bundle_ref"
@@ -920,6 +1040,23 @@
         },
         "open": {
           "$ref": "#/$defs/open"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The parent session's sid (a subagent's orchestrator), or null."
+        },
+        "worked_s_7d": {
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       }
     },
@@ -1038,11 +1175,62 @@
                     "type": "integer",
                     "minimum": 0
                   }
+                },
+                "waiting": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "blocking"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "blocking": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "description": "Waiting on you over the subtree, the track itself included."
+                },
+                "worked_s_24h": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "Agent time over the subtree in 24 h (the 15-min gap rule over the union of every member's beats); null when nothing was ingested."
+                },
+                "worked_s_7d": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "The same over 7 days."
+                },
+                "live": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Sessions running now (live true) in the subtree."
+                },
+                "last_activity": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ts"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The newest agent activity or producer write in the subtree; the stale rule of a track with children reads it."
                 }
               }
             }
           ],
-          "description": "Worst state over this subtree only (in an export: over the shared tracks only)."
+          "description": "Over this subtree only (in an export: over the shared tracks only): the worst state and a count per word, the track itself included; waiting, worked time, live sessions and the last activity."
         },
         "answer": {
           "type": "object",
@@ -1239,6 +1427,13 @@
                 },
                 "target": {
                   "$ref": "#/$defs/number_or_null"
+                },
+                "format": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The catalog KPI's format (e.g. percent), so every view prints the value the same way."
                 }
               }
             }
@@ -1296,7 +1491,11 @@
               "type": "integer"
             },
             "total_7d": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Sessions with activity in 7 days; null when no agent events were ingested on this machine (not observed, never 0)."
             }
           }
         },
