@@ -1,9 +1,10 @@
 // The story harness for the Vibe Tracks page's REAL parts (vibetracks/home/static, loaded unchanged by preview.js).
 //
 // The page reads a BUNDLE (PEP 0011 §6; vibetracks/home/static/bundle.js): bundle.json -> state.json ->
-// tracks/<id>.json -> refs. A story picks a fixture set (the committed synthetic golden bundle, fixtures/expected/bundle,
-// with the spaces its refs point into, fixtures/spaces; or a real owner bundle copied into the gitignored
-// fixtures/real/), hands it to the page's own data layer (VT.B.use, VT.B.provideTrack, VT.B.source for refs) and
+// tracks/<id>.json -> refs. A story picks a fixture set (the committed synthetic bundle, storybook/fixtures/bundle: vt
+// state over fixtures/spaces at the fixture clock, i.e. the golden fixtures/expected/bundle plus the timeline and KPI
+// slices the golden leaves unpinned, and vt serve's shares.json (scripts/make_bundle.py); with the spaces its refs point
+// into, fixtures/spaces; or a real owner bundle copied into the gitignored fixtures/real/), hands it to the page's own data layer (VT.B.use, VT.B.provideTrack, VT.B.source for refs) and
 // renders the page the way app.js does. Nothing is re-implemented: every byte of markup comes from the page's own render
 // functions, and every write (POST act/<verb>) is answered here with a refusal and logged, never sent.
 //
@@ -35,10 +36,10 @@ function makeSet(name, bundleMods, textMods, urlMods, bundleMarker, spaceMarker)
 }
 const SETS = {
   synthetic: makeSet('synthetic',
-    import.meta.glob('../../fixtures/expected/bundle/**/*.json', { eager: true, import: 'default' }),
+    import.meta.glob('../fixtures/bundle/**/*.json', { eager: true, import: 'default' }),
     import.meta.glob('../../fixtures/spaces/**/*.{md,json,jsonl,html,yaml,yml,txt,csv}', { eager: true, query: '?raw', import: 'default' }),
     import.meta.glob('../../fixtures/spaces/**/*.{png,jpg,jpeg,webp,gif,svg,mp4,webm}', { eager: true, query: '?url', import: 'default' }),
-    '/expected/bundle/', '/fixtures/spaces/'),
+    '/fixtures/bundle/', '/fixtures/spaces/'),
   // a real owner bundle (~/.vibetracks/bundle) and its spaces, copied by hand into the gitignored fixtures/real/
   real: makeSet('real',
     import.meta.glob('../fixtures/real/bundle/**/*.json', { eager: true, import: 'default' }),
@@ -57,7 +58,7 @@ export function fixtureSet(globals) {
     wanted: want,
     label: base.name === 'real'
       ? `real owner bundle · ${base.files['bundle.json'].generated_at}`
-      : `synthetic golden bundle (fixtures/expected/bundle over fixtures/spaces)${want === 'real' ? ' · no real bundle in fixtures/real' : ''}`,
+      : `synthetic bundle (vt state over fixtures/spaces: storybook/fixtures/bundle)${want === 'real' ? ' · no real bundle in fixtures/real' : ''}`,
   }));
 }
 export const hasReal = () => !!SETS.real;

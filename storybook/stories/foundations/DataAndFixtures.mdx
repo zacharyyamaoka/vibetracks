@@ -15,7 +15,7 @@ the page's own render functions, and nothing in the browser computes a state wor
 <table className="vt-tokens">
   <thead><tr><th>Set</th><th>Where</th><th>Committed</th><th>Made by</th></tr></thead>
   <tbody>
-    <tr><td><b>Synthetic golden bundle</b></td><td><code>fixtures/expected/bundle/</code> over <code>fixtures/spaces/</code></td><td>Yes</td><td><code>python3 fixtures/make_spaces.py</code>: the spaces PEP 0011 lays out and the owner bundle <code>vt state</code> must compute from them</td></tr>
+    <tr><td><b>Synthetic bundle</b></td><td><code>storybook/fixtures/bundle/</code> over <code>fixtures/spaces/</code></td><td>Yes</td><td><code>python3 storybook/scripts/make_bundle.py</code>: <code>vt state</code> over the spaces PEP 0011 lays out (<code>fixtures/make_spaces.py</code>), at the fixture clock: the golden <code>fixtures/expected/bundle/</code> plus the timeline and KPI slices it leaves unpinned, and <code>vt serve</code>'s <code>shares.json</code>. <code>tests/test_views_shares.py</code> holds it to a fresh computation</td></tr>
     <tr><td><b>Real owner bundle</b></td><td><code>storybook/fixtures/real/bundle/</code> and <code>…/real/spaces/</code></td><td><b>No</b> (gitignored)</td><td>by hand: a copy of <code>~/.vibetracks/bundle</code> and the spaces its refs point into</td></tr>
     <tr><td>Local overlay</td><td><code>storybook/fixtures/local/</code></td><td>No</td><td>by hand: modelled numbers that stay on your machine</td></tr>
     <tr><td>Part inputs</td><td><code>storybook/fixtures/synthetic/</code></td><td>Yes</td><td>the KPI, pivot and facet documents some part stories read</td></tr>

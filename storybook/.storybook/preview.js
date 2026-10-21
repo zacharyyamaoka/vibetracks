@@ -8,6 +8,7 @@
 import '@home/tokens.css';
 import '@home/home.css';
 import '@home/pages.css';
+import '@home/views.css';
 import '@home/core.js';
 import '@home/bundle.js';
 import '@home/rename.js';

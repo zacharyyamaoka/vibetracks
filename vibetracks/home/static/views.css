@@ -1,0 +1,202 @@
+/* The final view set (docs/VIEWS.md, "The final set"): the parts lane E2 built on the bundle. Same tokens as the rest
+   (tokens.css: Claude Desktop's), same density; every class is scoped to its part. Rules every part follows: what was
+   CLAIMED is styled apart from what was computed (a dashed outline and the word "claimed"), a PROPOSAL apart from the
+   note (an accent rule on the left), and "not measured" / "unknown" read in the muted italic of .unk, never as 0. */
+
+/* ================================================================== Home: the three answers per row */
+.mv, .im, .wt { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.25; font-size: var(--fs-footnote); color: var(--ink-2); }
+.mv small, .im small, .wt small { font-size: var(--fs-caption); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.im .imv { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--ink); }
+.im .imv b { font-weight: 600; }
+.im > .unk { white-space: normal; }
+.chg { white-space: nowrap; }
+.chg.improving { color: var(--success-ink); }
+.chg.worse { color: var(--danger-ink); }
+.chg.flat { color: var(--ink-3); }
+a.wt { color: var(--warn-ink); }
+a.wt:hover span { text-decoration: underline; }
+a.wt b { font-weight: 600; }
+.spin { display: block; overflow: visible; }
+.spin .spin-cell { fill: var(--alpha-1); }
+.spin .spin-bar { fill: var(--ink-3); }
+.spin .spin-bar.zero { fill: var(--alpha-3); }
+.spin .spin-write { fill: var(--accent); }
+.spin.none line { stroke: var(--alpha-3); stroke-dasharray: 2 3; stroke-width: 1; }
+.spin[data-state="reading"] .spin-cell { fill: var(--alpha-1); opacity: .6; }
+
+/* the decisions strip (Oct 9 V1): what waits on you, one line per track, over the ledger */
+.dstrip { margin: 4px 0 16px; padding: 8px 10px 6px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 8%, var(--surface)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent); }
+.dshead { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 0 2px 6px; }
+.dshead .sd { width: 14px; margin-left: -2px; }
+.dshead .faint { font-size: var(--fs-footnote); }
+.dsrow { display: grid; grid-template-columns: 82px minmax(0, 1fr) minmax(0, 220px) 96px 54px; column-gap: 12px; align-items: center; padding: 5px 4px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink); }
+.dsrow:hover { background: var(--hover); border-radius: 6px; }
+.dstag { font-size: var(--fs-caption); font-weight: 600; white-space: nowrap; color: var(--ink-2); }
+.dstag.blocking { color: var(--warn-ink); }
+.dstrack { color: var(--ink-2); font-size: var(--fs-footnote); }
+.dscount { font-size: var(--fs-footnote); color: var(--ink-2); white-space: nowrap; }
+.dsage { text-align: right; }
+.dsmore { display: block; padding: 6px 4px 2px; font-size: var(--fs-footnote); color: var(--accent-ink); border-top: 1px solid var(--line); }
+.dsmore:hover { text-decoration: underline; }
+@container main (max-width: 760px) {
+  .dsrow { grid-template-columns: 74px minmax(0, 1fr) 46px; row-gap: 1px; }
+  .dsrow .dstrack { grid-column: 2; grid-row: 2; }
+  .dsrow .dscount { display: none; }
+  .dsrow .dsage { grid-column: 3; grid-row: 1; }
+}
+@media (max-width: 760px) {
+  .dsrow { grid-template-columns: 74px minmax(0, 1fr) 46px; row-gap: 1px; }
+  .dsrow .dstrack { grid-column: 2; grid-row: 2; }
+  .dsrow .dscount { display: none; }
+  .dsrow .dsage { grid-column: 3; grid-row: 1; }
+}
+
+/* ================================================================== Review: the inbox (one line per project) and Zen */
+.rtop { display: flex; align-items: center; gap: 10px; }
+.rtop h1 { margin-bottom: 4px; }
+.rtop kbd, .zbar kbd, .zopt kbd { font: 11px var(--mono); padding: 0 4px; border-radius: 4px; background: var(--alpha-1); color: var(--ink-3); }
+.btn.primary kbd { background: color-mix(in srgb, var(--page) 20%, transparent); color: var(--page); }
+.rproject { margin: 10px 0; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.rpline { display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-width: 0; }
+.rpname { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--ink); min-width: 0; max-width: 260px; }
+.rpname:hover .ell { text-decoration: underline; text-decoration-color: var(--alpha-3); }
+.rpsum { font-size: var(--fs-footnote); white-space: nowrap; }
+.rchips { display: flex; flex-wrap: wrap; gap: 4px 6px; flex: 1; min-width: 0; }
+.rchip { display: inline-flex; align-items: center; gap: 5px; max-width: 260px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--alpha-1); font-size: var(--fs-footnote); color: var(--ink-2); }
+.rchip b { color: var(--warn-ink); font-weight: 600; }
+.rchip .warnword { font-size: var(--fs-caption); }
+.rchip .age { margin-left: 0; }
+.rrows { border-top: 1px solid var(--line); padding: 2px 0 4px; }
+.rrow { display: grid; grid-template-columns: 14px 104px minmax(0, 1fr) minmax(0, 180px) 52px; column-gap: 10px; align-items: center; width: 100%; padding: 6px 12px; text-align: left; font-size: 13px; color: var(--ink); }
+.rrow:hover { background: var(--hover); }
+.rrow .sd { width: 14px; margin: 0 -2px; }
+.rrow .rgroup { font-size: var(--fs-caption); }
+.rrow .rtk { font-size: var(--fs-footnote); }
+.rrow .rage { text-align: right; }
+.ropt > summary { cursor: pointer; padding: 6px 12px; font-size: var(--fs-footnote); color: var(--ink-3); }
+.ropt[open] > summary { color: var(--ink-2); }
+.zwrap { max-width: 760px; }
+.zbar { display: flex; align-items: center; gap: 6px; margin: 4px 0 10px; }
+.zback { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.zback:hover { color: var(--ink); }
+.ritem.zen { padding: 14px 16px 12px; }
+.zprog { height: 3px; border-radius: 2px; background: var(--alpha-1); overflow: hidden; margin: -4px -2px 10px; }
+.zprog span { display: block; height: 100%; background: var(--accent); }
+.ritem.zen .rtitle { font-size: 18px; line-height: 1.35; margin: 6px 0 8px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.zmedias { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; }
+.zmedia img, video.zmedia { display: block; max-width: 100%; max-height: 320px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+.zq { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--ink-2); padding: 8px 12px; border-left: 2px solid var(--alpha-3); margin: 0 0 10px; }
+.zopts { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.zopt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); text-align: left; font-size: 13px; color: var(--ink); }
+button.zopt:hover { background: var(--hover); box-shadow: 0 0 0 1px var(--alpha-3); }
+.zopt.rec { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.zopt.ro { color: var(--ink-2); }
+.zrec { color: var(--accent-ink); font-weight: 500; }
+@media (max-width: 760px) {
+  .rpline { flex-wrap: wrap; }
+  .rchips { flex-basis: 100%; order: 5; }
+  .rrow { grid-template-columns: 14px minmax(0, 1fr) 46px; row-gap: 1px; }
+  .rrow .rgroup { display: none; }
+  .rrow .rtk { grid-column: 2; grid-row: 2; }
+  .rrow .rage { grid-column: 3; grid-row: 1; }
+  .ritem.zen .rtitle { font-size: 16px; }
+}
+
+/* ================================================================== Track · Overview, in the brief's order */
+/* Define: the empty state, which parts of the contract are missing */
+.dfcard { padding: 10px 14px; margin: 8px 0 12px; box-shadow: 0 0 0 1px var(--line), inset 3px 0 0 var(--alpha-3); }
+.dfhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; margin-bottom: 4px; }
+.dfhead .faint { font-size: var(--fs-footnote); }
+.dfrow { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.dfmark { font-weight: 600; text-align: center; }
+.dfmark.have { color: var(--success-ink); }
+.dfmark.miss { color: var(--ink-3); }
+.dfl { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dfl code { font: 11.5px var(--mono); color: var(--ink-2); }
+.dfl small { color: var(--ink-3); font-size: var(--fs-footnote); overflow-wrap: anywhere; }
+/* the destination: vt state's word, and a PROPOSAL styled apart from the note (an accent rule on the left) */
+.dst-goal .pg-tag { margin-left: 6px; vertical-align: 1px; }
+.pg-tag.dst-reached { background: color-mix(in srgb, var(--success-ink) 16%, transparent); color: var(--success-ink); }
+.pg-tag.dst-proposed, .pg-tag.dst-unset { background: var(--alpha-1); color: var(--ink-3); }
+.pg-callout.pg-proposal { background: color-mix(in srgb, var(--accent) 7%, transparent); box-shadow: inset 3px 0 0 var(--accent); border-radius: 0 8px 8px 0; }
+.pg-tag.prop-tag { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-ink); }
+.pg-propact { display: inline-flex; gap: 6px; flex: none; }
+/* KPIs beside what was CLAIMED: a dashed outline and the word "claimed", never the computed tiles' look */
+.kgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.kgrid.with-claims { grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); }
+.kcomp { min-width: 0; }
+.claimed { border: 1px dashed var(--alpha-3); border-radius: 10px; padding: 8px 10px; min-width: 0; background: none; }
+.claimed-h { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-footnote); margin-bottom: 4px; }
+.pg-tag.claimed-tag { align-self: flex-start; background: none; box-shadow: inset 0 0 0 1px var(--alpha-3); color: var(--ink-2); font-style: italic; }
+.claim { display: flex; flex-direction: column; gap: 1px; padding: 6px 0; border-top: 1px dashed var(--line); font-size: 13px; min-width: 0; }
+.claim-t { font-style: italic; color: var(--ink-2); overflow-wrap: anywhere; }
+.claim small { font-size: var(--fs-caption); overflow-wrap: anywhere; }
+.claim-check { font-size: var(--fs-caption); font-weight: 600; color: var(--ink-3); }
+.claim-check.agrees { color: var(--success-ink); }
+.claim-check.disagrees { color: var(--danger-ink); }
+@media (max-width: 760px) { .kgrid.with-claims { grid-template-columns: minmax(0, 1fr); } }
+/* gates as a rung ladder by order, the next leg ringed */
+.gl { padding: 6px 4px 2px; }
+.gl-ladder { display: flex; align-items: center; flex-wrap: wrap; gap: 0; padding: 6px 10px 10px; }
+.gl-step { width: 14px; height: 2px; background: var(--line); flex: none; }
+.pg-rung.gl-p-true { background: var(--success-ink); box-shadow: none; }
+.pg-rung.gl-p-false { background: color-mix(in srgb, var(--danger) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--danger-ink); }
+.pg-rung.gl-p-unknown { background: none; }
+.gl-row.next { background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 6px; }
+.pg-tag.gl-next { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-ink); }
+/* a project's Lead/Lag Ledger */
+.lg-verdict { font-size: 13px; color: var(--ink-2); margin: 0 0 6px; padding: 6px 12px; border-left: 2px solid var(--alpha-3); overflow-wrap: anywhere; }
+.pg-ledger { --cols: minmax(0, 1fr) minmax(0, 170px) 96px 92px 84px 150px; }
+.lg-row.lag { background: var(--alpha-1); border-radius: 8px; border-bottom: 0; margin-bottom: 2px; }
+.pg-tag.lg-tag { background: var(--ink); color: var(--page); }
+.lg-c { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; font-size: 13px; }
+.lg-c small { font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 760px) { .pg-ledger { --cols: minmax(0, 1fr) minmax(0, 120px) auto; } }
+/* the track header's Share button */
+.pg-share { margin-left: auto; }
+
+/* ================================================================== Track · Activity, Agents, Reports */
+.act-chips { flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+.pg-ev.said .pg-etl { font-style: italic; color: var(--ink-2); }
+.pg-ev.said.claimed .pg-ek i { background: none; box-shadow: inset 0 0 0 1px var(--ink-3); opacity: 1; }
+.pg-ev.said.proposed .pg-ek { color: var(--accent-ink); }
+.pg-ev.said.proposed .pg-ek i { background: var(--accent); opacity: 1; }
+.pg-ev.k-kpi .pg-ek i, .pg-ev.k-gate .pg-ek i { background: var(--ink-2); opacity: .8; }
+.rp-list { border-radius: 10px; box-shadow: 0 0 0 1px var(--line); margin-bottom: 10px; overflow: hidden; }
+.rp-row { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding: 6px 10px; font-size: 13px; }
+.rp-row + .rp-row { border-top: 1px solid var(--line); }
+.rp-row.on { background: var(--alpha-1); }
+.rp-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; text-align: left; color: var(--ink); }
+.rp-row small { font-family: var(--mono); font-size: 11px; }
+@media (max-width: 760px) { .rp-row { grid-template-columns: minmax(0, 1fr) auto; } .rp-row small { display: none; } }
+
+/* ================================================================== Sharing (view-only): the dialog and Settings */
+.sharep { max-height: min(60vh, 520px); overflow: auto; }
+.shr { padding: 10px 2px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px; font-size: 13px; min-width: 0; }
+.shh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.shh code { font: 11.5px var(--mono); color: var(--ink-3); }
+.pg-tag.aud.pub { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn-ink); }
+.shl { font-size: var(--fs-footnote); color: var(--ink-2); overflow-wrap: anywhere; }
+.shv { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-footnote); color: var(--ink-2); margin-top: 2px; }
+.shv .btn { font-family: var(--mono); }
+
+/* ================================================================== Side peek · the Evidence Card's blocks at the run level */
+.ev-blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 0 0 10px; }
+.ev-b { background: var(--surface); box-shadow: 0 0 0 1px var(--line); border-radius: 10px; padding: 8px 10px 10px; min-width: 0; }
+.ev-b h4 { margin: 0 0 6px; font-size: var(--fs-footnote); font-weight: 600; color: var(--ink-2); }
+.ev-b h4 .faint { font-weight: 400; }
+.ev-hist { display: block; max-width: 100%; height: auto; overflow: visible; }
+.ev-hist .ev-bar { fill: var(--ink-3); }
+.ev-hist .ev-ax { fill: var(--ink-3); font: 10.5px var(--font); }
+.ev-par { display: flex; flex-direction: column; gap: 4px; }
+.ev-pr { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr) 28px 40px; column-gap: 8px; align-items: center; font-size: var(--fs-footnote); }
+.ev-pbar { height: 8px; border-radius: 4px; background: var(--alpha-1); overflow: hidden; }
+.ev-pbar b { display: block; height: 100%; background: color-mix(in srgb, var(--danger) 55%, var(--ink-3)); }
+.ev-worst { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.ev-case { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 4px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); text-align: left; min-width: 0; font-size: var(--fs-footnote); }
+.ev-case:hover { background: var(--hover); }
+.ev-thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--alpha-1); }
+.ev-cid { font-family: var(--mono); font-size: 11px; }
+.ev-case small { font-size: var(--fs-caption); color: var(--ink-3); }
+.ev-raw { grid-column: 1 / -1; margin-top: 0; }

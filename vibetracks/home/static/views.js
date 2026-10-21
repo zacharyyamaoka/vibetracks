@@ -1,37 +1,91 @@
-/* Vibe Tracks home · Home (B2): the accepted Linear initiatives table (Oct 6 mock, B1), restyled to Claude's tokens,
-   over ONE document (GET doc) in four views: 1 Rows (project -> track, and the track's live sessions when Display
-   says so), 2 Table (a flat ledger), 3 Board (state x project swimlanes, round 2's "respects each project"), 4 Cards
-   (one card per project). Keys 1-4 and the Display popover switch views (r3: no second switcher in the toolbar);
-   the last view, grouping, ordering and columns are remembered per viewer.
-   WHY tracks first, agents as detail (Zach, Oct 9: "Agents work on tracks"; "vibe tracks doesn't care about the
-   different agent accounts"): a track row carries its agent count; sessions are off by default and never wear an
-   account chip; sessions on no track live in the sidebar, not here.
-   Every column of every row sits on ONE grid template so they align at every depth (Zach, Oct 6; measured by
-   tests/browser/home_b2.py). A track row opens the track page; "Needs you" opens Review filtered to that track. */
+/* Vibe Tracks home · Home: the Linear ledger (Oct 6 mock, B1) over state.json, in four views behind Display: 1 Rows
+   (project -> track, and the track's live sessions when Display says so), 2 Table (a flat ledger), 3 Board (state x
+   project swimlanes), 4 Cards (one card per project; the first view to cut if P8 wants fewer). Keys 1-4 and the Display
+   popover switch views; the last view, grouping, ordering and columns are remembered per viewer.
+   THE FINAL SET (docs/VIEWS.md, "Home"): every row answers PEP 0010's one question in three parts, each read from the
+   bundle and never worked out here (P6): MOVING (the 7-day spin strip: agent time per day from the track file's
+   worked_daily, plus its last producer write), IMPROVING (the headline and its 7-day change, or vt state's reason
+   there is none, e.g. "no measurement in 7 d"), WAITING (its own waiting count). The decisions strip on top (the Oct 9
+   V1 default) lists the tracks waiting on you, each with its own count and its first ask, and opens Review.
+   WHY tracks first, agents as detail (Zach, Oct 9: "Agents work on tracks"): a track row carries its agent count;
+   sessions are off by default and never wear an account chip.
+   Every column of every row sits on ONE grid template so they align at every depth (Zach, Oct 6). A track row opens
+   the track page; "Waiting" opens Review filtered to that track. */
 (function () {
   'use strict';
   const VT = window.VT;
   const esc = VT.esc;
   const S = VT.S;
 
+  // ------------------------------------------------------------------ the 7-day spin strip (Oct 9 V2's default)
+  // WHY a day's bar is full at 8 h (a working day of agent time) and not at the week's busiest day: a scale of its own
+  // per row would make a quiet track's 5 minutes look like a busy one's 8 hours; the exact time is on each day's hover.
+  const SPIN_FULL_S = 8 * 3600;
+  /**
+   * @typedef {Object} SpinStripProps
+   * @property {{date: string, s: number}[]|null} days the track file's worked_daily: agent seconds per UTC day, oldest
+   *   first (vt state's 15-minute gap rule); null while the file is read (drawn as empty days, never as zeros)
+   * @property {string|null} [lastWrite] state.json's last_producer_write: a mark over its day when inside the strip
+   * @property {boolean} [observed=true] false: vt state could observe nothing for the track (no join rules and no
+   *   producer): a dashed rule, never seven empty days
+   */
+  /** Moving, at a glance: one bar per day for the last 7 days of agent time, and a mark on the day a producer last wrote.
+   *  @param {SpinStripProps} props */
+  VT.ui.spinStrip = ({ days, lastWrite = null, observed = true } = {}) => {
+    const W = 9, G = 3, H = 22, TOP = 5, n = 7;
+    const width = n * W + (n - 1) * G;
+    if (!observed) return `<svg class="spin none" data-testid="vt-spin" data-state="unobserved" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" role="img" aria-label="nothing observed for this track"><line x1="0" x2="${width}" y1="${H - 4}" y2="${H - 4}"/></svg>`;
+    const list = Array.isArray(days) ? days.slice(-n) : null;
+    const writeDay = lastWrite ? String(lastWrite).slice(0, 10) : null;
+    let body = '';
+    for (let i = 0; i < n; i++) {
+      const x = i * (W + G);
+      const d = list ? list[i - (n - list.length)] : null;
+      if (!d) { body += `<rect class="spin-cell" x="${x}" y="${TOP}" width="${W}" height="${H - TOP}" rx="2"/>`; continue; }
+      // WHY a square-root height: agent days run from minutes to hours, and on a straight scale 20 minutes is one pixel
+      const frac = Math.sqrt(Math.min(1, (d.s || 0) / SPIN_FULL_S));
+      const h = d.s > 0 ? Math.max(2, frac * (H - TOP)) : 1;
+      const label = `${d.date}: ${d.s ? VT.dur(d.s) + ' of agent time' : 'no agent time'}${writeDay === d.date ? ' \u00b7 a producer wrote' : ''}`;
+      body += `<g data-day="${esc(d.date)}" data-s="${esc(d.s || 0)}"><title>${esc(label)}</title><rect class="spin-cell" x="${x}" y="${TOP}" width="${W}" height="${H - TOP}" rx="2"/>`
+        + `<rect class="spin-bar${d.s ? '' : ' zero'}" x="${x}" y="${(H - h).toFixed(1)}" width="${W}" height="${h.toFixed(1)}" rx="1.5"/>`
+        + `${writeDay === d.date ? `<path class="spin-write" data-testid="vt-spin-write" d="M${x + W / 2} 0l2.5 2.5-2.5 2.5-2.5-2.5z"/>` : ''}</g>`;
+    }
+    const label = list ? 'agent time per day, the last 7 days' : 'reading the track file';
+    return `<svg class="spin" data-testid="vt-spin" data-state="${list ? 'ready' : 'reading'}" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" role="img" aria-label="${label}">${body}</svg>`;
+  };
+
   // ------------------------------------------------------------------ cells
-  function progressCell(t) {
-    const p = t.progress;
-    if (p.value == null) return `<span class="unk" title="${esc(p.unknown || '')}">${esc(p.unknown || 'unknown')}</span>`;
-    const of = p.of != null ? p.of : null;
-    const frac = of ? Math.max(0, Math.min(1, p.value / of)) : null;
-    const text = of != null ? `${VT.num(p.value)} / ${VT.num(of)}` : `${VT.num(p.value)}${p.unit ? ' ' + p.unit : ''}`;
-    return `<span class="prog" title="${esc((p.label || '') + (p.iteration ? ' · ' + p.iteration : '') + (p.source ? ' · ' + p.source : ''))}">${frac != null ? `<span class="meter"><b style="width:${Math.round(frac * 100)}%"></b></span>` : ''}<span class="num">${esc(text)}</span></span>`;
+  const sign = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + VT.num(Math.abs(v));
+  /** MOVING: the 7-day spin strip (VT.ui.spinStrip) over the track file's worked_daily, and one line of vt state's. */
+  function movingCell(t) {
+    const mv = (t.answer && t.answer.moving) || {};
+    const f = VT.B.track(t.id).data;
+    const strip = VT.ui.spinStrip({ days: f ? f.worked_daily || [] : null, lastWrite: t.last_producer_write || null, observed: mv.word != null });
+    let line;
+    if (mv.word == null) line = '<span class="unk">not observed</span>';
+    else if (mv.worked_s_24h) line = `${esc(VT.dur(mv.worked_s_24h))} in 24 h`;
+    else line = mv.last_activity ? `${mv.word === 'moving' ? 'moving' : 'still'} · ${esc(VT.ago(mv.last_activity))}` : 'no activity in 7 d';
+    return `<span class="mv" data-testid="vt-home-moving" data-word="${esc(mv.word == null ? 'unknown' : mv.word)}" title="${esc(mv.why || 'vt state could observe nothing for this track')}">${strip}<small>${line}</small></span>`;
   }
-  function workCell(item, isTrack) {
-    const w = item.worked || {}, last = item.last_action;
-    const loop = isTrack && item.last_loop_write ? ` · producer write ${VT.ago(item.last_loop_write.ts)}` : isTrack ? ' · no producer write' : '';
-    const why = isTrack && item.answer && item.answer.moving && item.answer.moving.why ? ` · ${item.answer.moving.why}` : '';
-    const title = `worked ${VT.dur(w.h24_s)} in 24 h, ${VT.dur(w.d7_s)} in 7 d (gaps up to 15 min between agent beats, overlap counted once)${loop}${why}`;
-    return `<span class="wk" title="${esc(title)}"><span>${w.h24_s ? 'worked ' + VT.dur(w.h24_s) : w.h24_s === 0 ? 'no work today' : 'worked unknown'}</span><small>${last ? 'last activity ' + VT.ago(last.ts) : 'no activity in 7 d'}</small></span>`;
+  /** IMPROVING: the headline (vt state's) and its 7-day change, coloured by vt state's word; else its reason. */
+  function improvingCell(t) {
+    const im = (t.answer && t.answer.improving) || {}, h = t.headline;
+    if (!h) return `<span class="im" data-testid="vt-home-improving" data-word="none"><span class="unk" title="${esc(im.why || '')}">${esc(im.why || 'no headline KPI')}</span></span>`;
+    const where = h.track ? VT.findTrack(h.track) : null;
+    const value = h.value == null ? '<span class="unk">not measured</span>' : `<b class="num">${esc(VT.num(h.value))}</b>${h.unit ? `<span class="faint"> ${esc(h.unit)}</span>` : ''}`;
+    const change = im.word && h.delta_7d != null ? `<span class="chg ${esc(im.word)}">${esc(sign(h.delta_7d))} · 7 d</span>` : `<span class="unk">${esc(im.why || 'no change known')}</span>`;
+    const title = `${h.title || h.kpi}${h.track ? ` (read in ${where ? where.title : h.track})` : ''} · ${im.why || ''}`;
+    return `<span class="im" data-testid="vt-home-improving" data-word="${esc(im.word || 'none')}" title="${esc(title)}"><span class="imv">${value}</span><small>${change}</small></span>`;
   }
-  const COLS = [['target', 'Target'], ['health', 'Health'], ['prog', 'Progress'], ['state', 'State'], ['agents', 'Agents'], ['work', 'Worked · last action']];
-  const WIDTH = { target: '64px', health: '94px', prog: '118px', state: '160px', agents: '122px', work: '144px' };
+  /** WAITING: vt state's own count for this track, its blocking part and the oldest wait; one click to its Review. */
+  function waitingCell(t) {
+    const w = (t.answer && t.answer.waiting) || {};
+    if (!w.count) return `<span class="faint" data-testid="vt-home-waiting" data-count="0" title="${esc(w.why || 'nothing waiting on you')}">—</span>`;
+    const age = VT.ui.ageBadge({ seconds: VT.secondsSince(w.oldest) });
+    return `<a class="wt" data-testid="vt-home-waiting" data-count="${esc(w.count)}" href="#/review?track=${encodeURIComponent(t.id)}" title="${esc((w.why || '') + ' · open Review')}"><span><b>${esc(w.count)}</b> waiting</span><small>${w.blocking ? `<span class="warnword">${esc(w.blocking)} blocking</span> ` : ''}${age}</small></a>`;
+  }
+  const COLS = [['moving', 'Moving · 7 d'], ['improving', 'Improving'], ['waiting', 'Waiting'], ['state', 'State'], ['agents', 'Agents'], ['target', 'Due'], ['health', 'Health']];
+  const WIDTH = { moving: '118px', improving: '150px', waiting: '112px', state: '150px', agents: '112px', target: '60px', health: '94px' };
   /** The agents on a track now, as state.json counts them (sessions.live, .working): the rows are the track file's. */
   function agentsText(live, working) {
     if (live == null) return 'agents unknown';
@@ -43,11 +97,19 @@
     const title = live ? `${live} live session${live === 1 ? '' : 's'} joined this track (the Agents tab lists them)` : 'no live session joined this track';
     return `<a class="agn${live ? '' : ' none'}" data-testid="vt-home-agents" href="#/track/${encodeURIComponent(t.id)}?tab=agents" title="${esc(title)}">${esc(agentsText(live, working))}</a>`;
   }
+  /** A session row's work: its own worked time (the track file's) and last activity. */
+  function workCell(item) {
+    const w = item.worked || {}, last = item.last_action;
+    const title = `worked ${VT.dur(w.h24_s)} in 24 h (gaps up to 15 min between agent beats, overlap counted once)`;
+    return `<span class="wk" title="${esc(title)}"><span>${w.h24_s ? 'worked ' + VT.dur(w.h24_s) : w.h24_s === 0 ? 'no work today' : 'worked unknown'}</span><small>${last ? 'last activity ' + VT.ago(last.ts) : 'no activity in 7 d'}</small></span>`;
+  }
+  /** The due date, from the destination vt state computed (vibe-target, else the gates' or descendants' due). */
+  const dueCell = (t) => (t.target ? `<span class="num" title="the destination's due date">${esc(VT.fmtDate(t.target))}</span>` : '<span class="faint" title="no due date">—</span>');
   // WHY four templates (r3: at 1280 px the grid overflowed, at 1100 px the page scrolled sideways): as the page's own
-  // width shrinks (the window, or a wider sidebar), the lowest-priority columns drop out, Target and Worked first, then
-  // Health and Progress, and the remaining tracks keep one template so every column stays aligned. home.css picks the
+  // width shrinks (the window, or a wider sidebar), the lowest-priority columns drop out, Due and Health first, then
+  // Agents and the spin strip, and the remaining tracks keep one template so every column stays aligned. home.css picks the
   // template by a container query on main, not the window, because the sidebar's width is Zach's to drag.
-  const DROPS = { mid: ['target', 'work'], narrow: ['target', 'work', 'health', 'prog'] };
+  const DROPS = { mid: ['target', 'health'], narrow: ['target', 'health', 'agents', 'moving'] };
   const template = (name, drop) => `${name} ` + COLS.filter(([k]) => S.props[k] && !drop.includes(k)).map(([k]) => WIDTH[k]).join(' ');
   const colStyle = () => `--cols: ${template('minmax(220px,1fr)', [])}; --cols-mid: ${template('minmax(200px,1fr)', DROPS.mid)}; `
     + `--cols-narrow: ${template('minmax(180px,1fr)', DROPS.narrow)}`;
@@ -90,11 +152,11 @@
       : `<span class="stw ${s.state.word}" title="${esc(status)}">${VT.WORD[s.state.word] || s.state.word}${s.live && s.status && s.status !== (VT.WORD[s.state.word] || '').toLowerCase() ? ' · ' + esc(s.status) : ''}</span>`;
     const work = remote
       ? `<span class="wk" title="${esc(status)}"><span>on ${esc(remote.host)}</span><small>${remote.last_event_ts ? 'last event ' + VT.ago(remote.last_event_ts) : 'no event time'}</small></span>`
-      : workCell(s, false);
+      : workCell(s);
     return `<div class="tr sess${remote ? ' remote' : ''}" data-testid="vt-home-session" data-session-id="${esc(s.id)}" data-track="${esc(trackId || '')}"${remote ? ` data-host="${esc(remote.host)}"` : ''}>
       <div class="nm">${indent(depth)}${VT.ui.statusDot({ kind: VT.sessionDot(s), title: status })}
         <span class="t2" style="flex:1"><span class="t" title="${esc(title + ' · ' + (s.branch || 'no branch') + ' · ' + (s.cwd || '') + ' · ' + (s.account || 'unknown account'))}">${where}${esc(title)}</span><small title="${esc(join)}">${esc(join)}${s.subagent_files ? ' · ' + s.subagent_files + ' subagent file' + (s.subagent_files > 1 ? 's' : '') : ''}</small></span><span class="opens">${VT.openPrimary(s)}</span></div>
-      ${cells({ state, work })}</div>`;
+      ${cells({ state, moving: work })}</div>`;
   }
   /** A track row; with sub-tracks (nest.n) its chevron folds them (VT.treeFold, shared with the sidebar) and its
    *  why line leads with the subtree's roll-up. */
@@ -111,8 +173,8 @@
     let h = `<div class="tr ${muted ? 'muted' : ''}" id="row-${esc(t.id)}" data-testid="vt-home-track" data-track-id="${esc(t.id)}" data-state="${esc(t.state.word)}"${roll ? ` data-rollup="${esc(roll.word)}" data-dot="${VT.treeDot(t, nest.tree)}"` : ''} data-depth="${depth}" data-act="track" data-id="${esc(t.id)}">
       <div class="nm">${indent(depth)}${chev}
         <span class="t2"><span class="tl"><a class="t" href="${href}" title="Open the ${esc(t.title)} track page">${esc(t.title)}</a>${t.tree && t.tree.group ? `<span class="tfold" data-testid="vt-tree-folder" title="A group: no KPIs or work of its own">${VT.ui.icon({ name: 'folder' })}</span>` : ''}${VT.hostChips(t)}</span><small title="${esc(why)}">${esc(why)}</small></span></div>
-      ${cells({ target: t.target ? `<span class="num" title="from the note's vibe-target">${esc(VT.fmtDate(t.target))}</span>` : '<span class="faint" title="no target written in the note">—</span>',
-        health: VT.ui.health({ color: t.health.color }), prog: progressCell(t), state: roll ? VT.withPip(VT.ui.stateWord(VT.stateProps(t)), VT.treeRoll(t, nest.tree)) : VT.ui.stateWord(VT.stateProps(t)), agents: agentsCell(t), work: workCell(t, true) })}</div>`;
+      ${cells({ moving: movingCell(t), improving: improvingCell(t), waiting: waitingCell(t), target: dueCell(t), health: VT.ui.health({ color: t.health.color }),
+        state: roll ? VT.withPip(VT.ui.stateWord(VT.stateProps(t)), VT.treeRoll(t, nest.tree)) : VT.ui.stateWord(VT.stateProps(t)), agents: agentsCell(t) })}</div>`;
     if (open) for (const s of ks) h += sessionRow(s, depth + 1, t.id);
     return h;
   }
@@ -218,6 +280,53 @@
         <div class="psub">${live == null ? 'live unknown' : `${live} live`} · ${projectState(p)}</div>
         ${cardList(p)}</div>`; }).join('')}</div>`;
   }
+  // ------------------------------------------------------------------ the decisions strip (Oct 9 V1's default)
+  const WAITING_GROUPS = ['blocking', 'no_default', 'waiting'];
+  /** The first thing a track asks: its file's first need in a waiting group (vt state orders them by group, then age). */
+  function firstAsk(t) {
+    const f = VT.B.track(t.id).data;
+    const n = f ? (f.needs || []).find((x) => WAITING_GROUPS.includes(x.group)) : null;
+    return n ? { ask: n.ask, group: n.group } : null;
+  }
+  /**
+   * @typedef {Object} DecisionsStripProps
+   * @property {{id: string, title: string, project: string|null, count: number, blocking: number, oldest: string|null,
+   *   why: string, ask: {ask: string, group: string}|null}[]} rows the tracks waiting on you, each with vt state's OWN
+   *   waiting count (answer.waiting) and its first ask from its track file (null while that file is read)
+   * @property {number} [max=4] rows shown; the rest are named as "N more tracks", one click to Review
+   */
+  /** What waits on you, one line per track: its first ask (the one-line question), which track and project asks, its
+   *  own waiting count and how long the oldest has waited. The header opens Review; a line opens that track's Review.
+   *  No total across tracks: vt state computes none (PEP 0011 §2.6) and the page sums none (P6).
+   *  @param {DecisionsStripProps} props */
+  VT.ui.decisionsStrip = ({ rows = [], max = 4 } = {}) => {
+    if (!rows.length) return '';
+    const line = (r) => {
+      const group = r.ask ? r.ask.group : r.blocking ? 'blocking' : 'waiting';
+      const tag = { blocking: 'Blocks work', no_default: 'No default', waiting: 'Waiting' }[group] || 'Waiting';
+      return `<a class="dsrow" data-testid="vt-decision" data-track-id="${esc(r.id)}" data-group="${esc(group)}" href="#/review?track=${encodeURIComponent(r.id)}" title="${esc(r.why || '')}">
+        <span class="dstag ${esc(group)}">${tag}</span><span class="dsask ell">${esc(r.ask ? r.ask.ask : r.why || 'waiting on you')}</span>
+        <span class="dstrack ell">${esc(r.title)}${r.project ? ` <span class="faint">· ${esc(r.project)}</span>` : ''}</span>
+        <span class="dscount num">${esc(r.count)}${r.blocking ? ` <span class="warnword">· ${esc(r.blocking)} blocking</span>` : ''}</span>
+        <span class="dsage">${VT.ui.ageBadge({ seconds: VT.secondsSince(r.oldest) }) || '<span class="faint">age unknown</span>'}</span></a>`;
+    };
+    const more = rows.length - Math.min(max, rows.length);
+    return `<section class="dstrip" data-testid="vt-decisions" aria-label="Waiting on you">
+      <div class="dshead">${VT.ui.statusDot({ kind: 'awaiting' })}<b>Waiting on you</b><span class="faint">each track's own count, as vt state computed it</span><span class="spacer"></span><a class="btn small" href="#/review" data-testid="vt-decisions-review">Open Review</a></div>
+      ${rows.slice(0, max).map(line).join('')}
+      ${more ? `<a class="dsmore" href="#/review" data-testid="vt-decisions-more">${more} more track${more === 1 ? '' : 's'} waiting · Review</a>` : ''}</section>`;
+  };
+  /** The strip's rows from state.json: active tracks whose own waiting count is above zero, blocking first, then the
+   *  longest wait (an ordering of given numbers, never a new one). */
+  function decisionRows() {
+    const rows = VT.tracks().filter((t) => VT.ACTIVE(t) && t.answer && t.answer.waiting && t.answer.waiting.count > 0).map((t) => {
+      const w = t.answer.waiting, top = VT.B.ancestors(t.id)[0];
+      return { id: t.id, title: t.title, project: top ? top.title : null, count: w.count, blocking: w.blocking || 0, oldest: w.oldest || null, why: w.why, ask: firstAsk(t) };
+    });
+    const at = (r) => (r.oldest ? Date.parse(r.oldest) : Infinity);
+    return rows.sort((a, b) => (b.blocking > 0) - (a.blocking > 0) || at(a) - at(b));
+  }
+
   /** The line under the title: how fresh the bundle is, always (PEP 0011 §6, "Freshness is always shown"), and the
    *  sessions on no track (a local count only, never in an export). No totals across tracks (§2.6). */
   function summary() {
@@ -248,6 +357,7 @@
       const problems = Array.isArray(d.problems) ? d.problems : [];
       return `<div class="page wide" data-testid="vt-home-page" data-view="${esc(S.view)}"><div class="crumb">Home</div><h1>Tracks</h1><p class="sub">${summary()}</p>
         ${VT.error ? `<div class="banner">Last refresh failed (${esc(VT.error)}); showing the bundle read ${esc(VT.ago(new Date(VT.fetchedAt).toISOString()))}.</div>` : ''}
+        ${VT.ui.decisionsStrip({ rows: decisionRows() })}
         <div class="bar">${[['active', 'Active'], ['done', 'Done'], ['all', 'All tracks']].map(([k, l]) => `<button class="pill ${S.tabset === k ? 'on' : ''}" data-act="tabset" data-id="${k}">${l}</button>`).join('')}
           <span class="spacer"></span>${fresh}<button class="btn icon" data-act="refresh" title="Refresh now" aria-label="Refresh">${VT.ui.icon({ name: 'refresh' })}</button><button class="btn ${VT.pop === 'display' ? 'on' : ''}" data-act="pop" data-id="display" data-testid="vt-home-display-button">${VT.ui.icon({ name: 'display' })}Display</button></div>
         ${body}
