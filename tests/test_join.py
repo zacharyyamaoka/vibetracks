@@ -60,7 +60,8 @@ class OrderTest(unittest.TestCase):
     def test_cwd_longest_prefix_first(self) -> None:
         self.assertEqual(join(cwd="/home/fix/arm/sub"), ("arm", {"by": "cwd", "value": "/home/fix/arm"}))
         self.assertEqual(join(cwd="/home/fix/other"), ("robot", {"by": "cwd", "value": "/home/fix"}))
-        self.assertEqual(join(cwd="/home/fixture")[0], None, "a prefix matches whole path segments only")
+        self.assertEqual(join(cwd="/home/fix/armory"), ("robot", {"by": "cwd", "value": "/home/fix"}),
+                         "a prefix matches whole path segments only: /home/fix/arm is not a prefix of /home/fix/armory")
 
     def test_title_then_repo_then_hint(self) -> None:
         self.assertEqual(join(title="The Twin model"), ("arm-twin", {"by": "title", "value": "twin"}))
