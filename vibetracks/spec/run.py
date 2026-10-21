@@ -75,6 +75,7 @@ from . import artifacts, history, registry
 from .collect import harness_features, harness_marks, story_marks, story_name
 from .config import SpecConfig, Suite
 from .files import write_atomic
+from .paths import portable, portable_text
 from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_channel, run_items
 
 LANE_PORT = 4494
@@ -852,6 +853,11 @@ def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url:
         items, reported, code, problem = run_vitest(suite, config.root, log, scratch, art, debug)
     else:
         items, reported, code, problem = run_harness(suite, config.root, log, scratch, url or "", art, debug)
+    # WHY portable: item rows travel to every machine of the space and into exports, and a /home/<user>/ path names a
+    # machine and a person (the export's leak scan refuses a share for one). The checkout's paths become relative,
+    # any other its basename "(outside the repo)", in a traceback too (P-04). The suite's log keeps its raw output.
+    items = [portable(item, config.root) for item in items]
+    problem = portable_text(problem, config.root) if problem else problem
     if not any(art.iterdir()):
         art.rmdir()                  # nothing kept: no empty folder per headless run
     progress.update(suite=None, suite_started_at=None)

@@ -176,6 +176,67 @@ class SpecResultsFilesTest(unittest.TestCase):
                  for name in ("kpi_catalog.json", "history.json", newest)}
         self.assertEqual(modes, {name: oct(0o640) for name in modes})
 
+    # ------------------------------------------------------------------------------------------------ P-04
+    def test_p04_item_rows_carry_no_absolute_path(self) -> None:
+        rows = read_jsonl(self.out / "runs_table.jsonl")[:2]
+        items = [item for row in rows for item in read_jsonl(self.out / row["items"]["path"])]
+        self.assertEqual(len(items), 3)
+        for item in items:
+            text = json.dumps(item, ensure_ascii=False)
+            self.assertNotIn(str(self.repo), text, item["item_id"])
+            self.assertNotIn(os.path.realpath(self.repo), text, item["item_id"])
+            self.assertNotIn("/home/", text, item["item_id"])
+            self.assertIsNone(ABSOLUTE.search(text), item["item_id"])
+        by = {item["title"]: item for item in items}
+        plan = by["test_reads_the_plan"]
+        self.assertEqual(plan["file"], "tests/test_robot.py")
+        self.assertEqual(plan["bugs"]["RB-1"]["source"], "Daily Note - Oct 16 2026.md#Grip (outside the repo)")
+        self.assertIn("plan.md (outside the repo)", plan["message"])
+        self.assertIn("read by tests/test_robot.py", plan["message"], "a path inside the checkout is relative")
+        grip = by["test_closes"]
+        self.assertIn('File "utests/test_u.py"', grip["message"], "a traceback names the file relative to the checkout")
+        self.assertEqual(grip["file"], "utests/test_u.py")
+
+
+
+class PortablePathsTest(unittest.TestCase):
+    """P-04's rule on its own: what is rewritten, and what a message may say about URLs and routes untouched."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="vt-spec-paths-")).resolve()
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_p04_paths_in_text(self) -> None:
+        from vibetracks.spec.paths import portable, portable_path, portable_text  # noqa: PLC0415
+
+        root = str(self.root)
+        cases = {
+            f'File "{root}/tests/test_a.py", line 3': 'File "tests/test_a.py", line 3',
+            f"{root}/tests/test_a.py:12: AssertionError": "tests/test_a.py:12: AssertionError",
+            f"(in {root})": "(in .)",
+            f"{root}-lane/tests/a.py": "a.py (outside the repo)",     # a sibling folder is not the checkout
+            "see /home/alice/notes/plan.md, then": "see plan.md (outside the repo), then",
+            'File "/usr/lib/python3/x/case.py", line 9': 'File "case.py (outside the repo)", line 9',
+            "C:\\Users\\alice\\repo\\a.py failed": "a.py (outside the repo) failed",
+            "~/notes/plan.md": "plan.md (outside the repo)",
+            "file:///home/alice/x.html": "x.html (outside the repo)",
+            "GET /spec/doc answered 404": "GET /spec/doc answered 404",
+            "/health is up": "/health is up",
+            "see https://example.com/home/alice/x and vibetracks/home/static/a.js":
+                "see https://example.com/home/alice/x and vibetracks/home/static/a.js",
+        }
+        for given, wanted in cases.items():
+            self.assertEqual(portable_text(given, self.root), wanted, given)
+            self.assertIsNone(ABSOLUTE.search(portable_text(given, self.root)), given)
+        self.assertEqual(portable_path("/home/alice/notes/Daily Note - Oct 16 2026.md#Grip", self.root),
+                         "Daily Note - Oct 16 2026.md#Grip (outside the repo)")
+        self.assertEqual(portable_path(f"{root}/features/RB-1 - Reach.md", self.root), "features/RB-1 - Reach.md")
+        self.assertEqual(portable_path("chat", self.root), "chat")
+        self.assertEqual(portable({"a": [f"{root}/x.py", 3, None], "b": {"c": "/home/alice/y.md"}}, self.root),
+                         {"a": ["x.py", 3, None], "b": {"c": "y.md (outside the repo)"}})
+
 
 if __name__ == "__main__":
     unittest.main()
