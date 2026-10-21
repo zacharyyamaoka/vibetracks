@@ -13,8 +13,10 @@ Each record verb writes ONE spool file and nothing else: ``vt ingest`` (core lan
 record is a whole ``vt-record/1`` line, checked against the strict schema before it is written, its id minted here
 (PEP 0011 §3: "Every id is minted when the spool file is written").
 
-THE SPOOL FILE (what this lane hands lane D): ``<vt home>/spool/<record id>.json`` holding one JSON object, the record,
-with its ``schema`` naming the contract; written to a temp name and renamed, so a reader never sees half of one.
+THE SPOOL FILE (what this lane hands lane D): ``<vt home>/spool/<record id>.jsonl`` holding one line, the record, with
+its ``schema`` naming the contract; written to a temp name and renamed, so a reader never sees half of one. WHY
+``.jsonl``: ``core/ingest.py``'s drain reads only ``*.jsonl`` spool files (the format its own ``spool()`` writes), so a
+``.json`` here would sit in the spool forever.
 
 WHO SAID IT. vt stamps ``by``, never the caller (PEP 0011 §2.5): ``person`` from the host's config; ``agent`` and ``sid``
 only when the process runs inside an agent session, which the adapters name (``vt-adapter-<agent> session-env``).
@@ -173,10 +175,11 @@ def mint_id() -> str:
 
 
 def write_spool(spool: Path, record: Mapping[str, Any]) -> Path:
-    """One spool file, written whole: a temp file in the spool folder, then renamed to ``<id>.json``."""
+    """One spool file, written whole: a temp file in the spool folder (a dot name ingest skips), then renamed to
+    ``<id>.jsonl``, the one suffix ``vt ingest`` drains."""
 
     spool.mkdir(parents=True, exist_ok=True)
-    final = spool / f"{record['id']}.json"
+    final = spool / f"{record['id']}.jsonl"
     fd, tmp = tempfile.mkstemp(dir=str(spool), prefix=f".{record['id']}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -344,4 +347,3 @@ def stop(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]
 
 __all__ = ["ActError", "VERBS", "build_record", "capability_for", "clear_session_env", "edit_keys", "mint_id",
            "rerun", "session_env_names", "stamp", "stop", "write_spool"]
-

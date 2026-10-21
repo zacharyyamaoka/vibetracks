@@ -45,7 +45,7 @@ class Server:
     """One vt serve over a copy of the fixture bundle, on an OS-chosen loopback port."""
 
     def __init__(self, root: Path, capabilities: dict | None = None, audience: str = "owner",
-                 session_names: list[tuple[str, str]] | None = None):
+                 session_names: list[tuple[str, str]] | None = None, host: str = HOST, spool: Path | None = None):
         self.bundle = root / "bundle"
         shutil.copytree(FIXTURES / "expected" / "bundle", self.bundle)
         data = json.loads((self.bundle / "bundle.json").read_text(encoding="utf-8"))
@@ -53,10 +53,10 @@ class Server:
             data["capabilities"] = capabilities
         data["audience"] = {"kind": audience}
         (self.bundle / "bundle.json").write_text(json.dumps(data), encoding="utf-8")
-        self.spool = root / "spool"
+        self.spool = spool or root / "spool"
         self.config = load(home=root / "vthome", bundle=str(self.bundle), spool=str(self.spool),
                            spaces=[f"home={FIXTURES / 'spaces' / 'home'}", f"work={FIXTURES / 'spaces' / 'work'}"],
-                           person=PERSON, host=HOST, host_json=root / "no-host.json")
+                           person=PERSON, host=host, host_json=root / "no-host.json")
         self.httpd, self.served = serve(self.config, 0, session_names=session_names)
         self.port = self.served.port
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -92,7 +92,7 @@ class Server:
     def spooled(self) -> list[dict]:
         if not self.spool.is_dir():
             return []
-        return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(self.spool.glob("*.json"))]
+        return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(self.spool.glob("*.jsonl"))]
 
 
 class ServeCase(unittest.TestCase):
@@ -207,7 +207,7 @@ class WriteTest(ServeCase):
         self.assertEqual(record["by"], {"person": PERSON, "via": "page"})
         self.assertEqual(record["host"], HOST)
         self.assertEqual(body["record"], record["id"])
-        self.assertTrue((self.server.spool / f"{record['id']}.json").is_file())
+        self.assertTrue((self.server.spool / f"{record['id']}.jsonl").is_file())
 
     def test_unknown_targets_and_bad_fields_are_refused(self) -> None:
         cases = [("answer", {"track": "t-needs", "need": "nope", "choice": "recommended"}, 404),
@@ -300,20 +300,65 @@ class ProcessesTest(ServeCase):
         space = self.root / "spec-space"
         shutil.copytree(FIXTURES / "spaces" / "work", space)
         note = space / "tracks" / "t-busy.md"
+        # WHY a repo of its own: a note in a space names the repo its suites run in (vibe-spec.repo, PEP 0011), found
+        # through config.toml's [repos], never from where the note lives (core lane D's spec/config.py)
         text = note.read_text(encoding="utf-8").replace(
-            "vibe-track: 1\n", "vibe-track: 1\nvibe-spec:\n  suites:\n    unit: {runner: unittest, start: tests, title: Unit}\n", 1)
+            "vibe-track: 1\n", "vibe-track: 1\nvibe-spec:\n  repo: local/spec-repo\n  suites:\n"
+            "    unit: {runner: unittest, start: tests, title: Unit}\n", 1)
         note.write_text(text, encoding="utf-8")
-        (space / "tests").mkdir()
-        subprocess.run(["git", "init", "-q", str(space)], check=True)
+        repo = self.root / "spec-repo"
+        (repo / "tests").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        vt_home = self.root / "spec-vthome"
+        vt_home.mkdir()
+        (vt_home / "config.toml").write_text(f'[repos]\n"local/spec-repo" = {json.dumps(str(repo.resolve()))}\n',
+                                             encoding="utf-8")
         self.server.config.spaces["work"] = type(self.server.config.spaces["work"])("work", space.resolve(), HOST)
         from vibetracks.spec import api as spec_api
-        with mock.patch.object(spec_api, "start_run", return_value={"process": "spec-x"}) as started:
+        with mock.patch.object(spec_api, "start_run", return_value={"process": "spec-x"}) as started, \
+                mock.patch.dict(os.environ, {"VT_HOME": str(vt_home)}):
             status, body = self.server.act("rerun", {"track": "t-busy", "suite": "unit"})
             self.assertEqual(status, 202, body)
             self.assertEqual(started.call_args.args[1], ["unit"])
+            self.assertEqual(started.call_args.args[0].root, repo.resolve(), "the suites run in the repo, not the space")
             status, body = self.server.act("rerun", {"track": "t-busy", "suite": "rm -rf"})
             self.assertEqual(status, 400, body)
             self.assertEqual(started.call_count, 1)
+
+
+class SpoolSeamTest(unittest.TestCase):
+    """The seam with core lane D: a click's spool file is one ``vt ingest`` drains (core/ingest.py), so it lands in
+    ``records/<host>/<date>.jsonl``. WHY this test: lane E1 wrote ``<id>.json`` while ingest drains only ``*.jsonl``;
+    each lane passed its own tests and every page click sat in the spool for ever (found at the E1 merge)."""
+
+    def test_a_clicked_answer_is_drained_into_the_records_log(self) -> None:
+        from vibetracks.core import config as cfg, ingest, init as vt_init  # noqa: PLC0415
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name).resolve()
+        machine = root / "machine"
+        machine.mkdir()
+        patch = mock.patch.dict(os.environ, {"HOME": str(machine), "VT_HOME": str(machine / ".vibetracks"),
+                                             "USERPROFILE": str(machine)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.environ.pop("VT_SPOOL", None)
+        os.environ.pop("VIBETRACKS_WORKSPACE", None)
+        self.addCleanup(ingest.DayLog._cache.clear)
+        vt_init.init(person=PERSON, no_scan=True)
+        host = cfg.this_host()
+        server = Server(root, host=host, spool=cfg.local_dir() / "spool")     # vt serve's default spool, ingest's too
+        self.addCleanup(server.close)
+        status, body = server.act("answer", {"track": "t-needs", "need": "n-blocking", "choice": "recommended"})
+        self.assertEqual(status, 202, body)
+        drained = ingest.run_once(poll=False)
+        self.assertEqual((drained.spool_files, drained.records_written), (1, 1), drained.failures)
+        self.assertEqual(list(server.spool.glob("*.jsonl")), [], "a drained spool file is deleted")
+        logged = [json.loads(line) for path in (machine / "vt" / "home" / "records" / host).glob("*.jsonl")
+                  for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual([r["id"] for r in logged], [body["record"]], "the id minted at spool time, kept by ingest")
+        self.assertEqual(logged[0]["by"], {"person": PERSON, "via": "page"})
 
 
 FAKE_ADAPTER = """#!/bin/sh
@@ -374,9 +419,9 @@ class SessionEnvTest(unittest.TestCase):
         self.assertEqual(answer.status, 202, answer.read())
         conn.close()
         deadline = time.time() + 5
-        while not list(spool.glob("*.json")) and time.time() < deadline:
+        while not list(spool.glob("*.jsonl")) and time.time() < deadline:
             time.sleep(0.05)
-        [record] = [json.loads(p.read_text(encoding="utf-8")) for p in spool.glob("*.json")]
+        [record] = [json.loads(p.read_text(encoding="utf-8")) for p in spool.glob("*.jsonl")]
         self.assertEqual(record["by"], {"person": PERSON, "via": "page"})
 
 
