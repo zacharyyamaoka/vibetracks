@@ -54,8 +54,8 @@ from .artifacts import MODES, type_of
 from .config import KEY, SpecConfig, SpecError, read_spec
 from .run import STOP_GRACE_S, is_busy, python_path
 from .tree import build_tree, read_jsonl, run_items
+from ..core.config import legacy_workspace
 
-DEFAULT_WORKSPACE = Path(__file__).resolve().parents[2] / "workspace"
 LOG_MAX = 512 * 1024
 PROCESS_ENV = registry.ENV
 #: A test's failure message in /spec/results is cut to its tail (the peek has the whole of it).
@@ -65,7 +65,7 @@ Response = tuple[int, dict[str, str], Iterable[bytes]]
 
 
 def workspace() -> Path:
-    return Path(os.environ.get("VIBETRACKS_WORKSPACE") or DEFAULT_WORKSPACE)
+    return legacy_workspace()   # $VIBETRACKS_WORKSPACE, else workspace/ (vibetracks/core/config.py)
 
 
 def _json(status: int, payload: Any) -> Response:

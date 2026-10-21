@@ -48,6 +48,7 @@ from .adapters import base
 from .adapters.bam_loops import build_projection, load_json
 from .registry import Registry, WorkTrack, read_registry
 from ..sources import load_sources
+from ..core.config import legacy_workspace
 
 _SOURCES = load_sources()
 #: The data home when neither ``--data-home`` nor ``$VIBETRACKS_DASHBOARD_HOME`` names one (vibetracks/sources.py).
@@ -106,8 +107,6 @@ def build(home: Path, *, refresh: bool = False) -> dict:
 
 # --------------------------------------------------------------------------------------------- live, from the registry
 
-#: The workspace the backend is started with (Clank passes ``--workspace``); the CLI's default.
-DEFAULT_WORKSPACE = Path(__file__).resolve().parents[2] / "workspace"
 ADAPTER_PACKAGE = "vibetracks.dashboard.adapters"
 #: A directory source is stamped by its own entries, never recursively, and at most this many of them.
 DIR_SCAN_LIMIT = 5000
@@ -640,8 +639,8 @@ def stats(projection: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the Vibe Tracks dashboard projection.")
-    parser.add_argument("--workspace", default=str(DEFAULT_WORKSPACE),
-                        help=f"the folder whose .vtdash names the work-track registry (default {DEFAULT_WORKSPACE})")
+    parser.add_argument("--workspace", default=str(legacy_workspace()),
+                        help=f"the folder whose .vtdash names the work-track registry (default {legacy_workspace()})")
     parser.add_argument("--data-home", help=f"default: $VIBETRACKS_DASHBOARD_HOME or {DEFAULT_HOME}")
     parser.add_argument("--snapshot", action="store_true", help="build the 2026-10-03 bam_loops snapshot instead of live")
     parser.add_argument("--refresh-sources", action="store_true", help="re-copy the snapshot and curriculum from their origins")

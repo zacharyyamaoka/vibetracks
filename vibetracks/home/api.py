@@ -8,7 +8,7 @@
     GET /home/track?id=<id>  -> vibetracks-home-track/1 (KPIs and gates, activity timeline, audits; detail.py)
     GET /home/project?id=<id> -> vibetracks-home-project/1 (north star, leading KPIs, worked per day; detail.py)
     GET /home/audit?track=<id>&name=<file> -> one audit file of that track, text/plain (only what its globs list)
-    GET /home/font/<name>    -> Anthropic Sans, read from this machine's Claude Desktop extraction (see FONT_DIRS)
+    GET /home/font/<name>    -> Anthropic Sans, from this machine's local copy (vibetracks.core.config.font_dirs)
 
 Through Clank the page is ``/api/plugins/vibetracks/home/`` on every channel (Stable, Preview, a lane), same origin
 as Clank itself, so its links into Clank's track pages and review are plain ``/?vtdash=...#vt?...`` hrefs.
@@ -35,23 +35,22 @@ from typing import Any, Callable, Iterable, Mapping
 
 from . import detail
 from .compose import LAST, build_home
+from ..core.config import font_dirs, legacy_workspace
 
 STATIC = Path(__file__).resolve().parent / "static"
-DEFAULT_WORKSPACE = Path(__file__).resolve().parents[2] / "workspace"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".svg": "image/svg+xml", ".json": "application/json"}
 _LOCK = threading.Lock()
-#: Where Anthropic Sans is read from, first hit wins. WHY never committed: the face is Anthropic's, extracted from
-#: Claude Desktop on this machine by the claude-hub / transcript-viewer work; this page uses it locally (so its
-#: sidebar reads exactly like Claude's) and falls back to system-ui where no copy exists. $VIBETRACKS_HOME_FONT_DIR
-#: overrides.
-FONT_DIRS = [os.environ.get("VIBETRACKS_HOME_FONT_DIR", ""), str(Path.home() / ".local/share/vibetracks/fonts"),
-             "/home/bam/claude-transcript-viewer/web/public/fonts", "/home/bam/claude-hub-sidebar/app/public/fonts"]
+#: Anthropic Sans is read from ``vibetracks.core.config.font_dirs()``, first hit wins: $VIBETRACKS_HOME_FONT_DIR,
+#: ~/.vibetracks/fonts, ~/.local/share/vibetracks/fonts, then config.toml's ``[fonts] dirs``. WHY never committed:
+#: the face is Anthropic's, extracted from Claude Desktop on one machine; this page uses it locally (so its sidebar
+#: reads exactly like Claude's) and falls back to system-ui where no copy exists. WHY no literal folders here: they
+#: named one person's home (PEP 0011 §9); a machine lists its own in config.toml.
 FONTS = {"anthropic-sans.woff2": "cc27851ad-DDVos-BJ.woff2", "anthropic-sans-italic.woff2": "c9d3a3a49-CJtkx3-S.woff2"}
 
 
 def workspace() -> Path:
-    return Path(os.environ.get("VIBETRACKS_WORKSPACE") or DEFAULT_WORKSPACE)
+    return legacy_workspace()   # $VIBETRACKS_WORKSPACE, else workspace/ (vibetracks/core/config.py)
 
 
 class Context:
@@ -156,8 +155,8 @@ def _static(name: str) -> tuple[int, dict[str, str], Iterable[bytes]]:
 
 def _font(name: str) -> tuple[int, dict[str, str], Iterable[bytes]]:
     real = FONTS.get(name)
-    for folder in FONT_DIRS:
-        if not folder or real is None:
+    for folder in font_dirs():
+        if real is None:
             continue
         for candidate in (Path(folder) / name, Path(folder) / real):
             if candidate.is_file():

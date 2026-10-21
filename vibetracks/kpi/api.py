@@ -50,8 +50,8 @@ from urllib.parse import quote
 
 from . import aggregate
 from .loader import KpiSet, kpi_set, when
+from ..core.config import legacy_workspace
 
-DEFAULT_WORKSPACE = Path(__file__).resolve().parents[2] / "workspace"
 #: The doc's default levels: the headline and its drivers (PEP: "One panel per L0 and L1 KPI").
 DOC_LEVELS = (0, 1)
 ITEMS_LIMIT, ITEMS_MAX, RUNS_MAX = 50, 500, 2000
@@ -85,7 +85,7 @@ def _ids(text: str) -> list[str]:
 
 
 def workspace() -> Path:
-    return Path(os.environ.get("VIBETRACKS_WORKSPACE") or DEFAULT_WORKSPACE)
+    return legacy_workspace()   # $VIBETRACKS_WORKSPACE, else workspace/ (vibetracks/core/config.py)
 
 
 # ------------------------------------------------------------------------------------------------ track -> sources

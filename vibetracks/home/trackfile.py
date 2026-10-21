@@ -28,8 +28,8 @@ from ..dashboard.registry import (README_MAX_BYTES, TAB_MAX_BYTES, find_registry
 from ..descriptor import load_descriptor
 from ..edits import read_note_exact
 from ..notes import parse_frontmatter
+from ..core.config import legacy_workspace
 
-DEFAULT_WORKSPACE = Path(__file__).resolve().parents[2] / "workspace"
 TYPES = {"readme": "text/markdown; charset=utf-8", "tab": "text/html; charset=utf-8"}
 CAPS = {"readme": README_MAX_BYTES, "tab": TAB_MAX_BYTES}
 
@@ -37,7 +37,7 @@ Response = tuple[int, dict[str, str], Iterable[bytes]]
 
 
 def workspace() -> Path:
-    return Path(os.environ.get("VIBETRACKS_WORKSPACE") or DEFAULT_WORKSPACE)
+    return legacy_workspace()   # $VIBETRACKS_WORKSPACE, else workspace/ (vibetracks/core/config.py)
 
 
 def _json(status: int, payload: Any) -> Response:
