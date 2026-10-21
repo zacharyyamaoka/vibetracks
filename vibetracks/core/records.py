@@ -1,0 +1,1029 @@
+"""What people and agents *say* (PEP 0011 §2.5): the record verbs, who said it, and reading it back.
+
+    vt remember <track> <decision|dead_end|gotcha|convention> "<text>" [--why …] [--evidence gate:x …]
+                [--supersedes ID] [--project]
+    vt claim <track> done "<text>" --target gate:<id> | "kpi:<id> >= 3" | test:<id> | feature:<id> | need:<id>
+    vt claim <track> audit ["<text>"] --verdict pass|fail|mixed|blocked [--file <ref>] [--effort xhigh]
+    vt claim <track> note "<text>"
+    vt answer <track> <need> recommended | default | option <name> | other "<text>"      a person's verb
+    vt answers <track> [--json]                                                           what a loop reads
+    vt set <track> <key> <value…> | --unset                                               an agent's is a proposal
+    vt accept <record> | vt reject <record> [--why …]                                     a person's verbs
+    vt ack need <track> <need> | ask <sid> <ask> --track <t> | record <id>                a person's verb
+    vt new <space> <id> --title … [--parent …] [--goal …] [--done-when …] [--target …] [--priority N]
+    vt bind <track> | --clear [--sid <sid>]
+
+**What was said never becomes what was measured** (PEP 0011 §3). A record feeds the waiting count (answers), the
+brief and memory, the "claimed" column (claims are checked, never trusted) and note changes, which only the writer
+host applies (``vt apply``). Nothing here writes a log: every verb drops one spool file (``ingest.spool``), the id
+minted here, and ``vt ingest`` on this host appends it to ``records/<host>/<UTC day>.jsonl`` in the track's space.
+
+**vt stamps ``by``, never the caller** (§2.5): ``person`` from config.toml; ``agent``, ``model`` and ``sid`` when the
+command runs inside an agent session, detected by the env var the adapter names (``vt-adapter-<agent> session-env``,
+or ``session_env`` in ``~/.vibetracks/adapters.json``, which ``vt ingest`` writes). The core never names an agent.
+A person's verb (answer, accept, reject, ack) that finds itself inside an agent session refuses (exit 3) and says to
+use the page or your own terminal. **This is honest-actor, not authentication**: an agent running as the same OS user
+can clear its env var. The protections are that every agent edit is a proposal, the brief tells agents never to use
+person verbs, and every accept shows when, where and how it was made.
+
+Exit status: 0 done, 1 an error (the message says what to run), 2 a usage error, 3 refused (a person's verb inside an
+agent session, or a key only the writer host edits).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Sequence
+
+import yaml
+
+from . import config as cfg
+from . import ingest, rules, schema
+from . import space as spaces_mod
+from .check import RETIRED_KEYS, front_matter
+
+RECORD = "vt-record/1"
+MEMORY_KINDS = ("decision", "dead_end", "gotcha", "convention")
+CLAIM_KINDS = ("done", "audit", "note")
+VERDICTS = ("pass", "fail", "mixed", "blocked")
+CHOICES = ("recommended", "default", "option", "other")
+TARGET_KINDS = ("test", "feature", "gate", "kpi", "need")
+#: The verbs only a person may use (PEP 0011 §2.5's "Who may" column).
+PERSON_VERBS = ("answer", "accept", "reject", "ack")
+#: Keys that point at files, or steer the join: edited on the writer host only. WHY (§2.5): a remote edit could
+#: otherwise point an export at any local file.
+WRITER_ONLY_KEYS = ("vibe-kpi", "vibe-readme", "vibe-tabs", "vibe-reports", "vibe-spec", "vibe-sessions")
+EXIT_ERROR, EXIT_USAGE, EXIT_REFUSED = 1, 2, 3
+SESSION_ENV_TIMEOUT_S = 5
+TRACK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+SID = re.compile(r"^[a-z0-9][a-z0-9-]*:.+$")
+AGENT = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+ENV_VAR = re.compile(r"^[A-Z][A-Z0-9_]{1,60}$")
+EMAIL = re.compile(r"^[^@ ]+@[^@ ]+[.][^@ ]+$")
+RECORD_ID = re.compile(r"^[A-Za-z0-9_-]{8,80}$")
+
+
+class VerbError(Exception):
+    """A verb can't run; the message says what to run instead."""
+
+    code = EXIT_ERROR
+
+
+class Refused(VerbError):
+    """A person's verb inside an agent session, or a key only the writer host edits."""
+
+    code = EXIT_REFUSED
+
+
+def edit_keys() -> tuple[str, ...]:
+    """The keys an edit record may set: the schema's list, never a second copy of it."""
+
+    return tuple(schema.load("vt-record-1")["properties"]["key"]["enum"])
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+# ------------------------------------------------------------------------------------------------ who is speaking
+
+
+@dataclass(frozen=True)
+class AgentSession:
+    """The agent session this process runs inside, as its adapter names it."""
+
+    agent: str
+    sid: str
+    model: str | None = None
+    account: str | None = None
+    env: str | None = None
+
+
+def _known_adapters() -> dict[str, dict]:
+    """``~/.vibetracks/adapters.json``: ``{agent: {path, session_env}}``, written by ``vt ingest`` from each adapter's
+    status line (PEP 0011 §2.7's ``session_env``)."""
+
+    try:
+        data = json.loads((cfg.local_dir() / "adapters.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+def _ask_adapter(exe: Path, environ: dict[str, str]) -> dict | None:
+    """``<exe> session-env``: one JSON line naming the session this shell is inside (its ``sid`` null when none)."""
+
+    try:
+        done = subprocess.run([str(exe), "session-env"], capture_output=True, text=True, timeout=SESSION_ENV_TIMEOUT_S,
+                              env=environ, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for body in reversed(done.stdout.splitlines()):
+        try:
+            value = json.loads(body)
+        except ValueError:
+            continue
+        return value if isinstance(value, dict) else None
+    return None
+
+
+def agent_session(environ: dict[str, str] | None = None) -> AgentSession | None:
+    """The agent session this process is inside, or None (PEP 0011 §2.5, "How authorship is stamped").
+
+    Each adapter on PATH (and each one ``vt ingest`` recorded in ``adapters.json``) is asked. When ``adapters.json``
+    names the adapter's env var and that var is unset, the adapter is not run: this shell is not inside its agent."""
+
+    environ = dict(os.environ if environ is None else environ)
+    known = _known_adapters()
+    try:
+        on_path = ingest.find_adapters()
+    except Exception:  # noqa: BLE001 - a broken PATH entry never blocks a verb
+        on_path = {}
+    for name in dict.fromkeys([*known, *on_path]):
+        entry = known.get(name) or {}
+        var = entry.get("session_env") if isinstance(entry.get("session_env"), str) else None
+        native = environ.get(var) if var and ENV_VAR.match(var) else None
+        if var and not native:
+            continue
+        exe = on_path.get(name) or (Path(entry["path"]) if isinstance(entry.get("path"), str) else None)
+        info = _ask_adapter(exe, environ) if exe is not None and exe.exists() else None
+        sid = info.get("sid") if isinstance(info, dict) and isinstance(info.get("sid"), str) else None
+        if sid is None and native:
+            sid = f"{name}:{native}"
+        if sid is None or not SID.match(sid) or len(sid) > 200:
+            continue
+        agent = info.get("agent") if isinstance(info, dict) and isinstance(info.get("agent"), str) \
+            and AGENT.match(info["agent"]) else sid.split(":", 1)[0]
+        model = info.get("model") if isinstance(info, dict) and isinstance(info.get("model"), str) else None
+        account = info.get("account") if isinstance(info, dict) and isinstance(info.get("account"), str) else None
+        if account is not None and ("@" in account or len(account) > 40):
+            account = None                         # a label such as "work", never an email (vt-record/1 by.account)
+        return AgentSession(agent, sid, model or None, account or None, var or (info or {}).get("env"))
+    return None
+
+
+def person_of(config: cfg.Config) -> str:
+    person = config.person
+    if not person or not EMAIL.match(person):
+        raise VerbError(f"no person in {config.path}: run `vt init --person you@example.com` (records name who said "
+                        "them by email; vt keeps no accounts)")
+    return person
+
+
+def stamp(config: cfg.Config, session: AgentSession | None, via: str = "cli") -> dict[str, Any]:
+    """``by`` for a record this host writes. WHY vt stamps it, never the caller: an agent must not be able to say a
+    line is the person's by passing a flag (PEP 0011 §2.5)."""
+
+    by: dict[str, Any] = {"person": person_of(config)}
+    if session is not None:
+        by["agent"] = session.agent
+        if session.model:
+            by["model"] = session.model
+        by["sid"] = session.sid
+        if session.account:
+            by["account"] = session.account
+    by["via"] = via
+    return by
+
+
+def refuse_inside_agent(verb: str, session: AgentSession | None) -> None:
+    """A person's verb refuses inside an agent session (CLI only; ``vt serve`` clears the env vars for the page)."""
+
+    if session is not None:
+        raise Refused(f"vt {verb} is a person's verb, and this shell is inside an agent session ({session.sid}): "
+                      "use the page (vt serve) or your own terminal. An agent records what it found with vt claim "
+                      "or vt remember, and proposes note changes with vt set.")
+
+
+# ------------------------------------------------------------------------------------------------ notes
+
+
+@dataclass
+class Note:
+    """A track's note as this host reads it: from the space's writer copy (PEP 0011 §1, "Reading")."""
+
+    track: str
+    space: spaces_mod.Space
+    path: Path
+    raw: bytes
+    data: dict
+
+    @property
+    def sha(self) -> str:
+        return sha256(self.raw)
+
+    @property
+    def text(self) -> str:
+        return self.raw.decode("utf-8")
+
+
+def find_note(track: str, config: cfg.Config, host: str | None = None) -> Note | None:
+    if not TRACK_ID.match(track or ""):
+        return None
+    host = host if host is not None else cfg.this_host_or_none()
+    found = spaces_mod.find_track(track, config, host)
+    if found is None:
+        return None
+    space, path = found
+    raw = path.read_bytes()
+    data, _why = front_matter(raw.decode("utf-8", errors="replace"))
+    return Note(track, space, path, raw, data or {})
+
+
+def require_note(track: str, config: cfg.Config) -> Note:
+    note = find_note(track, config)
+    if note is None:
+        known = sorted({p.stem for s in spaces_mod.spaces(config)
+                        for p in (s.writer_root(cfg.this_host_or_none()) / "tracks").glob("*.md")})
+        hint = f" (tracks here: {', '.join(known[:12])}{' …' if len(known) > 12 else ''})" if known else \
+            " (no tracks in this host's spaces: run `vt init`, or `vt space join`)"
+        raise VerbError(f"no track {track!r} in this host's spaces{hint}")
+    return note
+
+
+def all_notes(config: cfg.Config, host: str | None = None) -> dict[str, Note]:
+    """Every note this host reads, by id (the first space wins on a duplicate; ``vt check`` names the duplicate)."""
+
+    host = host if host is not None else cfg.this_host_or_none()
+    out: dict[str, Note] = {}
+    for space in spaces_mod.spaces(config):
+        folder = space.writer_root(host) / "tracks"
+        for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+            if path.stem in out or not TRACK_ID.match(path.stem):
+                continue
+            raw = path.read_bytes()
+            data, _ = front_matter(raw.decode("utf-8", errors="replace"))
+            if isinstance(data, dict) and data.get("vibe-track") == 1:
+                out[path.stem] = Note(path.stem, space, path, raw, data)
+    return out
+
+
+def project_of(track: str, notes: dict[str, Note]) -> str:
+    """The top-level track above ``track`` in its own space (itself when it has no parent)."""
+
+    seen = [track]
+    cursor = notes[track].data.get("vibe-parent") if track in notes else None
+    while isinstance(cursor, str) and cursor in notes and cursor not in seen \
+            and notes[cursor].space.name == notes[track].space.name:
+        seen.append(cursor)
+        cursor = notes[cursor].data.get("vibe-parent")
+    return seen[-1]
+
+
+# ------------------------------------------------------------------------------------------------ saying it
+
+
+def say(line: dict[str, Any], *, space: str | None = None, now: datetime | None = None) -> tuple[dict, Path]:
+    """Spool one ``vt-record/1`` line this host wrote and return ``(line, spool file)``.
+
+    The id is minted here, once (a re-drain never makes a second one), and the line is checked against the strict
+    schema first, because ``vt check --strict`` holds this host's own files to it."""
+
+    now = now or _now()
+    host = cfg.this_host()
+    full = {"schema": RECORD, "id": ingest.mint_id(), "ts": rules.fmt_ts(now), "host": host, **line}
+    errors = schema.validator("vt-record-1", "strict").errors(full)
+    if errors:
+        raise VerbError(f"not a vt-record/1 line: {errors[0]}")
+    try:
+        path = ingest.spool([full], space=space, now=now)
+    except OSError as exc:
+        raise VerbError(f"could not spool the record ({exc}); nothing was said") from exc
+    return full, path
+
+
+def say_event(line: dict[str, Any], *, now: datetime | None = None) -> tuple[dict, Path]:
+    """Spool one ``vt-event/1`` line (a ``bind``), checked against the strict schema."""
+
+    now = now or _now()
+    full = {"schema": "vt-event/1", "id": ingest.mint_id(), "ts": rules.fmt_ts(now), "host": cfg.this_host(),
+            "src": "vt/cli", **line}
+    errors = schema.validator("vt-event-1", "strict").errors(full)
+    if errors:
+        raise VerbError(f"not a vt-event/1 line: {errors[0]}")
+    try:
+        path = ingest.spool([full], now=now)
+    except OSError as exc:
+        raise VerbError(f"could not spool the event ({exc})") from exc
+    return full, path
+
+
+# ------------------------------------------------------------------------------------------------ reading it back
+
+
+@dataclass
+class Said:
+    """One record as read: the line, the space whose ``records/`` held it (None: still in this host's spool), and
+    whether the schema refused it only for its ``key`` (an edit of a key no record may set)."""
+
+    line: dict
+    space: str | None
+    bad_key: bool = False
+
+    @property
+    def pending(self) -> bool:
+        return self.space is None
+
+
+@dataclass
+class SaidRead:
+    records: list[Said] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+    def of_type(self, *types: str) -> list[Said]:
+        return [s for s in self.records if s.line.get("type") in types]
+
+    def by_id(self) -> dict[str, Said]:
+        return {s.line["id"]: s for s in self.records}
+
+
+def _classify(line: Any, host: str | None) -> tuple[str, bool]:
+    """``("ok"|"skip", bad_key)``: read mode, except that an edit refused only for its key is kept (flagged), so the
+    writer host can say why it never applies, instead of the line vanishing as "bad"."""
+
+    if not isinstance(line, dict) or line.get("schema") != RECORD:
+        return "skip", False
+    if line.get("type") not in schema.known_types("vt-record-1"):
+        return "skip", False                 # newer than this vt: skipped, counted by vt state
+    errors = schema.validator("vt-record-1", "read").errors(line)
+    if not errors:
+        return "ok", False
+    if line.get("type") == "edit" and all(e.path == "key" for e in errors):
+        return "ok", True
+    return "skip", False
+
+
+def _lines(raw: bytes) -> Iterable[str]:
+    chunks = raw.decode("utf-8", errors="replace").split("\n")
+    return chunks[:-1]                         # a last line with no newline is a write in progress: skipped
+
+
+def read_records(config: cfg.Config, *, spool: bool = True) -> SaidRead:
+    """Every record this host can read, from every space (PEP 0011 §2.5: records are read across spaces), each
+    space's root and every peer's copy, deduped on ``(host, id)`` with the first line kept; then, with ``spool``,
+    this host's records still in its spool (said, not yet drained): ``vt answers`` shows an answer the moment it is
+    given, ``vt set`` chains on this host's own pending edits, and ``vt brief`` says what is not drained yet."""
+
+    me = cfg.this_host_or_none()
+    out = SaidRead()
+    seen: set[tuple[str, str]] = set()
+    for space in spaces_mod.spaces(config):
+        for host, folder, peer in spaces_mod.log_folders(space.root, "records"):
+            if not cfg.HOST_ID.match(host) or (peer is not None and host != peer):
+                continue
+            for path in spaces_mod.day_files(folder):
+                try:
+                    raw = path.read_bytes()
+                except OSError as exc:
+                    out.problems.append(f"{path}: {exc}")
+                    continue
+                for body in _lines(raw):
+                    try:
+                        line = json.loads(body) if body.strip() else None
+                    except ValueError:
+                        continue
+                    verdict, bad_key = _classify(line, host)
+                    if verdict != "ok" or line.get("host") != host:
+                        continue
+                    key = (line["host"], line["id"])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    out.records.append(Said(line, space.name, bad_key))
+    if spool and me:
+        for folder in ingest.spool_dirs(config):
+            try:
+                files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix == ".jsonl"
+                               and not p.name.startswith("."))
+            except OSError:
+                continue
+            for path in files:
+                try:
+                    raw = path.read_bytes()
+                except OSError:
+                    continue
+                for body in raw.decode("utf-8", errors="replace").splitlines():
+                    try:
+                        line = json.loads(body) if body.strip() else None
+                    except ValueError:
+                        continue
+                    if not isinstance(line, dict):
+                        continue
+                    line = {k: v for k, v in line.items() if k != "spool_space"}
+                    line.setdefault("host", me)
+                    verdict, bad_key = _classify(line, me)
+                    if verdict != "ok" or line.get("host") != me or not isinstance(line.get("id"), str):
+                        continue
+                    key = (line["host"], line["id"])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    out.records.append(Said(line, None, bad_key))
+    # WHY by time and then the order read, never by id: vt writes second precision, so two answers given in one
+    # second share a ts; one host's day file and its spool (file names carry microseconds) are in the order said.
+    out.records.sort(key=lambda s: rules.parse_ts(s.line["ts"]))
+    return out
+
+
+def is_agent(line: dict) -> bool:
+    return "agent" in (line.get("by") or {})
+
+
+# ------------------------------------------------------------------------------------------------ the answers a loop reads
+
+
+def answers_for(track: str, said: SaidRead) -> dict[str, Any]:
+    """``vt answers <track> --json``: the person's latest answer per need, the needs a person dismissed, and what was
+    ignored (an agent's answer). A loop reads this; nothing ever writes into a producer folder but its producer."""
+
+    latest: dict[str, Said] = {}
+    ignored = []
+    for s in said.of_type("answer"):
+        of = s.line.get("of") or {}
+        if s.line.get("track") != track or of.get("kind") != "need" or of.get("track") != track:
+            continue
+        if is_agent(s.line):
+            ignored.append({"record": s.line["id"], "need": of.get("id"), "ts": s.line["ts"],
+                            "why": "an agent's answer: answers are a person's (PEP 0011 §2.5)"})
+            continue
+        latest[of["id"]] = s
+    dismissed = []
+    for s in said.of_type("ack"):
+        of = s.line.get("of") or {}
+        if of.get("kind") == "need" and of.get("track") == track and not is_agent(s.line):
+            dismissed.append({"need": of.get("id"), "record": s.line["id"], "ts": s.line["ts"],
+                              "why": s.line.get("why"), "pending": s.pending})
+    rows = []
+    for need, s in sorted(latest.items(), key=lambda kv: (kv[1].line["ts"], kv[0])):
+        line = s.line
+        rows.append({"need": need, "choice": line["choice"], "option": line.get("option"), "text": line.get("text"),
+                     "record": line["id"], "ts": line["ts"], "by": line["by"], "pending": s.pending})
+    return {"track": track, "answers": rows, "dismissed": dismissed, "ignored": ignored}
+
+
+# ------------------------------------------------------------------------------------------------ values for vt set
+
+
+_SHORT = {key.removeprefix("vibe-"): key for key in (*edit_keys(), *WRITER_ONLY_KEYS)}
+
+
+def full_key(key: str) -> str:
+    return key if key.startswith("vibe-") else _SHORT.get(key, f"vibe-{key}")
+
+
+def parse_value(key: str, words: Sequence[str]) -> Any:
+    """A value for ``key`` from the command line. Strings stay strings (a title of ``yes`` is not true); numbers,
+    lists and mappings are read as YAML (flow style: ``'[gate:a, "kpi:b >= 1"]'``)."""
+
+    text = " ".join(words)
+    if key in ("vibe-priority", "vibe-stall-hours"):
+        try:
+            value = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise VerbError(f"{key}: {text!r} is not a number") from exc
+        return value
+    if key == "vibe-done-when":
+        if len(words) == 1 and words[0].lstrip().startswith("["):
+            try:
+                return yaml.safe_load(words[0])
+            except yaml.YAMLError as exc:
+                raise VerbError(f"{key}: {words[0]!r} is not a YAML list") from exc
+        return list(words)
+    if key == "vibe-targets":
+        try:
+            return yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise VerbError(f"{key}: {text!r} is not a YAML mapping") from exc
+    return text
+
+
+def check_value(track: str, key: str, value: Any) -> list[str]:
+    """Why ``value`` can't be ``key``'s value in a ``vt-track/1`` note (strict, the key alone), or ``[]``."""
+
+    if value is None:
+        return ["vibe-title can't be unset: a note needs a title"] if key == "vibe-title" else []
+    probe = {"vibe-track": 1, "vibe-id": track, "vibe-title": "probe", key: value}
+    errors = schema.validator("vt-track-1", "strict").errors(probe)
+    return [str(e) for e in errors if e.path.split(".")[0].split("[")[0] == key or e.path == ""]
+
+
+# ------------------------------------------------------------------------------------------------ the verbs
+
+
+def _target(spec: str) -> dict[str, Any]:
+    """``gate:<id>`` | ``kpi:<id> >= 3`` | ``test:<id>`` | ``feature:<id>`` | ``need:<id>`` → a claim's target."""
+
+    kind, _, rest = spec.partition(":")
+    if kind not in TARGET_KINDS or not rest.strip():
+        raise VerbError(f"--target {spec!r}: one of gate:<id>, \"kpi:<id> >= <value>\", test:<id>, feature:<id>, "
+                        "need:<id>")
+    if kind == "kpi":
+        match = re.match(r"^(\S+)\s*(>=|<=|==|>|<)\s*(-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?)$", rest.strip())
+        if not match:
+            raise VerbError(f"--target {spec!r}: a kpi target reads \"kpi:<id> <op> <value>\" (op >=, >, <=, <, ==)")
+        value = float(match.group(3))
+        return {"kind": "kpi", "id": match.group(1), "op": match.group(2),
+                "value": int(value) if value.is_integer() and "." not in match.group(3) else value}
+    if kind == "need":
+        return {"kind": "need", "id": rest.strip()}
+    return {"kind": kind, "id": rest.strip(), "op": "passes"}
+
+
+def _emit(line: dict, args: argparse.Namespace, text: str) -> None:
+    print(json.dumps(line, ensure_ascii=False) if getattr(args, "json", False) else text)
+
+
+@dataclass
+class Ctx:
+    """What every verb needs: the config, this host, the session it runs in, and the clock."""
+
+    config: cfg.Config
+    host: str
+    session: AgentSession | None
+    now: datetime
+
+    @classmethod
+    def load(cls, now: datetime | None = None) -> "Ctx":
+        config = cfg.read_config()
+        host = cfg.this_host()
+        return cls(config, host, agent_session(), now or _now())
+
+    @property
+    def who(self) -> str:
+        return f"an agent ({self.session.sid})" if self.session else "a person"
+
+    def by(self, via: str = "cli") -> dict[str, Any]:
+        return stamp(self.config, self.session, via)
+
+
+def cmd_remember(args: argparse.Namespace, ctx: Ctx) -> int:
+    note = require_note(args.track, ctx.config)
+    track = note.track
+    if args.project:
+        track = project_of(track, all_notes(ctx.config))
+    kind = args.kind.replace("-", "_")
+    line: dict[str, Any] = {"type": "memory", "track": track, "by": ctx.by(), "kind": kind, "text": " ".join(args.text)}
+    if args.why:
+        line["why"] = args.why
+    if args.evidence:
+        line["evidence"] = list(args.evidence)
+    if args.supersedes:
+        line["supersedes"] = args.supersedes
+    full, _ = say(line, now=ctx.now)
+    _emit(full, args, f"remembered {full['id']} on {track} ({kind}): it shows in `vt brief {track}`"
+                      + (" and under every track of this project" if track != note.track or not note.data.get("vibe-parent")
+                         else ""))
+    return 0
+
+
+def cmd_claim(args: argparse.Namespace, ctx: Ctx) -> int:
+    note = require_note(args.track, ctx.config)
+    text = " ".join(args.text).strip()
+    line: dict[str, Any] = {"type": "claim", "track": note.track, "by": ctx.by(), "kind": args.kind}
+    if args.kind == "done":
+        if not args.target:
+            raise VerbError("a done claim names what it says is done: --target gate:<id> (or kpi:, test:, feature:, "
+                            "need:), so it can be checked against what was measured")
+        line["target"] = _target(args.target)
+    elif args.target:
+        raise VerbError(f"--target is for a done claim; an {args.kind} claim carries none")
+    if args.kind == "audit":
+        if not args.verdict:
+            raise VerbError("an audit claim carries --verdict pass|fail|mixed|blocked")
+        line["verdict"] = args.verdict
+        text = text or f"Audit: {args.verdict}"
+        if args.effort:
+            line["effort"] = args.effort
+    elif args.verdict or args.effort:
+        raise VerbError("--verdict and --effort are for an audit claim")
+    if args.file:
+        line["file"] = args.file
+    if not text:
+        raise VerbError(f"a {args.kind} claim says what it claims in one line of text")
+    line["text"] = text
+    if args.evidence:
+        line["evidence"] = list(args.evidence)
+    full, _ = say(line, now=ctx.now)
+    checked = " (checked against what was measured, never trusted)" if args.kind == "done" else ""
+    _emit(full, args, f"claimed {full['id']} on {note.track}: {args.kind}{checked}")
+    return 0
+
+
+def cmd_answer(args: argparse.Namespace, ctx: Ctx) -> int:
+    refuse_inside_agent("answer", ctx.session)
+    note = require_note(args.track, ctx.config)
+    words = list(args.value)
+    line: dict[str, Any] = {"type": "answer", "track": note.track, "by": ctx.by(),
+                            "of": {"kind": "need", "track": note.track, "id": args.need}, "choice": args.choice}
+    if args.choice == "option":
+        if not words:
+            raise VerbError("vt answer … option <name>: say which option")
+        line["option"] = words[0]
+        if len(words) > 1:
+            line["text"] = " ".join(words[1:])
+    elif args.choice == "other":
+        if not words:
+            raise VerbError("vt answer … other \"<your answer>\": say it")
+        line["text"] = " ".join(words)
+    elif words:
+        line["text"] = " ".join(words)
+    full, _ = say(line, now=ctx.now)
+    _emit(full, args, f"answered {args.need} on {note.track} ({args.choice}) as {full['id']}: the loop reads it with "
+                      f"`vt answers {note.track} --json`")
+    return 0
+
+
+def cmd_answers(args: argparse.Namespace, ctx: Ctx) -> int:
+    note = require_note(args.track, ctx.config)
+    result = answers_for(note.track, read_records(ctx.config))
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=1))
+        return 0
+    if not result["answers"] and not result["dismissed"]:
+        print(f"{note.track}: no answers yet")
+    for row in result["answers"]:
+        extra = f" {row['option']}" if row.get("option") else ""
+        extra += f": {row['text']}" if row.get("text") else ""
+        print(f"{row['need']}: {row['choice']}{extra} ({row['ts']}{', not drained yet' if row['pending'] else ''})")
+    for row in result["dismissed"]:
+        print(f"{row['need']}: dismissed ({row['ts']})")
+    for row in result["ignored"]:
+        print(f"{row['need']}: ignored {row['record']}: {row['why']}")
+    return 0
+
+
+def _writer_is_me(space: spaces_mod.Space, host: str) -> bool:
+    return space.writer is None or space.writer == host
+
+
+def _try_apply_now(ctx: Ctx, track: str | None = None) -> list[dict] | None:
+    """On the writer host, drain the spool and apply at once, so a person's own edit lands before the command ends.
+    None when another ingest holds the lock: the running service applies it on its next pass."""
+
+    from . import apply as apply_mod  # noqa: PLC0415 - apply imports this module
+
+    try:
+        ingest.run_once(config=ctx.config, now=ctx.now, poll=False)
+    except ingest.Busy:
+        return None
+    return [d.as_dict() for d in apply_mod.apply(ctx.config, now=ctx.now, tracks={track} if track else None)]
+
+
+def _say_outcome(decisions: list[dict] | None, record_id: str, pending_on: str) -> str:
+    if decisions is None:
+        return f"the service on this writer applies it on its next pass ({pending_on})"
+    mine = next((d for d in decisions if d["record"] == record_id), None)
+    if mine is None:
+        return f"spooled; not decided this pass ({pending_on})"
+    return f"{mine['outcome']}: {mine['why']}"
+
+
+def cmd_set(args: argparse.Namespace, ctx: Ctx) -> int:
+    from . import apply as apply_mod  # noqa: PLC0415
+
+    note = require_note(args.track, ctx.config)
+    key = full_key(args.key)
+    value = None if args.unset else parse_value(key, args.value)
+    if not args.unset and not args.value:
+        raise VerbError(f"vt set {note.track} {key} <value>, or --unset")
+    writer = _writer_is_me(note.space, ctx.host)
+    if key in WRITER_ONLY_KEYS:
+        if not writer or ctx.session is not None:
+            raise Refused(f"{key} points at files (or steers the join), so it is edited on the writer host only, by "
+                          "a person, in the note itself. WHY: a remote edit could otherwise point an export at any "
+                          "local file (PEP 0011 §2.5).")
+        problems = check_value(note.track, key, value)
+        if problems:
+            raise VerbError(f"{key}: {problems[0]}")
+        changed = apply_mod.write_value(note.path, note.sha, key, value)
+        print(f"{note.track}: {key} {'set' if changed else 'already had that value'} in {note.path.name} (the writer "
+              "host's own edit of a key that points at files)")
+        return 0
+    if key not in edit_keys():
+        raise VerbError(f"{key} is not a key a note edit may set: {', '.join(edit_keys())}")
+    problems = check_value(note.track, key, value)
+    if problems:
+        raise VerbError(f"{key}: {problems[0]}")
+    said = read_records(ctx.config)
+    base = note.sha if ctx.session is not None else apply_mod.expected_base(note, said, ctx.host)
+    line = {"type": "edit", "track": note.track, "by": ctx.by(), "key": key, "value": value, "base": base}
+    full, _ = say(line, now=ctx.now)
+    if ctx.session is not None:
+        _emit(full, args, f"proposed {full['id']}: {note.track} {key} → {json.dumps(value, ensure_ascii=False)}. An "
+                          "agent's edit is a proposal: it changes nothing until a person accepts it (the page, or "
+                          f"`vt accept {full['id']}` in their own terminal).")
+        return 0
+    writer_name = "this machine" if writer else (note.space.writer or "?")
+    outcome = _say_outcome(_try_apply_now(ctx, note.track), full["id"], f"pending on {writer_name}") if writer \
+        else f"pending on {writer_name}: the writer host applies it when its base still matches the note"
+    _emit(full, args, f"edit {full['id']}: {note.track} {key} → {json.dumps(value, ensure_ascii=False)}; {outcome}")
+    return 0
+
+
+def _decide(verb: str, args: argparse.Namespace, ctx: Ctx) -> int:
+    refuse_inside_agent(verb, ctx.session)
+    said = read_records(ctx.config)
+    target = said.by_id().get(args.record)
+    track = args.track
+    if target is not None:
+        line = target.line
+        if line.get("type") not in ("edit", "create"):
+            raise VerbError(f"{args.record} is a {line.get('type')} record: only proposals (an agent's edit or new "
+                            "note) are accepted or rejected")
+        if not is_agent(line):
+            raise VerbError(f"{args.record} is a person's own {line['type']}, not a proposal: the writer host applies "
+                            "it without an accept")
+        track = track or line["track"]
+    elif not track:
+        raise VerbError(f"no record {args.record} on this host yet (not synced?): pass --track <track> to decide it "
+                        "anyway")
+    if not RECORD_ID.match(args.record):
+        raise VerbError(f"{args.record!r} is not a record id")
+    line = {"type": verb, "track": track, "by": ctx.by(), "of": {"kind": "record", "id": args.record}}
+    if args.why:
+        line["why"] = args.why
+    full, _ = say(line, now=ctx.now)
+    note = find_note(track, ctx.config)
+    tail = ""
+    if verb == "accept" and note is not None and _writer_is_me(note.space, ctx.host):
+        tail = "; " + _say_outcome(_try_apply_now(ctx, track), args.record, "pending on this machine")
+    elif verb == "accept":
+        tail = f"; pending on {note.space.writer if note else 'the writer host'}"
+    _emit(full, args, f"{verb}ed {args.record} on {track} as {full['id']}{tail}")
+    return 0
+
+
+def cmd_ack(args: argparse.Namespace, ctx: Ctx) -> int:
+    refuse_inside_agent("ack", ctx.session)
+    if args.what == "need":
+        if len(args.ids) != 2:
+            raise VerbError("vt ack need <track> <need id>")
+        track, need = args.ids
+        require_note(track, ctx.config)
+        of: dict[str, Any] = {"kind": "need", "track": track, "id": need}
+    elif args.what == "ask":
+        if len(args.ids) != 2 or not args.track:
+            raise VerbError("vt ack ask <sid> <ask id> --track <track>")
+        track = args.track
+        require_note(track, ctx.config)
+        of = {"kind": "ask", "sid": args.ids[0], "ask": args.ids[1]}
+    else:
+        if len(args.ids) != 1:
+            raise VerbError("vt ack record <record id>")
+        target = read_records(ctx.config).by_id().get(args.ids[0])
+        track = args.track or (target.line.get("track") if target else None)
+        if not track:
+            raise VerbError(f"no record {args.ids[0]} on this host yet: pass --track <track>")
+        of = {"kind": "record", "id": args.ids[0]}
+    line: dict[str, Any] = {"type": "ack", "track": track, "by": ctx.by(), "of": of}
+    if args.why:
+        line["why"] = args.why
+    full, _ = say(line, now=ctx.now)
+    _emit(full, args, f"acked {args.what} {' '.join(args.ids)} on {track} as {full['id']}")
+    return 0
+
+
+def note_text(track: str, title: str, *, parent: str | None = None, goal: str | None = None,
+              done_when: Sequence[str] = (), target: str | None = None, priority: int | None = None,
+              body: str = "") -> str:
+    """A new ``vt-track/1`` note: the required keys, the destination keys given, and a body under its title."""
+
+    front: dict[str, Any] = {"vibe-track": 1, "vibe-id": track, "vibe-title": title}
+    if parent:
+        front["vibe-parent"] = parent
+    if priority is not None:
+        front["vibe-priority"] = priority
+    if goal:
+        front["vibe-goal"] = goal
+    if done_when:
+        front["vibe-done-when"] = list(done_when)
+    if target:
+        front["vibe-target"] = target
+    front["vibe-sessions"] = {"branches": [f"vt/{track}-*"]}
+    dumped = yaml.safe_dump(front, sort_keys=False, allow_unicode=True, default_flow_style=False, width=1000)
+    text = f"---\n{dumped}---\n\n# {title}\n"
+    return text + (f"\n{body.strip()}\n" if body.strip() else "")
+
+
+def check_note(text: str, track: str, space: spaces_mod.Space, notes: dict[str, Note],
+               host: str | None) -> list[str]:
+    """Why a new note can't be ``tracks/<track>.md`` in ``space``, or ``[]``: the strict schema, its id equal to the
+    file name, no retired key, a parent in the same space, and an id no space uses yet."""
+
+    data, why = front_matter(text)
+    if data is None:
+        return [why or "no front matter"]
+    problems = []
+    if data.get("vibe-track") != 1:
+        problems.append("a note carries vibe-track: 1")
+    if data.get("vibe-id") != track or not TRACK_ID.match(track):
+        problems.append(f"vibe-id must be the file name {track!r} (lowercase letters, digits and '-')")
+    problems += [f"{key} is retired: {instead}" for key, instead in RETIRED_KEYS.items() if key in data]
+    problems += [str(e) for e in schema.validator("vt-track-1", "strict").errors(data)]
+    parent = data.get("vibe-parent")
+    if isinstance(parent, str):
+        holder = notes.get(parent)
+        if holder is None or holder.space.name != space.name:
+            problems.append(f"vibe-parent {parent!r} is not a track in space {space.name}")
+    if track in notes:
+        problems.append(f"track id {track!r} is already used in space {notes[track].space.name}: ids are unique "
+                        "across spaces and never move")
+    if (space.writer_root(host) / "tracks" / f"{track}.md").exists():
+        problems.append(f"tracks/{track}.md already exists in {space.name}")
+    return problems
+
+
+def write_new(path: Path, text: str) -> None:
+    """Write a new note atomically, never over an existing file: a temp file hard-linked into place (the link fails
+    when the name exists), so two writers racing can't overwrite each other."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(tmp, path)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def cmd_new(args: argparse.Namespace, ctx: Ctx) -> int:
+    space = spaces_mod.space_named(args.space, ctx.config)
+    if space.name not in ctx.config.spaces:
+        raise VerbError(f"no space {args.space!r} pinned on this machine: `vt space list` shows them")
+    notes = all_notes(ctx.config)
+    text = note_text(args.id, args.title, parent=args.parent, goal=args.goal, done_when=args.done_when or (),
+                     target=args.target, priority=args.priority, body=args.body or "")
+    problems = check_note(text, args.id, space, notes, ctx.host)
+    if problems:
+        raise VerbError(f"vt new {space.name} {args.id}: {problems[0]}"
+                        + (f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""))
+    writer = _writer_is_me(space, ctx.host)
+    if writer and ctx.session is None:
+        path = space.root / "tracks" / f"{args.id}.md"
+        try:
+            write_new(path, text)
+        except FileExistsError as exc:
+            raise VerbError(f"{path} already exists") from exc
+        print(json.dumps({"created": str(path)}) if args.json else f"created {path} (this machine is the writer of "
+                                                                     f"{space.name})")
+        return 0
+    line = {"type": "create", "track": args.id, "by": ctx.by(), "note": text}
+    full, _ = say(line, space=space.name, now=ctx.now)
+    who = "an agent's new note is a proposal: a person accepts it, then " if ctx.session else ""
+    _emit(full, args, f"proposed {args.id} in {space.name} as {full['id']}: pending on "
+                      f"{space.writer or 'the writer host'}; {who}the writer host checks it and writes tracks/{args.id}.md")
+    return 0
+
+
+def cmd_bind(args: argparse.Namespace, ctx: Ctx) -> int:
+    if args.clear and args.track:
+        raise VerbError("vt bind <track>, or vt bind --clear")
+    if not args.clear and not args.track:
+        raise VerbError("vt bind <track> (or --clear)")
+    sid = args.sid or (ctx.session.sid if ctx.session else None)
+    if sid is None:
+        raise VerbError("no session to bind: this shell is not inside an agent session; pass --sid <agent>:<id>")
+    if not SID.match(sid):
+        raise VerbError(f"{sid!r} is not a session id (<agent>:<native id>)")
+    track = None
+    if args.track:
+        track = require_note(args.track, ctx.config).track
+    by = "agent" if ctx.session is not None else "human"
+    full, _ = say_event({"sid": sid, "type": "bind", "track": track, "by": by}, now=ctx.now)
+    _emit(full, args, f"bound {sid} to {track} (by {by})" if track else f"cleared the {by} bind of {sid}")
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ the parsers
+
+
+def _common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="print the spooled line as JSON")
+
+
+def parser_for(verb: str) -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog=f"vt {verb}")
+    if verb == "remember":
+        p.description = "Say something the next agent on this track should know (memory, never a number)."
+        p.add_argument("track")
+        p.add_argument("kind", choices=[*MEMORY_KINDS, "dead-end"])
+        p.add_argument("text", nargs="+")
+        p.add_argument("--why")
+        p.add_argument("--evidence", action="append", help="test:/gate:/kpi:/run:/commit:/pep:/session:/file:/url: …")
+        p.add_argument("--supersedes", help="the memory record this one replaces")
+        p.add_argument("--project", action="store_true", help="file it on the track's project (its top-level track)")
+    elif verb == "claim":
+        p.description = "Claim something is done, record an audit round, or leave a one-line note (checked, never trusted)."
+        p.add_argument("track")
+        p.add_argument("kind", choices=CLAIM_KINDS)
+        p.add_argument("text", nargs="*")
+        p.add_argument("--target", help="done: gate:<id> | \"kpi:<id> >= <v>\" | test:<id> | feature:<id> | need:<id>")
+        p.add_argument("--verdict", choices=VERDICTS, help="audit: the round's verdict")
+        p.add_argument("--file", help="a ref (relative to the space root) to the audit file or evidence")
+        p.add_argument("--effort", help="audit: the judge's effort (xhigh …)")
+        p.add_argument("--evidence", action="append")
+    elif verb == "answer":
+        p.description = "Answer a need (a person's verb)."
+        p.add_argument("track")
+        p.add_argument("need")
+        p.add_argument("choice", choices=CHOICES)
+        p.add_argument("value", nargs="*", help="option: its name; other: your answer")
+    elif verb == "answers":
+        p.description = "The person's answers to a track's needs, as a loop reads them."
+        p.add_argument("track")
+    elif verb == "set":
+        p.description = "Change one key of a track's note (an agent's change is a proposal)."
+        p.add_argument("track")
+        p.add_argument("key", help=f"one of {', '.join(k.removeprefix('vibe-') for k in edit_keys())}")
+        p.add_argument("value", nargs="*")
+        p.add_argument("--unset", action="store_true", help="remove the key")
+    elif verb in ("accept", "reject"):
+        p.description = f"{verb.title()} a proposal (a person's verb)."
+        p.add_argument("record")
+        p.add_argument("--track", help="the proposal's track, when its record is not on this host yet")
+        p.add_argument("--why")
+    elif verb == "ack":
+        p.description = "Dismiss a need or an ask, or retire a memory entry (a person's verb)."
+        p.add_argument("what", choices=("need", "ask", "record"))
+        p.add_argument("ids", nargs="+")
+        p.add_argument("--track")
+        p.add_argument("--why")
+    elif verb == "new":
+        p.description = "A new track: written here on the writer host by a person, else a create record."
+        p.add_argument("space")
+        p.add_argument("id")
+        p.add_argument("--title", required=True)
+        p.add_argument("--parent")
+        p.add_argument("--goal")
+        p.add_argument("--done-when", action="append")
+        p.add_argument("--target", help="due date, YYYY-MM-DD")
+        p.add_argument("--priority", type=int)
+        p.add_argument("--body")
+    elif verb == "bind":
+        p.description = "Join a session to a track (inside an agent session: this one, by the agent)."
+        p.add_argument("track", nargs="?")
+        p.add_argument("--clear", action="store_true")
+        p.add_argument("--sid", help="the session (<agent>:<id>); default: the one this shell is inside")
+    _common(p)
+    return p
+
+
+COMMANDS = {"remember": cmd_remember, "claim": cmd_claim, "answer": cmd_answer, "answers": cmd_answers,
+            "set": cmd_set, "accept": lambda a, c: _decide("accept", a, c),
+            "reject": lambda a, c: _decide("reject", a, c), "ack": cmd_ack, "new": cmd_new, "bind": cmd_bind}
+
+
+def run(verb: str, argv: Sequence[str] | None = None) -> int:
+    args = parser_for(verb).parse_args(list(argv or []))
+    try:
+        ctx = Ctx.load()
+        return COMMANDS[verb](args, ctx)
+    except (VerbError, cfg.ConfigError) as exc:
+        print(f"vt {verb}: {exc}", file=sys.stderr)
+        return getattr(exc, "code", EXIT_ERROR)
+
+
+def main_for(verb: str):
+    def main(argv: list[str] | None = None) -> int:
+        return run(verb, argv)
+    main.__name__ = f"{verb}_main"
+    return main
+
+
+remember_main = main_for("remember")
+claim_main = main_for("claim")
+answer_main = main_for("answer")
+answers_main = main_for("answers")
+set_main = main_for("set")
+accept_main = main_for("accept")
+reject_main = main_for("reject")
+ack_main = main_for("ack")
+new_main = main_for("new")
+bind_main = main_for("bind")
+
+
+__all__ = ["AgentSession", "CHOICES", "CLAIM_KINDS", "EXIT_REFUSED", "MEMORY_KINDS", "Note", "PERSON_VERBS",
+           "Refused", "Said", "SaidRead", "VerbError", "WRITER_ONLY_KEYS", "agent_session", "all_notes",
+           "answers_for", "check_note", "check_value", "edit_keys", "find_note", "full_key", "is_agent", "note_text",
+           "parse_value", "person_of", "project_of", "read_records", "refuse_inside_agent", "require_note", "run",
+           "say", "say_event", "sha256", "stamp", "write_new"]

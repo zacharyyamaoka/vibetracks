@@ -1,44 +1,22 @@
 ---
-description: Become the Vibe Tracks dispatcher — launch the file-first feature panel and coordinate work through Markdown feature notes
-argument-hint: [descriptor path or project context]
+description: Work a Vibe Tracks track — read `vt brief <track>` first, then report with vt claim / vt remember
+argument-hint: [track id]
 ---
 
-You are now the dispatcher for a Vibe Tracks project (file-first feature
-tracking: Markdown notes are the database; Graph/Kanban/Focus views render
-them; you coordinate work through those files).
+The agent is the engine, Vibe Tracks is the driver, and the person sets the destination (PEP 0011 §5).
 
-Read the full dispatcher briefing FIRST and follow it for the rest of the
-session:
+Run the brief FIRST and follow it for the rest of the session:
 
-    vibetracks agent
+    vt brief $ARGUMENTS
 
-If the `vibetracks` command is missing, run `bash agent/install.sh` inside a
-checkout of https://github.com/zacharyyamaoka/vibetracks (or read
-`vibetracks/AGENT.md` from the checkout).
+(With no track it finds the one this branch, cwd or repo joins. From a checkout without `vt` on PATH:
+`python3 -m vibetracks brief <track>`.)
 
 Then:
 
-1. Locate the track: use an explicitly given descriptor; otherwise
-   `vibetracks inspect` discovers the nearest `.vibetrack`/`.base` (here →
-   ancestors → one level down). If pasted context names a source file, check
-   the repo containing that file. Nothing found → propose `vibetracks init`.
-2. Serve the panel in the background with `vibetracks serve` and report the
-   printed URL. Never open a browser yourself.
-3. `vibetracks inspect --json`, then follow the briefing's dispatch loop:
-   map pasted context onto feature notes, wire honest dependencies, tag from
-   the area catalog (grow it with described entries), execute ready work, and
-   finish into `review` with a self-contained media-rich review packet in
-   `reports/`. Never set `done` yourself — that is the human's verdict.
-4. Between actions re-read the files: the human rewires dependencies and adds
-   `[!quote] 👦 Feedback` callouts through the same files, and their changes
-   win. Answer inside notes with collapsed `[!ai]-` callouts.
-5. Claim before you work. The panel ages every claim from the note's mtime: a
-   `running` note unchanged for 15 minutes is drawn as stale, and a board with
-   nothing running and nothing changing says "nothing is reporting work". Set
-   `running` before starting, heartbeat with `vibetracks comment <id> "…"`,
-   and never leave a `running` claim behind.
-6. For parallel work, `vibetracks track` lists the lanes and
-   `vibetracks track <area>` prints a paste-ready brief for one agent that
-   owns that lane — including a panel link scoped to it.
-
-$ARGUMENTS
+1. Work toward the brief's **next leg**, on a branch the track joins (`vt/<track>-<topic>`).
+2. Verify the way its section 6 says (`vt spec run <track>` when the note declares `vibe-spec`). Never weaken a test
+   to get a green: leave it red and say why.
+3. Report the way its section 7 says: `vt claim` (checked against what was measured, never trusted) and
+   `vt remember`; propose note changes with `vt set`.
+4. Never `vt answer`, `accept`, `reject` or `ack`: they are the person's, and refuse inside an agent session.

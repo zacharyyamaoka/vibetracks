@@ -1,11 +1,11 @@
 """Command line interface.
 
-`vibetracks` alone serves the nearest track. Subcommands cover the dispatcher
+`vibetracks` alone serves the nearest track. Subcommands cover the Aug 25
 verbs: `init` a track anywhere, `new` a feature, `status` / `comment` a note,
 `inspect` the projection (optionally as JSON for agents), `track` to list the
-lanes or brief one per-track agent, `agent` to print the dispatcher
-briefing, and `spec` to run a track's checks and read its computed feature
-tree (docs/peps/0007).
+lanes, and `spec` to run a track's checks and read its computed feature tree
+(docs/peps/0007). The agent's protocol is `vt brief <track>` (PEP 0011 §5):
+`agent` and `track <area>` say so.
 
 Backwards compatible: `vibetracks path/to/Project.base --open-browser` still
 works — a first argument that is not a subcommand is treated as `serve`.
@@ -23,7 +23,7 @@ from .errors import VibeTracksError
 from .project import TrackProject, load_project
 from .scaffold import find_descriptors, init_project
 from .server import probe_panel, serve
-from .tracks import lane_table, track_briefing
+from .tracks import lane_table
 
 SUBCOMMANDS = {"serve", "init", "new", "status", "comment", "inspect", "track", "agent", "spec"}
 
@@ -133,12 +133,12 @@ def build_parser() -> argparse.ArgumentParser:
     inspect_parser.add_argument("--json", action="store_true", help="Full snapshot as JSON (for agents)")
 
     track_parser = commands.add_parser(
-        "track", help="List the tracks, or brief one per-track agent on its lane")
-    track_parser.add_argument("area", nargs="?", help="Area name; omit to list every track")
+        "track", help="List the Aug 25 lanes (an agent's brief is `vt brief <track>`)")
+    track_parser.add_argument("area", nargs="?", help="Area name: the brief moved to `vt brief <track>`")
     track_parser.add_argument("--descriptor")
     track_parser.add_argument("--panel", help="Panel URL (default: probe for a running one)")
 
-    commands.add_parser("agent", help="Print the dispatcher briefing (AGENT.md)")
+    commands.add_parser("agent", help="Where the agent's protocol is now: `vt brief <track>`")
 
     from .spec.cli import add_parser as add_spec_parser  # noqa: PLC0415
 
@@ -193,16 +193,20 @@ def _run(args: argparse.Namespace) -> None:
         descriptor = _resolve_descriptor(args.descriptor)
         _print_inspect(load_project(descriptor), as_json=args.json)
     elif args.command == "track":
+        if args.area:
+            # WHY folded: one way in for every agent (PEP 0011 §5); the Aug 25 lane brief described feature-note
+            # claims and mtime heartbeats that adapters now observe instead
+            raise VibeTracksError(f"the per-lane brief is folded into `vt brief <track>` (PEP 0011 §5): run "
+                                  f"`python3 -m vibetracks brief {args.area}` for a track of that id, or `vibetracks "
+                                  "track` for the Aug 25 lanes")
         descriptor = _resolve_descriptor(args.descriptor)
         project = load_project(descriptor)
         panel = args.panel or probe_panel(descriptor)
-        if args.area:
-            print(track_briefing(project, args.area, panel))
-        else:
-            print(lane_table(project, panel))
+        print(lane_table(project, panel))
     elif args.command == "agent":
-        briefing = Path(__file__).resolve().parent / "AGENT.md"
-        print(briefing.read_text(encoding="utf-8"))
+        from .core.brief import AGENT_POINTER  # noqa: PLC0415
+
+        print(AGENT_POINTER)
     elif args.command == "spec":
         from .spec.cli import run as run_spec_command  # noqa: PLC0415
 
@@ -219,7 +223,23 @@ CORE_VERBS = {
     "service": ("vibetracks.core.service", "service_main"),
     "space": ("vibetracks.core.space", "main"),
     "doctor": ("vibetracks.core.init", "doctor_main"),
+    # PEP 0011 §5, §7: the agent's and the person's verbs (core lane F). WHY vt brief is the one way in: "the agent is
+    # the engine, Vibe Tracks is the driver, and the human sets the destination" (Zach, Oct 20).
+    "brief": ("vibetracks.core.brief", "main"),
+    "agents-md": ("vibetracks.core.brief", "agents_md_main"),
+    "apply": ("vibetracks.core.apply", "main"),
+    "bind": ("vibetracks.core.records", "bind_main"),
+    "claim": ("vibetracks.core.records", "claim_main"),
+    "remember": ("vibetracks.core.records", "remember_main"),
+    "answer": ("vibetracks.core.records", "answer_main"),
+    "answers": ("vibetracks.core.records", "answers_main"),
+    "set": ("vibetracks.core.records", "set_main"),
+    "accept": ("vibetracks.core.records", "accept_main"),
+    "reject": ("vibetracks.core.records", "reject_main"),
+    "ack": ("vibetracks.core.records", "ack_main"),
 }
+#: ``vt new <space> <id> --title …`` (PEP 0011 §7) shares its name with the Aug 25 ``vibetracks new "<title>"``.
+NEW_FLAGS = ("--title", "--parent", "--goal", "--done-when", "--target", "--json")
 
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> None:
@@ -237,6 +257,12 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
         # the Aug 25 scaffold, which core lane H removes with the other Aug 25 verbs.
         if prog == "vt" or any(arg.split("=", 1)[0] in INIT_FLAGS for arg in arguments[1:]):
             raise SystemExit(init_main(arguments[1:]))
+    if arguments[:1] == ["new"] and (prog == "vt" or any(arg.split("=", 1)[0] in NEW_FLAGS for arg in arguments[1:])):
+        from .core.records import new_main  # noqa: PLC0415
+
+        # WHY two news for now, as with init: the Aug 25 feature note (`vibetracks new "Title" --area …`) goes with
+        # the Aug 25 verbs at close-out (step 3.3); `vt new` and any `--title` form are PEP 0011's new track.
+        raise SystemExit(new_main(arguments[1:]))
     if not arguments:
         arguments = ["serve"]
     elif arguments[0] not in SUBCOMMANDS and arguments[0] not in {"-h", "--help"}:

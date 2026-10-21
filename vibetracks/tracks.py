@@ -1,27 +1,24 @@
-"""Tracks: one lane of the graph, addressed by area.
+"""Tracks: one lane of the Aug 25 graph, addressed by area.
 
-A track is not a second entity. It is the projection of the dependency graph
+A lane is not a second entity. It is the projection of the dependency graph
 onto one area tag — the same "strand" idea the graph view draws, made
-addressable from the command line so a per-track agent can be handed its lane
-and nothing else.
+addressable from the command line.
 
 `lane_table` answers "what lanes exist and where is the work?".
-`track_briefing` prints a paste-ready brief for one pinned per-track agent:
-its features, its cross-lane blockers, and the panel link scoped to it.
+
+The per-lane agent brief that lived here (`track_briefing`) is folded into
+`vt brief <track>` (PEP 0011 §5, core lane F): under PEP 0011 a track is a note
+in a space, and the agent's protocol is one command. This module goes with the
+Aug 25 panel at close-out (step 3.3).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .errors import VibeTracksError
 from .project import TrackItem, TrackProject
 
 UNTRACKED = "(untracked)"
-
-# Kept in step with STALE_RUNNING_MINUTES in static/app.js: how long a `running`
-# claim may sit without its note changing before the panel calls it stale.
-STALE_RUNNING_MINUTES = 15
 
 # Order lanes by how much they want a human, not alphabetically.
 _STATUS_URGENCY = ["review", "frontier", "running", "waiting", "ready", "backlog", "done", "archived"]
@@ -82,83 +79,5 @@ def lane_table(project: TrackProject, panel_url: str | None = None) -> str:
         mark = "!" if lane.needs_you else " "
         lines.append(f" {mark} {lane.name.ljust(width)}  {str(len(lane.items)).rjust(3)}  {summary}")
     lines.append("")
-    lines.append("Brief one agent on one lane with:  vibetracks track <name>")
-    return "\n".join(lines)
-
-
-def _feature_line(item: TrackItem, lane_ids: set[str], project: TrackProject) -> str:
-    outside = [
-        dependency for dependency in item.dependencies
-        if dependency not in lane_ids
-    ]
-    blocked = ""
-    if outside:
-        names = ", ".join(
-            f"{dependency} ({project.item_by_id(dependency).status})"
-            for dependency in outside
-            if project.item_by_id(dependency)
-        )
-        blocked = f"   ← waits on another track: {names}"
-    priority = f" [{item.priority}]" if item.priority not in {"none", ""} else ""
-    return f"  {item.status.ljust(8)} {item.id} · {item.title}{priority}{blocked}"
-
-
-def track_briefing(project: TrackProject, area: str, panel_url: str | None = None) -> str:
-    """A self-contained prompt for one pinned per-track agent."""
-    matches = [lane for lane in lanes(project) if lane.name == area]
-    if not matches:
-        known = ", ".join(lane.name for lane in lanes(project))
-        raise VibeTracksError(f"No track called {area!r}. Known tracks: {known}")
-    lane = matches[0]
-    lane_ids = {item.id for item in lane.items}
-    ordered = sorted(
-        lane.items,
-        key=lambda item: (_STATUS_URGENCY.index(item.status) if item.status in _STATUS_URGENCY else 99, item.id),
-    )
-    panel = panel_url or "start it with `vibetracks serve`"
-    scoped = f"{panel_url}#kanban/{area}" if panel_url else panel
-
-    lines = [
-        f"You are the **{area}** track on {project.title}.",
-        "",
-        lane.description or "(no description in the area catalog yet — add one when it becomes clear)",
-        "",
-        f"Repo: {project.root}",
-        f"Descriptor: {project.descriptor}",
-        f"Panel (this lane): {scoped}",
-        "",
-        f"Your lane holds {len(lane.items)} feature note(s). The Markdown files are the database;",
-        "the panel is a lens over them, and Zach is watching the same files you write.",
-        "",
-    ]
-    for item in ordered:
-        lines.append(_feature_line(item, lane_ids, project))
-    waiting_outside = [
-        item for item in lane.items
-        if any(dependency not in lane_ids for dependency in item.dependencies)
-    ]
-    lines += [
-        "",
-        "How to work this lane",
-        "---------------------",
-        "1. Take one `ready` feature whose prerequisites are `done`.",
-        "2. Claim it — `vibetracks status <id> running` — BEFORE you start. The panel ages",
-        f"   every claim; a `running` note unchanged for {STALE_RUNNING_MINUTES} minutes is shown as stale,",
-        "   so an unclaimed hour of work looks exactly like an idle hour to Zach.",
-        "3. Do the work. Touch the note as you go (`vibetracks comment <id> \"...\"`) — that is",
-        "   the heartbeat the panel can actually see.",
-        "4. Finish into `review` with a self-contained, media-rich HTML packet in `reports/`",
-        "   and link it from the note. Never set `done`; approving is Zach's gesture.",
-        "5. Blocked? `vibetracks status <id> waiting` and say what you are waiting on, in the note.",
-        "   An open question is `frontier`.",
-        "",
-        "Stay inside this lane. Work in another area belongs to that track's agent:",
-        "file it with `vibetracks new \"<title>\" --area <other-area>` and move on.",
-    ]
-    if waiting_outside:
-        lines += [
-            "",
-            f"{len(waiting_outside)} of your features wait on other tracks (marked above). Do not",
-            "reach across and finish their prerequisites yourself.",
-        ]
+    lines.append("Brief an agent on a track with:  vt brief <track>   (PEP 0011 §5)")
     return "\n".join(lines)
