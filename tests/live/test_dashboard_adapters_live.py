@@ -1,6 +1,6 @@
 """The five real adapters over the checked-in registry and this machine's loop files: what holds for every one.
 
-    python3 -m pytest -q tests/test_dashboard_adapters_live.py      (from the repo root)
+    VT_LIVE=1 python3 -m pytest -q tests/live/test_dashboard_adapters_live.py      (from the repo root)
 
 - **Declared reads only.** Each adapter runs under a Python audit hook that records every file it opens and every
   directory it lists. Each must sit inside a path the track's note declares in ``vibe-sources``, because the build
@@ -30,7 +30,7 @@ from vibetracks.dashboard.adapters import base
 from vibetracks.notes import first_paragraph, parse_frontmatter
 from vibetracks.sources import load_sources
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]   # tests/live/ -> the repo
 WORKSPACE = REPO / "workspace"
 
 # What an adapter may touch without declaring it: the interpreter, its libraries (mimetypes reads /etc/mime.types)

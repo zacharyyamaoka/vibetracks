@@ -7,7 +7,6 @@ directory no longer serves that child's snapshot as the absent loop's.
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 import unittest
@@ -82,26 +81,6 @@ class _RealSources(unittest.TestCase):
                                                "VIBETRACKS_SOURCES": str(self.sources_file)})
         patcher.start()
         self.addCleanup(patcher.stop)
-
-
-class Y01RealSnapshotsTest(_RealSources):
-    def check_parent(self, track: str, key: str) -> None:
-        stored = Path(api.load_sources()["roadmap_docs_dir"]) / f"{track}.json"
-        if not stored.is_file():
-            self.skipTest(f"no stored {track} snapshot here ({stored}); the fixture case covers it")
-        projector, sources = api.projector_for(track)
-        self.assertTrue(api._owned(json.loads(stored.read_text(encoding="utf-8")), projector, sources),
-                        f"the real {track} snapshot must stay eligible under the default sources")
-        self.sources_file.write_text(json.dumps({key: str(Path(sources[key]).parent)}), encoding="utf-8")
-        projector, parent_sources = api.projector_for(track)
-        self.assertFalse(projector.present(parent_sources))
-        self.assertEqual(get_json("/doc", f"track={track}"), (404, {"error": "no roadmap reported yet"}))
-
-    def test_codex_reproduction_kinsim(self) -> None:
-        self.check_parent("kinsim", "kinsim_curriculum_dir")
-
-    def test_codex_reproduction_rig(self) -> None:
-        self.check_parent("rig", "rig_loop_dir")
 
 
 class Y01EntryFilesTest(_RealSources):

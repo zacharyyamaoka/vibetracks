@@ -18,8 +18,6 @@ from unittest import mock
 from vibetracks.dashboard.adapters import base, kinsim
 from vibetracks.dashboard.registry import WorkTrack
 
-LIVE_HOME = Path("~/.local/share/bam_curriculum").expanduser()
-
 
 def work_track(sources: list[str]) -> WorkTrack:
     return WorkTrack(id="kinsim", title="Kinematic Sim", status="running", priority=1, owner=None, adapter="kinsim",
@@ -336,24 +334,6 @@ class KinsimAdapterTest(unittest.TestCase):
         track = kinsim.build_track(work_track([]), {"kinsim_status": str(self.fx.home / "nope.json")})
         self.assertFalse(track["reporting"])
         self.assertEqual(track["needs_you_count"], {"open": None, "blocking": None})
-
-
-@unittest.skipUnless((LIVE_HOME / "status.json").is_file(), "no live kinsim loop home on this machine")
-class KinsimLiveSmokeTest(unittest.TestCase):
-    def test_live_track_matches_the_fold(self) -> None:
-        from vibetracks.sources import load_sources
-
-        keys = list(kinsim.READS)
-        paths = load_sources()
-        track = kinsim.build_track(work_track(keys), {key: paths[key] for key in keys})
-        self.assertEqual(base.problems(track), [])
-        status = json.loads((LIVE_HOME / "status.json").read_text())
-        green_done = sum(1 for r in status["rungs"] if r["status"] in ("green", "done"))
-        last = kpi(track, "rungs_green")["values"][-1]
-        if last["iteration"] == f"W{status['wave']}":
-            self.assertEqual(last["value"], green_done)
-        self.assertGreaterEqual(len(track["kpis"]), 4)
-        self.assertTrue(all(Path(entry["path"]).is_file() for entry in track["media"].values()))
 
 
 if __name__ == "__main__":

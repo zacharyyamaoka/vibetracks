@@ -1,6 +1,6 @@
 """Opt-in, on this host's real Claude Code homes (never in the gate, which runs fixtures only, PEP 0011 §10 P8):
 
-    VT_LIVE=1 python3 -m pytest -q tests/test_adapter_claude_code_live.py
+    VT_LIVE=1 python3 -m pytest -q tests/live/test_adapter_claude_code_live.py
 
 It reads the transcripts read-only, writes nothing, and prints counts only. It checks what the fixtures can't:
 

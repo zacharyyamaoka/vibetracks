@@ -21,7 +21,6 @@ from vibetracks.dashboard import build as build_module
 from vibetracks.dashboard import needs, registry
 from vibetracks.dashboard.adapters import detection as detection_adapter
 from vibetracks.dashboard.adapters import grasping as grasping_adapter
-from vibetracks.sources import load_sources
 
 REPO = Path(__file__).resolve().parents[1]
 WORKSPACE = REPO / "workspace"
@@ -384,26 +383,6 @@ class DetectionItemsTest(unittest.TestCase):
 
     def test_counts(self) -> None:
         self.assertEqual(needs.needs_you_count(self.doc), {"open": 3, "blocking": 1})
-
-
-@unittest.skipUnless(Path(load_sources().get("grasping_curriculum", "/nonexistent")).is_file(),
-                     "the grasp bench is not on this machine")
-class LiveCountsTest(unittest.TestCase):
-    """The real loops' files: the projection and /needs agree for every registry track, whatever the numbers are."""
-
-    def test_projection_equals_needs_for_every_track(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
-            projection = build_module.LiveBuilder(WORKSPACE, tmp).build()
-        sources = load_sources()
-        for track in (t for t in projection["tracks"] if t["kind"] == "loop"):
-            with self.subTest(track=track["id"]):
-                doc = served(track["id"], sources)
-                self.assertEqual(track["needs_you_count"], needs.needs_you_count(doc))
-                checked = assert_needs_kpis_equal_needs(self, track, doc)
-                if track["id"] in ("kinsim", "rig") and track["reporting"]:
-                    self.assertGreaterEqual(checked, 1, f"{track['id']} has a questions KPI row to check")
-        pyblocks = next(t for t in projection["tracks"] if t["id"] == "pyblocks")
-        self.assertEqual(pyblocks["needs_you_count"], {"open": None, "blocking": None})
 
 
 if __name__ == "__main__":

@@ -20,10 +20,11 @@ vibe-origin:
 
 The suite runs with 3 known reds on main (543 run on this branch):
 
-- `tests/test_home_live.py:233` reads tuples as dicts (`test_deleting_one_matching_rule_never_loses_the_session`).
+- `tests/live/test_home_live.py:233` reads tuples as dicts (`test_deleting_one_matching_rule_never_loses_the_session`);
+  it left the gate for the live suite on Oct 21 (N4's default: quarantined, not fixed).
 - The kinsim spot check reads a transcript's file time, which Claude Code's end-of-session bookkeeping moves
   (`test_kinsim_last_loop_write_and_stale`).
-- `test_dashboard_adapter.test_kinsim_burn_up_and_weighted`, a pre-existing error B1 and B2 both carried.
+- `test_kinsim_burn_up_and_weighted` (now `tests/live/test_dashboard_adapter_real.py`), a pre-existing error B1 and B2 both carried.
 
 The first two are one-line bugs in frozen acceptance checks, so fixing them touches the ruler: **waits on Zach's
 OK** (B1 decision surface). Done when the suite is green or each remaining red is named with its reason.
