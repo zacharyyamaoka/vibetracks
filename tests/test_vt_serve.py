@@ -45,7 +45,8 @@ class Server:
     """One vt serve over a copy of the fixture bundle, on an OS-chosen loopback port."""
 
     def __init__(self, root: Path, capabilities: dict | None = None, audience: str = "owner",
-                 session_names: list[tuple[str, str]] | None = None, host: str = HOST, spool: Path | None = None):
+                 session_names: list[tuple[str, str]] | None = None, host: str = HOST, spool: Path | None = None,
+                 spaces: list[str] | None = None):
         self.bundle = root / "bundle"
         shutil.copytree(FIXTURES / "expected" / "bundle", self.bundle)
         data = json.loads((self.bundle / "bundle.json").read_text(encoding="utf-8"))
@@ -55,7 +56,8 @@ class Server:
         (self.bundle / "bundle.json").write_text(json.dumps(data), encoding="utf-8")
         self.spool = spool or root / "spool"
         self.config = load(home=root / "vthome", bundle=str(self.bundle), spool=str(self.spool),
-                           spaces=[f"home={FIXTURES / 'spaces' / 'home'}", f"work={FIXTURES / 'spaces' / 'work'}"],
+                           spaces=spaces or [f"home={FIXTURES / 'spaces' / 'home'}",
+                                             f"work={FIXTURES / 'spaces' / 'work'}"],
                            person=PERSON, host=host, host_json=root / "no-host.json")
         self.httpd, self.served = serve(self.config, 0, session_names=session_names)
         self.port = self.served.port
@@ -423,6 +425,159 @@ class SessionEnvTest(unittest.TestCase):
             time.sleep(0.05)
         [record] = [json.loads(p.read_text(encoding="utf-8")) for p in spool.glob("*.jsonl")]
         self.assertEqual(record["by"], {"person": PERSON, "via": "page"})
+
+
+# ------------------------------------------------------------------------------------------------ S-02: f/local/<key>
+
+
+def local_key(path: Path) -> str:
+    """Contract B2, computed here independently of core: sha256 of the root's realpath as a POSIX string, 16 hex."""
+
+    return hashlib.sha256(Path(os.path.realpath(path)).as_posix().encode("utf-8")).hexdigest()[:16]
+
+
+class LocalRefTest(unittest.TestCase):
+    """GET /f/local/<key>[/<path>] serves only the host-local roots a note declares (contract B5).
+
+    WHY (S-02): state wrote f/local/<absolute path> and vt serve 404'd every one, so the grasping track showed no chart
+    and no README on the real spaces. A key per declared root fixes that without ever serving a path from a request."""
+
+    audience = "owner"
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = root = Path(folder.name).resolve()
+        outside = root / "outside"
+        self.kpi = outside / "kpi"
+        self.kpi.mkdir(parents=True)
+        (self.kpi / "kpi_catalog.json").write_text('{"schema": "vt-kpi-catalog/1", "kpis": []}\n', encoding="utf-8")
+        (self.kpi / "kpi_series.jsonl").write_text("", encoding="utf-8")
+        (self.kpi / "tool.sh").write_text("echo hi\n", encoding="utf-8")
+        (root / "secret.json").write_text('{"secret": true}\n', encoding="utf-8")
+        (self.kpi / "leak.json").symlink_to(root / "secret.json")
+        self.readme = outside / "README.md"
+        self.readme.write_text("# Local readme\n", encoding="utf-8")
+        reports = outside / "reports"
+        reports.mkdir()
+        for name in ("a.html", "b.html", "notes.txt"):
+            (reports / name).write_text(f"<p>{name}</p>\n", encoding="utf-8")
+        self.reports = reports
+        self.repo = root / "kpi-repo"
+        (self.repo / "kpi").mkdir(parents=True)
+        (self.repo / "kpi" / "kpi_catalog.json").write_text('{"from": "repo"}\n', encoding="utf-8")
+        self.spec_repo = root / "spec-repo"
+        (self.spec_repo / "tests").mkdir(parents=True)
+        (self.spec_repo / "kpi_catalog.json").write_text('{"spec": "never served"}\n', encoding="utf-8")
+        self.undeclared = root / "undeclared"
+        self.undeclared.mkdir()
+        (self.undeclared / "kpi_catalog.json").write_text("{}\n", encoding="utf-8")
+        self.space = root / "space-work"
+        shutil.copytree(FIXTURES / "spaces" / "work", self.space)
+        self.note = self.space / "tracks" / "t-busy.md"
+        self.original = self.note.read_text(encoding="utf-8")
+        self.declare()
+        vthome = root / "vthome"
+        vthome.mkdir()
+        (vthome / "config.toml").write_text(
+            f'[repos]\n"local/kpi-repo" = {json.dumps(str(self.repo))}\n'
+            f'"local/spec-repo" = {json.dumps(str(self.spec_repo))}\n', encoding="utf-8")
+        self.server = Server(root, audience=self.audience, spaces=[f"work={self.space}",
+                                                                   f"home={FIXTURES / 'spaces' / 'home'}"])
+        self.addCleanup(self.server.close)
+
+    def declare(self, kpi: bool = True) -> None:
+        lines = ["vibe-track: 1"]
+        if kpi:
+            lines += ["vibe-kpi:", f"- {{local: {json.dumps(str(self.kpi))}}}",
+                      "- {repo: local/kpi-repo, path: kpi}", f"- {{local: {json.dumps(str(self.root / 'missing'))}}}"]
+        lines += [f"vibe-readme: {{local: {json.dumps(str(self.readme))}}}",
+                  "vibe-reports:", f"- {{local: {json.dumps(str(self.reports / '*.html'))}}}",
+                  "vibe-spec:", "  repo: local/spec-repo", "  suites:",
+                  "    unit: {runner: unittest, start: tests, title: Unit}"]
+        self.note.write_text(self.original.replace("vibe-track: 1\n", "\n".join(lines) + "\n", 1), encoding="utf-8")
+
+    def get(self, path: str) -> tuple[int, dict, bytes]:
+        return self.server.request("GET", path)
+
+    def test_a_declared_folder_serves_the_files_inside_it(self) -> None:
+        status, headers, body = self.get(f"/f/local/{local_key(self.kpi)}/kpi_catalog.json")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body, (self.kpi / "kpi_catalog.json").read_bytes())
+        self.assertTrue(headers["content-type"].startswith("application/json"))
+        status, _, body = self.get(f"/f/local/{local_key(self.repo / 'kpi')}/kpi_catalog.json")
+        self.assertEqual((status, body), (200, b'{"from": "repo"}\n'), "a {repo, path} folder, through [repos]")
+        status, _, body = self.get(f"/f/local/{local_key(self.kpi)}/kpi_catalog.json".upper().replace("/F/LOCAL/",
+                                                                                                         "/f/local/"))
+        self.assertEqual(status, 404, "a key is lowercase hex")
+
+    def test_a_declared_file_is_served_as_itself_and_nothing_under_it(self) -> None:
+        status, headers, body = self.get(f"/f/local/{local_key(self.readme)}")
+        self.assertEqual((status, body), (200, b"# Local readme\n"))
+        self.assertTrue(headers["content-type"].startswith("text/markdown"))
+        status, _, _ = self.get(f"/f/local/{local_key(self.readme)}/x.md")
+        self.assertEqual(status, 404, "a file root has no path after its key")
+        for name in ("a.html", "b.html"):
+            status, headers, body = self.get(f"/f/local/{local_key(self.reports / name)}")
+            self.assertEqual(status, 200, name)
+            self.assertEqual(body, (self.reports / name).read_bytes())
+            self.assertEqual(headers.get("content-security-policy"), "sandbox allow-scripts", name)
+        for path in (self.reports / "notes.txt", self.reports / "*.html", self.reports):
+            status, _, _ = self.get(f"/f/local/{local_key(path)}")
+            self.assertEqual(status, 404, f"{path}: only each file a vibe-reports glob matches is a root")
+
+    def test_nothing_a_note_does_not_declare_is_served(self) -> None:
+        unknown = "0123456789abcdef"
+        status, _, body = self.get(f"/f/local/{unknown}/kpi_catalog.json")
+        self.assertEqual(status, 404)
+        self.assertIn("not a folder a track declares on this machine", json.loads(body)["error"])
+        key = local_key(self.kpi)
+        for path in (f"/f/local/{key}", f"/f/local/{key}/", f"/f/local/{key}/leak.json",
+                     f"/f/local/{key}/../secret.json", f"/f/local/{key}/%2e%2e/secret.json",
+                     f"/f/local/{key}/..%2fsecret.json", f"/f/local/{key}/sub\\..\\..\\secret.json",
+                     f"/f/local/{key}/kpi_catalog.json%00", f"/f/local/{key}/tool.sh",
+                     f"/f/local/{local_key(self.undeclared)}/kpi_catalog.json",
+                     f"/f/local/{local_key(self.spec_repo)}/kpi_catalog.json",
+                     f"/f/local/{local_key(self.root / 'missing')}/kpi_catalog.json",
+                     "/f/local" + self.kpi.as_posix() + "/kpi_catalog.json",
+                     "/f/local", "/f/local/", f"/f/local/{key[:15]}/kpi_catalog.json"):
+            status, _, body = self.get(path)
+            self.assertIn(status, (403, 404), path)
+            self.assertNotIn(b"secret", body, path)
+            self.assertNotIn(b"spec", body, path)
+
+    def test_the_roots_are_read_from_the_notes_on_every_request(self) -> None:
+        path = f"/f/local/{local_key(self.kpi)}/kpi_catalog.json"
+        self.assertEqual(self.get(path)[0], 200)
+        self.declare(kpi=False)
+        self.assertEqual(self.get(path)[0], 404, "a root the note no longer declares stops being served at once")
+        self.declare(kpi=True)
+        self.assertEqual(self.get(path)[0], 200)
+
+
+class ShareLocalRefTest(LocalRefTest):
+    audience = "share"
+
+    def test_a_declared_folder_serves_the_files_inside_it(self) -> None:
+        for path in (f"/f/local/{local_key(self.kpi)}/kpi_catalog.json", f"/f/local/{local_key(self.readme)}"):
+            self.assertEqual(self.get(path)[0], 404, f"{path}: a share bundle reads evidence/, never f/")
+
+    test_a_declared_file_is_served_as_itself_and_nothing_under_it = test_a_declared_folder_serves_the_files_inside_it
+    test_the_roots_are_read_from_the_notes_on_every_request = test_a_declared_folder_serves_the_files_inside_it
+    test_nothing_a_note_does_not_declare_is_served = test_a_declared_folder_serves_the_files_inside_it
+
+
+class ReservedSpaceTest(unittest.TestCase):
+    def test_local_is_no_space_name(self) -> None:
+        from vibetracks.views.config import ConfigError  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            with self.assertRaises(ConfigError):
+                load(home=home, spaces=[f"local={home}"], host=HOST, host_json=home / "none.json")
+            (home / "config.toml").write_text(f'[spaces.local]\npath = {json.dumps(folder)}\n', encoding="utf-8")
+            with self.assertRaises(ConfigError):
+                load(home=home, host=HOST, host_json=home / "none.json")
 
 
 if __name__ == "__main__":

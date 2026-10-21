@@ -19,6 +19,7 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /tracks/<id>.json            one track's file
     /evidence/<path>             an export's copies of evidence (a share bundle)
     /f/<space>/<self|host>/<p>   a ref of the owner bundle, mapped to the file in that space (refs.py)
+    /f/local/<key>[/<p>]         a host-local file or folder a note declares ({local}, {repo, path}), owner bundle only
     /shares.json                 which shares cover which track (shares.py), owner bundle only: the Sharing part
     /processes                   the process registry (vt-process/1), local only     (capability processes)
     /spec/log /spec/results /spec/artifact   a running suite's output, local only     (capability processes)

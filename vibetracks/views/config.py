@@ -1,7 +1,7 @@
 """What ``vt serve`` needs to know about this machine: its spaces, the person, the host id, the bundle and the spool.
 
-    ~/.vibetracks/config.toml   person = "...", home = "...", [spaces.<name>] path, writer   (PEP 0011 §1)
-    ~/.folder-sync/host.json    {schema: folder-sync-host/1, id, name}                          (PEP 0011 §3)
+    ~/.vibetracks/config.toml   person = "...", home = "...", [spaces.<name>] path, writer; [repos]   (PEP 0011 §1)
+    ~/.folder-sync/host.json    {schema: folder-sync-host/1, id, name}                                   (PEP 0011 §3)
 
 The data path is ``--space`` flags > ``$VT_HOME/config.toml`` > ``~/.vibetracks/config.toml`` (PEP 0011 §8). The owner
 bundle is ``<vt home>/bundle/`` and the spool ``<vt home>/spool/`` unless a flag names others.
@@ -23,6 +23,9 @@ from pathlib import Path
 HOST_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 SPACE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 EMAIL = re.compile(r"^[^@ ]+@[^@ ]+[.][^@ ]+$")
+#: WHY reserved (PEP 0011 contract B3): ``f/local/<key>`` is this machine's host-local files, a note's ``{local}`` and
+#: ``{repo, path}`` refs. A space by this name would make ``f/local/…`` mean two things, so none may be called it.
+RESERVED_SPACE = "local"
 
 
 class ConfigError(ValueError):
@@ -47,6 +50,8 @@ class ServeConfig:
     host: str | None = None
     host_name: str | None = None
     home_space: str | None = None
+    #: repo id -> this host's checkout (config.toml ``[repos]``): where a note's ``{repo, path}`` ref resolves here
+    repos: dict[str, str] = field(default_factory=dict)
 
     def note_path(self, space: str, track: str) -> Path | None:
         """The pinned writer's copy of ``tracks/<track>.md`` in ``space`` (PEP 0011 §1, "Reading"), or None."""
@@ -94,6 +99,9 @@ def parse_space_flag(raw: str) -> Space:
     name, sep, path = raw.partition("=")
     if not sep or not SPACE_ID.match(name) or not path:
         raise ConfigError(f"--space takes NAME=PATH with a space id as NAME, not {raw!r}")
+    if name == RESERVED_SPACE:
+        raise ConfigError(f"--space {raw!r}: {RESERVED_SPACE!r} is reserved (f/local/… is this machine's host-local "
+                          "files); name the space something else")
     return Space(name=name, path=Path(path).expanduser().resolve())
 
 
@@ -118,8 +126,13 @@ def load(*, home: Path | None = None, bundle: str | None = None, spool: str | No
         for name, entry in (data.get("spaces") or {}).items():
             if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not SPACE_ID.match(str(name)):
                 continue
+            if name == RESERVED_SPACE:
+                raise ConfigError(f"{home / 'config.toml'}: [spaces.{RESERVED_SPACE}] is a reserved name (f/local/… is "
+                                  "this machine's host-local files); rename the space (vt check names it too)")
             writer = entry.get("writer") if isinstance(entry.get("writer"), str) else None
             chosen[name] = Space(name, Path(os.path.expanduser(entry["path"])).resolve(), writer)
+    listed = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+    repos = {str(repo): os.path.expanduser(path) for repo, path in listed.items() if isinstance(path, str)}
     if home_space is not None and not SPACE_ID.match(home_space):
         raise ConfigError(f"--home-space must be a space id, not {home_space!r}")
     who = person if person is not None else data.get("person")
@@ -135,4 +148,5 @@ def load(*, home: Path | None = None, bundle: str | None = None, spool: str | No
         host_name=host_name if this_host == found_host else None,
         # WHY it matters here: a share in the home space may name any space's tracks, elsewhere only its own (§4)
         home_space=home_space if home_space is not None else data.get("home") if isinstance(data.get("home"), str) else None,
+        repos=repos,
     )
