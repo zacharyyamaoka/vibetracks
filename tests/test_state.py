@@ -332,6 +332,19 @@ class JoinTest(Scratch):
         joined = {s["sid"]: s["join"]["by"] for s in self.compute()["tracks"]["t-busy"]["sessions"]}
         self.assertEqual((joined.get(old), joined.get(new)), ("bind:env", "bind:env"))
 
+    def test_a_bind_older_than_the_window_still_carries_over(self) -> None:
+        old, new = "claude-code:33333333-0000-4000-8000-000000000003", "claude-code:33333333-0000-4000-8000-000000000004"
+        self.append(self.local / "pending.jsonl",
+                    self.event(id="old-start-0001", ts="2026-09-29T18:00:00Z", sid=old, type="session.start",
+                               agent="claude-code", kind="interactive", cwd="/srv/x", branch="main"),
+                    self.event(id="old-bind-0001", ts="2026-09-29T18:01:00Z", sid=old, type="bind", track="t-busy",
+                               by="human"),
+                    self.event(id="new-start-0001", ts="2026-10-09T18:10:00Z", sid=new, type="session.start",
+                               agent="claude-code", kind="interactive", cwd="/srv/x", branch="main", prev=old))
+        joined = {s["sid"]: s["join"]["by"] for s in self.compute()["tracks"]["t-busy"]["sessions"]}
+        self.assertEqual(joined.get(new), "bind:human")
+        self.assertNotIn(old, joined, "the old session itself is history, not a row")
+
     def test_the_lane_subagent_joins_by_its_own_branch(self) -> None:
         stale = state.compute(context())["tracks"]["t-stale"]["sessions"]
         sub = next(s for s in stale if s["kind"] == "subagent")

@@ -638,7 +638,10 @@ class State:
         return None
 
     # -- joins
-    def join_sessions(self, sessions: dict[str, Session]) -> int:
+    def join_sessions(self, sessions: dict[str, Session], shown: set[str]) -> int:
+        """Joins every session (an old ``prev`` or parent still lends its bind or track), lists only ``shown`` ones and
+        returns how many of those joined no track ("Other sessions": a count only)."""
+
         rule_set = [parse_rules(t.id, t.data.get("vibe-sessions"), t.depth) for t in self.tracks.values()]
         known = set(self.tracks)
 
@@ -665,6 +668,8 @@ class State:
                                 title=session.get("title"), repo=repo, binds=binds, parent=parent_pair,
                                 hint=session.get("track_hint"), known=known)
             session.track, session.join = track, {"by": join["by"], "rule": join["value"]}
+            if session.sid not in shown:
+                continue
             if track is None:
                 other += 1
             else:
@@ -1020,8 +1025,7 @@ class State:
         for session in sessions.values():
             live = self.reader.lives.get(session.host)
             session.live = rules.liveness(session.sid, live, self.now) if live else None
-        recent = {sid: s for sid, s in sessions.items() if self.in_window(s)}
-        other_sessions = self.join_sessions(recent)
+        other_sessions = self.join_sessions(sessions, {sid for sid, s in sessions.items() if self.in_window(s)})
         records = sorted(self.reader.records, key=lambda r: (r["ts"], r["id"]))
         self.records = records
         self.answered = {(r["of"].get("track"), r["of"].get("id")) for r in records
