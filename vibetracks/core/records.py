@@ -700,9 +700,9 @@ def cmd_remember(args: argparse.Namespace, ctx: Ctx) -> int:
     if args.supersedes:
         line["supersedes"] = args.supersedes
     full, _ = say(line, now=ctx.now)
+    is_project = track != note.track or not note.data.get("vibe-parent")
     _emit(full, args, f"remembered {full['id']} on {track} ({kind}): it shows in `vt brief {track}`"
-                      + (" and under every track of this project" if track != note.track or not note.data.get("vibe-parent")
-                         else ""))
+                      + (", and first in the brief of every track under it (project memory)" if is_project else ""))
     return 0
 
 
@@ -786,6 +786,15 @@ def _writer_is_me(space: spaces_mod.Space, host: str) -> bool:
     return space.writer is None or space.writer == host
 
 
+def writer_name(space: spaces_mod.Space, host: str) -> str:
+    """The space's writer host as a person reads it: "this machine", or its name from its synced live file and id."""
+
+    if _writer_is_me(space, host):
+        return "this machine"
+    name = spaces_mod.known_machines(space.root).get(space.writer or "") or ""
+    return f"{name} ({space.writer})" if name else str(space.writer)
+
+
 def _try_apply_now(ctx: Ctx, track: str | None = None) -> list[dict] | None:
     """On the writer host, drain the spool and apply at once, so a person's own edit lands before the command ends.
     None when another ingest holds the lock: the running service applies it on its next pass."""
@@ -843,15 +852,17 @@ def cmd_set(args: argparse.Namespace, ctx: Ctx) -> int:
                           "agent's edit is a proposal: it changes nothing until a person accepts it (the page, or "
                           f"`vt accept {full['id']}` in their own terminal).")
         return 0
-    writer_name = "this machine" if writer else (note.space.writer or "?")
-    outcome = _say_outcome(_try_apply_now(ctx, note.track), full["id"], f"pending on {writer_name}") if writer \
-        else f"pending on {writer_name}: the writer host applies it when its base still matches the note"
+    name = writer_name(note.space, ctx.host)
+    outcome = _say_outcome(_try_apply_now(ctx, note.track), full["id"], f"pending on {name}") if writer \
+        else f"pending on {name}: the writer host applies it when its base still matches the note"
     _emit(full, args, f"edit {full['id']}: {note.track} {key} → {json.dumps(value, ensure_ascii=False)}; {outcome}")
     return 0
 
 
 def _decide(verb: str, args: argparse.Namespace, ctx: Ctx) -> int:
     refuse_inside_agent(verb, ctx.session)
+    if not RECORD_ID.match(args.record):
+        raise VerbError(f"{args.record!r} is not a record id")
     said = read_records(ctx.config)
     target = said.by_id().get(args.record)
     track = args.track
@@ -867,8 +878,6 @@ def _decide(verb: str, args: argparse.Namespace, ctx: Ctx) -> int:
     elif not track:
         raise VerbError(f"no record {args.record} on this host yet (not synced?): pass --track <track> to decide it "
                         "anyway")
-    if not RECORD_ID.match(args.record):
-        raise VerbError(f"{args.record!r} is not a record id")
     line = {"type": verb, "track": track, "by": ctx.by(), "of": {"kind": "record", "id": args.record}}
     if args.why:
         line["why"] = args.why
@@ -878,7 +887,7 @@ def _decide(verb: str, args: argparse.Namespace, ctx: Ctx) -> int:
     if verb == "accept" and note is not None and _writer_is_me(note.space, ctx.host):
         tail = "; " + _say_outcome(_try_apply_now(ctx, track), args.record, "pending on this machine")
     elif verb == "accept":
-        tail = f"; pending on {note.space.writer if note else 'the writer host'}"
+        tail = f"; pending on {writer_name(note.space, ctx.host) if note else 'the writer host'}"
     _emit(full, args, f"{verb}ed {args.record} on {track} as {full['id']}{tail}")
     return 0
 
@@ -1007,7 +1016,7 @@ def cmd_new(args: argparse.Namespace, ctx: Ctx) -> int:
     full, _ = say(line, space=space.name, now=ctx.now)
     who = "an agent's new note is a proposal: a person accepts it, then " if ctx.session else ""
     _emit(full, args, f"proposed {args.id} in {space.name} as {full['id']}: pending on "
-                      f"{space.writer or 'the writer host'}; {who}the writer host checks it and writes tracks/{args.id}.md")
+                      f"{writer_name(space, ctx.host)}; {who}the writer host checks it and writes tracks/{args.id}.md")
     return 0
 
 
