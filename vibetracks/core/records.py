@@ -128,8 +128,9 @@ def _ask_adapter(exe: Path, environ: dict[str, str]) -> dict | None:
     """``<exe> session-env``: one JSON line naming the session this shell is inside (its ``sid`` null when none)."""
 
     try:
-        done = subprocess.run([str(exe), "session-env"], capture_output=True, text=True, timeout=SESSION_ENV_TIMEOUT_S,
-                              env=environ, stdin=subprocess.DEVNULL)
+        done = subprocess.run(ingest.adapter_command(exe, "session-env"), capture_output=True, text=True,
+                              timeout=SESSION_ENV_TIMEOUT_S, env=ingest.adapter_env(exe, environ),
+                              stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return None
     for body in reversed(done.stdout.splitlines()):

@@ -220,8 +220,8 @@ def doctor() -> list[dict[str, str]]:
         _check(rows, "warn", "adapters", "no vt-adapter-* on PATH: sessions on this machine read unknown, never idle")
     for name, exe in adapters.items():
         try:
-            done = subprocess.run([str(exe), "doctor"], capture_output=True, text=True, timeout=30,
-                                  stdin=subprocess.DEVNULL)
+            done = subprocess.run(ingest.adapter_command(exe, "doctor"), capture_output=True, text=True, timeout=30,
+                                  stdin=subprocess.DEVNULL, env=ingest.adapter_env(exe, dict(os.environ)))
             first = (done.stdout.strip().splitlines() or [f"exit {done.returncode}"])[0][:160]
             level = "ok" if done.returncode == 0 else "warn"
         except (OSError, subprocess.TimeoutExpired) as exc:

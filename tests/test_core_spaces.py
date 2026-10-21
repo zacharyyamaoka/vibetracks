@@ -592,6 +592,47 @@ class WriterTest(TempCase):
             self.assertIn("Mine", (root / "tracks" / "arm.md").read_text())
 
 
+class BundledAdapterTest(TempCase):
+    """Fix round C-14: run from a checkout, with no vt-adapter-* on PATH, ingest still finds and polls the adapters
+    that ship beside the package (``python -m``), and never imports them."""
+
+    def test_off_path_the_bundled_adapters_are_found_and_polled(self) -> None:
+        with Machine(self.tmp, "m") as machine, mock.patch.dict(os.environ, {"PATH": str(self.tmp / "no-bin")}):
+            for var in [k for k in os.environ if k.startswith(("CLAUDE", "CODEX", "VT_CLAUDE", "VIBETRACKS_CODEX"))]:
+                os.environ.pop(var)                       # this test may itself run inside an agent session
+            os.environ["CODEX_HOME"] = str(machine.home / ".codex")
+            machine.init()
+            found = ingest.find_adapters()
+            self.assertEqual(sorted(found), ["claude-code", "codex"])
+            for name, path in found.items():
+                with self.subTest(name):
+                    self.assertTrue(ingest.is_bundled(path), path)
+                    self.assertEqual(ingest.adapter_command(path, "poll")[:2], [sys.executable, "-m"])
+            shutil.copytree(REPO / "tests" / "fixtures" / "home" / "claude-fixa", machine.home / ".claude-fixa")
+            result = ingest.run_once(now=T0, flush=True)
+            statuses = {a["name"]: a for a in result.adapters}
+            self.assertEqual(statuses["claude-code"]["ok"], True, statuses)
+            self.assertGreater(result.adapter_events, 0, statuses)
+            day = machine.home / "vt" / "home" / "events" / machine.host
+            lines = [json.loads(line) for path in day.glob("*.jsonl") for line in path.read_text().splitlines()]
+            self.assertTrue(any(line["sid"].startswith("claude-code:11111111-") for line in lines))
+
+    def test_path_wins_and_the_config_still_limits_the_set(self) -> None:
+        with Machine(self.tmp, "m") as machine, mock.patch.dict(os.environ, {"PATH": str(self.tmp / "bin")}):
+            machine.init()
+            (self.tmp / "bin").mkdir()
+            exe = self.tmp / "bin" / "vt-adapter-codex"
+            exe.write_text("#!/bin/sh\nexit 0\n")
+            exe.chmod(0o755)
+            found = ingest.find_adapters()
+            self.assertEqual(found["codex"], exe, "an executable on PATH comes first")
+            self.assertTrue(ingest.is_bundled(found["claude-code"]))
+            config = cfg.read_config()
+            config.data["ingest"] = {"adapters": ["codex"]}
+            cfg.write_config(config)
+            self.assertEqual(sorted(ingest.find_adapters()), ["codex"])
+
+
 class SandboxTest(TempCase):
     def test_every_spool_ingest_drains_is_inside_the_sandbox(self) -> None:
         # WHY (fix round C-16): ingest also drains <tempdir>/vt-spool-<user>; a Machine that left TMPDIR alone drained,

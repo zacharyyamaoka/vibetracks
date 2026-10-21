@@ -391,9 +391,51 @@ def ingest_lock(local: Path) -> Iterator[None]:
 # ------------------------------------------------------------------------------------------------ the adapters
 
 
+#: The agents whose adapter ships beside this package (``<package parent>/vt_adapters/<module>``), by agent name.
+BUNDLED = {"claude-code": "claude_code", "codex": "codex"}
+#: The bundled adapters' package folder: a name, never imported (PEP 0011 §8: the core never imports vt_adapters).
+BUNDLED_PACKAGE = "vt_adapters"
+
+
+def bundled_root() -> Path:
+    """The folder holding the ``vibetracks`` package (a checkout's root, or site-packages)."""
+
+    return Path(__file__).resolve().parents[2]
+
+
+def is_bundled(exe: Path) -> bool:
+    return exe.name == "__main__.py" and exe.parent.parent.name == BUNDLED_PACKAGE
+
+
+def adapter_command(exe: Path, mode: str) -> list[str]:
+    """How to run an adapter :func:`find_adapters` found in ``mode`` (poll, doctor, session-env): its executable, or
+    for one bundled beside this package, ``[python, -m, <package>.<module>, mode]``."""
+
+    if is_bundled(exe):
+        return [sys.executable, "-m", f"{exe.parent.parent.name}.{exe.parent.name}", mode]
+    return [str(exe), mode]
+
+
+def adapter_env(exe: Path, env: dict[str, str]) -> dict[str, str]:
+    """``env`` for :func:`adapter_command`: a bundled adapter gets its package's parent first on PYTHONPATH, so
+    ``-m`` finds it from any cwd."""
+
+    if not is_bundled(exe):
+        return env
+    root = str(exe.parents[2])
+    rest = env.get("PYTHONPATH")
+    return {**env, "PYTHONPATH": root + (os.pathsep + rest if rest else "")}
+
+
 def find_adapters(config: cfg.Config | None = None) -> dict[str, Path]:
     """``{agent: executable}`` for every ``vt-adapter-<agent>`` on PATH, first hit per agent (git's ``git-<cmd>``
-    rule); on Windows only names with a PATHEXT extension. config.toml ``[ingest] adapters = [...]`` limits the set."""
+    rule); on Windows only names with a PATHEXT extension. config.toml ``[ingest] adapters = [...]`` limits the set.
+
+    PATH first. An agent in :data:`BUNDLED` with no executable on PATH, whose ``<package parent>/vt_adapters/<module>/
+    __main__.py`` exists, maps to that file: :func:`adapter_command` runs it as ``python -m``. WHY (fix round C-14):
+    vt run from a branch checkout (``python -m vibetracks``) found no adapter, because only the installed Stable puts
+    them on PATH, so it ingested nothing and every track read 0 sessions; this shows agents from a checkout without
+    replacing the installed Stable. The core checks the path and never imports the package."""
 
     try:
         allow = (config or cfg.read_config()).section("ingest").get("adapters")
@@ -420,6 +462,12 @@ def find_adapters(config: cfg.Config | None = None) -> dict[str, Path]:
             if not name or name in found or (isinstance(allow, list) and name not in allow):
                 continue
             found[name] = path
+    root = bundled_root()
+    for name, module in BUNDLED.items():
+        main = root / BUNDLED_PACKAGE / module / "__main__.py"
+        if name in found or (isinstance(allow, list) and name not in allow) or not main.is_file():
+            continue
+        found[name] = main
     return found
 
 
@@ -439,9 +487,9 @@ def poll_adapter(name: str, exe: Path, host: str, timeout: int = ADAPTER_TIMEOUT
     # WHY VT_HOST too: the adapters read ``--host`` > ``$VT_HOST`` > host.json. Without overriding it, a VT_HOST left in
     # this process's environment made every adapter line name another host; they were all dropped below, after the
     # adapter had already saved its cursor past them, so they were lost.
-    env = dict(os.environ, VT_HOST_ID=host, VT_HOST=host, VT_HOME=str(cfg.local_dir()))
+    env = adapter_env(exe, dict(os.environ, VT_HOST_ID=host, VT_HOST=host, VT_HOME=str(cfg.local_dir())))
     try:
-        done = subprocess.run([str(exe), "poll"], capture_output=True, timeout=timeout, env=env,
+        done = subprocess.run(adapter_command(exe, "poll"), capture_output=True, timeout=timeout, env=env,
                               stdin=subprocess.DEVNULL)
         out, code, problem = done.stdout.decode("utf-8", errors="replace"), done.returncode, None
         if code != 0:
