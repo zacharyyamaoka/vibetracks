@@ -103,6 +103,26 @@ class SuitePythonTest(unittest.TestCase):
         self.assertEqual(self.command(self.root)[0], sys.executable)
 
 
+class ReadOnlyGitTest(unittest.TestCase):
+    """Reading a checkout's state for the tree never writes its index (no index.lock a person's git could trip on)."""
+
+    def test_head_of_leaves_the_index_alone(self) -> None:
+        from vibetracks.spec import tree  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory(prefix="vt-spec-git-") as tmp:
+            root = Path(tmp).resolve()
+            (root / "a.txt").write_text("a\n")
+            git(root, "init", "-q", "-b", "main")
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", "a")
+            index = root / ".git" / "index"
+            os.utime(root / "a.txt", ns=(index.stat().st_mtime_ns + 5_000_000_000,) * 2)   # stat changed, bytes not
+            before = index.stat().st_mtime_ns
+            head = tree.head_of(root)
+            self.assertFalse(head["dirty"])
+            self.assertEqual(index.stat().st_mtime_ns, before, "git status refreshed (rewrote) the index")
+
+
 class ImportProblemTest(unittest.TestCase):
     """P-02: a suite whose every check errors at import says why, instead of reading as 0 of N passed."""
 

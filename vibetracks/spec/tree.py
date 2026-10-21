@@ -36,6 +36,7 @@ checks fails). No new state, no tracker: the test is the record.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import threading
@@ -241,8 +242,12 @@ def run_items(out: Path, run: Mapping[str, Any]) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------------------------------------ git
 
 def _git(root: Path, *args: str) -> str | None:
+    # WHY GIT_OPTIONAL_LOCKS=0: `git status` otherwise refreshes the index under index.lock; the tree is now written
+    # after every run and by `vt spec tree --write`, and reading a checkout must never make a person's own git command
+    # (or a peer's) fail on "index.lock exists"
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
     try:
-        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30)
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout if done.returncode == 0 else None
