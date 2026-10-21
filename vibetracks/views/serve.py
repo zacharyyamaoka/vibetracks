@@ -374,6 +374,8 @@ def make_handler(served: Served):
                 found = find()
             except refs.Refused as error:
                 return self._json(error.status, {"error": str(error)})
+            except Exception as error:  # noqa: BLE001 - f/local reads the notes per request; say why, never drop the line
+                return self._json(500, {"error": f"vt serve could not map this ref: {type(error).__name__}: {error}"})
             try:
                 fd = open_no_symlinks(str(found.path))
             except UnsafePath:

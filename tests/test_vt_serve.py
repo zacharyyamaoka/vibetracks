@@ -556,6 +556,14 @@ class LocalRefTest(unittest.TestCase):
         self.declare(kpi=True)
         self.assertEqual(self.get(path)[0], 200)
 
+    def test_a_ref_that_cannot_be_mapped_answers_why(self) -> None:
+        from vibetracks.views import refs  # noqa: PLC0415
+
+        with mock.patch.object(refs, "local_file", side_effect=RuntimeError("notes unreadable")):
+            status, _, body = self.get(f"/f/local/{local_key(self.kpi)}/kpi_catalog.json")
+        self.assertEqual(status, 500, "an answer with the reason, never a dropped connection")
+        self.assertIn("notes unreadable", json.loads(body)["error"])
+
 
 class ShareLocalRefTest(LocalRefTest):
     audience = "share"
@@ -567,6 +575,7 @@ class ShareLocalRefTest(LocalRefTest):
     test_a_declared_file_is_served_as_itself_and_nothing_under_it = test_a_declared_folder_serves_the_files_inside_it
     test_the_roots_are_read_from_the_notes_on_every_request = test_a_declared_folder_serves_the_files_inside_it
     test_nothing_a_note_does_not_declare_is_served = test_a_declared_folder_serves_the_files_inside_it
+    test_a_ref_that_cannot_be_mapped_answers_why = test_a_declared_folder_serves_the_files_inside_it
 
 
 class ReservedSpaceTest(unittest.TestCase):
