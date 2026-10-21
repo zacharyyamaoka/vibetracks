@@ -1,0 +1,309 @@
+"""What Claude Code writes on this host, read-only and stdlib only: the homes, their live session files and their
+transcripts. Carried over from ``vibetracks/activity/harness.py`` (PEP 0011 §9: "Moved to the Claude Code adapter").
+
+**Session files.** ``<home>/sessions/<pid>.json`` carries ``pid``, ``procStart``, ``pidDomain``, ``sessionId``,
+``startedAt``, ``status`` (busy | idle | waiting), ``waitingFor``, ``name``, ``kind``, ``entrypoint``,
+``hostSessionId`` and ``bridgeSessionId``. Claude Code deletes the file when a session exits cleanly and leaves it
+behind when one crashes, and a pid is reused, so a file is never proof on its own:
+
+- **open**: ``/proc/<pid>/stat`` exists and its field 22 (start time, clock ticks) equals ``procStart``;
+- **unsure**: the pid is alive but its identity can't be proved (no ``procStart``, /proc unreadable, macOS, Windows);
+- **dead**: no such pid, or a different process holds it;
+- **foreign**: ``pidDomain`` names another machine or pid namespace. The pid means nothing here, so the file is not
+  this adapter's to judge (build plan, lane B: "a foreign pidDomain is 'not mine'").
+
+WHY never trust the file alone: 17 of 45 files on the workstation on 2026-10-09 named a dead pid.
+
+**Transcripts.** ``<home>/projects/<project>/<session>.jsonl`` and, for subagents and workflow agents,
+``<home>/projects/<project>/<session>/subagents/**/agent-<id>.jsonl``, whose lines carry the PARENT's sessionId.
+"""
+
+from __future__ import annotations
+
+import glob
+import json
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable
+
+#: Only transcripts modified in this window are folded (harness.py's rule). WHY: the projects tree held 16 GB in
+#: 8,674 files; the last 7 days were 2,000 files, and nothing older can move a state word.
+WINDOW_S = 7 * 86400
+
+
+def account_of(home: Path) -> str:
+    """``~/.claude-bam`` -> ``bam``; ``~/.claude`` -> ``claude``. A label, never an email."""
+
+    return home.name.lstrip(".").removeprefix("claude-") or home.name
+
+
+def claude_homes(explicit: Iterable[str | os.PathLike[str]] | None = None, base: str | None = None) -> list[Path]:
+    """Every Claude Code home on this host that holds ``sessions/`` or ``projects/``, one per real directory.
+
+    ``explicit`` (``--home``) or ``$VT_CLAUDE_HOMES`` (os.pathsep-separated) replace the search. Otherwise: every
+    ``~/.claude-*`` (sorted), then ``~/.claude`` and ``$CLAUDE_CONFIG_DIR``. WHY ``~/.claude-*`` first: on a
+    multi-account machine ``~/.claude`` is a link to one of them, and the first spelling names the account.
+    """
+
+    if explicit is None and os.environ.get("VT_CLAUDE_HOMES"):
+        explicit = [p for p in os.environ["VT_CLAUDE_HOMES"].split(os.pathsep) if p]
+    if explicit is not None:
+        candidates = [Path(p) for p in explicit]
+    else:
+        root = base or str(Path.home())
+        candidates = sorted(Path(p) for p in glob.glob(os.path.join(root, ".claude-*")))
+        candidates.append(Path(root) / ".claude")
+        if os.environ.get("CLAUDE_CONFIG_DIR"):
+            candidates.append(Path(os.environ["CLAUDE_CONFIG_DIR"]))
+    out, seen = [], set()
+    for path in candidates:
+        try:
+            real = path.resolve()
+        except OSError:
+            continue
+        if real in seen or not ((path / "sessions").is_dir() or (path / "projects").is_dir()):
+            continue
+        seen.add(real)
+        out.append(path)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ session files
+
+
+@dataclass
+class SessionFile:
+    home: str
+    account: str
+    path: str
+    pid: int
+    native: str                     # sessionId
+    proc_start: str | None
+    pid_domain: str | None
+    started_at: float | None        # epoch seconds (startedAt is ms)
+    status: str | None
+    status_at: float | None         # statusUpdatedAt, epoch seconds
+    status_ms: int | None           # statusUpdatedAt as written (ms), for the synthetic ask's id
+    waiting_for: str | None
+    kind: str | None
+    entrypoint: str | None
+    host_session: str | None
+    bridge: str | None
+    name: str | None
+    cwd: str | None
+    version: str | None
+    verdict: str = "unknown"        # open | unsure | dead | foreign, set by verify()
+
+
+def _str(data: dict, key: str) -> str | None:
+    value = data.get(key)
+    return value if isinstance(value, str) and value else None
+
+
+def _ms(data: dict, key: str) -> int | None:
+    value = data.get(key)
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def read_session_files(homes: Iterable[Path]) -> tuple[list[SessionFile], int]:
+    """Every readable session file, unjudged, and the number that could not be read."""
+
+    out: list[SessionFile] = []
+    unreadable = 0
+    for home in homes:
+        for path in sorted((Path(home) / "sessions").glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                pid = data["pid"]
+                native = data["sessionId"]
+            except (OSError, ValueError, KeyError, TypeError):
+                unreadable += 1
+                continue
+            if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(native, str) or not native:
+                unreadable += 1
+                continue
+            started, status_ms = _ms(data, "startedAt"), _ms(data, "statusUpdatedAt")
+            proc = data.get("procStart")
+            out.append(SessionFile(
+                home=str(home), account=account_of(Path(home)), path=str(path), pid=pid, native=native,
+                proc_start=str(proc) if isinstance(proc, (str, int)) and not isinstance(proc, bool) else None,
+                pid_domain=_str(data, "pidDomain"), started_at=started / 1000 if started is not None else None,
+                status=_str(data, "status"), status_at=status_ms / 1000 if status_ms is not None else None,
+                status_ms=status_ms, waiting_for=_str(data, "waitingFor"), kind=_str(data, "kind"),
+                entrypoint=_str(data, "entrypoint"), host_session=_str(data, "hostSessionId"),
+                bridge=_str(data, "bridgeSessionId"), name=_str(data, "name"), cwd=_str(data, "cwd"),
+                version=_str(data, "version")))
+    return out, unreadable
+
+
+def proc_start(pid: int, proc_root: str | os.PathLike[str] = "/proc") -> str | None:
+    """Field 22 of ``<proc_root>/<pid>/stat`` (start time, clock ticks since boot), or None when there is no such pid.
+    WHY split after the LAST ")": the command name in field 2 may itself hold spaces and parentheses."""
+
+    try:
+        text = Path(proc_root, str(pid), "stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    try:
+        return text.rsplit(")", 1)[1].split()[19]
+    except IndexError:
+        return None
+
+
+def my_pid_domain(proc_root: str | os.PathLike[str] = "/proc", machine_id: str | os.PathLike[str] = "/etc/machine-id") -> str | None:
+    """This process's pid domain in Claude Code's spelling, ``linux:<machine-id>:pid:[<namespace inode>]``, or None
+    when it can't be read (not Linux, no machine id). Measured on the workstation 2026-10-20: every session file's
+    ``pidDomain`` is ``linux:`` + /etc/machine-id + ``:`` + readlink(/proc/self/ns/pid)."""
+
+    try:
+        namespace = os.readlink(os.path.join(str(proc_root), "self", "ns", "pid"))
+        machine = Path(machine_id).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return f"linux:{machine}:{namespace}" if machine and namespace else None
+
+
+def _windows_alive(pid: int) -> bool | None:
+    """Whether a Windows pid names a running process, via ``OpenProcess`` + ``GetProcessTimes`` (a process that has
+    exited reports a non-zero exit time). None when the call itself fails. Not exercised on Linux."""
+
+    try:
+        import ctypes  # noqa: PLC0415 - Windows only
+        from ctypes import wintypes  # noqa: PLC0415
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+            if not kernel32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited),
+                                            ctypes.byref(kernel), ctypes.byref(user)):
+                return None
+            return (exited.dwHighDateTime, exited.dwLowDateTime) == (0, 0)
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:  # noqa: BLE001 - a failed probe is "can't tell", never a crash
+        return None
+
+
+def _posix_alive(pid: int) -> bool | None:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
+
+
+def verify(session: SessionFile, proc_root: str | os.PathLike[str] = "/proc", domain: str | None = None,
+           platform: str | None = None) -> str:
+    """Judge one session file: ``open``, ``unsure``, ``dead`` or ``foreign`` (see the module docstring)."""
+
+    if session.pid_domain and domain and session.pid_domain != domain:
+        return "foreign"
+    platform = platform or sys.platform
+    if platform.startswith("win"):
+        # WHY unsure, never open, on Windows: what Claude Code writes as procStart there is unknown until a real
+        # session file from the Windows box is a fixture (build plan, lane B), so an alive pid is not yet proof.
+        alive = _windows_alive(session.pid)
+        return "dead" if alive is False else "unsure"
+    if Path(proc_root).is_dir():
+        start = proc_start(session.pid, proc_root)
+        if start is None:
+            return "dead"                        # no such pid
+        if session.proc_start is None:
+            return "unsure"                      # alive, but nothing to prove it is the same process
+        return "open" if start == session.proc_start else "dead"   # a different start time: a reused pid
+    alive = _posix_alive(session.pid)            # macOS and other hosts without /proc
+    return "dead" if alive is False else "unsure"
+
+
+# ------------------------------------------------------------------------------------------------ transcripts
+
+
+@dataclass
+class Transcript:
+    path: str
+    home: str
+    account: str
+    kind: str                    # "top" | "sub"
+    native: str                  # top: its session id; sub: the PARENT's session id
+    agent_id: str | None         # sub only
+    stat: os.stat_result
+
+    @property
+    def sid(self) -> str:
+        return f"claude-code:{self.native}" + (f"/{self.agent_id}" if self.agent_id else "")
+
+
+def walk_transcripts(homes: Iterable[Path]) -> tuple[list[Transcript], int]:
+    """Every transcript under each home's projects/, one per real file (a symlinked transcript is the same file twice
+    and kept once), and the number that could not be stat'ed. WHY os.scandir and strings: this lists thousands of
+    files every poll, and Path objects tripled its cost (harness.py, measured)."""
+
+    found: list[tuple[str, str, str, str, str, str | None, os.stat_result, bool]] = []
+    failed = 0
+    for home in homes:
+        root = os.path.join(str(home), "projects")
+        account = account_of(Path(home))
+        stack = [(root, 0, "")]  # (directory, depth below projects/, the session folder's name at depth 2)
+        while stack:
+            directory, depth, parent = stack.pop()
+            try:
+                entries = list(os.scandir(directory))
+            except OSError:
+                continue
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        if depth == 0:
+                            stack.append((entry.path, 1, ""))
+                        elif depth == 1:
+                            stack.append((entry.path, 2, entry.name))
+                        elif depth == 2 and entry.name != "subagents":
+                            continue
+                        else:
+                            stack.append((entry.path, depth + 1, parent))
+                        continue
+                    if not entry.name.endswith(".jsonl"):
+                        continue
+                    if depth == 1:
+                        kind, native, agent = "top", entry.name[:-6], None
+                    elif depth >= 3 and entry.name.startswith("agent-"):
+                        kind, native, agent = "sub", parent, entry.name[len("agent-"):-6]
+                    else:
+                        continue
+                    link = entry.is_symlink()
+                    if link and not os.path.exists(entry.path):
+                        # WHY silent: a link left behind by a deleted transcript is not a file this adapter failed
+                        # to read (7 on the workstation, 2026-10-20), and a standing problem would hide real ones.
+                        continue
+                    info = os.stat(entry.path) if link else entry.stat(follow_symlinks=False)
+                except OSError:
+                    failed += 1
+                    continue
+                found.append((entry.path, str(home), account, kind, native, agent, info, link))
+    found.sort(key=lambda item: (item[7], item[0]))  # real files before links, so the link is the one dropped
+    out, seen = [], set()
+    for path, home, account, kind, native, agent, info, _link in found:
+        key = (info.st_dev, info.st_ino)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(Transcript(path=path, home=home, account=account, kind=kind, native=native, agent_id=agent, stat=info))
+    out.sort(key=lambda t: t.path)
+    return out, failed
+
+
+def find_transcript(home: str | os.PathLike[str], native: str) -> str | None:
+    """A session's top-level transcript, found by name (any age)."""
+
+    for match in sorted(Path(home, "projects").glob(f"*/{native}.jsonl")):
+        return str(match)
+    return None
