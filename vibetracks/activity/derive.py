@@ -2,7 +2,8 @@
 
 Rule order (the accepted mock's, Oct 6, as the 2026-10-09 integration report states it); the first that holds wins:
 
-1. **done / archived**: a person's verdict in the note (``vibe-status``). The only claim the home believes.
+1. **paused / done / archived**: a person's verdict in the note (``vibe-status``). The only claim the home believes.
+   ``paused`` is PEP 0011's (§2.6); today's home passes only done and archived, so its pages are unchanged.
 2. **needs_you**: a live session is waiting, OR a transcript holds an unanswered AskUserQuestion, OR the loop's triage
    file wants an answer (needs.py's ``wants_you`` > 0). WHY first: an open question outranks a newer action; the
    agent may well keep working around it, and the person is still the blocker.
@@ -36,11 +37,13 @@ except ImportError:  # pragma: no cover - Python < 3.9
     ZoneInfoNotFoundError = Exception  # type: ignore[assignment,misc]
 
 GAP_S = 15 * 60
-WORDS = ("needs_you", "error", "stale", "working", "idle", "done", "archived")
+WORDS = ("needs_you", "error", "stale", "working", "idle", "paused", "done", "archived")
 LABELS = {"needs_you": "Needs you", "error": "Error", "stale": "Stale", "working": "Working", "idle": "Idle",
-          "done": "Done", "archived": "Archived"}
+          "paused": "Paused", "done": "Done", "archived": "Archived"}
 HEALTH = {"needs_you": "yellow", "error": "red", "stale": "red", "working": "green", "idle": "green",
-          "done": "none", "archived": "none"}
+          "paused": "none", "done": "none", "archived": "none"}
+#: A person's verdicts, which win over everything computed (PEP 0011 §2.6 adds paused).
+PERSON_VERDICTS = ("paused", "done", "archived")
 ERROR_KINDS = {"rate_limit": "rate limit", "authentication_failed": "not signed in", "server_error": "API overloaded",
                "invalid_request": "invalid request", "unknown": "API error"}
 
@@ -140,7 +143,7 @@ def track_state(facts: Facts) -> dict[str, str]:
         return {"word": word, "label": LABELS[word], "rule": rule, "why": why}
 
     now = facts.now
-    if facts.person_status in ("done", "archived"):
+    if facts.person_status in PERSON_VERDICTS:
         return out(facts.person_status, "person", f"marked {facts.person_status} in the note (vibe-status)")
 
     reasons: list[str] = []

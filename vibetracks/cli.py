@@ -212,6 +212,8 @@ def _run(args: argparse.Namespace) -> None:
 #: PEP 0011 §7's core verbs: each has its own parser and exit status, outside the Aug 25 parser above.
 CORE_VERBS = {
     "check": ("vibetracks.core.check", "main"),
+    # PEP 0011 §7: `vt state` is core plumbing too (files in, the owner bundle out); core lane A.
+    "state": ("vibetracks.core.state", "main"),
     "ingest": ("vibetracks.core.ingest", "main"),
     "tick": ("vibetracks.core.service", "tick_main"),
     "service": ("vibetracks.core.service", "service_main"),
