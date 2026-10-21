@@ -453,13 +453,31 @@ def run_unittest(suite: Suite, root: Path, log: Path, scratch: Path, art: Path,
 PYTEST_PLUGIN_DIR = Path(__file__).resolve().parent / "pytest_plugin"
 
 
-def suite_python(root: Path) -> str:
-    """The interpreter a pytest suite runs under: the checkout's ``.venv``, else its main checkout's, else this one.
+def _upward(top: Path, start: str | None) -> list[Path]:
+    """The folders from the suite's start (a folder, or a file's folder) up to ``top``, nearest first."""
 
-    WHY the repo's own: its tests import its dependencies, which live in its environment, not in Vibe Tracks'; a lane
-    worktree shares its main checkout's environment."""
+    here = top / start if start else top
+    if here.suffix == ".py" or here.is_file():
+        here = here.parent
+    folders: list[Path] = []
+    while True:
+        folders.append(here)
+        if here == top or not here.is_relative_to(top) or here == here.parent:
+            break
+        here = here.parent
+    return folders if folders[-1] == top else folders + [top]
 
-    folders = [root]
+
+def suite_python(root: Path, start: str | None = None) -> str:
+    """The interpreter a pytest suite runs under: the nearest ``.venv`` walking up from the suite's start folder to the
+    checkout, then the same walk in the main checkout, else this Python.
+
+    WHY the repo's own: its tests import its dependencies, which live in its environment, not in Vibe Tracks'. WHY the
+    nearest, from the start folder: a monorepo may keep one uv env per package (``src/<package>/.venv``), and a root
+    only lookup ran such a suite under the system Python, where none of its checks could import (P-02). WHY the main
+    checkout too: a ``.venv`` is gitignored, so a lane worktree has none and shares its main checkout's."""
+
+    tops = [root]
     try:
         common = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                                 capture_output=True, text=True, timeout=20).stdout.strip()
@@ -467,12 +485,36 @@ def suite_python(root: Path) -> str:
         common = ""
     if common:
         real = Path(os.path.realpath(common))
-        folders.append(real.parent if real.name == ".git" else real)
-    for folder in folders:
-        for candidate in (folder / ".venv" / "bin" / "python", folder / ".venv" / "Scripts" / "python.exe"):
-            if candidate.is_file():
-                return str(candidate)
+        main = real.parent if real.name == ".git" else real
+        if main != root:
+            tops.append(main)
+    for top in tops:
+        for folder in _upward(top, start):
+            for candidate in (folder / ".venv" / "bin" / "python", folder / ".venv" / "Scripts" / "python.exe"):
+                if candidate.is_file():
+                    return str(candidate)
     return sys.executable
+
+
+IMPORT_ERROR = re.compile(r"\b(?:ModuleNotFoundError|ImportError): ([^\n]+)")
+
+
+def import_problem(items: Iterable[Mapping[str, Any]]) -> str | None:
+    """``no test could import (…)`` when every check of a suite run failed at an import, else None.
+
+    WHY: such a run is not "0 of N passed" about the code; the suite never ran (P-02: the wrong interpreter, a missing
+    dependency), and the run's problem line says so where a person looks first."""
+
+    reasons: list[str] = []
+    for item in items:
+        found = IMPORT_ERROR.findall(item.get("message") or "") if item.get("failed") else []
+        if not found:
+            return None
+        reasons.append(found[-1].strip())
+    if not reasons:
+        return None
+    unique = list(dict.fromkeys(reasons))
+    return f"no test could import ({'; '.join(unique[:3])}{f'; {len(unique) - 3} more' if len(unique) > 3 else ''})"
 
 
 def run_pytest(suite: Suite, root: Path, log: Path, scratch: Path, art: Path,
@@ -480,7 +522,7 @@ def run_pytest(suite: Suite, root: Path, log: Path, scratch: Path, art: Path,
     out = scratch / f"{suite.id}.json"
     env = _env(root, _artifact_env(art, debug))
     env["PYTHONPATH"] = os.pathsep.join([str(PYTEST_PLUGIN_DIR), env["PYTHONPATH"]])
-    command = [suite_python(root), "-m", "pytest", "-p", "vt_pytest_json", f"--vt-json={out}", "-p",
+    command = [suite_python(root, suite.start), "-m", "pytest", "-p", "vt_pytest_json", f"--vt-json={out}", "-p",
                "no:cacheprovider", "-q", "--rootdir", str(root), suite.start or "tests"]
     code, problem = _execute(command, root, env, log, suite.timeout_s)
     try:
@@ -870,6 +912,9 @@ def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url:
     # any other its basename "(outside the repo)", in a traceback too (P-04). The suite's log keeps its raw output.
     items = [portable(item, config.root) for item in items]
     problem = portable_text(problem, config.root) if problem else problem
+    unimportable = import_problem(items)
+    if unimportable:
+        problem = f"{problem}; {unimportable}" if problem else unimportable
     if not any(art.iterdir()):
         art.rmdir()                  # nothing kept: no empty folder per headless run
     progress.update(suite=None, suite_started_at=None)
