@@ -219,6 +219,9 @@ CORE_VERBS = {
     "service": ("vibetracks.core.service", "service_main"),
     "space": ("vibetracks.core.space", "main"),
     "doctor": ("vibetracks.core.init", "doctor_main"),
+    # PEP 0011 §4, §7: a share's view-only export and the steps that put it online; core lane G.
+    "export": ("vibetracks.core.export", "main"),
+    "share": ("vibetracks.core.share", "main"),
 }
 
 
