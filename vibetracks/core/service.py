@@ -2,7 +2,7 @@
 
     vt tick [--json]                       one pass: ingest (flushed), apply, state, export
     vt service run [--interval S] [--passes N]
-    vt service install                     (core lane H: systemd user unit, launchd agent, Task Scheduler at logon)
+    vt service install [--dry-run] [--no-start]   (vibetracks/install/service.py: systemd user, launchd, Task Scheduler)
 
 ``vt service run`` is the long-lived process the installed service starts. Every 10 s it runs an ingest pass; it
 recomputes state when that pass changed anything (and at least once a minute, so a producer's new points are picked
@@ -158,17 +158,18 @@ def _loop(interval: float, passes: int | None, say, stop: dict[str, bool]) -> in
 
 
 def service_main(argv: list[str] | None = None) -> int:
+    if list(argv or [])[:1] == ["install"]:
+        from ..install.service import install_main  # noqa: PLC0415 - core lane H: the logon service, per OS
+
+        return install_main(list(argv or [])[1:])
     parser = argparse.ArgumentParser(prog="vt service", description="The long-lived Vibe Tracks process.")
     verbs = parser.add_subparsers(dest="verb", required=True)
     run = verbs.add_parser("run", help="ingest every 10 s, state on change, export once a minute on a writer host")
     run.add_argument("--interval", type=float, default=INTERVAL_S, help=argparse.SUPPRESS)
     run.add_argument("--passes", type=int, default=None, help=argparse.SUPPRESS)
-    verbs.add_parser("install", help="install the service (systemd user unit, launchd agent, Task Scheduler)")
+    verbs.add_parser("install", help="run `vt service run` at every login (systemd user unit, launchd agent, Task "
+                                     "Scheduler task); `vt service install --help` for its options")
     args = parser.parse_args(argv)
-    if args.verb == "install":
-        print("vt service install: not built yet (core lane H, packaging); run `vt service run` in a terminal for now",
-              file=sys.stderr)
-        return 2
     return run_service(args.interval, args.passes, say=lambda text: print(text, flush=True))
 
 
