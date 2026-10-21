@@ -32,7 +32,12 @@ never claimed. The results directory (``SpecConfig.out``) is a vt-kpi/1 producer
 - ``artifacts/<run_id>/``: what each test left behind, one folder per test (vibetracks/spec/artifacts.py), listed in
   its item row as ``attachments`` and ``links`` (Allure's field names) and ``media`` (vt-kpi/1's, so the KPI
   drill-down shows a test's screenshots and video too);
-- ``history.json``: each regression check's first red and first green (vibetracks/spec/history.py).
+- ``history.json``: each regression check's first red and first green (vibetracks/spec/history.py);
+- ``tree.json``: the feature tree (vt-spec-tree/1, vibetracks/spec/tree.py ``write_tree``), rewritten at the end of
+  every run when its bytes change: the file the bundle's ``spec.tree`` refs (PEP 0011 contract C(3)).
+
+Item rows, the tree and a run's problem name paths relative to the checkout, never a host's absolute path
+(vibetracks/spec/paths.py); every file written whole takes the umask's mode (vibetracks/spec/files.py).
 
 ``--mode debug`` (the page's "Re-run with debug") also records what a person needs to see a test run: the browser
 harnesses keep a Playwright trace and a video per context and a screenshot per check, and a story wrapped in
@@ -76,7 +81,7 @@ from .collect import harness_features, harness_marks, story_marks, story_name
 from .config import SpecConfig, Suite
 from .files import write_atomic
 from .paths import portable, portable_text
-from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_channel, run_items
+from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_channel, run_items, write_tree
 
 LANE_PORT = 4494
 PREVIEW_URL = "http://127.0.0.1:4396/api/plugins/vibetracks/home/"
@@ -821,6 +826,13 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
             _append(out / "kpi_series.jsonl", series_points(config, out, now_iso(), target_name,
                                                             fresh=[row["run_id"] for row in rows],
                                                             channel=head["channel"]))
+        # WHY here, after every run: the bundle's spec.tree is a ref to this file, and vt serve never computes a tree
+        # (PEP 0011 §6, contract C(3)); without it the Spec tab has nothing to show (P-01)
+        try:
+            tree_path, written = write_tree(config)
+            say(f"feature tree {'written' if written else 'unchanged'}: {tree_path.name}")
+        except Exception as error:  # noqa: BLE001 - a tree that cannot be built never costs the run its results
+            say(f"feature tree not written: {type(error).__name__}: {error}")
     return {"invocation": invocation, "head": head, "head_line": line, "rows": rows, "out": str(out), "mode": mode,
             "cancelled": CONTROL.cancelled}
 

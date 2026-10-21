@@ -158,10 +158,55 @@ class SpecResultsFilesTest(unittest.TestCase):
     def setUp(self) -> None:
         self.assertEqual(self.first.returncode, 0, self.first.stdout + self.first.stderr)
 
+    # ------------------------------------------------------------------------------------------------ P-01
+    def test_p01_every_run_writes_a_portable_tree_file(self) -> None:
+        path = self.out / "tree.json"
+        self.assertTrue(path.is_file(), f"no tree.json in {sorted(p.name for p in self.out.iterdir())}")
+        from vibetracks.spec import tree   # noqa: PLC0415 - after the red: check_tree is part of the fix
+
+        text = path.read_text(encoding="utf-8")
+        doc = json.loads(text)
+        self.assertEqual(tree.check_tree(doc), [], "tree.json is a valid vt-spec-tree/1 document")
+        self.assertEqual(doc["schema"], "vt-spec-tree/1")
+        self.assertEqual(doc["results"], "producers/spec-robot", "results is relative to the space")
+        self.assertNotIn("run", doc, "live run status comes from vt serve /processes, never the file")
+        self.assertNotIn(str(self.repo), text)
+        self.assertNotIn(os.path.realpath(self.repo), text)
+        self.assertNotIn(str(self.space), text)
+        self.assertNotIn("/home/", text)
+        self.assertIsNone(ABSOLUTE.search(text), "the export's leak scan finds no absolute path in it")
+        # the content is the tree: both suites ran, 2 of 3 tests failed, the feature is under its area
+        self.assertEqual({s["id"]: s["run"]["metrics"]["failed"] for s in doc["suites"]}, {"unit": 1, "legacy": 1})
+        self.assertEqual((doc["counts"]["checks"], doc["counts"]["passed"]), (3, 1))
+        feature = next(n for a in doc["root"]["children"] for n in a["children"] if n["id"] == "feature:RB-1")
+        self.assertEqual((feature["passed"], feature["total"]), (1, 2))
+        # a mutation the validator must catch, so the check above can fail
+        self.assertTrue(tree.check_tree({**doc, "run": {"busy": False}}))
+        self.assertTrue(tree.check_tree({**doc, "results": str(self.out)}))
+
+    def test_p01_an_unchanged_write_keeps_the_bytes(self) -> None:
+        path = self.out / "tree.json"
+        self.assertTrue(path.is_file(), "no tree.json after vt spec run")
+        before = path.read_bytes()
+        stat = path.stat()
+        done = self.vt("spec", "tree", "robot", "--write")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("unchanged", done.stdout)
+        self.assertEqual(path.read_bytes(), before, "vt spec tree --write gives the bytes the run wrote")
+        after = path.stat()
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (stat.st_ino, stat.st_mtime_ns),
+                         "an unchanged tree is never rewritten")
+        # a new run changes what the tree says, so the file is rewritten
+        again = self.vt("spec", "run", "robot", "--suite", "unit")
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        newest = read_jsonl(self.out / "runs_table.jsonl")[-1]["run_id"]
+        self.assertEqual(next(s for s in doc["suites"] if s["id"] == "unit")["run"]["run_id"], newest)
+
     # ------------------------------------------------------------------------------------------------ P-03
     def test_p03_results_files_have_the_umask_mode(self) -> None:
         wanted = 0o666 & ~current_umask()
-        names = ["kpi_catalog.json", "history.json",
+        names = ["kpi_catalog.json", "history.json", "tree.json",
                  read_jsonl(self.out / "runs_table.jsonl")[0]["items"]["path"]]
         modes = {name: oct((self.out / name).stat().st_mode & 0o777) for name in names if (self.out / name).exists()}
         self.assertEqual(modes, {name: oct(wanted) for name in names})
@@ -173,7 +218,7 @@ class SpecResultsFilesTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         newest = read_jsonl(self.out / "runs_table.jsonl")[-1]["items"]["path"]
         modes = {name: oct((self.out / name).stat().st_mode & 0o777)
-                 for name in ("kpi_catalog.json", "history.json", newest)}
+                 for name in ("kpi_catalog.json", "history.json", "tree.json", newest)}
         self.assertEqual(modes, {name: oct(0o640) for name in modes})
 
     # ------------------------------------------------------------------------------------------------ P-04
