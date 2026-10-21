@@ -943,7 +943,7 @@ def _format_summary(summary: dict) -> str:
     needs = summary["needs"]
     lines.append(f"  needs      waiting on you {needs['waiting_on_you']} (blocking {needs['blocking']}, no default "
                  f"{needs['no_default']}, waiting {needs['waiting']}) · defaulted {needs['defaulted']} · answered "
-                 f"{needs['answered']} · done {needs['done']}")
+                 f"{needs['answered']} · done {needs['done']} (the producer's lines; answer records are not read here)")
     lines.append(f"  lines      {summary['series']} series · {summary['runs']} runs · {summary['needs_lines']} needs")
     return "\n".join(lines)
 
