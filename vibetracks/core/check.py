@@ -833,8 +833,10 @@ class Checker:
                 if (space, track) in ids:
                     continue
                 if track in anywhere:
-                    self.report.add("note", where, f"track {track!r} is in another space: only the home space's shares "
-                                    "may name it")
+                    # WHY a note, not an error: a home space's share may name any space's track (that is how
+                    # shares/me.yaml shows the owner everything, PEP 0011). check does not know which space is home.
+                    self.report.add("note", where, f"track {track!r} is in another space: fine in the home space; "
+                                    "any other space's share may name only its own tracks")
                 elif any(n.space == space for n in everything):
                     self.report.add("warning", where, f"track {track!r} is not a track here")
             audience = share.get("audience") or {}

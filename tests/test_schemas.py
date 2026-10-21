@@ -212,6 +212,7 @@ CASES = [
     ("vt-space-1", SPACE, True, "a space"),
     ("vt-space-1", {**SPACE, "owner_hosts": []}, False, "at least one owner host"),
     ("vt-space-1", {**SPACE, "owner_hosts": ["laptop"]}, False, "a host is a uuid"),
+    ("vt-space-1", {**SPACE, "owner_hosts": [H1, H1]}, False, "an owner host is listed once (uniqueItems)"),
     ("vt-space-1", {**SPACE, "members": [{"person": "a@example.com", "role": "edit"}]}, False,
      "members wait for the sharing addendum"),
     ("vt-space-1", {**SPACE, "owner": "nobody"}, False, "the owner is an email"),
@@ -219,6 +220,7 @@ CASES = [
     ("vt-track-1", TRACK, True, "a full note"),
     ("vt-track-1", {**TRACK, "x-note": "free"}, True, "x-* keys are free"),
     ("vt-track-1", {**TRACK, "vibe-sesions": {}}, False, "a typo in a vibe- key is refused"),
+    ("vt-track-1", {**TRACK, "vibe-priority": True}, False, "YAML's `yes` is a boolean, never the integer 1"),
     ("vt-track-1", {**TRACK, "vibe-kpi": "/home/someone/x"}, False, "an absolute path must be a {local} ref"),
     ("vt-track-1", {**TRACK, "vibe-kpi": ["../outside"]}, False, "no '..'"),
     ("vt-track-1", {**TRACK, "vibe-kpi": ["producers/" + "x" * 150]}, False, "relative paths stay under 150 characters"),
@@ -763,6 +765,15 @@ class CheckCommandTest(unittest.TestCase):
         write(path, path.read_text(encoding="utf-8") + '{"schema": "vt-ev')
         code, report = self.vt(str(self.space))
         self.assertEqual((code, report.torn), (0, 1))
+
+    def test_a_broken_line_before_the_last_is_an_error(self) -> None:
+        # Only the last line may be torn (a write in progress); a broken line with good lines after it is damage.
+        path = self.space / "events" / H1 / "2026-10-20.jsonl"
+        good = path.read_text(encoding="utf-8")
+        write(path, good + '{"schema": "vt-ev\n' + good)
+        code, report = self.vt(str(self.space))
+        self.assertEqual((code, report.torn), (1, 0))
+        self.assertProblem(report, "error", "not JSON")
 
     def test_an_unmeasured_point_is_null_never_0(self) -> None:
         write(self.space / "producers" / "arm" / "kpi_series.jsonl",
