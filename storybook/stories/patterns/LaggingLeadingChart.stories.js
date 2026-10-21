@@ -85,18 +85,27 @@ export const LongText = { name: 'Long text', args: { longText: true } };
 export const Empty = { name: 'No tracks', args: { leading: [] }, play: async ({ canvasElement }) => { await expect(canvasElement.textContent).toMatch(/No tracks in this project/); } };
 export const Phone = { name: 'Phone · 390', ...PHONE, args: { width: 220 } };
 
-/** The fixture's project document, its rows' dots derived the way the page derives them. */
+/** A headline (state.json's, vt state computed it) as the chart's KPI: its one latest point, never a series made up. */
+const headlineKpi = (h) => (h ? softKpi(h.kpi, h.title || h.kpi, [h.value], { unit: h.unit || null, direction: h.direction || 'higher' }) : null);
+/** The fixture bundle's biggest project (a top-level track, PEP 0008): its headline as the north star over its direct
+ *  sub-tracks' headlines, each row's dot the page's own. The bundle carries no per-day KPI history for the chart (that
+ *  is the views lane's to wire from the producers' series), so a row draws its latest point. */
 export const FromFixture = {
   name: 'From the fixture',
   argTypes: { northStar: { table: { disable: true } }, leading: { table: { disable: true } }, roadmap: { table: { disable: true } }, longText: { table: { disable: true } } },
   render: (args, ctx) => {
     const set = fixtureSet(ctx.globals);
     useFixture(set);
-    const p = set.doc.projects.slice().sort((a, b) => b.tracks.length - a.tracks.length)[0];
-    const doc = set.get(`project.${p.id}.json`);
     const VT = window.VT;
-    const leading = (doc.leading || []).map((l) => { const t = VT.findTrack(l.track); return t ? Object.assign({}, l, { dot: { kind: VT.trackDot(t), title: VT.dotTitle(t) } }) : l; });
-    return chip(frame(VT.ui.laggingLeadingChart({ northStar: doc.north_star, leading, days: doc.days, descriptor: (doc.project || {}).descriptor, width: args.width }), { area: 'project' }), `${set.label} · ${p.name}`);
+    const p = VT.B.projectsOf(set.doc).sort((a, b) => b.tracks.length - a.tracks.length)[0];
+    const top = p.track;
+    const file = set.get(`tracks/${top.id}.json`) || {};
+    const northStar = top.headline ? { declared: { kind: 'kpi', track: top.id, kpi: top.headline.kpi }, kpi: headlineKpi(top.headline) }
+      : { declared: null, unknown: 'no headline KPI on the project\'s track' };
+    const leading = (top.children || []).map((id) => VT.findTrack(id)).filter(Boolean).map((t) => ({ track: t.id, title: t.title, state: t.state,
+      kpi: headlineKpi(t.headline), unknown: t.headline ? null : 'no headline KPI', dot: { kind: VT.trackDot(t), title: VT.dotTitle(t) } }));
+    const days = (file.worked_daily || []).map((d) => d.date);
+    return chip(frame(VT.ui.laggingLeadingChart({ northStar, leading, days, descriptor: null, width: args.width }), { area: 'project' }), `${set.label} · ${p.name}`);
   },
   play: async ({ canvasElement }) => { await expect(canvasElement.querySelector('[data-testid="vt-project-chart"]')).not.toBeNull(); },
 };

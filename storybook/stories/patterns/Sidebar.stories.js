@@ -10,8 +10,9 @@ function render({ selected, width, collapsed, folded, menu, variant }, ctx) {
   const VT = window.VT;
   const set = fixtureSet(ctx.globals);
   useFixture(set);
-  const tracks = set.doc.projects.flatMap((p) => p.tracks);
-  const route = selected === 'track' ? { name: 'track', id: tracks[0].id } : { name: selected };
+  const tracks = VT.B.viewsOf(set.doc);   // state.json's tracks (the doc is the bundle's vt-state/1)
+  // a track under a project (a top-level track is its project's row, PEP 0008)
+  const route = selected === 'track' ? { name: 'track', id: (tracks.find((t) => t.parent) || tracks[0]).id } : { name: selected };
   // the folds are the viewer's state (VT.S.side, VT.S.tree): the story seeds them from its args; a click or ← → changes them
   VT.S.side = Object.assign({}, collapsed);
   VT.S.tree = Object.assign({}, folded);

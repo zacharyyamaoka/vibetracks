@@ -103,18 +103,33 @@ export function gate(id, label, values, target, verdict, extra) {
     gate: Object.assign({ pass: verdict.pass, why: verdict.why, value: last == null ? null : last, of: null, iteration: last == null ? null : ITER[i] }) }, extra || {});
 }
 
-/** The fixture's richest track document for which want(trackDoc) holds ("From the fixture" stories), with its home-document
- *  track and the fixture's clock set. */
+/** vt state's KPI summaries of a track file (kpis[]: latest, best, trend) as the KPI cards part's props: a story's
+ *  stand-in for the legacy adapter tiles, which a bundle no longer carries (the page draws its KPIs with kpi-chart.js). */
+function softFrom(file) {
+  return (file.kpis || []).map((k) => ({
+    id: k.id, label: k.title || k.id, unit: k.unit || null, direction: k.direction || 'higher', north_star: k.level === 0,
+    target: k.target == null ? null : { value: k.target, label: `target ${k.target}` }, baseline: null, note: null, level: 'header',
+    status: { word: k.trend ? `${k.trend} over 7 d` : 'trend unknown', tone: k.trend === 'worse' ? 'warn' : null },
+    series: k.latest ? [{ iteration: null, date: k.latest.t, value: k.latest.value, of: null, measured: k.latest.value != null }] : [],
+  }));
+}
+/** The fixture's richest track for which want(trackDoc, track) holds ("From the fixture" stories): the props the page
+ *  itself would hand its parts (VT.trackDoc maps the track file; the summary is state.json's), with the clock set. */
 export function fixtureTrack(ctx, want) {
   const set = fixtureSet(ctx.globals);
   useFixture(set);
+  const VT = window.VT;
   let best = null, score = -1;
-  for (const p of set.doc.projects) for (const t of p.tracks) {
-    const d = set.get(`track.${t.id}.json`);
-    if (!d || (want && !want(d, t))) continue;
+  for (const summary of set.doc.tracks || []) {
+    const file = set.get(`tracks/${summary.id}.json`);
+    const d0 = file ? VT.trackDoc(summary.id) : null;
+    if (!d0) continue;
+    const d = Object.assign({}, d0, { kpis: Object.assign({}, d0.kpis, { soft: softFrom(file) }) });
+    const t = Object.assign({}, VT.findTrack(summary.id), { sessions: d.sessions });
+    if (want && !want(d, t)) continue;
     const k = d.kpis || {};
     const s = (k.soft || []).length * 2 + (k.gates || []).length * 2 + Math.min(4, ((d.audits || {}).rounds || []).length) + Math.min(4, (d.timeline || []).length / 10) + t.sessions.length;
-    if (s > score) { score = s; best = { set, track: t, doc: d, project: p }; }
+    if (s > score) { score = s; best = { set, track: t, doc: d, project: VT.projectOf(t) }; }
   }
   return best;
 }

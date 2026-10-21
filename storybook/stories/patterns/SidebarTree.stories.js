@@ -1,7 +1,8 @@
-// The sidebar's track tree (docs/peps/0005, "Nested tracks"; VT-024): vibe-parent at any depth, a group parent as a
-// folder (Storybook's own sidebar is the model), a parent's own dot plus a roll-up pip for a worse sub-track, folds remembered per
-// viewer, ←/→ on the focused row. VT.ui.sidebar renders it from a synthetic home document built here (this repo is
-// public: synthetic data only), the shape compose.nest writes (tree + rollup on every track).
+// The sidebar's track tree (docs/peps/0005, "Nested tracks"; VT-024): vibe-parent at any depth, a parent's own dot plus
+// a roll-up pip when its subtree is worse (vt state's rollup.word), folds remembered per viewer, ←/→ on the focused row.
+// VT.ui.sidebar renders it from a synthetic state.json built here (this repo is public: synthetic data only), in the
+// shape vt state writes (vt-state/1: flat tracks with parent, children and, on a parent, its rollup). A project is a
+// top-level track (PEP 0008): Nest Lab, with Alpha, Foxtrot (and the chain under Alpha) below it.
 // Notion's row (Zach, Oct 16): the dot and the fold chevron share one leading slot, the chevron showing on hover or
 // focus; the title opens, the chevron folds; every row can unfold. `variant` is the project model (sidebar.js
 // VT.SIDE_VARIANTS): v1 a project is a top-level row (its tracks one level deeper), v2 a quiet header, v3 v1 + a shelf.
@@ -9,75 +10,69 @@ import { expect, userEvent } from 'storybook/test';
 import { debugShot } from '../../lib/spec-debug.js';
 import { live, until, fixtureSet, useFixture, chip } from '../_shared/parts.js';
 
-const NOW = '2026-10-09T12:00:00-07:00';
+const NOW = '2026-10-09T19:00:00Z';
 const LONG = 'A very long sub-track title that keeps going past every sidebar width so the row must ellipsize it and keep all the rest';
-const WORDS = ['needs_you', 'error', 'stale', 'working', 'idle', 'done', 'archived'];
-const HEALTH = { needs_you: 'yellow', error: 'red', stale: 'red', working: 'green', idle: 'green', done: 'none', archived: 'none' };
+const WORDS = ['needs_you', 'error', 'stale', 'working', 'idle', 'paused', 'done', 'archived'];
+const HEALTH = { needs_you: 'yellow', error: 'red', stale: 'red', working: 'green', idle: 'green', paused: null, done: null, archived: null };
 
-function track(id, title, word, parent, extra) {
-  return Object.assign({
-    id, title, kind: 'activity', project: 'Nest Lab', status: 'running', priority: 1, revision: `rev-${id}`,
-    state: { word, why: `${word.replace('_', ' ')} (synthetic)`, rule: 'synthetic' }, health: { color: HEALTH[word] },
-    sessions: [], last_action: { ts: '2026-10-09T11:40:00-07:00', age_s: 1200, type: 'assistant', body: '' },
-    needs_you: { blocking: null, open: null, oldest_age_s: word === 'needs_you' ? 3000 : null, unknown_ages: 0, open_questions: [], waiting_sessions: 0 },
-    tree: { parent: parent || null, children: [], ancestors: [], depth: 0, group: false, descendants: 0 }, problems: [],
-    links: { track: null, review: null }, provenance: { note: `/fixture/nest/${id}.md` },
-  }, extra || {});
+/** One state.json track summary (vt-state/1), synthetic. */
+function track(id, title, word, parent, priority) {
+  return {
+    id, space: 'work', title, parent: parent || null, children: [], status: null, priority,
+    state: { word, label: word, rule: 'synthetic', why: `${word.replace('_', ' ')} (synthetic)` }, health: HEALTH[word], rollup: null,
+    answer: {
+      moving: { word: 'moving', worked_s_24h: 1200, worked_s_7d: 1200, last_activity: '2026-10-09T18:40:00Z', why: 'synthetic' },
+      improving: { word: null, kpi: null, from: null, to: null, window_d: 7, why: 'no headline KPI' },
+      waiting: { count: word === 'needs_you' ? 1 : 0, blocking: 0, live: 0, oldest: word === 'needs_you' ? '2026-10-09T18:10:00Z' : null, why: 'synthetic' },
+    },
+    headline: null, destination: { status: 'unset', goal: null, due: null, met: 0, of: 0 }, sessions: { live: 0, working: 0, total_7d: 0 },
+    last_producer_write: null, as_of: '2026-10-09T18:40:00Z', detail: `tracks/${id}.json`,
+  };
 }
 
-/** compose.nest's fields over a flat list: children, ancestors, depth, the roll-up (worst word, its source). */
+/** What vt state writes over a flat list: each parent's children, and its roll-up (the worst word over itself and its
+ *  subtree, with every word's count). WHY computed HERE: this builds the story's input, as vt state would; the page
+ *  never computes it (P6). */
 function nest(list) {
   const by = Object.fromEntries(list.map((t) => [t.id, t]));
-  for (const t of list) if (t.tree.parent) by[t.tree.parent].tree.children.push(t.id);
-  const below = (t) => t.tree.children.flatMap((c) => [by[c], ...below(by[c])]);
+  for (const t of list) if (t.parent) by[t.parent].children.push(t.id);
+  const below = (t) => t.children.flatMap((c) => [by[c], ...below(by[c])]);
   for (const t of list) {
-    let p = t.tree.parent;
-    while (p) { t.tree.ancestors.unshift(p); p = by[p].tree.parent; }
-    t.tree.depth = t.tree.ancestors.length;
-    t.tree.descendants = below(t).length;
-    t.tree.group = !!t.group && t.tree.children.length > 0;
-    const members = (t.tree.group ? [] : [t]).concat(below(t));
-    const worst = (members.length ? members : [t]).slice().sort((a, b) => WORDS.indexOf(a.state.word) - WORDS.indexOf(b.state.word))[0];
-    t.rollup = { word: worst.state.word, from: worst.id, health: worst.health.color, words: {}, needs_you: { open: 0, blocking: 0 }, sessions_live: 0, worked: { h24_s: 0, d7_s: 0 } };
+    if (!t.children.length) continue;
+    const members = [t].concat(below(t));
+    const counts = {};
+    for (const m of members) counts[m.state.word] = (counts[m.state.word] || 0) + 1;
+    const worst = members.slice().sort((a, b) => WORDS.indexOf(a.state.word) - WORDS.indexOf(b.state.word))[0];
+    t.rollup = { word: worst.state.word, counts };
   }
   return list;
 }
 
-/** A home document with one project whose tracks nest `depth` levels; the deepest needs you. */
+/** A state.json with one project (Nest Lab, a top-level track) whose tracks nest `depth` levels; the deepest needs you. */
 function doc(args) {
-  const T = (id, title, word, parent, extra) => track(id, args.longTitles && id !== 'alpha' ? `${title} · ${LONG}`.slice(0, 120) : title, word, parent, extra);
-  const list = [T('alpha', 'Alpha', 'working', null)];
+  const T = (id, title, word, parent, priority) => track(id, args.longTitles && id !== 'alpha' ? `${title} · ${LONG}`.slice(0, 120) : title, word, parent, priority);
+  const list = [T('nest-lab', 'Nest Lab', 'idle', null, 0), T('alpha', 'Alpha', 'working', 'nest-lab', 1)];
   const names = ['Bravo', 'Charlie', 'Delta', 'Echo'];
-  for (let i = 1; i < args.depth; i++) list.push(T(names[i - 1].toLowerCase(), names[i - 1], i === args.depth - 1 ? 'needs_you' : 'idle', list[i - 1].id));
-  list.push(T('foxtrot', 'Foxtrot', 'idle', null));
-  if (args.group) {
-    list.push(T('golf', 'Golf', 'stale', null, { group: true }));
-    list.push(T('golf-one', 'Golf one', 'error', 'golf'));
-    list.push(T('golf-two', 'Golf two', 'idle', 'golf'));
-  }
+  for (let i = 1; i < args.depth; i++) list.push(T(names[i - 1].toLowerCase(), names[i - 1], i === args.depth - 1 ? 'needs_you' : 'idle', list[i].id, 1));
+  list.push(T('foxtrot', 'Foxtrot', 'idle', 'nest-lab', 2));
   nest(list);
   return {
-    schema: 'vibetracks-home/1', generated_at: NOW,
-    summary: {}, review: { open: 0, blocking: 0, oldest_age_s: null, href: null, tracks: [] }, accounts: [], other_sessions: [],
-    links: { workbench: null },
-    projects: [{ id: 'nest-lab', name: 'Nest Lab', revision: 'rev-nest-lab', descriptor: '/fixture/projects/nest-lab.vibetrack', color: '#8d7cc3',
-      roots: [{ path: '/home/fix/nest', exists: true }], sessions_live: 0,
-      sessions_unpinned: [], health: 'yellow', rollup: {}, needs_you: { blocking: 0, open: 0, tracks: 1 }, tracks: list }],
-    problems: [],
+    schema: 'vt-state/1', generated_on: { host: '00000000-0000-4000-8000-000000000000', host_name: 'story', vt: '0.4.0' },
+    inputs: [], tracks: list, other_sessions: 0, problems: [],
   };
 }
 
 /** The row being renamed (rename.js VT.editing), as a double-click would set it; 'none' clears it. */
-function editing(args, home) {
-  if (args.renaming === 'project') return { kind: 'project', id: 'nest-lab', where: 'side', original: home.projects[0].name, revision: 'rev-nest-lab' };
-  if (args.renaming === 'track') return { kind: 'track', id: 'alpha', where: 'side', original: 'Alpha', revision: 'rev-alpha' };
+function editing(args) {
+  if (args.renaming === 'project') return { kind: 'project', id: 'nest-lab', where: 'side', original: 'Nest Lab' };
+  if (args.renaming === 'track') return { kind: 'track', id: 'alpha', where: 'side', original: 'Alpha' };
   return null;
 }
 
 function render(args) {
   const VT = window.VT;
   const home = doc(args);
-  useFixture({ name: 'synthetic', doc: home, get: () => null });
+  useFixture(Object.assign({}, fixtureSet({ data: 'synthetic' }), { name: 'nest', doc: home }));
   // the folds are the viewer's state (VT.S.side, VT.S.tree, VT.S.leaf): seeded from the args; ← → and the chevron change them
   VT.S.side = {};
   VT.S.tree = args.collapsed ? { alpha: true } : {};
@@ -118,14 +113,13 @@ export default {
   argTypes: {
     variant: { control: 'inline-radio', options: ['v1', 'v2', 'v3'], description: '`props.variant`: v1 every row is a track (default), v2 projects are sections, v3 v1 + a Needs-you shelf' },
     depth: { control: { type: 'range', min: 1, max: 5, step: 1 }, description: 'Levels under Alpha, counting Alpha (1 = flat)' },
-    group: { control: 'boolean', description: 'Add Golf: a parent with no KPIs or work of its own (a folder)' },
     collapsed: { control: 'boolean', description: 'Start with Alpha folded (the remembered per-viewer fold)' },
     longTitles: { control: 'boolean', description: 'Every sub-track title runs to 120 characters' },
     width: { control: { type: 'select' }, options: [288, 390], description: 'The sidebar at desktop width, or the phone drawer at 390 px' },
     renaming: { control: 'inline-radio', options: ['none', 'project', 'track'], description: '`VT.editing` (rename.js): the project or Alpha mid-rename' },
     menuOpen: { control: 'boolean', description: '`props.menu`: Alpha\'s `···` menu open, so the row keeps its hover look (chevron and `···` shown)' },
   },
-  args: { variant: 'v1', depth: 3, group: false, collapsed: false, longTitles: false, width: 288, renaming: 'none', menuOpen: false },
+  args: { variant: 'v1', depth: 3, collapsed: false, longTitles: false, width: 288, renaming: 'none', menuOpen: false },
 };
 
 /** No nesting: every track a tree item one level under its project; every row can unfold (Notion), so each says so. */
@@ -161,8 +155,9 @@ export const ThreeLevelsDeep = {
       await expect(row(canvasElement, id).dataset.rollup).toBe('needs_you');
       const pip = row(canvasElement, id).querySelector('[data-testid="vt-tree-pip"]');
       await expect(pip.dataset.pip).toBe('awaiting');
-      await expect(pip.getAttribute('aria-label')).toBe('Sub-track Charlie: Needs you');
-      await expect(pip.getAttribute('title')).toBe('Sub-track Charlie: Needs you');
+      // vt state's roll-up word and its counts (state.json rollup), said as written: never a walk made by the page
+      await expect(pip.getAttribute('aria-label')).toMatch(/^Sub-tracks: Needs you \(.*1 needs you.*\)$/);
+      await expect(pip.getAttribute('title')).toBe(pip.getAttribute('aria-label'));
     }
     await expect(row(canvasElement, 'charlie').querySelector('[data-testid="vt-tree-pip"]')).toBeNull();      // a leaf
     await expect(row(canvasElement, 'foxtrot').querySelector('[data-testid="vt-tree-pip"]')).toBeNull();
@@ -177,18 +172,8 @@ export const ThreeLevelsDeep = {
   },
 };
 
-/** Golf has no KPIs or work of its own: a folder wearing its worst child's state; Alpha keeps its dot. */
-export const GroupParent = {
-  args: { depth: 2, group: true },
-  play: async ({ canvasElement }) => {
-    await until(() => row(canvasElement, 'golf'), 'Golf');
-    await expect(row(canvasElement, 'golf').querySelector('[data-testid="vt-tree-folder"]')).not.toBeNull();
-    await expect(row(canvasElement, 'alpha').querySelector('[data-testid="vt-tree-folder"]')).toBeNull();
-    await expect(row(canvasElement, 'golf').dataset.dot).toBe('error');      // Golf one's error, not Golf's own "stale"
-    await expect(row(canvasElement, 'golf').querySelector('[data-testid="vt-tree-pip"]')).toBeNull();      // a group's glyph wears it, no pip
-    await expect(left(canvasElement, 'golf-one') - left(canvasElement, 'golf')).toBeGreaterThanOrEqual(10);
-  },
-};
+// WHY no group-parent story any more: vt-state/1 has no "group" (a parent with no work of its own); every track has its
+// own state word, and a parent's subtree shows as vt state's roll-up pip (ThreeLevelsDeep).
 
 /** Alpha folded: exactly its subtree is hidden, and a click on its chevron unfolds it in place. */
 export const Collapsed = {
@@ -311,22 +296,25 @@ export const RenameTrack = {
   } } },
 };
 
-/** v1 · a project is a top-level row: its dot is its tracks' worst own dot, and it says how many it rolled up. */
+/** v1 · a project is a top-level row (PEP 0008: it IS its top-level track): its own dot, and vt state's roll-up of its
+ *  subtree as the pip and in its title. */
 export const ProjectAsRow = {
   name: 'v1 · project as a row',
-  args: { depth: 3, group: true },
+  args: { depth: 3 },
   play: async ({ canvasElement }) => {
     const p = await until(() => canvasElement.querySelector('[data-testid="vt-side-project"]'), 'the project row');
     await expect(p.getAttribute('role')).toBe('treeitem');
     await expect(p.getAttribute('aria-level')).toBe('1');
-    await expect(p.dataset.dot).toBe('awaiting');     // Charlie needs you; Nest Lab has no state of its own
-    await expect(p.getAttribute('title')).toContain('rolled up from 6 tracks');     // every active track but Golf, a group with no state of its own
+    await expect(p.dataset.dot).toBe(p.dataset.ownDot);     // Nest Lab's own state (idle), never a worst-of computed here
+    await expect(p.dataset.rollup).toBe('needs_you');       // vt state's roll-up: Charlie needs you
+    await expect(p.querySelector('[data-testid="vt-tree-pip"]').dataset.pip).toBe('awaiting');
+    await expect(p.getAttribute('title')).toContain('Sub-tracks: Needs you');
     await expect(+getComputedStyle(p).fontWeight).toBeGreaterThan(400);
     await expect(p.querySelector('.fc')).toBeNull();     // no "N folders" label
   },
 };
 
-/** v2 · a project is a quiet section header: no dot, no roll-up, no folder label (the count is in its tooltip). */
+/** v2 · a project is a quiet section header: no dot, no roll-up, no folder label. */
 export const ProjectAsSection = {
   name: 'v2 · project as a section',
   args: { depth: 3, variant: 'v2' },
@@ -334,7 +322,6 @@ export const ProjectAsSection = {
     const h = await until(() => canvasElement.querySelector('[data-testid="vt-side-project"]'), 'the header');
     await expect(h.querySelector('.sd')).toBeNull();
     await expect(h.textContent.trim()).toBe('Nest Lab');
-    await expect(h.getAttribute('title')).toContain('1 folder: /home/fix/nest');
     await expect(row(canvasElement, 'alpha').getAttribute('aria-level')).toBe('1');
   },
 };
@@ -353,7 +340,7 @@ export const NeedsShelf = {
 
 /** 120-character titles: each row ellipsizes, and the text keeps the whole title one hover away. */
 export const VeryLongTitles = {
-  args: { depth: 3, longTitles: true, group: true },
+  args: { depth: 3, longTitles: true },
   play: async ({ canvasElement }) => {
     await until(() => row(canvasElement, 'charlie'), 'Charlie');
     for (const id of ['bravo', 'charlie']) {
@@ -368,7 +355,7 @@ export const VeryLongTitles = {
 
 /** The phone drawer at 390 px: nothing scrolls sideways, the deepest row still fits. */
 export const Phone390 = {
-  args: { depth: 4, group: true, longTitles: true, width: 390 },
+  args: { depth: 4, longTitles: true, width: 390 },
   play: async ({ canvasElement, args }) => {
     await until(() => row(canvasElement, 'delta'), 'Delta');
     const frame = canvasElement.querySelector('[data-testid="sb-tree-frame"]');
@@ -384,7 +371,7 @@ export const Phone390 = {
     page shows it: Busy keeps its own dot and wears Waiting's needs-you as a pip. */
 export const FromFixture = {
   name: 'From the fixture',
-  argTypes: { depth: { table: { disable: true } }, group: { table: { disable: true } }, longTitles: { table: { disable: true } } },
+  argTypes: { depth: { table: { disable: true } }, longTitles: { table: { disable: true } } },
   render: (args, ctx) => {
     const VT = window.VT;
     const set = fixtureSet(ctx.globals);

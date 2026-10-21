@@ -58,11 +58,12 @@ export const NotMeasured = {
 /** A word this page does not know: "unknown", never a blank or "undefined". */
 export const UnknownWord = {
   name: 'Unknown word',
-  args: { word: 'paused', why: '' },
+  // WHY not "paused" any more: PEP 0011 §2.6 made paused a state word (a person's verdict); this one is not
+  args: { word: 'snoozing', why: '' },
   play: async ({ canvasElement }) => {
     const w = canvasElement.querySelector('.stw');
     await expect(w.textContent).toBe('unknown');
-    await expect(w.getAttribute('title')).toMatch(/"paused" is not one this page knows/);
+    await expect(w.getAttribute('title')).toMatch(/"snoozing" is not one this page knows/);
   },
 };
 export const LongText = {
@@ -78,7 +79,7 @@ export const FromFixture = {
   render: (args, ctx) => {
     const set = fixtureSet(ctx.globals);
     useFixture(set);
-    const tracks = set.doc.projects.flatMap((p) => p.tracks);
+    const tracks = VT().B.viewsOf(set.doc);   // state.json's tracks, as the page reads them (bundle.js)
     return figure(`fixture: ${VT().esc(set.label)}`, `<div style="display:grid;grid-template-columns:220px 1fr 120px;gap:6px 16px;align-items:center;width:100%">${tracks.map((t) =>
       `<span class="ell">${VT().esc(t.title)}</span><span data-testid="sb-state" data-word="${VT().esc(t.state.word)}">${VT().ui.stateWord(Object.assign(VT().stateProps(t, set.doc), { plain: args.plain }))}</span><span>${VT().ui.health({ color: t.health.color })}</span>`).join('')}</div>`);
   },

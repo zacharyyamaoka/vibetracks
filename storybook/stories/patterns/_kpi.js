@@ -17,8 +17,35 @@ const MEDIA = Object.fromEntries(Object.entries(media).map(([path, url]) => [`kp
 /** The fixtures name media as kpi-media/<file>; the story serves the copied PNG at Vite's URL. */
 const withMedia = (body) => JSON.parse(JSON.stringify(body).replace(/kpi-media\/scene-\d+\.png/g, (m) => MEDIA[m] || m));
 
-export const DOCS = { syn: docSyn, ruck: docRuck };
 export const clone = (x) => JSON.parse(JSON.stringify(x));
+/** The synthetic documents in the shape the page's drill-down now reads (kpi-chart.js answer(), PEP 0011 §6): the run
+ *  rows, the items of each run, and vt state's slices of each KPI's latest point. Built from what the read API wrote
+ *  for the same producer (kpi-api.syn.json), so every drill level shows the same data as before; nothing invented. */
+function asBundle(doc) {
+  const d = clone(doc);
+  const all = (api['runs?all'] && api['runs?all'].runs) || [];
+  d.runs = all.map((r) => withMedia(r));
+  d.items = {};
+  for (const [key, body] of Object.entries(api)) {
+    const m = /^items\?run=(.+)$/.exec(key);
+    if (m && body && Array.isArray(body.items)) d.items[m[1]] = withMedia(body.items);
+  }
+  const kpis = Object.fromEntries((d.catalog.kpis || []).map((k) => [k.id, k]));
+  for (const id of Object.keys(d.summary || {})) {
+    const pts = d.series.filter((p) => p.kpi === id && !p.slice && (p.labels || {}).role !== 'reference');
+    const last = pts[pts.length - 1];
+    const ids = last && last.source ? (last.source.run_ids || []).join(',') : '';
+    const slices = {};
+    for (const f of ((kpis[id] || {}).facets || [])) {
+      const body = api[`slice?kpi=${id}&by=${f}&ids=${ids}`];
+      if (body && Array.isArray(body.rows)) slices[f] = body.rows;
+    }
+    if (Object.keys(slices).length) d.summary[id] = Object.assign({}, d.summary[id], { slices });
+  }
+  return d;
+}
+// syn: the read API wrote its runs, items and slices (kpi-api.syn.json); ruck has none, so it keeps its document as is
+export const DOCS = { syn: asBundle(docSyn), ruck: docRuck };
 
 // ------------------------------------------------------------------ ../kpi/* answered from the fixture
 const before = window.fetch.bind(window);
