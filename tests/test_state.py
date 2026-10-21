@@ -516,6 +516,94 @@ class HostLocalRefsTest(Scratch):
             cfg.Config(Path("x"), {}, [], False).set_space("local", self.work, None)
 
 
+class SpecBlockTest(Scratch):
+    """PEP 0011 contract C (fix round C-03): test results reach the page. Counted numbers come only from each suite's
+    latest release run; lane runs are shown apart, never counted; no release run reads null, never 0."""
+
+    def run_line(self, run_id: str, t: str, suite: str, channel: str, sha: str, passed: int, failed: int,
+                 skipped: int = 0, items: str | None = None) -> dict:
+        line = {"schema": "vt-run/1", "run_id": run_id, "t": t,
+                "facets": {"suite": suite, "channel": channel, "sha": sha, "dirty": channel != "release",
+                           "branch": "main" if channel == "release" else "vt/t-claim-x"},
+                "metrics": {"run": passed + failed, "passed": passed, "failed": failed, "skipped": skipped}}
+        if items:
+            line["items"] = {"path": items, "schema": "vt-spec-check/1", "n": passed + failed}
+        return line
+
+    def declare(self, **spec) -> Path:
+        DestinationTest.edit_note(self, "t-claim", **{"vibe-spec": {"repo": "github.com/example/robot", "branch": "main",
+                                                                   "suites": {"unit": {"runner": "pytest", "start": "t"}},
+                                                                   **spec}})
+        folder = self.work / "producers" / f"spec-{spec.get('slug', 't-claim').lower()}"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def test_release_runs_count_lane_runs_show_apart(self) -> None:
+        folder = self.declare()
+        self.append(folder / "runs_table.jsonl",
+                    self.run_line("r-old", "2026-10-08T09:00:00Z", "unit", "release", "aaa0000", 5, 5),
+                    self.run_line("r-unit", "2026-10-08T10:00:00-07:00", "unit", "release", "aaa1111", 10, 1, 2,
+                                  items="items/r-unit.jsonl"),
+                    self.run_line("l-e2e-old", "2026-10-08T12:00:00Z", "e2e", "lane", "ddd", 1, 0),
+                    self.run_line("r-e2e", "2026-10-08T18:00:00Z", "e2e", "release", "bbb2222", 3, 0),
+                    self.run_line("l-unit", "2026-10-09T10:00:00Z", "unit", "lane", "ccc3333", 12, 0))
+        self.append(folder / "items" / "r-unit.jsonl",
+                    {"schema": "vt-spec-check/1", "item_id": "unit:t/test_a.py::test_ok", "title": "test_ok",
+                     "success": True, "purposes": {}},
+                    {"schema": "vt-spec-check/1", "item_id": "unit:t/test_a.py::test_gate", "title": "test_gate",
+                     "success": False, "purposes": {"F-1": "the gate holds at 1.0"}})
+        doc = self.compute()["tracks"]["t-claim"]
+        spec = doc["spec"]
+        self.assertEqual({k: spec[k] for k in ("pass", "fail", "notrun", "sha", "branch", "t", "lane_runs")},
+                         {"pass": 13, "fail": 1, "notrun": 2, "sha": "bbb2222", "branch": "main",
+                          "t": "2026-10-08T18:00:00Z", "lane_runs": 1})
+        self.assertEqual(spec["lane"], {"pass": 13, "fail": 0, "notrun": 0, "sha": "ccc3333", "t": "2026-10-09T10:00:00Z"})
+        self.assertEqual(spec["failing"], [{"id": "unit:t/test_a.py::test_gate", "title": "test_gate",
+                                            "purpose": "the gate holds at 1.0"}])
+        self.assertIsNone(spec["notests"], "no tree.json: not measured")
+        self.assertNotIn("tree", spec)
+        self.assertEqual(schema.validator("vt-state-track-1").errors(doc), [])
+        if Oracle is not None:
+            self.assertEqual([e.message for e in Oracle(schema.load("vt-state-track-1")).iter_errors(doc)], [])
+        text, _ = brief_render(doc)
+        self.assertIn("tests: 13 pass · 1 fail · 2 not run · at bbb2222", text)
+        self.assertIn("unit:t/test_a.py::test_gate", text)
+
+    def test_no_release_run_reads_not_measured_never_zero(self) -> None:
+        folder = self.declare(slug="Claim")
+        self.append(folder / "runs_table.jsonl",
+                    self.run_line("l-1", "2026-10-09T10:00:00Z", "unit", "lane", "ccc", 4, 1),
+                    self.run_line("l-2", "2026-10-09T11:00:00Z", "unit", "lane", "ddd", 5, 0))
+        (folder / "tree.json").write_text(json.dumps({"schema": "vt-spec-tree/1", "counts": {
+            "features": 7, "features_with_checks": 4}}), encoding="utf-8")
+        doc = self.compute()["tracks"]["t-claim"]
+        spec = doc["spec"]
+        self.assertEqual([spec[k] for k in ("pass", "fail", "notrun", "sha", "t")], [None] * 5)
+        self.assertNotIn("failing", spec)
+        self.assertEqual((spec["lane_runs"], spec["lane"]["pass"], spec["lane"]["sha"]), (2, 5, "ddd"))
+        self.assertEqual(spec["tree"], "f/work/self/producers/spec-claim/tree.json")
+        self.assertEqual(spec["notests"], 3)
+        self.assertEqual(schema.validator("vt-state-track-1").errors(doc), [])
+        text, _ = brief_render(doc)
+        self.assertIn("tests: not measured (no release run on main yet", text)
+
+    def test_a_peers_copy_counts_and_no_vibe_spec_is_null(self) -> None:
+        self.declare()
+        peer = self.work / "hosts" / H2 / "producers" / "spec-t-claim"
+        self.append(peer / "runs_table.jsonl", self.run_line("r-laptop", "2026-10-09T08:00:00Z", "gui", "release",
+                                                             "eee", 2, 0))
+        result = self.compute()
+        self.assertEqual((result["tracks"]["t-claim"]["spec"]["pass"], result["tracks"]["t-claim"]["spec"]["sha"]),
+                         (2, "eee"))
+        self.assertIsNone(result["tracks"]["t-busy"]["spec"], "spec is null only when the note declares no vibe-spec")
+
+
+def brief_render(doc: dict) -> tuple[str, dict]:
+    from vibetracks.core import brief  # noqa: PLC0415
+
+    return brief.render(doc, computed={"at": CONTEXT["now"], "on": "ws", "source": "test"}, note={}, owner="o")
+
+
 class CommandTest(unittest.TestCase):
     def test_vt_state_json_prints_state_and_out_writes_only_changes(self) -> None:
         with tempfile.TemporaryDirectory() as name:

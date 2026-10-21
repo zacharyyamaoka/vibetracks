@@ -300,7 +300,8 @@ def _track_spec(share: Share) -> dict:
         "gates": [{"id": LEAF, "title": LEAF, "pass": LEAF, "t": LEAF, "order": LEAF, "due": LEAF, "milestone": LEAF}],
         "timeline": [{"ts": LEAF, "kind": LEAF, "text": LEAF, "ref": LEAF}],
         "spec": {"pass": LEAF, "fail": LEAF, "notrun": LEAF, "notests": LEAF, "sha": LEAF, "branch": LEAF,
-                 "lane_runs": LEAF},
+                 "t": LEAF, "lane_runs": LEAF,
+                 "lane": {"pass": LEAF, "fail": LEAF, "notrun": LEAF, "sha": LEAF, "t": LEAF}},
         "refs": {"kpi": [{"folder": LEAF, "catalog": LEAF, "series": LEAF}]},
     }
     if share.include("needs") == "items":
@@ -550,8 +551,10 @@ class Projector:
         if share.include("claims"):
             out["claims"] = [self.claim(c) for c in doc.get("claims") or []]
         spec = doc.get("spec")
-        out["spec"] = ({k: spec[k] for k in ("pass", "fail", "notrun", "notests", "sha", "branch", "lane_runs")
-                        if k in spec} if isinstance(spec, dict) else None)
+        # contract C: the counts and the lane summary travel; the failing tests' names and the tree ref don't (v1)
+        out["spec"] = ({k: copy.deepcopy(spec[k]) for k in ("pass", "fail", "notrun", "notests", "sha", "branch", "t",
+                                                           "lane_runs", "lane") if k in spec}
+                       if isinstance(spec, dict) else None)
         out["refs"] = refs
         return out
 

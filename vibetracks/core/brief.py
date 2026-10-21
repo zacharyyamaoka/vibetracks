@@ -284,10 +284,18 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
     spec = doc.get("spec")
     failing = failing_tests_of(spec)
     if isinstance(spec, dict):
-        s2.add(f"tests: {spec.get('pass', 0)} pass · {spec.get('fail', 0)} fail"
-               + (f" · {spec['notrun']} not run" if spec.get("notrun") else "")
-               + (f" · at {spec['sha']}" if spec.get("sha") else "")
-               + (f" · {spec['lane_runs']} lane runs shown, never counted" if spec.get("lane_runs") else ""))
+        lane = spec.get("lane") if isinstance(spec.get("lane"), dict) else None
+        lane_text = (f" · newest lane runs {lane.get('pass')} pass · {lane.get('fail')} fail"
+                     + (f" at {lane['sha']}" if lane.get("sha") else "") + " (shown, never counted)") if lane else ""
+        if spec.get("pass") is None:
+            # WHY null, not 0 (contract C): with no release run the tests are not measured, whatever lanes ran
+            s2.add(f"tests: not measured (no release run on {spec.get('branch') or 'the declared branch'} yet; "
+                   f"vt spec run {track} on it counts)" + lane_text)
+        else:
+            s2.add(f"tests: {spec['pass']} pass · {spec.get('fail') or 0} fail"
+                   + (f" · {spec['notrun']} not run" if spec.get("notrun") else "")
+                   + (f" · at {spec['sha']}" if spec.get("sha") else "")
+                   + (f" · {spec['lane_runs']} newer lane runs shown, never counted" if spec.get("lane_runs") else ""))
         s2.cap([f"  fail {t['id']}" + (f" — {_clip(t.get('purpose') or t.get('title'), 100)}"
                                         if t.get("purpose") or t.get("title") else "") for t in failing],
                keep or 5, "failing tests", full)

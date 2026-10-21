@@ -546,6 +546,29 @@ def _jsonl(path: Path) -> list[dict]:
     return out
 
 
+def _features_without_tests(path: Path) -> int | None:
+    """From a spec folder's ``tree.json`` (``vt-spec-tree/1``): how many features no test links (the Spec tab's "No
+    tests"); None when the tree can't be read."""
+
+    try:
+        tree = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    counts = tree.get("counts") if isinstance(tree, dict) else None
+    if isinstance(counts, dict) and isinstance(counts.get("features"), int) \
+            and isinstance(counts.get("features_with_checks"), int):
+        return max(0, counts["features"] - counts["features_with_checks"])
+    found: dict[str, int] = {}
+    todo = [tree.get("root")] if isinstance(tree, dict) else []
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            if node.get("kind") == "feature" and isinstance(node.get("id"), str):
+                found[node["id"]] = int(node.get("total") or 0)
+            todo.extend(node.get("children") or [])
+    return sum(1 for total in found.values() if total == 0) if found else None
+
+
 def _times_ok(lines: Iterable[dict], key: str = "t") -> list[dict]:
     return [line for line in lines if _parse_or_none(line.get(key)) is not None]
 
@@ -677,27 +700,112 @@ class State:
 
         raw = track.data.get("vibe-kpi")
         refs = raw if isinstance(raw, list) else [raw] if raw is not None else []
-        space = self.spaces[track.space]
         out = []
         for entry in refs:
             if isinstance(entry, str):
-                holders = [("self", space.path / entry)] if (space.path / entry).is_dir() else []
-                hosts = space.path / "hosts"
-                for peer in sorted(hosts.glob("*")) if hosts.is_dir() else []:
-                    if (peer / entry).is_dir():
-                        holders.append((peer.name, peer / entry))
-                writer = space.writer if space.writer != self.ctx.host else "self"
-                holders.sort(key=lambda pair: pair[0] != writer)
+                holders = self.holders(track.space, entry)
                 if not holders:
                     track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-kpi {entry}: no such folder "
                                            "in the space yet"})
                 for owner, path in holders:
-                    out.append(read_folder(path, entry, self._refs(track.space, owner, entry, path), False))
+                    out.append({**read_folder(path, entry, self._refs(track.space, owner, entry, path), False),
+                                "owner": owner})
             elif isinstance(entry, dict) and isinstance(entry.get("local") or entry.get("repo"), str):
                 path = self.local_root(track, entry, "dir", "vibe-kpi")
                 if path is not None:
                     label = entry["local"] if isinstance(entry.get("local"), str) else f"{entry['repo']}/{entry.get('path')}"
                     out.append(read_folder(path, label, self._local_refs(path), True))
+        return out
+
+    def holders(self, space_name: str, rel: str) -> list[tuple[str, Path]]:
+        """Every machine's copy of the space folder ``rel``: (``self`` or the peer's id, path), the writer host's
+        copy first (PEP 0011 §2.2)."""
+
+        space = self.spaces[space_name]
+        holders = [("self", space.path / rel)] if (space.path / rel).is_dir() else []
+        hosts = space.path / "hosts"
+        for peer in sorted(hosts.glob("*")) if hosts.is_dir() else []:
+            if (peer / rel).is_dir():
+                holders.append((peer.name, peer / rel))
+        writer = space.writer if space.writer != self.ctx.host else "self"
+        holders.sort(key=lambda pair: pair[0] != writer)
+        return holders
+
+    def spec_folders_of(self, track: Track) -> list[dict]:
+        """``producers/spec-<slug>/`` for a note that declares vibe-spec (contract C): ``slug`` is ``vibe-spec.slug``
+        lowercased, else the track id. Each machine's copy, the writer's first; a folder the note also lists in
+        vibe-kpi is the one already read, never read twice."""
+
+        spec = track.data.get("vibe-spec")
+        if not isinstance(spec, dict):
+            return []
+        slug = spec.get("slug").lower() if isinstance(spec.get("slug"), str) and spec.get("slug") else track.id
+        rel = f"producers/spec-{slug}"
+        listed = [f for f in track.folders if f["ref"] == rel]
+        if listed:
+            return listed
+        return [{**read_folder(path, rel, self._refs(track.space, owner, rel, path), False), "owner": owner}
+                for owner, path in self.holders(track.space, rel)]
+
+    def spec_of(self, track: Track) -> dict | None:
+        """The spec block (PEP 0011 contract C). Counted numbers come only from each suite's latest RELEASE run (a
+        clean run on the declared branch, ``facets.channel == release``); with none they are null, "not measured",
+        never 0. Lane runs are shown apart and never counted. Null only when the note declares no vibe-spec."""
+
+        spec = track.data.get("vibe-spec")
+        if not isinstance(spec, dict):
+            return None
+        folders = self.spec_folders_of(track)
+        runs = [(folder, run) for folder in folders for run in folder["runs"]
+                if isinstance(run.get("facets"), dict) and isinstance(run.get("metrics"), dict)]
+
+        def latest_per_suite(pairs):
+            latest: dict[str, tuple[dict, dict]] = {}
+            for folder, run in sorted(pairs, key=lambda pair: parse(pair[1]["t"])):
+                latest[str(run["facets"].get("suite"))] = (folder, run)
+            return list(latest.values())
+
+        def summed(pairs) -> dict[str, Any]:
+            newest = max(pairs, key=lambda pair: parse(pair[1]["t"]))[1]
+            total = lambda key: sum(int(r["metrics"].get(key) or 0) for _f, r in pairs)  # noqa: E731
+            return {"pass": total("passed"), "fail": total("failed"), "notrun": total("skipped"),
+                    "sha": newest["facets"].get("sha"), "t": ts(parse(newest["t"]))}
+
+        release = [(f, r) for f, r in runs if r["facets"].get("channel") == "release"]
+        lane = [(f, r) for f, r in runs if r["facets"].get("channel") != "release"]
+        newest_release = max((parse(r["t"]) for _f, r in release), default=None)
+        out: dict[str, Any] = {"pass": None, "fail": None, "notrun": None, "notests": None, "sha": None,
+                               "branch": spec.get("branch") if isinstance(spec.get("branch"), str) else None, "t": None,
+                               "lane_runs": sum(1 for _f, r in lane if newest_release is None
+                                                or parse(r["t"]) > newest_release),
+                               "lane": summed(latest_per_suite(lane)) if lane else None}
+        if release:
+            latest = latest_per_suite(release)
+            out.update(summed(latest))
+            out["failing"] = self.failing_tests(latest)
+        tree = next(((f, f["path"] / "tree.json") for f in folders if (f["path"] / "tree.json").is_file()), None)
+        if tree is not None:
+            out["notests"] = _features_without_tests(tree[1])
+            out["tree"] = f"f/{track.space}/{tree[0].get('owner', 'self')}/{tree[0]['ref']}/tree.json"
+        return out
+
+    @staticmethod
+    def failing_tests(latest: list[tuple[dict, dict]]) -> list[dict]:
+        """The tests that failed in the latest release runs (``success: false`` in each run's item file), at most 20."""
+
+        out: list[dict] = []
+        for folder, run in latest:
+            rel = (run.get("items") or {}).get("path") if isinstance(run.get("items"), dict) else None
+            if not isinstance(rel, str) or rel.startswith(("/", "~")) or ".." in Path(rel).parts:
+                continue
+            for item in _jsonl(folder["path"] / rel):
+                if item.get("success") is False and isinstance(item.get("item_id"), str):
+                    purposes = item.get("purposes") if isinstance(item.get("purposes"), dict) else {}
+                    purpose = next((p for p in purposes.values() if isinstance(p, str) and p), None)
+                    out.append({"id": item["item_id"], "title": item.get("title") if isinstance(item.get("title"), str)
+                                else None, "purpose": purpose})
+                    if len(out) >= 20:
+                        return out
         return out
 
     def folders_of_local(self, track: Track) -> list[Path]:
@@ -1454,7 +1562,7 @@ class State:
                                                              key=lambda g: (g.get("order") is None, g.get("order") or 0)),
                 "needs": need_rows, "sessions": session_rows, "worked_daily": worked_daily,
                 "timeline": self.timeline(track, info), "memory": self.memory(track, info), "claims": self.claims(track, info),
-                "spec": None, "refs": self.refs(track), "problems": list(track.problems)}
+                "spec": self.spec_of(track), "refs": self.refs(track), "problems": list(track.problems)}
 
     def memory(self, track: Track, info: dict) -> list[dict]:
         """The project's memory first (its top-level track's), then the track's own, newest first. Superseded when a
