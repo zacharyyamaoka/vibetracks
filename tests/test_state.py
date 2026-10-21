@@ -516,6 +516,31 @@ class HostLocalRefsTest(Scratch):
             cfg.Config(Path("x"), {}, [], False).set_space("local", self.work, None)
 
 
+class KpiRowTest(Scratch):
+    """PEP 0011 contract D, core side (fix round C-09): a row says how many runs its latest point was computed from,
+    apart from n (its sample size), which role counts, and the headline its format."""
+
+    def test_runs_is_the_run_ids_never_n(self) -> None:
+        sppm = next(k for k in state.compute(context())["tracks"]["t-claim"]["kpis"] if k["id"] == "sppm")
+        self.assertEqual((sppm["latest"]["n"], sppm["latest"]["runs"]), (30, 3))
+        self.assertIn("headline_role", sppm)
+
+    def test_a_point_naming_no_runs_reads_null_and_the_format_and_role_travel(self) -> None:
+        path = self.work / "producers" / "syn" / "kpi_catalog.json"
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        catalog["kpis"][0].update(format="percent", headline_role="champion")
+        path.write_text(json.dumps(catalog), encoding="utf-8")
+        series = self.work / "producers" / "syn" / "kpi_series.jsonl"
+        self.append(series, {"schema": "vt-kpi-point/1", "kpi": catalog["kpis"][0]["id"], "t": "2026-10-09T18:00:00Z",
+                             "value": 15.0, "n": 12, "status": "measured", "labels": {"role": "champion"}})
+        result = self.compute()
+        row = next(k for k in result["tracks"]["t-claim"]["kpis"] if k["id"] == catalog["kpis"][0]["id"])
+        self.assertEqual((row["latest"]["n"], row["latest"]["runs"], row["headline_role"]), (12, None, "champion"))
+        self.assertEqual(tracks(result)["t-claim"]["headline"]["format"], "percent")
+        self.assertEqual(tracks(result)["fixture-robotics"]["headline"]["format"], "percent", "read ` in t-claim`")
+        self.assertEqual(schema.validator("vt-state-track-1").errors(result["tracks"]["t-claim"]), [])
+
+
 class SpecBlockTest(Scratch):
     """PEP 0011 contract C (fix round C-03): test results reach the page. Counted numbers come only from each suite's
     latest release run; lane runs are shown apart, never counted; no release run reads null, never 0."""

@@ -69,6 +69,7 @@
    "delta_7d": 2.1936502550949193,
    "direction": "higher",
    "target": null,
+   "format": null,
    "track": "t-claim"
   },
   "destination": {

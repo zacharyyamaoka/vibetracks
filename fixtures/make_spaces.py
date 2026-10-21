@@ -641,7 +641,7 @@ def headline_of(track: Track, folders: list[dict], computed: dict[str, dict]) ->
             head = {"kpi": entry["id"], "title": entry.get("title"), "value": latest["value"] if latest else None,
                     "unit": entry.get("unit"), "status": latest.get("status") if latest else None,
                     "t": ts(parse(latest["t"])) if latest else None, "delta_7d": delta,
-                    "direction": entry.get("direction"), "target": entry.get("target")}
+                    "direction": entry.get("direction"), "target": entry.get("target"), "format": entry.get("format")}
             return head, points, entry
     return None, [], None
 
@@ -662,9 +662,10 @@ def kpis_of(folders: list[dict]) -> list[dict]:
             out.append({"id": entry["id"], "title": entry.get("title"), "level": entry["level"], "unit": entry.get("unit"),
                         "direction": entry.get("direction"), "folder": folder["ref"],
                         "latest": {"t": ts(parse(latest["t"])), "value": latest["value"], "status": latest.get("status"),
-                                   "n": latest.get("n")} if latest else None,
+                                   "n": latest.get("n"), "runs": len((latest.get("source") or {}).get("run_ids") or [])
+                                   or None} if latest else None,
                         "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
-                        "trend": change["word"], "target": entry.get("target")})
+                        "trend": change["word"], "target": entry.get("target"), "headline_role": entry.get("headline_role")})
     return out
 
 

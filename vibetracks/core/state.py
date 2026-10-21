@@ -1155,7 +1155,8 @@ class State:
             head = {"kpi": entry["id"], "title": entry.get("title"), "value": latest["value"] if latest else None,
                     "unit": entry.get("unit"), "status": latest.get("status") if latest else None,
                     "t": ts(parse(latest["t"])) if latest else None, "delta_7d": delta,
-                    "direction": entry.get("direction"), "target": self.target(track, entry)}
+                    "direction": entry.get("direction"), "target": self.target(track, entry),
+                    "format": entry.get("format") if isinstance(entry.get("format"), str) else None}
             return head, points
         return None, []
 
@@ -1179,9 +1180,10 @@ class State:
             row = {"id": entry["id"], "title": entry.get("title"), "level": entry["level"], "unit": entry.get("unit"),
                    "direction": entry.get("direction"), "folder": folder["ref"],
                    "latest": {"t": ts(parse(latest["t"])), "value": latest["value"], "status": latest.get("status"),
-                              "n": latest.get("n")} if latest else None,
+                              "n": latest.get("n"), "runs": run_count(latest)} if latest else None,
                    "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
-                   "trend": change["word"], "target": self.target(track, entry)}
+                   "trend": change["word"], "target": self.target(track, entry),
+                   "headline_role": entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None}
             slices, omitted = self.slices(entry, kpis, track.folders, latest)
             if slices:
                 row["slices"] = slices
@@ -1691,6 +1693,15 @@ class State:
             out.append({"ts": r["ts"], "kind": kind, "text": str(text)[:200]})
         out.sort(key=lambda e: (parse(e["ts"]), e["kind"], e["text"]), reverse=True)
         return out[:TIMELINE_MAX]
+
+
+def run_count(point: dict) -> int | None:
+    """How many runs a KPI point was computed from: its ``source.run_ids``, or None when it names none (contract D).
+    WHY apart from ``n``: n is the point's sample size (197 checks), never its run count (1 run); the tile said
+    "computed from 197 runs" (fix round C-09)."""
+
+    ids = (point.get("source") or {}).get("run_ids") if isinstance(point.get("source"), dict) else None
+    return len(ids) if isinstance(ids, list) and ids else None
 
 
 def _compare(value: Any, op: str, bound: float) -> bool | None:

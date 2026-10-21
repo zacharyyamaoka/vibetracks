@@ -279,7 +279,7 @@ def _summary_spec(share: Share) -> dict:
                    "improving": {"word": LEAF, "kpi": LEAF, "from": LEAF, "to": LEAF, "window_d": LEAF, "why": LEAF},
                    "waiting": {"count": LEAF, "blocking": LEAF, "live": LEAF, "oldest": LEAF, "why": LEAF}},
         "headline": {"kpi": LEAF, "track": LEAF, "title": LEAF, "value": LEAF, "unit": LEAF, "status": LEAF, "t": LEAF,
-                     "delta_7d": LEAF, "direction": LEAF, "target": LEAF},
+                     "delta_7d": LEAF, "direction": LEAF, "target": LEAF, "format": LEAF},
         "destination": {"status": LEAF, "goal": LEAF, "due": LEAF, "met": LEAF, "of": LEAF},
         "last_producer_write": LEAF, "as_of": LEAF, "detail": LEAF,
     }
@@ -294,9 +294,9 @@ def _track_spec(share: Share) -> dict:
         "schema": LEAF, "id": LEAF, "summary": _summary_spec(share),
         "destination": {"goal": LEAF, "due": LEAF, "conditions": [{"cond": LEAF, "met": LEAF, "why": LEAF}]},
         "kpis": [{"id": LEAF, "title": LEAF, "level": LEAF, "unit": LEAF, "direction": LEAF, "folder": LEAF,
-                  "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF}, "best": LEAF, "change": LEAF,
-                  "trend": LEAF, "target": LEAF, "slices": {"*": [{"value": ANY, "kpi_value": LEAF, "n_runs": LEAF}]},
-                  "omitted": LEAF}],
+                  "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF, "runs": LEAF}, "best": LEAF,
+                  "change": LEAF, "trend": LEAF, "target": LEAF, "headline_role": LEAF,
+                  "slices": {"*": [{"value": ANY, "kpi_value": LEAF, "n_runs": LEAF}]}, "omitted": LEAF}],
         "gates": [{"id": LEAF, "title": LEAF, "pass": LEAF, "t": LEAF, "order": LEAF, "due": LEAF, "milestone": LEAF}],
         "timeline": [{"ts": LEAF, "kind": LEAF, "text": LEAF, "ref": LEAF}],
         "spec": {"pass": LEAF, "fail": LEAF, "notrun": LEAF, "notests": LEAF, "sha": LEAF, "branch": LEAF,
@@ -522,12 +522,14 @@ class Projector:
         kpis = []
         for kpi in doc.get("kpis") or []:
             row = {k: copy.deepcopy(kpi[k]) for k in ("id", "title", "level", "unit", "direction", "folder", "latest",
-                                                       "best", "change", "trend", "target", "slices", "omitted")
+                                                       "best", "change", "trend", "target", "headline_role", "slices",
+                                                       "omitted")
                    if k in kpi}
             if row.get("folder") in local:
                 row.pop("folder")       # a {local} or {repo} folder's label is this host's path
             if isinstance(row.get("latest"), dict):
-                row["latest"] = {k: row["latest"][k] for k in ("t", "value", "status", "n") if k in row["latest"]}
+                row["latest"] = {k: row["latest"][k] for k in ("t", "value", "status", "n", "runs")
+                                 if k in row["latest"]}
             kpis.append(row)
         out["kpis"] = kpis
         out["gates"] = [{k: g[k] for k in ("id", "title", "pass", "t", "order", "due", "milestone") if k in g}

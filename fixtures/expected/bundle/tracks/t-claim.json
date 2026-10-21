@@ -50,7 +50,8 @@
    "t": "2026-10-07T16:33:06Z",
    "delta_7d": 2.1936502550949193,
    "direction": "higher",
-   "target": null
+   "target": null,
+   "format": null
   },
   "destination": {
    "status": "set",
@@ -92,12 +93,14 @@
     "t": "2026-10-07T16:33:06Z",
     "value": 14.271764440772177,
     "status": "measured",
-    "n": 30
+    "n": 30,
+    "runs": 3
    },
    "best": 14.748658281781308,
    "change": 2.1936502550949193,
    "trend": "improving",
-   "target": null
+   "target": null,
+   "headline_role": null
   },
   {
    "id": "success_rate",
@@ -110,12 +113,14 @@
     "t": "2026-10-07T16:33:06Z",
     "value": 0.5277777777777778,
     "status": "measured",
-    "n": 30
+    "n": 30,
+    "runs": 3
    },
    "best": 0.5582750582750583,
    "change": 0.033333333333333326,
    "trend": "improving",
-   "target": 0.8
+   "target": 0.8,
+   "headline_role": null
   },
   {
    "id": "compute_mean_s",
@@ -128,12 +133,14 @@
     "t": "2026-10-07T16:33:06Z",
     "value": 2.2188333333333334,
     "status": "measured",
-    "n": 30
+    "n": 30,
+    "runs": 3
    },
    "best": 2.2188333333333334,
    "change": -0.2373999999999996,
    "trend": "improving",
-   "target": null
+   "target": null,
+   "headline_role": null
   },
   {
    "id": "compute_p95_s",
@@ -146,12 +153,14 @@
     "t": "2026-10-07T16:33:06Z",
     "value": 2.519,
     "status": "measured",
-    "n": 30
+    "n": 30,
+    "runs": 3
    },
    "best": 2.487,
    "change": -0.2839999999999998,
    "trend": "improving",
-   "target": null
+   "target": null,
+   "headline_role": null
   }
  ],
  "gates": [

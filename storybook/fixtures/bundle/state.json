@@ -194,6 +194,7 @@
     "delta_7d": 2.1936502550949193,
     "direction": "higher",
     "target": null,
+    "format": null,
     "track": "t-claim"
    },
    "destination": {
@@ -620,7 +621,8 @@
     "t": "2026-10-07T16:33:06Z",
     "delta_7d": 2.1936502550949193,
     "direction": "higher",
-    "target": null
+    "target": null,
+    "format": null
    },
    "destination": {
     "status": "set",
