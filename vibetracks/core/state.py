@@ -40,10 +40,12 @@ import argparse
 import glob
 import json
 import os
+import re
 import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -96,6 +98,12 @@ class Context:
     repos: dict[str, str] = field(default_factory=dict)
     #: host id -> name, for machines whose live file is not here yet
     hosts: dict[str, str] = field(default_factory=dict)
+    #: the zone whose calendar days ``worked_daily`` uses: config.toml ``tz`` (IANA), else this host's zone at load.
+    #: WHY not UTC days: tonight's work in Vancouver was labelled tomorrow ("Wed 21") on the Activity tab (C-06).
+    #: Fixtures pin UTC.
+    tz: str = "UTC"
+    #: problems found while building the context (an unknown config.toml tz), reported in state.json
+    problems: list[dict[str, str]] = field(default_factory=list)
 
 
 def _vt_version() -> str:
@@ -112,10 +120,70 @@ def config_dir() -> Path:
     return Path(home) if home else Path.home() / ".vibetracks"
 
 
+_FIXED = re.compile(r"^UTC([+-])(\d\d):(\d\d)$")
+
+
+def zone(name: str | None) -> tzinfo | None:
+    """The tzinfo of an IANA name or a fixed ``UTC±hh:mm`` offset; None when it is neither."""
+
+    if not isinstance(name, str) or not name:
+        return None
+    fixed = _FIXED.match(name)
+    if fixed:
+        offset = timedelta(hours=int(fixed.group(2)), minutes=int(fixed.group(3)))
+        return timezone(-offset if fixed.group(1) == "-" else offset)
+    if name == "UTC":
+        return UTC
+    try:
+        from zoneinfo import ZoneInfo  # noqa: PLC0415
+
+        return ZoneInfo(name)
+    except Exception:  # noqa: BLE001 - not a zone this host's tz database knows
+        return None
+
+
+def local_zone() -> str:
+    """This host's zone at load, as an IANA name: ``$TZ``, else ``/etc/localtime``'s zoneinfo target, else
+    ``/etc/timezone``; with none of those (Windows without tzdata), the fixed offset in force now (``UTC-07:00``)."""
+
+    candidates = [os.environ.get("TZ", "").lstrip(":")]
+    try:
+        real = os.path.realpath("/etc/localtime")
+        if "/zoneinfo/" in real:
+            candidates.append(re.sub(r"^(posix|right)/", "", real.split("/zoneinfo/", 1)[1]))
+    except OSError:
+        pass
+    try:
+        candidates.append(Path("/etc/timezone").read_text(encoding="utf-8").strip())
+    except OSError:
+        pass
+    for name in candidates:
+        if name and not name.startswith("/") and zone(name) is not None:
+            return name
+    offset = datetime.now().astimezone().utcoffset() or timedelta(0)
+    if not offset:
+        return "UTC"
+    sign, offset = ("-", -offset) if offset < timedelta(0) else ("+", offset)
+    minutes = int(offset.total_seconds() // 60)
+    return f"UTC{sign}{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _tz_of(data: dict) -> tuple[str, str | None]:
+    """(zone, problem): config.toml ``tz`` when it names a zone, else this host's local zone."""
+
+    wanted = data.get("tz")
+    if wanted is None:
+        return local_zone(), None
+    if zone(wanted) is not None:
+        return wanted, None
+    here = local_zone()
+    return here, f"config.toml tz {wanted!r} is not a zone this host knows; worked_daily uses {here}"
+
+
 def load_context(config: Path | None = None, now: datetime | None = None) -> Context:
-    """The context from ``config.toml`` (``person``, ``home``, ``[spaces.<name>] path, writer``, ``[repos]``) and the
-    machine id both tools share. WHY here and small: core lane D's data-path resolver replaces this reader; until then
-    ``vt state`` reads the same two files ``vt check`` reads."""
+    """The context from ``config.toml`` (``person``, ``home``, ``tz``, ``[spaces.<name>] path, writer``, ``[repos]``)
+    and the machine id both tools share. WHY here and small: core lane D's data-path resolver replaces this reader;
+    until then ``vt state`` reads the same two files ``vt check`` reads."""
 
     path = config or config_dir() / "config.toml"
     try:
@@ -128,8 +196,37 @@ def load_context(config: Path | None = None, now: datetime | None = None) -> Con
         if isinstance(entry, dict) and isinstance(entry.get("path"), str):
             spaces.append(Space(space_name, Path(os.path.expanduser(entry["path"])), entry.get("writer")))
     repos = {str(k): os.path.expanduser(str(v)) for k, v in (data.get("repos") or {}).items()}
+    tz, problem = _tz_of(data)
     return Context(now=now or datetime.now(UTC), host=host, host_name=name, person=data.get("person"),
-                   vt=_vt_version(), home=data.get("home"), spaces=spaces, local_dir=path.parent, repos=repos)
+                   vt=_vt_version(), home=data.get("home"), spaces=spaces, local_dir=path.parent, repos=repos, tz=tz,
+                   problems=[{"where": "config.toml", "what": problem}] if problem else [])
+
+
+def context_of(config: Any, now: datetime) -> Context:
+    """The Context of a parsed ``config.toml`` (:class:`vibetracks.core.config.Config`), for ``tick`` and ``vt serve``:
+    its spaces with their writer, person, home, ``[repos]`` and ``tz``; the host from ``~/.folder-sync/host.json``;
+    ``local_dir`` the config's folder. Raises ConfigError when this machine has no id."""
+
+    from . import config as cfg  # noqa: PLC0415
+
+    host = cfg.load_host()
+    spaces = [Space(name, entry.path, entry.writer) for name, entry in sorted(config.spaces.items())]
+    tz, problem = _tz_of(config.data)
+    return Context(now=now, host=host["id"], host_name=host.get("name") or None, person=config.person,
+                   vt=_vt_version(), home=config.home, spaces=spaces, local_dir=config.path.parent,
+                   repos={repo: str(path) for repo, path in config.repos.items()}, tz=tz,
+                   problems=[{"where": "config.toml", "what": problem}] if problem else [])
+
+
+def tick(*, config: Any, now: datetime, out: Path | None = None) -> dict[str, Any]:
+    """The ``vt tick`` / ``vt service run`` / ``vt serve`` seam (core/service.py, PEP 0011 contract A): one pass of
+    ``vt state`` over this machine's config, written to ``out`` (default ``<config folder>/bundle``, the owner bundle
+    ``vt serve`` shows). A file is rewritten only when its bytes change. Raises ConfigError with no machine id."""
+
+    ctx = context_of(config, now)
+    result = compute(ctx)
+    written = write_bundle(result, Path(out) if out is not None else config.path.parent / "bundle")
+    return {"tracks": len(result["tracks"]), "written": written}
 
 
 # ---------------------------------------------------------------- small helpers
@@ -475,7 +572,7 @@ class State:
         self.ctx = ctx
         self.now = ctx.now.astimezone(UTC)
         self.reader = Reader(ctx)
-        self.problems: list[dict[str, str]] = []
+        self.problems: list[dict[str, str]] = list(ctx.problems)
         self.tracks: dict[str, Track] = {}
         self.spaces = {space.name: space for space in ctx.spaces}
         self._points: dict[int, dict[str, list[dict]]] = {}
@@ -1462,9 +1559,18 @@ def write_bundle(result: dict[str, Any], out: Path) -> list[str]:
         if path.is_file() and path.read_bytes() == data:
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
+        # WHY a unique temp name: vt serve's tick thread and vt service may both write ~/.vibetracks/bundle
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
         written.append(rel)
     tracks = out / "tracks"
     for path in sorted(tracks.glob("*.json")) if tracks.is_dir() else []:

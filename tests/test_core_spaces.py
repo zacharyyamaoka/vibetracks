@@ -6,6 +6,7 @@ Every test runs in a throwaway HOME and VT_HOME, so nothing here reads or writes
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import types
 import unittest
@@ -623,6 +625,69 @@ class TickTest(TempCase):
             self.assertEqual(by["apply"]["status"], "not built")
             self.assertEqual(by["state"], {"step": "state", "status": "done", "detail": {"tracks": 0}})
             self.assertEqual(calls, [T0])
+
+    # -- the unmocked twins (fix round C-01): the real apply and state steps, on the golden spaces
+
+    FIXTURE_HOST = "b55e9683-7854-4121-a56a-9bae7c3ab1da"          # fixtures/expected/context.json: ws, the writer
+    FIXTURE_NOW = datetime(2026, 10, 9, 19, 0, 0, tzinfo=timezone.utc)
+
+    def fixture_machine(self, machine: Machine) -> Path:
+        """This machine is the golden spaces' writer (ws): its host.json, then a config pinning copies of both."""
+
+        (machine.home / ".folder-sync").mkdir(parents=True)
+        (machine.home / ".folder-sync" / "host.json").write_bytes(cfg.encode_host(
+            {"schema": cfg.HOST_SCHEMA, "id": self.FIXTURE_HOST, "name": "ws", "created_at": "2026-10-01T00:00:00Z"}))
+        spaces = self.tmp / "spaces"
+        shutil.copytree(REPO / "fixtures" / "spaces", spaces)
+        config = cfg.read_config()
+        config.data.update(person="owner@example.com", home="home", tz="UTC", ingest={"adapters": []})
+        for name in ("home", "work"):
+            config.set_space(name, spaces / name, self.FIXTURE_HOST)
+        cfg.write_config(config)
+        return spaces
+
+    def test_tick_computes_the_owner_bundle_unmocked(self) -> None:
+        with Machine(self.tmp, "m") as machine:
+            self.fixture_machine(machine)
+            rows = {r["step"]: r for r in service.tick(now=self.FIXTURE_NOW)}
+            self.assertEqual(rows["state"]["status"], "done", rows["state"])
+            self.assertEqual(rows["apply"]["status"], "done", rows["apply"])
+            bundle = Path(os.environ["VT_HOME"]) / "bundle"
+            state = json.loads((bundle / "state.json").read_text(encoding="utf-8"))
+            golden = json.loads((REPO / "fixtures" / "expected" / "bundle" / "state.json").read_text(encoding="utf-8"))
+            self.assertEqual([t["id"] for t in state["tracks"]], [t["id"] for t in golden["tracks"]])
+            self.assertEqual(rows["state"]["detail"]["tracks"], len(golden["tracks"]))
+            self.assertTrue((bundle / "tracks" / "t-busy.json").is_file())
+            self.assertEqual(json.loads((bundle / "bundle.json").read_text())["generated_at"], ts(self.FIXTURE_NOW))
+
+    def test_an_owner_edit_reaches_the_bundle_in_the_same_pass(self) -> None:
+        with Machine(self.tmp, "m") as machine:
+            spaces = self.fixture_machine(machine)
+            note = spaces / "work" / "tracks" / "t-busy.md"
+            base = hashlib.sha256(note.read_bytes()).hexdigest()
+            ingest.spool([{"schema": "vt-record/1", "type": "edit", "track": "t-busy", "key": "vibe-title",
+                           "value": "Renamed by the owner", "base": base,
+                           "by": {"person": "owner@example.com", "via": "cli"}}], now=self.FIXTURE_NOW)
+            said: list[str] = []
+            with mock.patch.object(service, "_now", lambda: self.FIXTURE_NOW):
+                code = service.run_service(interval=0, passes=1, say=said.append)
+            self.assertEqual(code, 0, said)
+            self.assertIn("Renamed by the owner", note.read_text(encoding="utf-8"), said)
+            doc = json.loads((Path(os.environ["VT_HOME"]) / "bundle" / "tracks" / "t-busy.json").read_text())
+            self.assertEqual(doc["summary"]["title"], "Renamed by the owner", "applied before state, in one pass")
+
+    def test_a_pass_that_finds_the_ingest_lock_held_writes_nothing(self) -> None:
+        with Machine(self.tmp, "m") as machine:
+            self.fixture_machine(machine)
+            said: list[str] = []
+            with ingest.ingest_lock(cfg.local_dir()):
+                done = threading.Thread(target=service.loop, args=(threading.Event(),),
+                                        kwargs={"interval": 0, "say": said.append, "passes": 1,
+                                                "steps": ("ingest", "apply", "state")})
+                done.start()
+                done.join(30)
+            self.assertIn("ingest skipped", said[0])
+            self.assertFalse((Path(os.environ["VT_HOME"]) / "bundle").exists(), said)
 
     def test_service_run_passes(self) -> None:
         with Machine(self.tmp, "m") as machine, mock.patch.dict(os.environ, {"PATH": str(self.tmp / "no-bin")}):

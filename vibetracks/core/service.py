@@ -5,10 +5,11 @@
     vt service install [--dry-run] [--no-start]   (vibetracks/install/service.py: systemd user, launchd, Task Scheduler)
 
 ``vt service run`` is the long-lived process the installed service starts. Every 10 s it runs an ingest pass; it
-recomputes state when that pass changed anything (and at least once a minute, so a producer's new points are picked
-up); on a writer host it exports at most once a minute. It takes the ingest lock per pass, never for its life, so a
-``vt ingest --once`` or ``vt tick`` from a terminal still runs between passes. SIGTERM or SIGINT ends it after the
-pass in flight.
+applies the writer's note edits and recomputes state (in that order) when that pass changed anything, and at least
+once a minute, so a producer's new points are picked up; on a writer host it exports at most once a minute. It takes
+the ingest lock per pass, never for its life, so a ``vt ingest --once`` or ``vt tick`` from a terminal still runs
+between passes. SIGTERM or SIGINT ends it after the pass in flight. The passes themselves are :func:`loop`, which
+``vt serve`` also runs, in a thread, for the owner bundle it shows.
 
 **The steps other lanes own** are called through one seam: a module ``vibetracks.core.<step>`` with a function
 ``tick(*, config, now) -> dict | None``. ``apply`` is core lane F, ``state`` lane A, ``export`` lane G. A step whose
@@ -23,6 +24,7 @@ import importlib
 import json
 import signal
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -110,26 +112,43 @@ def tick_main(argv: list[str] | None = None) -> int:
 
 
 def run_service(interval: float = INTERVAL_S, passes: int | None = None, say=print) -> int:
-    """The long-lived loop (see the module docstring). ``passes`` stops it after that many passes (tests)."""
+    """The long-lived process: :func:`loop` with SIGTERM and SIGINT ending it after the pass in flight. ``passes``
+    stops it after that many passes (tests)."""
 
-    stop = {"now": False}
+    stop = threading.Event()
 
     def _stop(_signum: int, _frame: Any) -> None:
-        stop["now"] = True
+        stop.set()
 
     previous = {sig: signal.signal(sig, _stop) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
-        return _loop(interval, passes, say, stop)
+        return loop(stop, interval=interval, say=say, passes=passes)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
 
 
-def _loop(interval: float, passes: int | None, say, stop: dict[str, bool]) -> int:
+#: Each step's module, from STEPS (a test may patch STEPS; the loop reads it per pass).
+def _module(step: str) -> tuple[str, str] | None:
+    return next(((module, lane) for name, module, lane in STEPS if name == step), None)
+
+
+def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=print,
+         steps: tuple[str, ...] = ("ingest", "apply", "state", "export"), passes: int | None = None) -> int:
+    """Passes until ``stop`` is set (PEP 0011 contract A). Public, installs no signal handler and is safe in a
+    non-main thread, so ``vt serve`` runs it as a daemon thread with ``steps=("ingest", "apply", "state")``.
+
+    Each pass ingests (unflushed: ingest flushes the synced log at most once a minute on its own). When that changed
+    anything, or 60 s have passed since the last state, it runs apply, then state. WHY apply first: an owner's edit
+    applied in this pass reaches this pass's bundle, not the next one (fix round C-01). Export runs on a writer host
+    at most once a minute, and only when ``"export"`` is in ``steps``. A pass that finds the ingest lock held says
+    ``skipped`` and writes nothing: whoever holds it (``vt ingest``, another service) is mid-pass. Returns 0 after the
+    pass in flight once ``stop`` is set, 1 when config.toml can't be read. ``passes`` stops it early (tests)."""
+
     last_state: float | None = None
     last_export: float | None = None
     done = 0
-    while not stop["now"]:
+    while not stop.is_set():
         started = time.monotonic()
         now = _now()
         try:
@@ -137,23 +156,29 @@ def _loop(interval: float, passes: int | None, say, stop: dict[str, bool]) -> in
         except cfg.ConfigError as exc:
             say(f"vt service: {exc}")
             return 1
-        row, changed = _ingest_step(config, now, flush=False)
-        rows = [row]
-        if changed or last_state is None or started - last_state >= STATE_EVERY_S:
-            rows.append(run_step("state", "vibetracks.core.state", "A", config, now))
-            last_state = started
-            rows.append(run_step("apply", "vibetracks.core.apply", "F", config, now))
-        me = cfg.this_host_or_none()
-        writer = any(space.writer == me for space in config.spaces.values())
-        if writer and (last_export is None or started - last_export >= EXPORT_EVERY_S):
-            rows.append(run_step("export", "vibetracks.core.export", "G", config, now))
-            last_export = started
+        rows: list[dict[str, Any]] = []
+        changed = False
+        if "ingest" in steps:
+            row, changed = _ingest_step(config, now, flush=False)
+            rows.append(row)
+        if not (rows and rows[0]["status"] == "skipped"):
+            if changed or last_state is None or started - last_state >= STATE_EVERY_S:
+                for step in ("apply", "state"):                 # apply BEFORE state
+                    found = _module(step)
+                    if step in steps and found:
+                        rows.append(run_step(step, found[0], found[1], config, now))
+                last_state = started
+            found = _module("export")
+            if "export" in steps and found and (last_export is None or started - last_export >= EXPORT_EVERY_S):
+                me = cfg.this_host_or_none()
+                if any(space.writer == me for space in config.spaces.values()):
+                    rows.append(run_step("export", found[0], found[1], config, now))
+                    last_export = started
         say(f"{now.strftime('%H:%M:%S')} {_say(rows)}")
         done += 1
         if passes is not None and done >= passes:
             break
-        while not stop["now"] and time.monotonic() - started < interval:
-            time.sleep(min(0.2, interval))
+        stop.wait(max(0.0, interval - (time.monotonic() - started)))
     return 0
 
 
@@ -173,4 +198,4 @@ def service_main(argv: list[str] | None = None) -> int:
     return run_service(args.interval, args.passes, say=lambda text: print(text, flush=True))
 
 
-__all__ = ["STEPS", "run_service", "run_step", "service_main", "tick", "tick_main"]
+__all__ = ["STEPS", "loop", "run_service", "run_step", "service_main", "tick", "tick_main"]
