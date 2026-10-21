@@ -76,8 +76,9 @@ def init(person: str | None = None, home: str | None = None, home_path: str | No
         out["notes"].append("no person yet: run `vt init --person you@example.com` (records are stamped with it)")
     # the home space
     name = home or config.home or "home"
-    if not cfg.SPACE_NAME.match(name):
-        raise cfg.ConfigError(f"--home {name!r}: lowercase letters, digits and '-' (it is a folder-sync project)")
+    problem = cfg.space_name_problem(name)
+    if problem:
+        raise cfg.ConfigError(f"--home: {problem}")
     entry = config.spaces.get(name)
     if entry is None:
         path = Path(home_path).expanduser().resolve() if home_path else Path.home() / "vt" / name

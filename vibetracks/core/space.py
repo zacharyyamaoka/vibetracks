@@ -346,6 +346,8 @@ def join(path: str | Path, writer: str, name: str | None = None, config: cfg.Con
     """``vt space join``: pin the space at ``path`` on this machine, with its writer host. Idempotent."""
 
     config = config or cfg.read_config()
+    if name and cfg.space_name_problem(name):
+        raise cfg.ConfigError(f"{cfg.space_name_problem(name)}; pass another --name")    # before any folder is made
     root = Path(path).expanduser().resolve()
     created = not root.exists()
     root.mkdir(parents=True, exist_ok=True)
@@ -353,8 +355,8 @@ def join(path: str | Path, writer: str, name: str | None = None, config: cfg.Con
     me = cfg.this_host()
     declared = _space_yaml((root if host == me else root / "hosts" / host) / "space.yaml") or {}
     name = name or (declared.get("name") if isinstance(declared.get("name"), str) else None) or root.name.lower()
-    if not cfg.SPACE_NAME.match(name):
-        raise cfg.ConfigError(f"space name {name!r}: lowercase letters, digits and '-'; pass --name")
+    if cfg.space_name_problem(name):
+        raise cfg.ConfigError(f"{cfg.space_name_problem(name)}; pass --name")
     current = config.spaces.get(name)
     if current is not None and current.path.expanduser().resolve() != root and not force:
         raise cfg.ConfigError(f"space {name!r} is already pinned at {current.path}; pass --name for another name, or "

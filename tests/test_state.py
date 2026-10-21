@@ -20,12 +20,14 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 from vibetracks.core import check, rules, schema, state
 
@@ -410,6 +412,108 @@ class DestinationTest(Scratch):
         self.assertEqual(result["t-claim"]["destination"]["due"], "2026-10-22")
         self.assertEqual(result["fixture-robotics"]["destination"]["due"], "2026-10-22",
                          "fixture-robotics's done-when reads gate:… in t-claim")
+
+
+class HostLocalRefsTest(Scratch):
+    """PEP 0011 contract B (fix round C-02): a host-local root is served by a key of its realpath, never by its path."""
+
+    ABS = re.compile(r"^f/local/(home|Users|[A-Za-z]:|~|/)")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.bench = self.root / "elsewhere" / "bench"
+        self.bench.mkdir(parents=True)
+        for name in ("kpi_catalog.json", "kpi_series.jsonl"):
+            shutil.copy(self.work / "producers" / "syn" / name, self.bench / name)
+        self.readme = self.root / "elsewhere" / "README.md"
+        self.readme.write_text("# a readme on this machine only\n", encoding="utf-8")
+        (self.root / "elsewhere" / "reports").mkdir()
+        for name in ("a.html", "b.html"):
+            (self.root / "elsewhere" / "reports" / name).write_text("<p>report</p>\n", encoding="utf-8")
+        DestinationTest.edit_note(self, "t-busy", **{
+            "vibe-kpi": [{"local": str(self.bench)}], "vibe-readme": {"local": str(self.readme)},
+            "vibe-tabs": [{"title": "Matrix", "path": {"local": str(self.readme)}},
+                          {"title": "Gone", "path": {"local": str(self.root / "elsewhere" / "missing.html")}}],
+            "vibe-reports": [{"local": str(self.root / "elsewhere" / "reports" / "*.html")}]})
+
+    def strings(self, value):
+        if isinstance(value, dict):
+            for item in value.values():
+                yield from self.strings(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from self.strings(item)
+        elif isinstance(value, str):
+            yield value
+
+    def test_refs_are_keys_never_paths(self) -> None:
+        result = self.compute()
+        refs = result["tracks"]["t-busy"]["refs"]
+        bench_key, readme_key = state.local_key(self.bench), state.local_key(self.readme)
+        self.assertRegex(bench_key, r"^[0-9a-f]{16}$")
+        self.assertEqual(refs["kpi"][0]["catalog"], f"f/local/{bench_key}/kpi_catalog.json")
+        self.assertEqual(refs["kpi"][0]["series"], f"f/local/{bench_key}/kpi_series.jsonl")
+        self.assertTrue(refs["kpi"][0]["local_only"])
+        self.assertEqual(refs["readme"], f"f/local/{readme_key}")
+        self.assertEqual(refs["tabs"], [{"title": "Matrix", "ref": f"f/local/{readme_key}"}], "a missing tab: no ref")
+        self.assertEqual(len(refs["reports"]), 2)
+        problems = [p["what"] for p in result["tracks"]["t-busy"]["problems"]]
+        self.assertTrue(any("missing.html" in p and "not on this host" in p for p in problems), problems)
+        for rel, text in state.bundle_files(result).items():
+            for value in self.strings(json.loads(text)):
+                with self.subTest(rel=rel, value=value[:60]):
+                    self.assertIsNone(self.ABS.match(value))
+        for doc in [result["state"], *result["tracks"].values()]:
+            self.assertEqual(schema.validator("vt-state-track-1" if doc["schema"] == "vt-state-track/1"
+                                              else "vt-state-1").errors(doc), [])
+
+    def test_local_roots_maps_each_key_to_its_realpath(self) -> None:
+        roots = state.local_roots(context(self.root, local=self.local))
+        bench, readme = roots[state.local_key(self.bench)], roots[state.local_key(self.readme)]
+        self.assertEqual((bench.path, bench.kind, bench.tracks), (Path(os.path.realpath(self.bench)), "dir", ("t-busy",)))
+        self.assertEqual((readme.path, readme.kind), (Path(os.path.realpath(self.readme)), "file"))
+        reports = sorted(r.path.name for r in roots.values() if r.path.suffix == ".html")
+        self.assertEqual(reports, ["a.html", "b.html"], "each matched report is a FILE root; the glob never is")
+        self.assertEqual(len(roots), 4)
+        self.assertEqual({r.key for r in roots.values()}, set(roots))
+
+    def test_an_export_carries_no_host_local_ref(self) -> None:
+        from vibetracks.core import export  # noqa: PLC0415
+
+        ctx = context(self.root, local=self.local)
+        built = export.build(ctx, export.find_share(export.load_shares(ctx)[0], "me"))
+        self.assertEqual(built.findings, [])
+        self.assertIn("tracks/t-busy.json", built.files)
+        for path, data in built.files.items():
+            with self.subTest(path):
+                self.assertNotIn(b"f/local/", data)
+        doc = json.loads(built.files["tracks/t-busy.json"])
+        self.assertNotIn("readme", doc["refs"])
+        self.assertTrue(doc["kpis"])
+        self.assertFalse([k for k in doc["kpis"] if "folder" in k], "a host-local folder's label is its path: it goes")
+        self.assertIn("5 host-local refs left out (on ws only)", built.notes)
+
+    def test_the_leak_scan_refuses_a_host_local_ref(self) -> None:
+        from vibetracks.core import export  # noqa: PLC0415
+
+        ctx = context(self.root, local=self.local)
+        built = export.build(ctx, export.find_share(export.load_shares(ctx)[0], "me"))
+        built.files["tracks/t-busy.json"] = built.files["tracks/t-busy.json"].replace(
+            b'"timeline": [', b'"timeline": [{"ts": "2026-10-09T18:00:00Z", "kind": "kpi", "text": "f/local/0123"},', 1)
+        kinds = {f["kind"] for f in export.scan(built, export.Secrets())}
+        self.assertIn("host-local ref", kinds)
+
+    def test_a_space_named_local_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as name, mock.patch.dict(os.environ, {"VT_HOME": name}):
+            Path(name, "config.toml").write_text(f'[spaces.local]\npath = "{self.work.as_posix()}"\n', encoding="utf-8")
+            with redirect_stdout(io.StringIO()):
+                code, report, _ = check.run([str(self.work), "--now", CONTEXT["now"]])
+            self.assertEqual(code, 1)
+            self.assertTrue(any(p.where == "config.toml [spaces.local]" for p in report.problems))
+        from vibetracks.core import config as cfg  # noqa: PLC0415
+
+        with self.assertRaises(cfg.ConfigError):
+            cfg.Config(Path("x"), {}, [], False).set_space("local", self.work, None)
 
 
 class CommandTest(unittest.TestCase):

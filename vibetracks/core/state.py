@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
@@ -576,6 +577,8 @@ class State:
         self.tracks: dict[str, Track] = {}
         self.spaces = {space.name: space for space in ctx.spaces}
         self._points: dict[int, dict[str, list[dict]]] = {}
+        #: the host-local roots the notes declare, by key (contract B): {key: {path, kind, tracks}}
+        self.roots: dict[str, dict[str, Any]] = {}
 
     # -- inputs
     def read_notes(self) -> None:
@@ -690,22 +693,20 @@ class State:
                                            "in the space yet"})
                 for owner, path in holders:
                     out.append(read_folder(path, entry, self._refs(track.space, owner, entry, path), False))
-            elif isinstance(entry, dict) and isinstance(entry.get("local"), str):
-                path = Path(os.path.expanduser(entry["local"]))
-                if path.is_dir():
-                    out.append(read_folder(path, entry["local"], self._local_refs(path), True))
-                else:
-                    track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-kpi {{local}} "
-                                           f"{entry['local']} is not on this host"})
-            elif isinstance(entry, dict) and isinstance(entry.get("repo"), str):
-                checkout = self.ctx.repos.get(entry["repo"])
-                path = Path(checkout) / str(entry.get("path") or "") if checkout else None
-                if path is not None and path.is_dir():
-                    out.append(read_folder(path, f"{entry['repo']}/{entry.get('path')}", self._local_refs(path), True))
-                else:
-                    track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-kpi {entry['repo']} is not "
-                                           "checked out on this host ([repos] in config.toml)"})
+            elif isinstance(entry, dict) and isinstance(entry.get("local") or entry.get("repo"), str):
+                path = self.local_root(track, entry, "dir", "vibe-kpi")
+                if path is not None:
+                    label = entry["local"] if isinstance(entry.get("local"), str) else f"{entry['repo']}/{entry.get('path')}"
+                    out.append(read_folder(path, label, self._local_refs(path), True))
         return out
+
+    def folders_of_local(self, track: Track) -> list[Path]:
+        """The note's host-local ``vibe-kpi`` folders (DIR roots), registered, without reading them."""
+
+        raw = track.data.get("vibe-kpi")
+        entries = raw if isinstance(raw, list) else [raw] if raw is not None else []
+        return [path for entry in entries if isinstance(entry, dict) and isinstance(entry.get("local") or entry.get("repo"), str)
+                for path in [self.local_root(track, entry, "dir", "vibe-kpi")] if path is not None]
 
     def _refs(self, space: str, owner: str, rel: str, path: Path) -> dict[str, str]:
         out = {}
@@ -715,25 +716,88 @@ class State:
                 out[key] = f"f/{space}/{owner}/{rel}/{name}"
         return out
 
+    # -- host-local roots (PEP 0011 contract B)
+    def local_root(self, track: Track, value: dict, kind: str, what: str) -> Path | None:
+        """A ``{local}`` or ``{repo, path}`` value the note declares as a root of ``kind`` ('dir' or 'file'): this
+        host's realpath, registered as servable, or None with a problem line when it isn't on this host. ``{repo,
+        path}`` resolves only through config.toml ``[repos]``, never from where the note sits."""
+
+        where = f"tracks/{track.id}.md"
+        if isinstance(value.get("local"), str):
+            raw, label = Path(os.path.expanduser(value["local"])), value["local"]
+        else:
+            checkout = self.ctx.repos.get(str(value.get("repo")))
+            label = f"{value.get('repo')}/{value.get('path') or ''}"
+            if checkout is None:
+                track.problems.append({"where": where, "what": f"{what} {value.get('repo')} is not checked out on this "
+                                       "host ([repos] in config.toml)"})
+                return None
+            raw = Path(checkout) / str(value.get("path") or "")
+        real = Path(os.path.realpath(raw))
+        if not (real.is_dir() if kind == "dir" else real.is_file()):
+            track.problems.append({"where": where, "what": f"{what} {label} is not on this host "
+                                   f"(no {'folder' if kind == 'dir' else 'file'} there)"})
+            return None
+        self._register(real, kind, track)
+        return real
+
+    def _register(self, real: Path, kind: str, track: Track) -> str:
+        key = local_key(real)
+        held = self.roots.setdefault(key, {"path": real, "kind": kind, "tracks": []})
+        if track.id not in held["tracks"]:
+            held["tracks"].append(track.id)
+        return key
+
     def _local_refs(self, path: Path) -> dict[str, str]:
-        # WHY f/local/<path>: a host-local folder is served by this host's vt serve only and never reaches an export
-        # (the export allowlist and its leak scan refuse absolute paths, PEP 0011 §4).
-        base = "f/local/" + path.resolve().as_posix().lstrip("/")
+        # WHY f/local/<key>/<name> (contract B): a host-local folder is served by this host's vt serve only, by a key
+        # of its realpath, so no ref ever holds an absolute path, a drive letter or '~', and an export drops them.
+        base = f"f/local/{local_key(path)}"
         return {key: f"{base}/{name}" for key, name in (("catalog", "kpi_catalog.json"), ("series", "kpi_series.jsonl"),
                                                         ("runs", "runs_table.jsonl"), ("needs", "needs.jsonl"))
                 if (path / name).is_file()}
 
     def ref(self, track: Track, path: Any) -> str | None:
-        """A bundle-relative ref (PEP 0011 §2.6): ``f/<space>/<self|writer>/<path>`` for a space path; a ``{local}`` or
-        ``{repo, path}`` ref resolves on this host only (``f/local/…``, never in an export)."""
+        """A bundle-relative ref to a space file (PEP 0011 §2.6): ``f/<space>/<self|writer>/<path>``. A ``{local}`` or
+        ``{repo, path}`` value is not a root the note declares here (a claim's file): no ref."""
 
         if isinstance(path, str):
             return f"f/{track.space}/{track.owner}/{path}"
-        if isinstance(path, dict) and isinstance(path.get("local"), str):
-            return "f/local/" + Path(os.path.expanduser(path["local"])).as_posix().lstrip("/")
-        if isinstance(path, dict) and isinstance(path.get("repo"), str) and path["repo"] in self.ctx.repos:
-            return "f/local/" + (Path(self.ctx.repos[path["repo"]]) / str(path.get("path") or "")).as_posix().lstrip("/")
         return None
+
+    def file_ref(self, track: Track, value: Any, what: str) -> str | None:
+        """vibe-readme or a vibe-tabs path: a space path, or a ``{local}`` / ``{repo, path}`` FILE root, ``f/local/<key>``
+        (contract B), on this host only."""
+
+        if isinstance(value, dict) and isinstance(value.get("local") or value.get("repo"), str):
+            real = self.local_root(track, value, "file", what)
+            return f"f/local/{local_key(real)}" if real is not None else None
+        return self.ref(track, value)
+
+    def report_refs(self, track: Track, pattern: Any) -> list[str]:
+        """One vibe-reports entry: a space glob; or a ``{local}`` / ``{repo, path}`` glob whose every matched file is a
+        FILE root (the glob itself is never served)."""
+
+        if isinstance(pattern, str):
+            root = self.spaces[track.space].path
+            root = root if track.owner == "self" else root / "hosts" / track.owner
+            return [self.ref(track, p.relative_to(root).as_posix()) for p in sorted(root.glob(pattern))]
+        if not isinstance(pattern, dict):
+            return []
+        if isinstance(pattern.get("local"), str):
+            hits = sorted(glob.glob(os.path.expanduser(pattern["local"])))
+        elif isinstance(pattern.get("repo"), str) and pattern["repo"] in self.ctx.repos:
+            hits = sorted(glob.glob(os.path.join(self.ctx.repos[pattern["repo"]], str(pattern.get("path") or ""))))
+        else:
+            if isinstance(pattern.get("repo"), str):
+                track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-reports {pattern['repo']} is "
+                                       "not checked out on this host ([repos] in config.toml)"})
+            return []
+        out = []
+        for hit in hits:
+            real = Path(os.path.realpath(hit))
+            if real.is_file():
+                out.append(f"f/local/{self._register(real, 'file', track)}")
+        return out
 
     # -- joins
     def join_sessions(self, sessions: dict[str, Session], shown: set[str]) -> int:
@@ -1473,21 +1537,15 @@ class State:
         return check_spec_claim(track.folders, target)
 
     def refs(self, track: Track) -> dict:
-        data, space = track.data, self.spaces[track.space]
+        data = track.data
         kpi_refs = []
         for folder in track.folders:
             kpi_refs.append({"folder": folder["ref"], **folder["refs"], "local_only": folder["local_only"]})
-        root = space.path if track.owner == "self" else space.path / "hosts" / track.owner
-        reports = []
-        for pattern in data.get("vibe-reports") or []:
-            if isinstance(pattern, str):
-                reports += [self.ref(track, p.relative_to(root).as_posix()) for p in sorted(root.glob(pattern))]
-            elif isinstance(pattern, dict) and isinstance(pattern.get("local"), str):
-                # an absolute glob, on this host only
-                reports += [self.ref(track, {"local": hit}) for hit in sorted(glob.glob(os.path.expanduser(pattern["local"])))]
-        tabs = [{"title": t["title"], "ref": self.ref(track, t.get("path"))} for t in data.get("vibe-tabs") or []
-                if isinstance(t, dict) and isinstance(t.get("title"), str)]
-        return {"note": self.ref(track, f"tracks/{track.id}.md"), "readme": self.ref(track, data.get("vibe-readme")),
+        reports = [ref for pattern in data.get("vibe-reports") or [] for ref in self.report_refs(track, pattern)]
+        tabs = [{"title": t["title"], "ref": self.file_ref(track, t.get("path"), "vibe-tabs")}
+                for t in data.get("vibe-tabs") or [] if isinstance(t, dict) and isinstance(t.get("title"), str)]
+        return {"note": self.ref(track, f"tracks/{track.id}.md"),
+                "readme": self.file_ref(track, data.get("vibe-readme"), "vibe-readme"),
                 "kpi": kpi_refs, "tabs": [t for t in tabs if t["ref"]], "reports": reports}
 
     def timeline(self, track: Track, info: dict) -> list[dict]:
@@ -1582,6 +1640,49 @@ def write_bundle(result: dict[str, Any], out: Path) -> list[str]:
 
 def compute(ctx: Context) -> dict[str, Any]:
     return State(ctx).compute()
+
+
+# ---------------------------------------------------------------- host-local roots (PEP 0011 contract B)
+
+
+def local_key(path: str | os.PathLike[str]) -> str:
+    """A host-local root's key: the first 16 hex of sha256 over its realpath as a POSIX string (UTF-8), lowercase."""
+
+    return hashlib.sha256(Path(os.path.realpath(path)).as_posix().encode("utf-8")).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class LocalRoot:
+    """A folder or file a note vt state reads declares on this host (vibe-kpi, vibe-readme, vibe-tabs, vibe-reports
+    as ``{local}`` or ``{repo, path}``), which ``vt serve`` may map ``f/local/<key>[/<rest>]`` to."""
+
+    key: str
+    path: Path               # its realpath on this host
+    kind: str                # "dir" (a vibe-kpi folder) or "file" (a readme, a tab, one report)
+    tracks: tuple[str, ...]  # the notes that declare it
+
+
+def local_roots(ctx: Context) -> dict[str, LocalRoot]:
+    """Every host-local root the notes declare, by key. Pure: it reads the notes exactly as :func:`compute` does (the
+    pinned writer's copy, in a configured space) and the declared paths' realpaths, nothing else. ``vibe-spec`` is
+    never a root, and a root missing on this host is no root. WHY recomputed, never cached, by vt serve: a note edit
+    that drops a root stops it being served on the next request."""
+
+    st = State(ctx)
+    st.read_notes()
+    st.check_tree()
+    for track in st.tracks.values():
+        st.folders_of_local(track)
+        data = track.data
+        st.file_ref(track, data.get("vibe-readme"), "vibe-readme")
+        for tab in data.get("vibe-tabs") or []:
+            if isinstance(tab, dict):
+                st.file_ref(track, tab.get("path"), "vibe-tabs")
+        for pattern in data.get("vibe-reports") or []:
+            if isinstance(pattern, dict):
+                st.report_refs(track, pattern)
+    return {key: LocalRoot(key, held["path"], held["kind"], tuple(sorted(held["tracks"])))
+            for key, held in sorted(st.roots.items())}
 
 
 # ---------------------------------------------------------------- the command

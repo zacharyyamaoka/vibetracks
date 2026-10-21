@@ -78,6 +78,8 @@ TEXT_TYPES = {".json", ".jsonl", ".md", ".txt", ".log", ".csv", ".yaml", ".yml",
 #: One evidence file larger than this is left out and said so (a share is a page, not a mirror of a bench's media).
 COPY_MAX = 64 * 1024 * 1024
 NEUTRAL_NAME = "a machine"
+#: The owner bundle's host-local refs (PEP 0011 contract B): never copied, never written into an export.
+HOST_LOCAL = "f/local/"
 
 
 class ExportError(Exception):
@@ -411,6 +413,7 @@ class Projector:
         self.holders: dict[tuple[str, str], int] = {}
         self.notes: list[str] = list(st.share_problems)
         self.sids: dict[str, str] = {}
+        self.host_local = 0
 
     # -- refs
     def copied(self, ref: Any) -> str | None:
@@ -626,6 +629,11 @@ class Projector:
     def refs(self, refs: dict) -> dict:
         share = self.share
         out: dict[str, Any] = {"kpi": []}
+        # WHY counted and said (contract B): a host-local folder, readme, tab or report exists on its machine only and
+        # never reaches an export, but the person preparing the share should know what the viewer won't see
+        self.host_local += sum(1 for f in refs.get("kpi") or [] if f.get("local_only"))
+        self.host_local += sum(1 for r in [refs.get("readme"), *[t.get("ref") for t in refs.get("tabs") or []],
+                                            *(refs.get("reports") or [])] if _host_local(r))
         for folder in refs.get("kpi") or []:
             if folder.get("local_only"):
                 continue
@@ -721,6 +729,10 @@ class Projector:
             data = self.copy_bytes(path, item)
             if data is not None:
                 built.files[path] = data
+        if self.host_local:
+            machine = self.ctx.host_name or (self.ctx.host or "this machine")[:8]
+            self.notes.append(f"{self.host_local} host-local ref{'s' if self.host_local != 1 else ''} left out "
+                              f"(on {machine} only)")
         built.notes = self.notes
         return built
 
@@ -761,6 +773,10 @@ class Projector:
                 lines.append(json.dumps(line, ensure_ascii=False))
             return ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
         return data
+
+
+def _host_local(ref: Any) -> bool:
+    return isinstance(ref, str) and ref.startswith(HOST_LOCAL)
 
 
 def _inside(root: Path, parts: list[str]) -> Path | None:
@@ -896,6 +912,10 @@ def scan(built: Built, secrets: Secrets) -> list[dict[str, str]]:
         text = data.decode("utf-8", errors="replace")
         for match in ABSOLUTE.finditer(text):
             add(path, "absolute path", _excerpt(text, match.start(), match.end()))
+        found = text.find(HOST_LOCAL)
+        if found >= 0:
+            # a host-local ref names a folder on one machine; an export never carries one (contract B)
+            add(path, "host-local ref", _excerpt(text, found, found + len(HOST_LOCAL) + 16))
         for match in EMAIL.finditer(text):
             if match.group(0).rsplit(".", 1)[-1].lower() in FILE_TLDS:
                 continue

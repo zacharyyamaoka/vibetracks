@@ -75,6 +75,11 @@ class Machine:
         self.patch.start()
         os.environ.pop("VT_SPOOL", None)
         os.environ.pop("VIBETRACKS_WORKSPACE", None)
+        # WHY: a fake machine is not inside this process's agent session, and its adapters (the bundled ones too,
+        # C-14) must read its own HOME, never the agent homes the real environment names (CLAUDE_CONFIG_DIR, ...)
+        for var in [k for k in os.environ if k.startswith(("CLAUDE", "CODEX", "VT_CLAUDE", "VIBETRACKS_CODEX",
+                                                           "AI_AGENT"))]:
+            os.environ.pop(var)
         self._tempdir = tempfile.tempdir
         tempfile.tempdir = str(self.tmp)          # gettempdir() caches; reset it to the sandbox, restored on exit
         return self
@@ -256,11 +261,16 @@ class InitTest(TempCase):
             rows = vt_init.doctor()
             self.assertEqual([r["level"] for r in rows if r["what"] == "machine"], ["fail"])
             machine.init()
-            with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "empty")}):
+            # no adapter at all: none on PATH and none bundled beside the package (C-14's fallback off)
+            with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "empty")}), mock.patch.object(ingest, "BUNDLED", {}):
                 rows = {r["what"]: r for r in vt_init.doctor()}
             self.assertEqual(rows["machine"]["level"], "ok")
             self.assertIn("not synced", rows["space home"]["text"])
             self.assertIn("no vt-adapter-*", rows["adapters"]["text"])
+            # from a checkout with nothing on PATH, the bundled adapters are found and asked (python -m)
+            with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "empty")}):
+                rows = {r["what"]: r for r in vt_init.doctor()}
+            self.assertEqual({"adapter claude-code", "adapter codex"} - set(rows), set())
 
 
 # ------------------------------------------------------------------------------------------------ ingest
@@ -631,6 +641,19 @@ class BundledAdapterTest(TempCase):
             config.data["ingest"] = {"adapters": ["codex"]}
             cfg.write_config(config)
             self.assertEqual(sorted(ingest.find_adapters()), ["codex"])
+
+
+class ReservedSpaceNameTest(TempCase):
+    def test_vt_init_and_vt_space_join_refuse_local(self) -> None:
+        # contract B: f/local/<key> is the owner bundle's host-local ref; a space named local would shadow it
+        with Machine(self.tmp, "m") as machine:
+            with self.assertRaisesRegex(cfg.ConfigError, "reserved"):
+                machine.init(home="local")
+            machine.init()
+            with self.assertRaisesRegex(cfg.ConfigError, "reserved"):
+                space.join(self.tmp / "other", "self", name="local")
+            self.assertFalse((self.tmp / "other").exists(), "refused before any folder is made")
+            self.assertNotIn("local", cfg.read_config().spaces)
 
 
 class SandboxTest(TempCase):

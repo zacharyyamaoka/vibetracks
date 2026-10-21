@@ -340,7 +340,12 @@ class Checker:
             return
         self.report.files += 1
         if inner == ("space.yaml",):
-            self._check_yaml(path, where, "vt-space-1", "vt-space/1", mode)
+            declared = self._check_yaml(path, where, "vt-space-1", "vt-space/1", mode)
+            from .config import RESERVED_SPACES  # noqa: PLC0415
+
+            if isinstance(declared, dict) and declared.get("name") in RESERVED_SPACES:
+                self.report.add("error", where, f"name {declared['name']!r} is reserved (the owner bundle's host-local "
+                                "refs are f/local/<key>); name the space something else")
         elif head == "tracks" and len(inner) == 2 and inner[1].endswith(".md"):
             data = self._check_note(path, where, mode)
             if data is not None and peer is None:
@@ -1071,6 +1076,22 @@ def publishable(paths: list[Path], report: Report, cap: int = 60) -> None:
         report.add("error", "publishable", f"{shown - cap} more hits not shown")
 
 
+def _check_config(report: Report) -> None:
+    """This machine's config.toml: a space may not take a reserved name (``local``: the owner bundle's host-local refs
+    are ``f/local/<key>``, which ``f/<space>/…`` of a space so named would shadow; PEP 0011 contract B)."""
+
+    from .config import space_name_problem  # noqa: PLC0415
+
+    try:
+        data = tomllib.loads((_config_dir() / "config.toml").read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return
+    for name in sorted((data.get("spaces") or {}) if isinstance(data.get("spaces"), dict) else {}):
+        problem = space_name_problem(str(name))
+        if problem:
+            report.add("error", f"config.toml [spaces.{name}]", problem)
+
+
 # ---------------------------------------------------------------- the command
 
 
@@ -1108,6 +1129,7 @@ def run(argv: list[str] | None = None) -> tuple[int, Report, argparse.Namespace]
     if args.publishable:
         publishable(paths, report)
     else:
+        _check_config(report)
         Checker(strict=args.strict, sync=args.sync, now=now, report=report).check(paths, display)
         if args.summary:
             for folder in _producer_folders(paths):
