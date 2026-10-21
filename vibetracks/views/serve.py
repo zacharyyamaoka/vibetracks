@@ -2,6 +2,12 @@
 
     python3 -m vibetracks.views serve [--port 4815] [--bundle DIR] [--space NAME=PATH ...] [--person EMAIL]
                                       [--host-id UUID] [--spool DIR] [--clear-env NAME ...]
+    python3 -m vibetracks.views serve --as <share>    a share's export, exactly as its audience will see it
+
+``--as <share>`` (``<id>`` or ``<space>/<id>``) is the safeguard before a share goes live (PEP 0011 §4): it builds that
+share's export with ``vt export``'s own code (the same allowlist, the same leak scan; a refused export is not served)
+into ``<vt home>/preview/<space>-<id>/``, which is local and never synced, and serves that bundle. Its audience is a
+share, so every capability is off and the page has no controls that write (``Served.capabilities``).
 
 GET (the page and what it reads; nothing here computes a state word, a headline or a count):
 
@@ -472,7 +478,37 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--spool", help="where act/* records go (default: <vt home>/spool)")
     parser.add_argument("--clear-env", action="append", default=[], metavar="NAME",
                         help="another session variable to clear at start (the adapters' own are found on PATH)")
+    parser.add_argument("--as", dest="as_share", metavar="SHARE",
+                        help="serve this share's export (<id> or <space>/<id>), built locally and never synced")
+    parser.add_argument("--now", help=argparse.SUPPRESS)       # with --as: compute as of this time (tests, replays)
     return parser
+
+
+def preview_bundle(config: ServeConfig, name: str, now: str | None = None) -> Path:
+    """``--as``: the share's export built into ``<vt home>/preview/<space>-<id>/`` by vt export's own code.
+
+    WHY not ``<space>/exports/<id>/``: writing there is publishing it (folder-sync uploads it); the preview is what you
+    look at before that."""
+
+    from ..core import export  # noqa: PLC0415 - only --as computes; vt serve itself reads a bundle
+
+    ctx = export.context(config.vt_home / "config.toml", now, config.host)
+    if ctx.host is None:
+        raise SystemExit("vt serve --as: no machine id (~/.folder-sync/host.json); run vt init")
+    shares, _problems = export.load_shares(ctx)
+    try:
+        share = export.find_share(shares, name)
+    except export.ExportError as error:
+        raise SystemExit(f"vt serve --as: {error}") from error
+    out = config.vt_home / "preview" / f"{share.space}-{share.id}"
+    _share, result = export.preview(ctx, share.key, out)
+    if result["status"] != "done":
+        lines = [f"vt serve --as {share.key}: the leak scan refused this export, so it is not served:"]
+        lines += [f"  {f['file']}: {f['kind']}: {f['what'][:120]}" for f in result["findings"]]
+        raise SystemExit("\n".join(lines))
+    for note in result.get("notes") or []:
+        print(f"[vt serve] note: {note}", flush=True)
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -487,6 +523,11 @@ def main(argv: list[str] | None = None) -> int:
     names = act.session_env_names()
     names += [("env", name) for name in args.clear_env if act.ENV_NAME.match(name)]
     cleared = act.clear_session_env(names)
+    if args.as_share:
+        if args.bundle:
+            raise SystemExit("vt serve: --as builds its own bundle; leave out --bundle")
+        config.bundle = preview_bundle(config, args.as_share, args.now)
+        print(f"[vt serve] as {args.as_share}: its export, built into {config.bundle} (local, never synced)", flush=True)
     server, served = serve(config, args.port, session_names=names, cleared=cleared)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     audience = (served.bundle().get("audience") or {}).get("kind") or "no bundle yet"
