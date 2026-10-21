@@ -37,6 +37,7 @@ wording follows the golden bundle's calls (``fixtures/README.md``): every why na
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import sys
@@ -1378,6 +1379,9 @@ class State:
         for pattern in data.get("vibe-reports") or []:
             if isinstance(pattern, str):
                 reports += [self.ref(track, p.relative_to(root).as_posix()) for p in sorted(root.glob(pattern))]
+            elif isinstance(pattern, dict) and isinstance(pattern.get("local"), str):
+                # an absolute glob, on this host only
+                reports += [self.ref(track, {"local": hit}) for hit in sorted(glob.glob(os.path.expanduser(pattern["local"])))]
         tabs = [{"title": t["title"], "ref": self.ref(track, t.get("path"))} for t in data.get("vibe-tabs") or []
                 if isinstance(t, dict) and isinstance(t.get("title"), str)]
         return {"note": self.ref(track, f"tracks/{track.id}.md"), "readme": self.ref(track, data.get("vibe-readme")),
