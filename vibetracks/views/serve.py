@@ -477,6 +477,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--person", help="the person clicks are stamped as (default: config.toml's person)")
     parser.add_argument("--host-id", help="this machine's id (default: ~/.folder-sync/host.json)")
     parser.add_argument("--spool", help="where act/* records go (default: <vt home>/spool)")
+    parser.add_argument("--home-space", help="the home space (default: config.toml's home): its shares may name any "
+                                             "space's tracks")
     parser.add_argument("--clear-env", action="append", default=[], metavar="NAME",
                         help="another session variable to clear at start (the adapters' own are found on PATH)")
     return parser
@@ -486,7 +488,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         config = load(bundle=args.bundle, spool=args.spool, spaces=args.space or None, person=args.person,
-                      host=args.host_id)
+                      host=args.host_id, home_space=args.home_space)
     except ConfigError as error:
         raise SystemExit(f"vt serve: {error}") from error
     # WHY first, before anything else runs: a page started from an agent session must stamp clicks as the person

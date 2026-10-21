@@ -131,7 +131,7 @@ class RouteTest(unittest.TestCase):
         (bundle / "bundle.json").write_text(json.dumps(data), encoding="utf-8")
         cfg = load(home=root / "vthome", bundle=str(bundle), spool=str(root / "spool"),
                    spaces=[f"home={FIXTURES / 'spaces' / 'home'}", f"work={FIXTURES / 'spaces' / 'work'}"],
-                   person="owner@example.com", host=HOST, host_json=root / "no-host.json")
+                   person="owner@example.com", host=HOST, host_json=root / "no-host.json", home_space="home")
         httpd, served = serve(cfg, 0)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
@@ -152,6 +152,8 @@ class RouteTest(unittest.TestCase):
         status, body = self.get(self.start("owner"), "/shares.json")
         self.assertEqual(status, 200)
         self.assertEqual([s["id"] for s in body["shares"]], ["me", "public"])
+        self.assertEqual(len(body["shares"][0]["covers"]), len(STATE["tracks"]), "the home space's share names any space's")
+        self.assertEqual(body["problems"], [])
 
     def test_a_share_bundle_lists_none(self) -> None:
         status, body = self.get(self.start("share"), "/shares.json")
