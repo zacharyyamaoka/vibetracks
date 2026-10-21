@@ -487,6 +487,50 @@ class LivenessTest(unittest.TestCase):
         self.assertEqual([e for e in third if e["type"] == "turn.start"], [])   # a status flip is never a turn
 
 
+# ------------------------------------------------------------------------------------------------ API errors
+
+
+class ErrorsTest(unittest.TestCase):
+    """``parse_reset`` and the error kinds moved here from derive.py; the same card forms test_home_rules.py pins."""
+
+    def test_parse_reset_reads_both_card_forms(self) -> None:
+        from vt_adapters.claude_code.errors import parse_reset  # noqa: PLC0415
+
+        def ts(value: str) -> float:
+            return datetime.fromisoformat(value).timestamp()
+
+        at = ts("2026-10-09T11:20:00-07:00")
+        self.assertEqual(parse_reset("You've hit your session limit · resets 5:20pm (America/Vancouver)", at),
+                         ts("2026-10-09T17:20:00-07:00"))
+        self.assertEqual(parse_reset("You've hit your session limit · resets 2am (America/Vancouver)", at),
+                         ts("2026-10-10T02:00:00-07:00"))
+        self.assertEqual(parse_reset("You've hit your weekly limit · resets Oct 11, 9pm (America/Vancouver)", at),
+                         ts("2026-10-11T21:00:00-07:00"))
+        self.assertIsNone(parse_reset("Prompt is too long", at))
+
+    def test_kinds_map_to_the_schema(self) -> None:
+        from vt_adapters.claude_code.errors import error_kind  # noqa: PLC0415
+
+        self.assertEqual([error_kind(k) for k in ("rate_limit", "authentication_failed", "server_error",
+                                                   "invalid_request", "unknown", None)],
+                         ["rate_limit", "auth", "overloaded", "invalid_request", "other", "other"])
+
+    def test_a_card_without_quota_limits_still_gives_its_reset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home, proc = copy_fixture(Path(tmp))
+            transcript = next((home / "projects").glob("*/11111111-0000-4000-8000-000000000002.jsonl"))
+            rows = [json.loads(line) for line in transcript.read_text().splitlines()]
+            for row in rows:
+                row.pop("quotaLimits", None)
+                if row.get("isApiErrorMessage"):
+                    row["error"] = "authentication_failed"
+            transcript.write_text("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))
+            lines, _, text = run([home], NOW, proc_root=proc)
+            end = next(e for e in lines if e["sid"] == sid(2) and e["type"] == "turn.end")
+            self.assertEqual(end["error"], {"kind": "auth", "resets_at": "2026-10-10T00:20:00Z"})
+            self.assertNotIn("session limit", text)       # the card's text is read, never sent
+
+
 # ------------------------------------------------------------------------------------------------ /clear via the hook
 
 
