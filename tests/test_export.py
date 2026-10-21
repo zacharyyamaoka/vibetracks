@@ -372,6 +372,20 @@ class ScanTest(Scratch):
         self.assertEqual(report.count("error"), 0, report.as_dict())
         self.assertEqual(code, 0)
 
+    def test_vt_tick_runs_the_export_through_its_seam(self) -> None:
+        from vibetracks.core import config as core_config
+        from vibetracks.core import service
+
+        path = self.root / "vthome" / "config.toml"
+        path.parent.mkdir()
+        path.write_text(f'home = "home"\n[spaces.home]\npath = "{self.root / "spaces/home"}"\nwriter = "{H1}"\n'
+                        f'[spaces.work]\npath = "{self.root / "spaces/work"}"\nwriter = "{H1}"\n', encoding="utf-8")
+        with mock.patch("vibetracks.core.state._this_host", return_value=(H1, "ws")):
+            row = service.run_step("export", "vibetracks.core.export", "G", core_config.read_config(path), NOW)
+        self.assertEqual(row["status"], "done", row)
+        self.assertEqual({r["share"]: r["status"] for r in row["detail"]["shares"]}, {"home/me": "done", "work/public": "done"})
+        self.assertTrue((self.root / "spaces/work/exports/public/bundle.json").is_file())
+
     def test_only_the_writer_writes_and_expired_shares_are_not_written(self) -> None:
         # space work's writer is the laptop now; this machine (ws) reads its notes and shares from the laptop's copy
         peer = self.root / "spaces/work/hosts" / H2
