@@ -727,7 +727,8 @@ def cmd_claim(args: argparse.Namespace, ctx: Ctx) -> int:
     elif args.verdict or args.effort:
         raise VerbError("--verdict and --effort are for an audit claim")
     if args.file:
-        line["file"] = args.file
+        # a ref: relative to the space root (syncs everywhere), or {local} for a file on this host only
+        line["file"] = {"local": args.file} if re.match(r"^(~|/|[A-Za-z]:[\\/])", args.file) else args.file
     if not text:
         raise VerbError(f"a {args.kind} claim says what it claims in one line of text")
     line["text"] = text

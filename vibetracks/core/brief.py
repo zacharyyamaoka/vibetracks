@@ -292,7 +292,8 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
                                         if t.get("purpose") or t.get("title") else "") for t in failing],
                keep or 5, "failing tests", full)
     elif note.get("vibe-spec"):
-        s2.add(f"tests: no spec results in the state yet: run vt spec run {track}")
+        s2.add(f"tests: no per-test results in the state yet (vt spec run {track} runs them; "
+               f"vt brief {track} --feature <id> shows one feature's)")
     open_needs = [n for n in doc.get("needs") or [] if n.get("group") in WAITING]
     needs = [f"  [{n['group'].replace('_', ' ')}] {_clip(n['ask'], 110)}" + (f" ({_ago(n['created'], now)})"
                                                                                if n.get("created") else "")

@@ -375,6 +375,8 @@ class StampTest(TwoMachines):
         self.assertEqual(theirs["target"], {"kind": "kpi", "id": "success_rate", "op": ">=", "value": 0.55})
         audit = self.ws.json("claim", "arm", "audit", "--verdict", "mixed", "--file", "tracks/arm/audit-r1.md")
         self.assertEqual((audit["kind"], audit["verdict"], audit["text"]), ("audit", "mixed", "Audit: mixed"))
+        here_only = self.ws.json("claim", "arm", "note", "Judge notes kept locally", "--file", "/tmp/judge-r1.md")
+        self.assertEqual(here_only["file"], {"local": "/tmp/judge-r1.md"}, "an absolute path is a {local} ref")
         bad = self.ws.vt("claim", "arm", "done", "No target")
         self.assertEqual(bad.returncode, 1)
         self.assertIn("--target", bad.stderr)
