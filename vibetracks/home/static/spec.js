@@ -5,11 +5,13 @@
    declares `vibe-spec` gets this tab: its features (features/VT-*.md, grouped by area) with the tests that prove each,
    every state computed from each suite's latest run, and a Re-run on any node.
 
-   DATA
-     GET ../spec/tracks             which tracks declare vibe-spec (whether the tab exists; cached a minute)
-     GET ../spec/doc?track=<id>     vt-spec-tree/1 (vibetracks/spec/tree.py) and `run`, the re-run's status
-     POST ../spec-run               {track, suite: [ids], target: 'lane'}: ids only, checked against the note's
-                                    vibe-spec on the backend (clank/backend/server.py); 202, or 409 while one runs
+   DATA (the bundle, PEP 0011 §6)
+     the track file's spec        vt state's counts: whether the tab exists, and its note (passed / total)
+     the track file's spec.tree   a bundle ref to the vt-spec-tree/1 file the spec results hold; no ref, no tree
+     POST act/rerun               {track, suite: [ids], target: 'lane', mode}: ids only, checked by vt serve against
+                                  the note's vibe-spec (views/act.py); 202, or 409 while one runs. Only where the
+                                  bundle grants `rerun`: the Re-run controls are absent otherwise
+     GET ../spec/artifact, ../spec/log   a run's files, local only (vt serve, capability processes)
    While a run is going the tab re-reads the tree every 2 s; otherwise with the page (10 s).
 
    STATES (Zach, Oct 16: "For now let's just say pass or fail the tests"): pass, fail, not run yet, no tests. A node's
@@ -37,7 +39,7 @@
    ordered fail → not run yet → pass → no tests, failing branches open). A row placed under more than one parent says
    "also under …"; every count is over distinct tests, so a second placement never adds to a total.
 
-   DEBUG RUNS. Every row has Re-run and Re-run with debug (POST ../spec-run with mode: 'debug'): the browser harnesses
+   DEBUG RUNS. Every row has Re-run and Re-run with debug (POST act/rerun with mode: 'debug'): the browser harnesses
    then keep a screenshot per check, a video and a Playwright trace, and backfilled stories and tests keep theirs
    (vibetracks/spec/artifacts.py). A test's peek shows its images and video in VT.media's grid and lightbox, its text
    logs folded, a trace as a download with the exact `npx playwright show-trace <path>` to run locally (a trace is never
@@ -237,7 +239,15 @@
   }
 
   // ------------------------------------------------------------------ the tab
-  const docUrl = (track) => `../spec/doc?track=${encodeURIComponent(track)}`;
+  // The feature tree is a file the bundle names (the track file's spec.tree ref, vt-spec-tree/1, written ahead of time
+  // under producers/spec-<slug>/); the computing /spec/doc route is retired on vt serve (PEP 0011 §6). No ref, no tree.
+  const treeRef = (track) => {
+    const d = VT.B ? VT.B.track(track).data : null;
+    return d && d.spec && d.spec.tree ? VT.B.ref(d.spec.tree) : null;
+  };
+  const docUrl = (track) => treeRef(track) || `#no-spec-tree:${track}`;
+  /** A re-run is local and only where the bundle grants it: absent otherwise (docs/VIEWS.md, "Track · Spec"). */
+  const canRerun = () => !!(VT.B && VT.B.can('rerun'));
   const STORE = 'vt-spec-open';
   let openByTrack = {};
   try { openByTrack = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { openByTrack = {}; }
@@ -299,7 +309,7 @@
     } else if (last) {
       status = `<span class="faint" data-testid="vt-spec-last">Last re-run from here: ${esc((last.suites || []).join(', '))}${last.mode === 'debug' ? ' with debug' : ''}, ${last.exit_code === 0 ? 'finished' : `exit ${esc(last.exit_code)}`} in ${esc(last.duration_s)} s</span>`;
     }
-    const writable = !(VT.doc && VT.doc.capabilities && VT.doc.capabilities.rename === false);
+    const writable = canRerun();
     return `<section class="vst-head" data-testid="vt-spec-head">
       <div class="vst-sum">${stateDot(root.state, WORD[root.state])}<b data-testid="vt-spec-total">${c.passed || 0} of ${c.checks || 0} tests pass</b>
         <span class="faint">${c.failed ? `${c.failed} failing · ` : ''}${c.features_with_checks || 0} of ${c.features || 0} features have tests · ${c.unlinked || 0} unlinked${c.bugs ? ` · ${c.bugs} ${c.bugs === 1 ? 'bug' : 'bugs'} guarded, ${c.bugs_failing || 0} still failing` : ''}${c.bug_tests_never_red ? ` · <span data-testid="vt-spec-never-red-count" title="Bug tests no run has seen fail: nothing shows they catch their bug yet">${c.bug_tests_never_red} bug ${c.bug_tests_never_red === 1 ? 'test' : 'tests'} never seen red</span>` : ''}${c.bug_tests_changed_with_fix ? ` · ${c.bug_tests_changed_with_fix} changed with the fix` : ''}</span>
@@ -327,19 +337,22 @@
   }
 
   VT.spec = {
-    /** Whether this track has the tab: its note declares vibe-spec. */
+    /** Whether this track has the tab: its file carries spec counts (vt state's, from its vibe-spec suites' results). */
     declares(trackId) {
-      const e = VT.load('../spec/tracks', 60000);
-      return !!(e.data && (e.data.tracks || []).includes(trackId));
+      const d = VT.B ? VT.B.track(trackId).data : null;
+      return !!(d && d.spec);
     },
-    /** The tab's note in the tab list: passed / total, once the tree has been read. */
+    /** The tab's note in the tab list: vt state's passed / total (the track file's spec counts). */
     note(trackId) {
-      if (!VT.spec.declares(trackId)) return null;   // never ask a track with no vibe-spec (a 404 on every page)
-      const e = VT.load(docUrl(trackId), 10000);
-      const c = e.data && e.data.counts;
-      return c ? `${c.passed}/${c.checks}` : null;
+      const d = VT.B ? VT.B.track(trackId).data : null;
+      const s = d && d.spec;
+      return s ? `${s.pass}/${(s.pass || 0) + (s.fail || 0) + (s.notrun || 0)}` : null;
     },
     tab(t) {
+      if (!treeRef(t.id)) {
+        const s = (VT.B.track(t.id).data || {}).spec || {};
+        return `<div class="vst-tab" data-testid="vt-spec-tab"><p class="pg-p">${esc(`${s.pass || 0} passing · ${s.fail || 0} failing${s.notrun ? ` · ${s.notrun} not run` : ''}${s.lane_runs ? ` · ${s.lane_runs} lane run${s.lane_runs === 1 ? '' : 's'} (shown, never counted)` : ''}`)}</p><p class="faint pg-p">This bundle names no feature tree for the track yet (the spec results' tree file).</p></div>`;
+      }
       const e = VT.load(docUrl(t.id), 10000);
       const doc = e.data;
       const busy = busyOf(t, doc);
@@ -347,7 +360,7 @@
       const peek = VT.peek ? VT.peek.state().stack : [];
       const selected = peek.length ? (peek[peek.length - 1].type === 'feature' ? `feature:${peek[peek.length - 1].id}` : peek[peek.length - 1].id) : null;
       if (!doc) return VT.ui.specTree({ error: e.error || '' });
-      const writable = !(VT.doc && VT.doc.capabilities && VT.doc.capabilities.rename === false);
+      const writable = canRerun();
       return `<div class="vst-tab" data-testid="vt-spec-tab" data-busy="${busy ? 1 : 0}" data-head="${esc(short((doc.head || {}).sha))}" data-view="${esc(look.view)}">${head(t, doc, busy)}
         ${VT.ui.specViews(look.view)}
         ${VT.ui.specTree({ root: doc.root, view: look.view, suites: doc.suites, filter: filterText, sort: look.sort, open, busy, canRun: writable, selected })}
@@ -414,13 +427,13 @@
       el.disabled = true;
       // the panel opens on the run's start with its results in front (panel.js; VS Code's openOnTestStart)
       if (VT.panel) VT.panel.runStarting();
-      fetch('../spec-run', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ track, suite: suites, target: 'lane', mode }) })
-        .then(async (r) => {
-          const body = await r.json().catch(() => ({}));
-          if (VT.panel) VT.panel.runStarted(r.ok && body.run ? { process: body.run.process } : { error: body.error || `HTTP ${r.status}` });
-          if (r.status === 409) { VT.toast && VT.toast(`A run is already going: ${body.error || ''}`); }
-          else if (!r.ok) { delete posted[track]; VT.toast && VT.toast(`Re-run refused: ${body.error || 'HTTP ' + r.status}`); }
+      // act/rerun: ids only, checked by vt serve against the note's vibe-spec (it never carries a command)
+      VT.B.act('rerun', { track, suite: suites, target: 'lane', mode })
+        .then((a) => {
+          const body = a.body || {};
+          if (VT.panel) VT.panel.runStarted(a.ok && body.run ? { process: body.run.process } : { error: body.error || `HTTP ${a.status}` });
+          if (a.status === 409) { VT.toast && VT.toast(`A run is already going: ${body.error || ''}`); }
+          else if (!a.ok) { delete posted[track]; VT.toast && VT.toast(`Re-run refused: ${body.error || 'HTTP ' + a.status}`); }
         })
         .catch((err) => { if (VT.panel) VT.panel.runStarted({ error: String(err) }); delete posted[track]; VT.toast && VT.toast(`Re-run failed: ${err && err.message ? err.message : err}`); })
         .finally(() => { VT.invalidate(docUrl(track)); VT.render(); });

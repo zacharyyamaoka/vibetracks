@@ -1,112 +1,126 @@
-// The story harness for the Vibe Tracks home's REAL parts (vibetracks/home/static, loaded unchanged by preview.js).
+// The story harness for the Vibe Tracks page's REAL parts (vibetracks/home/static, loaded unchanged by preview.js).
 //
-// A home page is a function of documents: GET doc (the home), project?id=, track?id=, ../roadmap/doc?track=,
-// ../needs. A story picks a fixture set (real captures from Zach's Stable, gitignored; or the committed synthetic set
-// built by the home's own code), answers those GETs from it, and renders the page the way app.js does. Nothing is
-// re-implemented: every byte of markup comes from the home's own render functions.
+// The page reads a BUNDLE (PEP 0011 §6; vibetracks/home/static/bundle.js): bundle.json -> state.json ->
+// tracks/<id>.json -> refs. A story picks a fixture set (the committed synthetic golden bundle, fixtures/expected/bundle,
+// with the spaces its refs point into, fixtures/spaces; or a real owner bundle copied into the gitignored
+// fixtures/real/), hands it to the page's own data layer (VT.B.use, VT.B.provideTrack, VT.B.source for refs) and
+// renders the page the way app.js does. Nothing is re-implemented: every byte of markup comes from the page's own render
+// functions, and every write (POST act/<verb>) is answered here with a refusal and logged, never sent.
 //
 // WHY render() and wire() mirror app.js instead of loading it: app.js boots once per page load (it grabs #vt-home,
-// starts a 10 s poll of GET doc and installs document listeners), and a story must mount many times in one iframe.
+// starts a 10 s poll of bundle.json and installs document listeners), and a story must mount many times in one iframe.
 // The two functions below copy app.js's VT.render body and its click delegation, nothing else; if app.js changes
-// either, change them here too (tests/browser/home_b2.py and home_r3.py stay the ruler for the live page).
+// either, change them here too (tests/browser/views_capabilities.mjs stays the ruler for the live page).
 import MockDate from 'mockdate';
 
-const load = (mods) => served(Object.fromEntries(Object.entries(mods).map(([path, body]) => [path.split('/').pop(), body])));
-/** A track document's README and custom tabs (trackDoc.files, hrefs into ../trackfile) pointed at blob: URLs of the
- *  set's trackfile.<track>.json bodies. WHY blob: a custom tab is an iframe's src, which no fetch shim can answer; the
- *  README is fetched, and a blob: URL serves both exactly as written. */
-function served(files) {
-  const out = Object.assign({}, files);
-  const blob = (body, type) => URL.createObjectURL(new Blob([body], { type }));
-  for (const name of Object.keys(files)) {
-    const m = /^track\.(.+)\.json$/.exec(name);
-    const bodies = m && files[`trackfile.${m[1]}.json`];
-    if (!bodies || !files[name].files) continue;
-    const doc = JSON.parse(JSON.stringify(files[name]));
-    const f = doc.files;
-    if (f.readme && bodies.readme != null) f.readme.href = blob(bodies.readme, 'text/markdown');
-    for (const tab of f.tabs || []) if (bodies.tabs && bodies.tabs[tab.i] != null) tab.href = blob(bodies.tabs[tab.i], 'text/html');
-    out[name] = doc;
+// ------------------------------------------------------------------ the fixture sets
+const rel = (key, marker) => key.slice(key.indexOf(marker) + marker.length);
+/** {bundle path: document} for a bundle folder's JSON files. */
+const bundleFiles = (mods, marker) => Object.fromEntries(Object.entries(mods).map(([k, v]) => [rel(k, marker), v]));
+/** {f/<space>/<self|host>/<path>: value} for a spaces folder's files (a peer's copy under hosts/<host>/ too). */
+function spaceFiles(mods, marker) {
+  const out = {};
+  for (const [k, v] of Object.entries(mods)) {
+    const [space, ...rest] = rel(k, marker).split('/');
+    out[`f/${space}/self/${rest.join('/')}`] = v;
+    if (rest[0] === 'hosts' && rest.length > 2) out[`f/${space}/${rest[1]}/${rest.slice(2).join('/')}`] = v;
   }
   return out;
 }
+// WHY every glob below is spelled out: Vite reads import.meta.glob patterns as literals at build time (no template).
+function makeSet(name, bundleMods, textMods, urlMods, bundleMarker, spaceMarker) {
+  const files = bundleFiles(bundleMods, bundleMarker);
+  if (!files['bundle.json'] || !files['state.json']) return null;
+  return { name, files, text: spaceFiles(textMods, spaceMarker), urls: spaceFiles(urlMods, spaceMarker) };
+}
 const SETS = {
-  real: load(import.meta.glob('../fixtures/real/*.json', { eager: true, import: 'default' })),
-  synthetic: load(import.meta.glob('../fixtures/synthetic/*.json', { eager: true, import: 'default' })),
+  synthetic: makeSet('synthetic',
+    import.meta.glob('../../fixtures/expected/bundle/**/*.json', { eager: true, import: 'default' }),
+    import.meta.glob('../../fixtures/spaces/**/*.{md,json,jsonl,html,yaml,yml,txt,csv}', { eager: true, query: '?raw', import: 'default' }),
+    import.meta.glob('../../fixtures/spaces/**/*.{png,jpg,jpeg,webp,gif,svg,mp4,webm}', { eager: true, query: '?url', import: 'default' }),
+    '/expected/bundle/', '/fixtures/spaces/'),
+  // a real owner bundle (~/.vibetracks/bundle) and its spaces, copied by hand into the gitignored fixtures/real/
+  real: makeSet('real',
+    import.meta.glob('../fixtures/real/bundle/**/*.json', { eager: true, import: 'default' }),
+    import.meta.glob('../fixtures/real/spaces/**/*.{md,json,jsonl,html,yaml,yml,txt,csv}', { eager: true, query: '?raw', import: 'default' }),
+    import.meta.glob('../fixtures/real/spaces/**/*.{png,jpg,jpeg,webp,gif,svg,mp4,webm}', { eager: true, query: '?url', import: 'default' }),
+    '/real/bundle/', '/real/spaces/'),
 };
 
-/** The fixture set a story uses: the toolbar's choice, falling back to synthetic when no real capture exists. */
+/** The fixture set a story uses: the toolbar's choice, falling back to synthetic when no real bundle exists. */
 export function fixtureSet(globals) {
   // VITE_VT_SB_DATA=synthetic runs everything on the committed set, as a fresh clone would (no real capture).
   const forced = import.meta.env && import.meta.env.VITE_VT_SB_DATA;
   const want = forced || (globals && globals.data) || 'real';
-  const name = want === 'real' && SETS.real['home.json'] ? 'real' : 'synthetic';
-  const files = SETS[name];
-  return {
-    name,
+  const base = want === 'real' && SETS.real ? SETS.real : SETS.synthetic;
+  return withGet(Object.assign({}, base, {
     wanted: want,
-    files,
-    doc: files['home.json'],
-    get: (file) => files[file] || null,
-    label: name === 'real'
-      ? `real capture · Stable · ${files['home.json'].generated_at}`
-      : `synthetic fixture (compose.build_home over tests/fixtures/home)${want === 'real' ? ' · no real capture: run npm run capture' : ''}`,
-  };
+    label: base.name === 'real'
+      ? `real owner bundle · ${base.files['bundle.json'].generated_at}`
+      : `synthetic golden bundle (fixtures/expected/bundle over fixtures/spaces)${want === 'real' ? ' · no real bundle in fixtures/real' : ''}`,
+  }));
 }
-export const hasReal = () => !!SETS.real['home.json'];
+export const hasReal = () => !!SETS.real;
+/** A set's accessors: its state.json (`doc`), its bundle.json, and any bundle or space file by its path. */
+function withGet(set) {
+  set.doc = set.files['state.json'];
+  set.bundle = set.files['bundle.json'];
+  set.get = (path) => (Object.prototype.hasOwnProperty.call(set.files, path) ? set.files[path] : Object.prototype.hasOwnProperty.call(set.text, path) ? set.text[path] : null);
+  return set;
+}
 
-// ------------------------------------------------------------------ GETs answered from the fixture set
-const realFetch = window.fetch.bind(window);
+// ------------------------------------------------------------------ the page's data layer, answered from the set
 let current = null;                 // the fixture set the mounted story reads
-export const fetchLog = [];         // every call the home made, for interaction stories (a write must never leave)
-function answer(status, body, type) {
-  const text = typeof body === 'string' ? body : JSON.stringify(body);
-  return Promise.resolve(new Response(text, { status, headers: { 'Content-Type': type || 'application/json' } }));
+export const fetchLog = [];         // every write the page tried (act/<verb>): a write is never sent from a story
+const TYPES = { md: 'text/markdown', json: 'application/json', jsonl: 'application/x-ndjson', html: 'text/html', yaml: 'text/plain',
+  yml: 'text/plain', txt: 'text/plain', csv: 'text/csv' };
+const typeOf = (path) => TYPES[(path.split('.').pop() || '').toLowerCase()] || 'text/plain';
+const blobs = new Map();
+/** A blob: URL for a ref's body: an <iframe> (a custom tab) or an <img> cannot be answered by a fetch shim. */
+function urlFor(path) {
+  if (!current) return null;
+  if (Object.prototype.hasOwnProperty.call(current.urls, path)) return current.urls[path];
+  const body = Object.prototype.hasOwnProperty.call(current.text, path) ? current.text[path]
+    : Object.prototype.hasOwnProperty.call(current.files, path) ? JSON.stringify(current.files[path]) : null;
+  if (body == null) return null;
+  const key = `${current.name}\u0000${path}`;
+  if (!blobs.has(key)) blobs.set(key, URL.createObjectURL(new Blob([body], { type: typeOf(path) })));
+  return blobs.get(key);
 }
-const ROUTES = [
-  [/^doc$/, () => 'home.json'],
-  [/^project\?id=(.+)$/, (m) => `project.${decodeURIComponent(m[1])}.json`],
-  [/^track\?id=(.+)$/, (m) => `track.${decodeURIComponent(m[1])}.json`],
-  [/^\.\.\/roadmap\/doc\?track=(.+)$/, (m) => `roadmap.${decodeURIComponent(m[1])}.json`],
-  [/^\.\.\/needs$/, () => 'needs.json'],
-];
-window.fetch = (input, init) => {
-  const url = typeof input === 'string' ? input : input && input.url;
-  const method = ((init && init.method) || 'GET').toUpperCase();
-  const route = ROUTES.find(([re]) => re.test(url));
-  const homeCall = route || /^(audit\?|\.\.\/(tracks|projects)\/)/.test(url || '');
-  if (!homeCall || !current) return realFetch(input, init);
-  fetchLog.push({ url, method });
-  if (method !== 'GET') return answer(501, { detail: 'storybook: the home\'s writes are never sent from a story' });
-  if (!route) return answer(404, { detail: `no fixture for ${url} in the ${current.name} set` });
-  const file = route[1](url.match(route[0]));
-  const body = current.get(file);
-  return body ? answer(200, body) : answer(404, { detail: `no ${file} in the ${current.name} fixture set` });
-};
-
-// ------------------------------------------------------------------ a fetch cache per mount
-// WHY: core.js keeps one VT.load cache for the page's life, and keeps the last good copy when a refetch fails (on
-// purpose: the live home should not blank on a hiccup). A story iframe mounts many pages over different documents,
-// so the previous story's document showed until the refetch landed, and after a 404 it never left. This is core.js's
-// VT.load and VT.invalidate, unchanged except that mountPage starts each mount with an empty cache.
-let cache = {};
-function loadJson(url, ttl) {
-  const e = cache[url] || (cache[url] = { data: null, error: null, at: 0, inflight: false, status: null });
-  if (!e.inflight && (!e.at || Date.now() - e.at > (ttl == null ? 15000 : ttl))) {
-    e.inflight = true;
-    fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
-      .then(async (r) => {
-        e.status = r.status;
-        const body = await r.json().catch(() => null);
-        if (!r.ok) throw new Error((body && (body.detail || body.error)) || `HTTP ${r.status}`);
-        e.data = body; e.error = null;
-      })
-      .catch((err) => { e.error = err && err.message ? err.message : String(err); })
-      .finally(() => { e.inflight = false; e.at = Date.now(); if (cache[url] === e) window.VT.render(); });
+function respond(status, body, type) {
+  return Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': type || 'application/json' } }));
+}
+function source({ path }) {
+  const set = current;
+  if (!set) return respond(404, { error: 'no fixture mounted' });
+  if (Object.prototype.hasOwnProperty.call(set.files, path)) {
+    const body = set.files[path];
+    return body == null ? respond(404, { error: `no ${path} in the ${set.name} set` }) : respond(200, body);
   }
-  return e;
+  if (Object.prototype.hasOwnProperty.call(set.text, path)) return respond(200, set.text[path], typeOf(path));
+  if (Object.prototype.hasOwnProperty.call(set.urls, path)) return fetch(set.urls[path]);
+  return respond(404, { error: `no ${path} in the ${set.name} set` });
 }
-function invalidate(prefix) { for (const k of Object.keys(cache)) if (k.startsWith(prefix)) cache[k].at = 0; }
+/** Hands the set to the page's data layer: the bundle, its state, every track file, and refs through `source`. */
+function useSet(set) {
+  const VT = window.VT;
+  current = set;
+  VT.B.source = source;
+  VT.B.urlFor = urlFor;
+  VT.B.actHook = (verb, body) => {
+    fetchLog.push({ url: `act/${verb}`, method: 'POST', body });
+    return Promise.resolve({ ok: false, status: 501, body: { error: 'storybook: writes are never sent from a story' } });
+  };
+  VT.B.use(set.bundle, set.doc);
+  for (const [path, doc] of Object.entries(set.files)) {
+    const m = /^tracks\/(.+)\.json$/.exec(path);
+    if (m && doc) VT.B.provideTrack(m[1], doc);
+  }
+  VT.doc = set.doc;
+  window.__vtHomeDoc = set.doc;
+  VT.error = null;
+  VT.fetchedAt = Date.parse(set.bundle.generated_at);
+}
 
 // ------------------------------------------------------------------ mount
 let mounted = null;   // { root, opts }
@@ -132,6 +146,7 @@ function render() {
   const sidebar = opts.sidebar === false ? '' : VT.pages.sidebar.render(r);
   root.className = 'vlm' + (VT.drawer ? ' drawer' : '');
   root.dataset.route = r.name;
+  root.dataset.audience = VT.B.bundle && VT.B.bundle.audience ? VT.B.bundle.audience.kind : '';
   root.innerHTML = `${sidebar}<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
     + `<div class="topbar"><button class="btn icon" data-testid="vt-home-menu" data-act="drawer" aria-label="Open the sidebar">${VT.ui.icon({ name: 'menu' })}</button><b class="ell">${VT.esc(title)}</b></div>`
     + `${area.render(r)}${VT.doc && VT.pop && area.popover ? area.popover(VT.pop, r) : ''}</main>`
@@ -192,30 +207,22 @@ document.addEventListener('keydown', (ev) => {
 });
 
 /**
- * Mounts a home page over a fixture set (Pages/* stories; a part's story renders the part itself, _shared/parts.js).
+ * Mounts a page over a fixture set (Pages/* stories; a part's story renders the part itself, _shared/parts.js).
  *   route: { name: 'home'|'project'|'track'|'review', id, query }   prefs: VT.S overrides (view, kpiView, …)
  *   pop:   an open popover ('display' | 'acct' | 'newproject')
  */
 export function mountPage(set, opts) {
   const VT = window.VT;
-  current = set;
   fetchLog.length = 0;
-  const doc = set.doc;
-  MockDate.set(Date.parse(doc.generated_at) + 1000);   // "26 h ago" never drifts: the clock is the fixture's
+  MockDate.set(Date.parse(set.bundle.generated_at) + 1000);   // "26 h ago" never drifts: the clock is the fixture's
   freshUI(opts.prefs, opts.theme);
   VT.applyTheme();
-  VT.doc = doc;
-  window.__vtHomeDoc = doc;
-  VT.error = null;
-  VT.fetchedAt = Date.parse(doc.generated_at);
+  useSet(set);
   VT.route = Object.assign({ id: null, query: {} }, opts.route || { name: 'home' });
   VT.pop = opts.pop || null;
   VT.drawer = false;
   VT.toastMsg = null;
   VT.editing = null;
-  cache = {};
-  VT.load = loadJson;
-  VT.invalidate = invalidate;
   const root = document.createElement('div');
   root.id = 'vt-home';
   root.className = 'vlm';
@@ -230,26 +237,22 @@ export function mountPage(set, opts) {
   return root;
 }
 
-/** For a story that calls core.js helpers directly: the fixture's document and clock, no page. */
+/** For a story that calls the page's helpers directly: the fixture's bundle and clock, no page. */
 export function useFixture(set) {
-  current = set;
-  MockDate.set(Date.parse(set.doc.generated_at) + 1000);
-  window.VT.doc = set.doc;
-  window.VT.fetchedAt = Date.parse(set.doc.generated_at);
+  MockDate.set(Date.parse(set.bundle.generated_at) + 1000);
+  useSet(set);
 }
 
 /** A story's fixed clock (parameters.clock): the parts' ages ("3 h ago") read the fixture's time, not today's. */
 export function fixClock(iso) {
   MockDate.set(Date.parse(iso));
   mounted = null;
-  current = null;
 }
 
-/** Leaves the clock alone for stories that are not home pages (the map animates on real time). */
+/** Leaves the clock alone for stories that are not pages (the map animates on real time). */
 export function releaseClock() {
   MockDate.reset();
   mounted = null;
-  current = null;
 }
 
 /** Resolves once fn() is truthy (polling a frame at a time), or rejects with what it last saw. */
@@ -264,20 +267,24 @@ export async function until(fn, what, ms = 8000) {
   }
 }
 
-/** The track a page story shows: the one with the most to look at in this set (KPIs, gates, roadmap, audits). */
+/** The track a page story shows: the one with the most to look at in this set (KPIs, gates, claims, sessions, needs,
+ *  tabs), among those whose track file `want(file, set)` accepts. */
 export function richestTrack(set, want) {
   let best = null, score = -1;
-  for (const p of set.doc.projects) for (const t of p.tracks) {
-    const d = set.get(`track.${t.id}.json`);
-    if (!d || (want && !want(d, set))) continue;
-    const k = d.kpis || {};
-    const s = (k.soft || []).length * 2 + (k.gates || []).length * 2 + (set.get(`roadmap.${t.id}.json`) ? 6 : 0)
-      + Math.min(4, ((d.audits || {}).rounds || []).length) + Math.min(4, (d.timeline || []).length / 10);
+  for (const t of set.doc.tracks || []) {
+    const f = set.get(`tracks/${t.id}.json`);
+    if (!f || (want && !want(f, set))) continue;
+    const refs = f.refs || {};
+    const s = (f.kpis || []).length * 2 + (f.gates || []).length * 2 + Math.min(4, (f.claims || []).length) + Math.min(4, (f.sessions || []).length)
+      + Math.min(4, (f.needs || []).length) + (refs.tabs || []).length * 2 + (refs.readme ? 2 : 0);
     if (s > score) { score = s; best = t.id; }
   }
   return best;
 }
-/** The project a page story shows: the one with the most tracks. */
+/** The project a page story shows: the top-level track with the most tracks under it. */
 export function biggestProject(set) {
-  return set.doc.projects.slice().sort((a, b) => b.tracks.length - a.tracks.length)[0].id;
+  const tracks = set.doc.tracks || [];
+  const ids = new Set(tracks.map((t) => t.id));
+  const under = (id) => tracks.filter((t) => t.parent === id).reduce((n, t) => n + 1 + under(t.id), 0);
+  return tracks.filter((t) => !t.parent || !ids.has(t.parent)).sort((a, b) => under(b.id) - under(a.id))[0].id;
 }

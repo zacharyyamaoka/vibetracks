@@ -68,7 +68,8 @@ export default {
     return mergeConfig(config, {
       // WHY dedupe: vt-map.js lives in the home's folder, outside this package, so 'maplibre-gl' must resolve from here.
       resolve: { alias: { '@home': HOME }, dedupe: ['maplibre-gl'] },
-      server: { fs: { allow: [HOME, here, resolve(here, '..')] } },
+      // fixtures/: the synthetic golden bundle and its spaces (PEP 0011), the page stories' data (lib/home.js)
+      server: { fs: { allow: [HOME, here, resolve(here, '..'), join(REPO, 'fixtures')] } },
       plugins: [homeFonts()],
     });
   },

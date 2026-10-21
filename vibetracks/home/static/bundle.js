@@ -1,0 +1,297 @@
+/* VT.B · the page's data layer: bundle.json -> state.json -> tracks/<id>.json -> refs (docs/peps/0011 §2.6, §2.7, §6).
+
+   The page reads a BUNDLE and nothing else: the same files locally (vt serve), in an export and online.
+     bundle.json      the only entry point and the only file rewritten every pass: audience, capabilities, as_of, and
+                      `state` (always "state.json"). A major version this page does not read is refused, plainly.
+     state.json       every track's summary (vt-state/1): state word, health, the three answers, headline, rollup.
+     tracks/<id>.json one track's file (vt-state-track/1), read when a page needs it.
+     refs             bundle-relative paths inside those files (f/<space>/<host|self>/<path> under vt serve, evidence/…
+                      in an export), fetched as they are: VT.B.ref(path) is the URL.
+
+   DISPLAY ONLY (P6, Zach Oct 20): nothing here folds events or computes a state word, a headline, a roll-up or a needs
+   count. The mappers at the bottom RENAME the bundle's fields into the props the existing parts take (VT.ui.*), and
+   format times the bundle gave as ages; a field the bundle does not carry is null and the part says "unknown".
+
+   CAPABILITIES (bundle.capabilities: rerun, stop, rename, answer, edit, open_links, processes): VT.B.can(name) is true
+   only when the bundle grants it to its owner. A control whose capability is off is ABSENT, never greyed
+   (docs/VIEWS.md, "Rules every part follows"). vt serve checks the same capability again on every POST.
+
+   WRITES go through VT.B.act(verb, body): POST act/<verb> with this launch's token (<meta name="vt-token">, put there
+   by vt serve), each writing one spool record or starting / stopping a declared suite. */
+(function () {
+  'use strict';
+  const VT = (window.VT = window.VT || {});
+  const B = (VT.B = VT.B || {});
+  const MAJOR = { bundle: 'vt-bundle/1', state: 'vt-state/1', track: 'vt-state-track/1' };
+  const CAPS = ['rerun', 'stop', 'rename', 'answer', 'edit', 'open_links', 'processes'];
+
+  B.bundle = null;          // bundle.json as read
+  B.state = null;           // state.json as read
+  B.error = null;           // why the last read failed (plain words), or null
+  B.fetchedAt = null;       // when bundle.json was last read here (ms)
+  B.base = '';              // where the bundle's files are, relative to the page ('' under vt serve and in an export)
+  /** Replaces the network (Storybook): ({path, kind}) => Promise<Response-like {ok, status, json(), text()}>. */
+  B.source = null;
+
+  const meta = (name) => { const el = document.querySelector(`meta[name="${name}"]`); return el ? el.getAttribute('content') : null; };
+  B.token = () => meta('vt-token');
+
+  // ------------------------------------------------------------------ files
+  /** The URL of a bundle-relative path (a ref, a track file). A path that is not bundle-relative is refused (null). */
+  B.ref = (path) => {
+    if (typeof path !== 'string' || !path || path.startsWith('/') || /(^|\/)\.\.(\/|$)/.test(path) || /^[a-z]+:/i.test(path)) return null;
+    // a host that answers refs itself (Storybook: blob: URLs of the fixture's files, for an <iframe> or an <img>)
+    const hosted = B.urlFor ? B.urlFor(path) : null;
+    if (hosted) return hosted;
+    return B.base + path.split('/').map(encodeURIComponent).join('/');
+  };
+  /** Replaces where refs point (Storybook): (path) => URL | null (null: the normal relative URL). */
+  B.urlFor = null;
+  /** A ref's directory, for paths written relative to the file (a README's images, a catalog's facet files). */
+  B.refDir = (path) => (typeof path === 'string' && path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '');
+  /** A ref joined with a path relative to it ("media/a.png" beside "f/work/self/producers/syn/kpi_catalog.json"). */
+  B.refJoin = (ref, rel) => {
+    if (typeof rel !== 'string' || !rel || rel.startsWith('/') || /^[a-z]+:/i.test(rel)) return null;
+    const parts = (B.refDir(ref) + rel).split('/');
+    const out = [];
+    for (const p of parts) {
+      if (p === '' || p === '.') continue;
+      if (p === '..') { if (!out.length) return null; out.pop(); continue; }
+      out.push(p);
+    }
+    return out.join('/');
+  };
+  function get(path, kind) {
+    if (B.source) return B.source({ path, kind });
+    const url = B.ref(path);
+    if (!url) return Promise.reject(new Error(`not a bundle path: ${path}`));
+    // WHY no-cache: vt serve answers an ETag; an unchanged state.json or track file revalidates as a 304 (the browser
+    // hands back its copy), so the 10 s poll re-reads only bundle.json's few bytes
+    return fetch(url, { headers: { Accept: kind === 'json' ? 'application/json' : '*/*' }, cache: 'no-cache' });
+  }
+  async function readJson(path) {
+    const r = await get(path, 'json');
+    if (!r.ok) {
+      const body = await r.json().catch(() => null);
+      throw new Error((body && body.error) || `${path}: HTTP ${r.status}`);
+    }
+    return r.json();
+  }
+  B.text = async (path) => {
+    const r = await get(path, 'text');
+    if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+    return r.text();
+  };
+  /** A .jsonl ref as rows: one JSON object per line; a last line with no newline (still being written) is skipped,
+   *  and a line that is not JSON is counted, never fatal (PEP 0011 §1, "Line checks"). */
+  B.jsonl = async (path) => {
+    const text = await B.text(path);
+    const lines = text.split('\n');
+    if (lines.length && lines[lines.length - 1] !== '') lines.pop();
+    const rows = [];
+    let bad = 0;
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try { rows.push(JSON.parse(line)); } catch (e) { bad += 1; }
+    }
+    rows.bad = bad;
+    return rows;
+  };
+  /** The major version check: a document whose schema this page does not read is refused with a plain message. */
+  function checkSchema(doc, want, what) {
+    const got = doc && doc.schema;
+    if (got === want) return doc;
+    const fam = want.split('/')[0];
+    if (typeof got === 'string' && got.startsWith(fam + '/')) throw new Error(`${what} is ${got}; this page reads ${want}: upgrade vt`);
+    throw new Error(`${what} is not a ${want} document`);
+  }
+
+  // ------------------------------------------------------------------ the bundle and its state
+  /** Read bundle.json; when it is new, read state.json (a 304 when unchanged) and mark the track files to revalidate.
+   *  Resolves true when something the page shows changed. */
+  B.refresh = async () => {
+    const bundle = checkSchema(await readJson('bundle.json'), MAJOR.bundle, 'bundle.json');
+    if (bundle.state !== 'state.json') throw new Error('bundle.json names no state.json');
+    const fresh = !B.bundle || B.bundle.generated_at !== bundle.generated_at;
+    if (!B.state || fresh) {
+      const state = checkSchema(await readJson('state.json'), MAJOR.state, 'state.json');
+      // WHY keep the old object when nothing changed: the views are cached per state object
+      if (!B.state || JSON.stringify(state) !== JSON.stringify(B.state)) B.state = state;
+      // WHY revalidate every track file on a new pass: a memory line or a claim changes a track's file even when its
+      // summary did not move; an unchanged file answers 304, so this costs a few bytes
+      for (const e of tracks.values()) e.stale = true;
+    }
+    B.bundle = bundle;
+    B.fetchedAt = Date.now();
+    B.error = null;
+    return fresh;
+  };
+  /** Use documents already in hand (Storybook, a test): no network. */
+  B.use = (bundle, state) => {
+    B.bundle = checkSchema(bundle, MAJOR.bundle, 'bundle.json');
+    B.state = checkSchema(state, MAJOR.state, 'state.json');
+    tracks.clear();
+    B.fetchedAt = Date.parse(bundle.generated_at) || Date.now();
+    B.error = null;
+  };
+
+  /** Whether the bundle grants its owner this capability. A share grants none (PEP 0011 §4, view-only in v1). */
+  B.can = (name) => {
+    const b = B.bundle;
+    if (!b || !CAPS.includes(name)) return false;
+    const owner = b.audience && b.audience.kind === 'owner';
+    return !!(owner && b.capabilities && b.capabilities[name] === true);
+  };
+  B.owner = () => !!(B.bundle && B.bundle.audience && B.bundle.audience.kind === 'owner');
+
+  // ------------------------------------------------------------------ track files
+  const tracks = new Map();   // id -> {data, error, inflight, at, status, stale}
+  /** One track's file, read when first asked and revalidated after each new bundle pass; the last good copy stays on
+   *  screen meanwhile. Re-renders only when what arrived differs from what is shown. */
+  B.track = (id) => {
+    let e = tracks.get(id);
+    if (e && (!e.stale || e.inflight)) return e;
+    if (!e) { e = { data: null, error: null, inflight: false, at: 0, status: null, stale: false }; tracks.set(id, e); }
+    e.inflight = true;
+    e.stale = false;
+    let same = false;
+    readJson(`tracks/${id}.json`)
+      .then((doc) => {
+        const next = checkSchema(doc, MAJOR.track, `tracks/${id}.json`);
+        same = !!e.data && !e.error && JSON.stringify(e.data) === JSON.stringify(next);
+        // WHY keep the old object when nothing changed: the parts and caches that read it (the KPI chart) key on it
+        if (!same) e.data = next;
+        e.status = 200; e.error = null;
+      })
+      .catch((err) => { e.error = err && err.message ? err.message : String(err); })
+      .finally(() => { e.inflight = false; e.at = Date.now(); if (!same && VT.render) VT.render(); });
+    return e;
+  };
+  /** Hand a track file in directly (Storybook). */
+  B.provideTrack = (id, doc) => { tracks.set(id, { data: doc, error: null, inflight: false, at: Date.now(), status: 200, stale: false }); };
+  /** Forget every track file (a story mounting another bundle). */
+  B.forget = () => { tracks.clear(); };
+  /** Every listed track's file, read in parallel (Review lists needs across tracks). */
+  B.allTracks = () => (B.state ? B.state.tracks.map((t) => [t.id, B.track(t.id)]) : []);
+
+  // ------------------------------------------------------------------ writes
+  /** POST act/<verb> with this launch's token. Resolves {ok, status, body}; never throws for an HTTP refusal. */
+  B.act = async (verb, body) => {
+    if (B.actHook) return B.actHook(verb, body);
+    const token = B.token();
+    const r = await fetch(`act/${encodeURIComponent(verb)}`, {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json', Accept: 'application/json' }, token ? { 'X-VT-Token': token } : {}),
+      body: JSON.stringify(body || {}),
+    });
+    const answer = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, body: answer };
+  };
+
+  // ------------------------------------------------------------------ freshness
+  /** "computed on ws as of 22:45 · laptop as of 18:02" (owner) or "as of 22:45" (an export). Never "live". */
+  B.freshness = () => {
+    const b = B.bundle;
+    if (!b) return '';
+    const list = (b.as_of || []).filter((x) => x && x.as_of);
+    const host = B.state && B.state.generated_on && B.state.generated_on.host_name;
+    const at = (iso) => (VT.fmtTime ? `${VT.fmtTime(iso)} (${VT.ago(iso)})` : iso);
+    if (!list.length) return `computed ${b.generated_at ? 'as of ' + at(b.generated_at) : 'at an unknown time'}`;
+    const named = list.filter((x) => x.name);
+    if (!named.length) return `as of ${at(list[0].as_of)}`;
+    return named.map((x, i) => `${i === 0 && host === x.name ? `computed on ${x.name} as of` : `${x.name} as of`} ${at(x.as_of)}`).join(' · ');
+  };
+
+  // ------------------------------------------------------------------ the mappers: bundle fields -> the parts' props
+  // Each is a renaming of fields the bundle carries; nothing is computed here (see the header).
+  /** A track summary (state.json tracks[]) as the views read it: the summary's own fields, plus the old names the
+   *  parts take, each one a field of the summary. */
+  B.view = (t) => {
+    const a = t.answer || {}, mv = a.moving || {}, wt = a.waiting || {}, hl = t.headline || null, dest = t.destination || {};
+    const s = t.sessions || {};
+    return Object.assign({}, t, {
+      summary: t,
+      health: { color: t.health || 'none' },
+      tree: { parent: t.parent || null, children: t.children || [], group: false },
+      rollup: t.rollup ? Object.assign({}, t.rollup, { from: null, sessions_live: null }) : null,
+      progress: hl ? { value: hl.value, of: null, unit: hl.unit || null, label: hl.title || hl.kpi, source: hl.kpi,
+        unknown: hl.value == null ? 'not measured' : null } : { value: null, unknown: 'no headline KPI' },
+      worked: { h24_s: mv.worked_s_24h == null ? null : mv.worked_s_24h, d7_s: mv.worked_s_7d == null ? null : mv.worked_s_7d },
+      last_action: mv.last_activity ? { ts: mv.last_activity } : null,
+      last_loop_write: t.last_producer_write ? { ts: t.last_producer_write } : null,
+      needs_you: { open: wt.count || 0, blocking: wt.blocking || 0, open_questions: [], waiting_sessions: 0, oldest_ts: wt.oldest || null,
+        unknown_ages: 0, why: wt.why || null },
+      sessions: [],
+      sessions_live: s.live == null ? null : s.live,
+      sessions_working: s.working == null ? null : s.working,
+      target: dest.due || null,
+      hosts: [],
+    });
+  };
+  // Every helper below takes the state document it reads (a part passes its own `doc` prop, so it stays a pure function
+  // of its props: Storybook's convention); the B.x() forms read the page's own state.json.
+  const byState = new WeakMap();   // state.json document -> Map(id -> view)
+  /** Every track of `state` as a view, in state.json's order (waiting on you first, then priority, then title). */
+  B.viewsOf = (state) => {
+    if (!state) return [];
+    let map = byState.get(state);
+    if (!map) { map = new Map((state.tracks || []).map((t) => [t.id, B.view(t)])); byState.set(state, map); }
+    return [...map.values()];
+  };
+  B.findIn = (state, id) => { B.viewsOf(state); const map = state ? byState.get(state) : null; return (map && map.get(id)) || null; };
+  B.views = () => B.viewsOf(B.state);
+  B.find = (id) => B.findIn(B.state, id);
+  /** A track's ancestors, top-level first: the parent chain state.json gives (a guard stops a cycle). */
+  B.ancestorsIn = (state, id) => {
+    const out = [];
+    const seen = new Set([id]);
+    let t = B.findIn(state, id);
+    while (t && t.parent && !seen.has(t.parent)) {
+      seen.add(t.parent);
+      const p = B.findIn(state, t.parent);
+      if (!p) break;
+      out.unshift(p);
+      t = p;
+    }
+    return out;
+  };
+  B.ancestors = (id) => B.ancestorsIn(B.state, id);
+  /** Its whole subtree below it (children before grandchildren, in state.json's order). */
+  B.descendantsIn = (state, id) => {
+    const out = [];
+    const seen = new Set([id]);
+    const all = B.viewsOf(state);
+    const walk = (pid) => {
+      for (const t of all) if (t.parent === pid && !seen.has(t.id)) { seen.add(t.id); out.push(t); walk(t.id); }
+    };
+    walk(id);
+    return out;
+  };
+  B.descendants = (id) => B.descendantsIn(B.state, id);
+  /** A project is a top-level track (PEP 0008): the wrapper the project-shaped parts take. */
+  B.projectIn = (state, t) => (t ? { id: t.id, name: t.title, color: null, track: t, tracks: [t].concat(B.descendantsIn(state, t.id)), roots: [],
+    sessions_live: t.sessions_live, sessions_unpinned: [], target: t.target, revision: null } : null);
+  B.project = (t) => B.projectIn(B.state, t);
+  B.projectsOf = (state) => B.viewsOf(state).filter((t) => !t.parent || !B.findIn(state, t.parent)).map((t) => B.projectIn(state, t));
+  B.projects = () => B.projectsOf(B.state);
+
+  /** A session of a track file as the parts take it (agentsTable, openLinks): sid -> id, rule -> join.value. */
+  B.session = (s, state) => {
+    const st = state && state.schema ? state : B.state;   // (a map's index is not a state)
+    const self = st && st.generated_on ? st.generated_on.host : null;
+    const elsewhere = s.host && self && s.host !== self;
+    return {
+      id: s.sid, sid: s.sid, title: s.title || null, live: s.live, status: null, waiting_for: null, branch: s.branch || null,
+      cwd: null, account: s.account || null, entrypoint: null, subagent_files: 0, kind: s.kind || null,
+      join: { by: (s.join || {}).by || null, value: (s.join || {}).rule || null },
+      worked: { h24_s: s.worked_s_24h == null ? null : s.worked_s_24h, d7_s: null },
+      last_action: s.as_of ? { ts: s.as_of } : null,
+      state: { word: s.word },
+      open: Array.isArray(s.open) ? s.open : [],
+      model: s.model || null, agent: s.agent || null, host_name: s.host_name || null,
+      // WHY "as of" for another machine's session: it is never observed live from here (PEP 0003)
+      remote: elsewhere ? { host: s.host_name || 'another machine', as_of: s.as_of, current: s.live === true, last_event_ts: s.as_of,
+        model: s.model || null, agent: s.agent || null } : null,
+    };
+  };
+})();

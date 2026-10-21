@@ -12,6 +12,9 @@ import '@home/tabs.css';
 import '@home/vendor/marked/marked.umd.js';
 import '@home/vendor/dompurify/purify.min.js';
 import '@home/vt-peek.js';
+// the KPI document a track's Results tab and Overview read is assembled from the bundle by kpi-chart.js (VT.kpi.load)
+import '@home/kpi-chart.css';
+import '@home/kpi-chart.js';
 import '@home/cards.js';
 import '@home/pivot.js';
 import '@home/keep.js';

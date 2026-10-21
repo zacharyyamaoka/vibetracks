@@ -75,7 +75,9 @@ export const KpiLevel = {
     const chart = await drawn(await until(() => el.querySelector('vt-kpi-progress')));
     await expect(chart.model.panels.length).toBe(4);
     await expect(chart.chart.getModel().getComponent('grid', 0).coordinateSystem.getRect().height).toBeGreaterThanOrEqual(300);
-    await until(() => /computed from 3 runs: 60 ×/.test(el.querySelector('[data-testid="vtk-formula"]').textContent));
+    // the point's runs and the KPI's formula as the catalog writes it; the recomputed parts ("60 × … = …") came from the
+    // retired /kpi/slice route and no bundle carries them (PEP 0011 §6: the page recomputes nothing)
+    await until(() => /computed from 3 runs/.test(el.querySelector('[data-testid="vtk-formula"]').textContent));
     await expect(el.querySelectorAll('[data-testid^="vtk-window-"]').length).toBe(3);
     await expect(el.querySelector('[data-testid="vtk-legend-oracle"]')).not.toBeNull();
   },

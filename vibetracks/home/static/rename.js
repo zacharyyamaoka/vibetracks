@@ -3,10 +3,12 @@
 
    Double-click a track or project name, in the sidebar or the page title: the name becomes an input holding the
    name exactly, all of it selected. Enter or clicking away saves, Esc cancels and sends nothing. A save is one
-   fenced write: POST ../tracks/<id>/title {title, revision} or ../projects/<id>/name {name, revision}, fenced on
-   the revision the home document carried (409 when the note or descriptor changed since; the page then re-reads).
-   What was typed is sent as typed, never trimmed (the backend refuses only empty or multi-line text).
-   Sessions are never renamed: their titles belong to Claude.
+   record (PEP 0011 §2.5): POST act/set {track, key: "vibe-title", value, base}, where base is the sha256 of the
+   note's bytes as this page read them (refs.note), so the writer host applies it only to the note it was made
+   against. A project is its top-level track and is renamed the same way. The title on the page changes when the
+   writer host has applied the edit and the next bundle carries it, never before (truthful rendering).
+   What was typed is sent as typed, never trimmed (vt serve refuses only empty or multi-line text).
+   Absent, never greyed, when the bundle grants no `rename`. Sessions are never renamed: their titles are the agent's.
 
    Elements opt in with data-rename="<track|project>:<id>:<where>"; an area renders VT.rnInput() in place of the
    name while VT.isRenaming(kind, id, where). While the input has focus, app.js holds the 10 s re-render back. */
@@ -18,17 +20,30 @@
 
   VT.isRenaming = (kind, id, where) => !!(VT.editing && VT.editing.kind === kind && VT.editing.id === id && VT.editing.where === where);
   VT.rnInput = (cls) => `<input class="rn${cls ? ' ' + cls : ''}" data-testid="vt-rename" value="${esc(VT.editing.original)}" aria-label="Rename ${esc(VT.editing.kind)}" spellcheck="false" autocomplete="off">`;
-  VT.canRename = () => !(VT.doc && VT.doc.capabilities && VT.doc.capabilities.rename === false);
+  VT.canRename = () => !!(VT.B && VT.B.can('rename'));
 
+  // A project is its top-level track (PEP 0008): both rename the track's vibe-title.
   function current(kind, id) {
-    if (kind === 'track') { const t = VT.findTrack(id); return t ? { name: t.title, revision: t.revision } : null; }
-    const p = VT.findProject(id);
-    return p ? { name: p.name, revision: p.revision } : null;
+    const t = VT.findTrack(id);
+    return t && (kind === 'track' || kind === 'project') ? { name: t.title } : null;
   }
 
   function end(rerender) {
     VT.editing = null;
     if (rerender !== false) VT.render();
+  }
+
+  /** sha256 (hex) of the note's bytes as fetched now through its ref, or null (no ref, no crypto, a failed read). */
+  async function noteBase(id) {
+    try {
+      const doc = VT.B.track(id).data;
+      const ref = doc && doc.refs ? VT.B.ref(doc.refs.note) : null;
+      if (!ref || !(window.crypto && crypto.subtle)) return null;
+      const r = await fetch(ref, { cache: 'no-cache' });
+      if (!r.ok) return null;
+      const digest = await crypto.subtle.digest('SHA-256', await r.arrayBuffer());
+      return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    } catch (err) { return null; }
   }
 
   async function save() {
@@ -38,36 +53,21 @@
     const value = input ? input.value : e.original;
     if (value === e.original) { end(); return; }
     e.saving = true;
-    const url = e.kind === 'track' ? `../tracks/${encodeURIComponent(e.id)}/title` : `../projects/${encodeURIComponent(e.id)}/name`;
-    const body = e.kind === 'track' ? { title: value, revision: e.revision } : { name: value, revision: e.revision };
-    let message = null;
+    let message;
     try {
-      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
-      const answer = await r.json().catch(() => ({}));
-      if (r.ok) {
-        // Show the new name at once; the next document confirms it from the file.
-        if (e.kind === 'track') { const t = VT.findTrack(e.id); if (t) { t.title = answer.title; t.revision = answer.revision; } }
-        else {
-          // A project's id is the slug of its name, so it moves with the rename; carry the fold state and the page.
-          const p = VT.findProject(e.id);
-          if (p) { p.name = answer.name; p.revision = answer.revision; p.id = answer.id || p.id; }
-          if (answer.id && answer.id !== e.id) {
-            if (VT.S.side[e.id] != null) { VT.S.side[answer.id] = VT.S.side[e.id]; delete VT.S.side[e.id]; VT.save(); }
-            if (VT.route.name === 'project' && VT.route.id === e.id) VT.go('#/project/' + encodeURIComponent(answer.id));
-          }
-        }
-      } else if (r.status === 409) {
-        message = `Not renamed: the ${e.kind === 'track' ? 'note' : 'project file'} changed since this page read it. Reloaded; try again.`;
-      } else {
-        message = `Not renamed: ${answer.error || 'HTTP ' + r.status}`;
-      }
+      const base = await (e.base || noteBase(e.id));
+      const body = { track: e.id, key: 'vibe-title', value };
+      if (base) body.base = base;
+      const answer = await VT.B.act('set', body);
+      const writer = VT.doc && VT.doc.generated_on && VT.doc.generated_on.host_name;
+      message = answer.ok
+        ? `Rename sent: ${writer ? writer + ' applies it' : 'the writer host applies it'}, then the page shows “${value}”.`
+        : `Not renamed: ${(answer.body && answer.body.error) || 'HTTP ' + answer.status}`;
     } catch (err) {
       message = `Not renamed: ${err && err.message ? err.message : err}`;
     }
     end();
-    VT.invalidate('track?');
-    VT.invalidate('project?');
-    if (message) VT.toast(message);
+    VT.toast(message);
     VT.refresh();
   }
 
@@ -75,8 +75,8 @@
     if (!VT.doc || !VT.canRename()) return;
     const now = current(kind, id);
     if (!now) return;
-    if (!now.revision) { VT.toast(kind === 'project' ? 'This group has no project file to rename (New project makes one).' : 'This track has no note revision to rename against.'); return; }
-    VT.editing = { kind, id, where, original: now.name, revision: now.revision };
+    // the note's bytes as this page sees them when the rename starts: the edit's base (fetched while the user types)
+    VT.editing = { kind, id, where, original: now.name, base: noteBase(id) };
     VT.pop = null;
     VT.render();
     const input = document.querySelector('[data-testid="vt-rename"]');

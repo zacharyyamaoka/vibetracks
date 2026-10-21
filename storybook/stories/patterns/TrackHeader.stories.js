@@ -90,8 +90,10 @@ export const FromFixture = {
     const VT = window.VT;
     const x = fixtureTrack(ctx, (d, t) => t.state.word === 'needs_you') || fixtureTrack(ctx);
     const t = x.track, n = t.needs_you || {};
-    return chip(frame(VT.ui.trackHeader({ id: t.id, title: t.title, purpose: t.purpose, mode: t.mode || null, project: { id: x.project.id, name: x.project.name },
-      ancestors: ((t.tree && t.tree.ancestors) || []).map((id) => ({ id, title: (VT.findTrack(id) || { title: id }).title })),
+    // the page's own reading of the bundle (track.js#header): the top-level ancestor is the project, the rest the crumbs
+    const up = VT.B.ancestors(t.id);
+    return chip(frame(VT.ui.trackHeader({ id: t.id, title: t.title, purpose: null, mode: null, showMode: false, project: up[0] ? { id: up[0].id, name: up[0].title } : null,
+      topLevel: !up.length, ancestors: up.slice(1).map((a) => ({ id: a.id, title: a.title })), freshness: VT.B.freshness(),
       state: VT.stateProps(t, x.set.doc), health: t.health.color, lastAction: t.last_action ? t.last_action.ts : null,
       needs: t.state.word === 'needs_you' ? { href: `#/review?track=${encodeURIComponent(t.id)}`, blocking: n.blocking, open: n.open, questions: (n.open_questions || []).length,
         waitingSessions: n.waiting_sessions, why: t.state.why, waitingSeconds: VT.needAge(t, x.set.doc), unknownAges: n.unknown_ages } : null,

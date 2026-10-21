@@ -57,7 +57,8 @@ export const AnyOrder = {
   args: { events: EVENTS.slice().reverse() },
   play: async ({ canvasElement }) => { await expect(canvasElement.querySelector('[data-testid="vt-timeline-event"]').dataset.kind).toBe('audit'); },
 };
-/** The fixture's own timeline: the richest track's. */
+/** The fixture's own timeline: the richest track's. The committed golden bundle carries none (fixtures/README.md: the
+ *  timeline is not pinned), so on it the part says so; a real bundle shows its events. */
 export const FromFixture = {
   name: 'From the fixture',
   argTypes: { events: { table: { disable: true } } },
@@ -65,5 +66,10 @@ export const FromFixture = {
     const x = fixtureTrack(ctx, (d) => (d.timeline || []).length > 0) || fixtureTrack(ctx);
     return chip(frame(window.VT.ui.timeline({ events: x.doc.timeline })), `${x.set.label} · ${x.track.title}`);
   },
-  play: async ({ canvasElement }) => { await expect(canvasElement.querySelectorAll('[data-testid="vt-timeline-event"]').length).toBeGreaterThan(0); },
+  play: async ({ canvasElement }) => {
+    const events = canvasElement.querySelectorAll('[data-testid="vt-timeline-event"]').length;
+    // either the bundle's events, or the empty state in words: never an empty box
+    if (!events) await expect(canvasElement.textContent).toMatch(/No events recorded for this track/);
+    else await expect(events).toBeGreaterThan(0);
+  },
 };

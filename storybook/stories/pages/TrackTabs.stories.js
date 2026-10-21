@@ -2,15 +2,20 @@
 // story under Patterns) plus the page's keys, the URL and the kept parts behind each tab. The standard tabs come first
 // and are the same on every track (Overview · Results, only with vibe-kpi · Activity · Agents · Auditor); then the
 // note's own tabs (vibe-tabs), each a self-contained HTML file in an <iframe sandbox="allow-scripts">. Results is
-// <vt-pivot> over the run table (results.js; the synthetic pivot-runs.json, 3,000 runs). The real track page renders all
-// of it over a track document whose files block (detail.page_files) is built from the story's args.
+// <vt-pivot> over the run rows (results.js; the synthetic pivot-runs.json, 3,000 runs). The real track page renders all
+// of it over a track file (vt-state-track/1) whose refs (tabs, a producer folder's catalog, series and runs) and
+// problems are built from the story's args, the files they point at answered by the fixture set (lib/home.js).
 import { expect, userEvent } from 'storybook/test';
-import { page as mount, trackRoute, derive, clone, until, HOME } from '../_shared/page.js';
+import { page as mount, derive, clone, until, HOME } from '../_shared/page.js';
+import { richestTrack } from '../../lib/home.js';
 import { PAGE, PHONE } from '../_shared/layers.js';
-import { RUNS, FACETS, TAB_HTML, withFiles, cleanup } from '../patterns/_tabs.js';
+import { RUNS, FACETS, TAB_HTML, cleanup } from '../patterns/_tabs.js';
+import kpiDoc from '../../fixtures/synthetic/kpi-doc.syn.json';
 
 const TAB_OPTIONS = ['overview', 'results', 'activity', 'agents', 'auditor', 'custom-0', 'custom-1'];
-const HELLO = { title: 'Hello tab', html: TAB_HTML, path: '/home/fixture/out/tabs/hello.html' };
+const HELLO = { title: 'Hello tab', html: TAB_HTML };
+const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const PRODUCER = 'f/work/self/producers/story';
 const page = (root) => root.querySelector('[data-testid="vt-track-page"]');
 const tabs = (root) => [...root.querySelectorAll('.pg-tabs [role="tab"]')];
 const loaded = (root, tab) => until(() => page(root) && page(root).dataset.tab === tab && !root.querySelector('.pg-body > .faint.pg-p:only-child'), `the ${tab} tab`);
@@ -30,28 +35,51 @@ async function settled(el) {
   }
 }
 const families = [...new Set(RUNS.map((r) => FACETS.model[r.facets.model] && FACETS.model[r.facets.model].group).filter(Boolean))];
-/** The richest fixture track's page, its files block built from the args (or the fixture's own, `fixture: true`). */
+/** The richest fixture track's file with refs built from the args: each custom tab a file under the track's folder,
+ *  `kpi` a producer folder holding the synthetic catalog, series and the 3,000 run rows; `problems` the file's own. */
+function storySet(set, args) {
+  const id = richestTrack(set);
+  const file = clone(set.get(`tracks/${id}.json`));
+  const text = {};
+  const tabs = (args.tabs || []).map((t, i) => {
+    const ref = `f/work/self/tracks/${id}/story-tab-${i}.html`;
+    text[ref] = t.html || '';
+    return { title: t.title, ref };
+  });
+  file.refs = Object.assign({}, file.refs, { tabs, kpi: [] });
+  if (args.kpi) {
+    text[`${PRODUCER}/kpi_catalog.json`] = JSON.stringify(Object.assign({ schema: 'vt-kpi-catalog/1' }, kpiDoc.catalog));
+    text[`${PRODUCER}/kpi_series.jsonl`] = jsonl(kpiDoc.series);
+    text[`${PRODUCER}/runs_table.jsonl`] = jsonl(RUNS);
+    file.refs.kpi = [{ folder: 'producers/story', catalog: `${PRODUCER}/kpi_catalog.json`, series: `${PRODUCER}/kpi_series.jsonl`, runs: `${PRODUCER}/runs_table.jsonl`, local_only: false }];
+    file.kpis = (file.kpis || []).map((k) => Object.assign({}, k, { folder: 'producers/story' }));
+  }
+  file.problems = (args.problems || []).slice();
+  return { id, set: derive(set, { [`tracks/${id}.json`]: file }, 'tabs and KPIs from the story\'s args', text) };
+}
+/** The richest fixture track's page over the story's refs (or the fixture's own t-claim, `fixture: true`). */
 function render(args, ctx) {
   return mount(ctx, (set) => {
-    const route = trackRoute(set, { tab: args.tab });
     if (args.fixture) return { route: { name: 'track', id: 't-claim', query: { tab: args.tab } }, prefs: { trackTab: args.tab } };
-    const name = `track.${route.id}.json`;
-    return { set: derive(set, { [name]: withFiles(args).track(clone(set.get(name))) }), route, prefs: { trackTab: args.tab } };
+    const x = storySet(set, args);
+    // the hover cards' catalog for the pivot's model and environment names (the synthetic facets, already shaped)
+    if (window.VT.cards) window.VT.cards.provide(FACETS, x.id);
+    return { set: x.set, route: { name: 'track', id: x.id, query: { tab: args.tab } }, prefs: { trackTab: args.tab } };
   });
 }
 
 export default {
   title: 'Pages/Track tabs',
   tags: ['autodocs'],
-  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'Standard tabs first, the same on every track: Overview, Results (only when the note says `vibe-kpi`: the pivot over the run table), Activity, Agents, Auditor. '
-    + 'Then the track\'s own tabs (`vibe-tabs: [{title, path}]`, at most six, titles up to 40 characters): its self-contained HTML in an iframe sandboxed `allow-scripts` only, served by GET ../trackfile?track=&kind=tab&i=<n> (addressed by index, never by path). '
-    + 'The tab is in the URL (`?tab=`); the list is a keyboard tablist (arrows, Home, End). The pivot and the frames live in kept hosts (keep.js), so the 10 s re-render never rebuilds them. Input: `trackDoc.files` {readme, tabs[], problems[], kpi, runs_stamp}.' } } },
+  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'Standard tabs first, the same on every track: Overview, Results (only when the track file names a producer folder: the pivot over its run rows), Activity, Agents, Auditor. '
+    + 'Then the track\'s own tabs (the track file\'s refs.tabs: [{title, ref}], at most six, titles up to 40 characters): the file a ref names, in an iframe sandboxed `allow-scripts` only (vt serve also sends it with a CSP sandbox). '
+    + 'The tab is in the URL (`?tab=`); the list is a keyboard tablist (arrows, Home, End). The pivot and the frames live in kept hosts (keep.js), so the 10 s re-render never rebuilds them. Input: the track file\'s refs and problems.' } } },
   argTypes: {
     tab: { control: 'select', options: TAB_OPTIONS, description: 'The open tab (`?tab=`); one the track lacks shows Overview' },
-    kpi: { control: 'boolean', description: '`files.kpi`: the note says `vibe-kpi` (adds the Results tab)' },
-    tabs: { control: 'object', description: '`files.tabs[]`: the note\'s custom tabs, {title, html (the file\'s body), state: ok | missing | too_big, ageDays}' },
-    problems: { control: 'object', description: '`files.problems[]`: the note\'s refused vibe-readme / vibe-tabs entries, named on the page' },
-    fixture: { control: 'boolean', description: 'Story only: the synthetic fixture\'s own t-claim files block instead of the args\'' },
+    kpi: { control: 'boolean', description: '`refs.kpi`: a producer folder (adds the Results tab)' },
+    tabs: { control: 'object', description: '`refs.tabs[]`: the note\'s custom tabs, {title, html (the file\'s body)}' },
+    problems: { control: 'object', description: 'The track file\'s `problems[]` (vt state names refused refs there), shown on the page' },
+    fixture: { control: 'boolean', description: 'Story only: the synthetic fixture\'s own t-claim instead of the args\'' },
   },
   args: { tab: 'overview', kpi: true, tabs: [HELLO], problems: [], fixture: false },
   beforeEach: cleanup,
@@ -118,34 +146,10 @@ export const CustomTab = {
     await expect(box.height).toBeGreaterThan(300);
   },
 };
-/** Not measured: the declared file does not exist; the page names it, no empty frame. */
-export const NotMeasured = {
-  name: 'Not measured · file missing',
-  args: { tab: 'custom-0', tabs: [{ ...HELLO, state: 'missing' }] },
-  play: async ({ canvasElement }) => {
-    await loaded(canvasElement, 'custom-0');
-    await expect(canvasElement.querySelector('.pg-body').textContent).toMatch(/hello\.html, which does not exist/);
-    await expect(document.querySelector('.vt-keep:not([hidden]) iframe')).toBeNull();
-  },
-};
-/** Over the 8 MB cap: refused, with why. */
-export const TooBig = {
-  name: 'Too big',
-  args: { tab: 'custom-0', tabs: [{ ...HELLO, state: 'too_big' }] },
-  play: async ({ canvasElement }) => {
-    await loaded(canvasElement, 'custom-0');
-    await expect(canvasElement.querySelector('.pg-body').textContent).toMatch(/9\.0 MB, over the 8 MB/);
-  },
-};
-/** Stale: the tab's file was last written nine days ago; its note says so. */
-export const Stale = {
-  args: { tab: 'custom-0', tabs: [{ ...HELLO, ageDays: 9 }] },
-  play: async ({ canvasElement }) => {
-    await loaded(canvasElement, 'custom-0');
-    await expect(canvasElement.querySelector('.pg-body .pg-note').textContent).toMatch(/updated 9\.0 d ago/);
-  },
-};
-/** Long text: six tabs with 40-character titles (the most a note may declare) and the note's refused entries. */
+// WHY no "file missing", "too big" or "stale" tab stories any more: a bundle's track file names a tab by its ref only
+// (vt-state-track/1 refs.tabs: {title, ref}); whether its file exists, its size and its age are vt state's to judge
+// (a refused ref becomes one of the file's problems, shown below as Long text shows them), never the page's.
+/** Long text: six tabs with 40-character titles (the most a note may declare) and the track file's problems. */
 export const LongText = {
   name: 'Long text',
   args: { tabs: Array.from({ length: 6 }, (_, i) => ({ ...HELLO, title: `Tab ${i + 1} with a title forty chars long`.slice(0, 40) })),
@@ -156,7 +160,7 @@ export const LongText = {
     await expect(canvasElement.querySelector('[data-testid="vt-track-files-problem"]').textContent).toMatch(/at most 6 custom tabs/);
     const custom = canvasElement.querySelector('.pg-tab-custom');
     await expect(custom.scrollWidth).toBeGreaterThanOrEqual(custom.clientWidth);
-    await expect(custom.title).toBe(HELLO.path);
+    await expect(custom.title).toMatch(/story-tab-0\.html$/);   // the tab's ref, in full on hover
   },
 };
 export const Phone = {

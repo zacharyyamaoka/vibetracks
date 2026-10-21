@@ -4,50 +4,51 @@ import { Meta } from '@storybook/addon-docs/blocks';
 
 # Data and fixtures
 
-A home page is a function of documents, and each of its parts a function of its props. A part's story passes the props
-from its args (or, in "From the fixture", from a fixture document the way the page does); a page's story picks a set of
-documents, answers the page's requests from it, and renders the page the way the home does. Every byte of markup comes
-from the home's own render functions.
+The page is a function of a **bundle** (PEP 0011 §6): `bundle.json` → `state.json` → `tracks/<id>.json` → the files
+their refs name. Each of its parts is a function of its props. A part's story passes the props from its args (or, in
+"From the fixture", from the fixture bundle the way the page does); a page's story hands a bundle to the page's own data
+layer (`vibetracks/home/static/bundle.js`) and renders the page the way `app.js` does. Every byte of markup comes from
+the page's own render functions, and nothing in the browser computes a state word, a headline or a count.
 
-## The two sets
+## The sets
 
 <table className="vt-tokens">
   <thead><tr><th>Set</th><th>Where</th><th>Committed</th><th>Made by</th></tr></thead>
   <tbody>
-    <tr><td><b>Synthetic</b></td><td><code>storybook/fixtures/synthetic/</code></td><td>Yes</td><td><code>npm run fixtures</code>: the home's own code (<code>compose.build_home</code>, <code>detail.build_*</code>) over <code>tests/fixtures/home</code>, the same inputs the backend tests use</td></tr>
-    <tr><td><b>Real capture</b></td><td><code>storybook/fixtures/real/</code></td><td><b>No</b> (gitignored)</td><td><code>npm run capture</code>: GET-only from your running Stable home</td></tr>
+    <tr><td><b>Synthetic golden bundle</b></td><td><code>fixtures/expected/bundle/</code> over <code>fixtures/spaces/</code></td><td>Yes</td><td><code>python3 fixtures/make_spaces.py</code>: the spaces PEP 0011 lays out and the owner bundle <code>vt state</code> must compute from them</td></tr>
+    <tr><td><b>Real owner bundle</b></td><td><code>storybook/fixtures/real/bundle/</code> and <code>…/real/spaces/</code></td><td><b>No</b> (gitignored)</td><td>by hand: a copy of <code>~/.vibetracks/bundle</code> and the spaces its refs point into</td></tr>
     <tr><td>Local overlay</td><td><code>storybook/fixtures/local/</code></td><td>No</td><td>by hand: modelled numbers that stay on your machine</td></tr>
+    <tr><td>Part inputs</td><td><code>storybook/fixtures/synthetic/</code></td><td>Yes</td><td>the KPI, pivot and facet documents some part stories read</td></tr>
     <tr><td>Public open data</td><td><code>storybook/fixtures/public/</code></td><td>Yes</td><td>downloaded as published, each file with a <code>.source.json</code> (URL, licence, date, definition)</td></tr>
   </tbody>
 </table>
 
-The **Data** toolbar picks real or synthetic. With no real capture on this machine, "real" falls back to synthetic and
+The **Data** toolbar picks real or synthetic. With no real bundle on this machine, "real" falls back to synthetic and
 the chip on each page says so. `VITE_VT_SB_DATA=synthetic npm test` runs everything on the committed set, as a fresh clone would.
 
-**This repository is public.** Never commit a real capture, a screenshot of one, or a local overlay.
+**This repository is public.** Never commit a real bundle, a screenshot of one, or a local overlay.
 
 ## How a story answers the page
 
-`storybook/lib/home.js` replaces `fetch` for the home's own URLs only:
+`storybook/lib/home.js` gives the page's data layer the set, never the network:
 
 <table className="vt-tokens">
-  <thead><tr><th>The page asks for</th><th>The story answers with</th></tr></thead>
+  <thead><tr><th>The page reads</th><th>The story answers with</th></tr></thead>
   <tbody>
-    <tr><td><code>doc</code></td><td><code>home.json</code></td></tr>
-    <tr><td><code>project?id=…</code></td><td><code>project.&lt;id&gt;.json</code></td></tr>
-    <tr><td><code>track?id=…</code></td><td><code>track.&lt;id&gt;.json</code></td></tr>
-    <tr><td><code>../roadmap/doc?track=…</code></td><td><code>roadmap.&lt;id&gt;.json</code> (404 when the set has none)</td></tr>
-    <tr><td><code>../needs</code></td><td><code>needs.json</code></td></tr>
-    <tr><td>a track's README and custom tabs (<code>trackDoc.files</code>, <code>../trackfile?…</code>)</td><td><code>trackfile.&lt;id&gt;.json</code>'s bodies, as <code>blob:</code> URLs written into the track document (a tab is an iframe's <code>src</code>, which no fetch shim can answer)</td></tr>
-    <tr><td>anything that is not a GET</td><td>refused with 501: a story never writes</td></tr>
+    <tr><td><code>bundle.json</code>, <code>state.json</code></td><td>the set's own (<code>VT.B.use</code>)</td></tr>
+    <tr><td><code>tracks/&lt;id&gt;.json</code></td><td>the set's own (<code>VT.B.provideTrack</code>)</td></tr>
+    <tr><td>a ref (<code>f/&lt;space&gt;/self/&lt;path&gt;</code>): a README, a catalog, series and run rows, an audit file</td><td>that file of <code>fixtures/spaces/</code> (<code>VT.B.source</code>)</td></tr>
+    <tr><td>a ref an <code>&lt;iframe&gt;</code> or <code>&lt;img&gt;</code> loads (a custom tab, an image)</td><td>a <code>blob:</code> or asset URL of that file (<code>VT.B.urlFor</code>): no fetch shim can answer an iframe's <code>src</code></td></tr>
+    <tr><td>a write (<code>POST act/&lt;verb&gt;</code>)</td><td>refused with 501 and logged (<code>fetchLog</code>): a story never writes</td></tr>
   </tbody>
 </table>
 
-The fixture's `generated_at` becomes the clock, so "26 h ago" never drifts; a pattern story's clock is
+The bundle's `generated_at` becomes the clock, so "26 h ago" never drifts; a pattern story's clock is
 `parameters.clock` (the synthetic fixture's time).
 
 ## Args are the input
 
-A component or pattern story's controls are the part's props, named for the document field they come from: the KPI
-cards story's `kpis` is `trackDoc.kpis.soft[]`, the rung ladder story's `roadmap` is the projector's document. A page
-story's controls are written into the documents the page reads (`derive(set, files)` in `stories/_shared/page.js`).
+A component or pattern story's controls are the part's props, named for the field they come from: the agents table's
+`sessions` is a track file's `sessions[]` as the page maps them, the hard gates' `gates` the track file's `gates[]`. A
+page story's controls are written into the bundle files the page reads (`derive(set, files, note, text)` in
+`stories/_shared/page.js`: bundle paths to documents, refs to file bodies).

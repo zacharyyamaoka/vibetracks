@@ -1,14 +1,14 @@
 /* Vibe Tracks home · core (B2, 2026-10-09): the shared state, router, fetch cache and helpers every area uses.
    Areas register themselves with VT.page(name, {...}) in their own file (sidebar.js, views.js, review.js,
-   project.js, track.js); app.js boots. The page renders documents the backend derived and nothing else: a field
-   the backend could not observe is null and reads "unknown" here, never 0 and never "fine".
+   project.js, track.js); app.js boots. The page renders the bundle vt state computed and nothing else (bundle.js,
+   docs/peps/0011 §6): a field the bundle does not carry is null and reads "unknown" here, never 0 and never "fine".
 
    Routes (the hash, so every view is a link and Back works):
-     #/                 home (Rows / Table / Board / Cards over GET doc)
-     #/review[?track=]  review (GET ../needs)
-     #/project/<id>     project page (GET project?id=)
-     #/track/<id>       track page (GET track?id=)
-   Hooks for checks: window.__vtHomeDoc, #vt-home[data-ready="1"], #vt-home[data-route]. */
+     #/                 home (Rows / Table / Board / Cards over state.json)
+     #/review[?track=]  review (the needs in the tracks' files)
+     #/project/<id>     a project: a top-level track's page (PEP 0008)
+     #/track/<id>       track page (tracks/<id>.json)
+   Hooks for checks: window.__vtHomeDoc (state.json), #vt-home[data-ready="1"], #vt-home[data-route]. */
 (function () {
   'use strict';
   const VT = (window.VT = window.VT || {});
@@ -102,6 +102,9 @@
     if (s < 172800) return `${Math.floor(s / 3600)} h ago`;
     return `${(s / 86400).toFixed(1)} d ago`;
   };
+  /** A number the bundle gave, to six significant digits for reading (the full value stays in the bundle); a string or
+   *  an integer as it is. Formatting only: never a rounding the data then carries. */
+  VT.num = (v) => (typeof v === 'number' && isFinite(v) && !Number.isInteger(v) ? String(+v.toPrecision(6)) : String(v));
   VT.short = (s) => (s == null ? '' : s < 3600 ? `${Math.max(1, Math.floor(s / 60))}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`);
   VT.fmtDate = (value) => {
     if (!value) return '';
@@ -114,26 +117,28 @@
   };
 
   // ------------------------------------------------------------------ the document's words
-  VT.RANK = { needs_you: 0, error: 1, stale: 2, working: 3, idle: 4, done: 5, archived: 6 };
+  // `paused`, `done` and `archived` are a person's verdict (vibe-status); the rest are computed by vt state.
+  VT.RANK = { needs_you: 0, error: 1, stale: 2, working: 3, idle: 4, paused: 5, done: 6, archived: 7 };
   VT.HRANK = { red: 0, yellow: 1, green: 2, none: 3 };
-  VT.WORD = { needs_you: 'Needs you', error: 'Error', stale: 'Stale', working: 'Working', idle: 'Idle', done: 'Done', archived: 'Archived', ended: 'Ended' };
+  VT.WORD = { needs_you: 'Needs you', error: 'Error', stale: 'Stale', working: 'Working', idle: 'Idle', paused: 'Paused', done: 'Done', archived: 'Archived', ended: 'Ended', unknown: 'Unknown' };
   VT.HEALTH = { green: 'On track', yellow: 'At risk', red: 'Off track', none: '—' };
   VT.ACTIVE = (t) => t.state.word !== 'done' && t.state.word !== 'archived';
-  VT.tracks = () => (VT.doc ? VT.doc.projects.flatMap((p) => p.tracks) : []);
-  VT.findTrack = (id) => VT.tracks().find((t) => t.id === id) || null;
-  VT.findProject = (id) => (VT.doc ? VT.doc.projects.find((p) => p.id === id) : null) || null;
-  VT.projectOf = (t) => (VT.doc ? VT.doc.projects.find((p) => p.tracks.includes(t)) : null);
-  /** How long the oldest decision on a track has waited, seconds (null: no recorded time). `doc` is the home document
-   *  the track came from (its generated_at dates oldest_age_s); VT.doc when left out. */
-  VT.needAge = (t, doc) => {
-    const n = t.needs_you, parts = [];
-    if (n.oldest_age_s != null) parts.push(n.oldest_age_s + (Date.now() - Date.parse((doc || VT.doc).generated_at)) / 1000);
-    for (const q of n.open_questions || []) parts.push(VT.secondsSince(q.ts));
-    for (const s of t.sessions) if (s.live && s.status === 'waiting' && s.status_since) parts.push(VT.secondsSince(s.status_since));
-    return parts.length ? Math.max(...parts) : null;
+  // The tracks are state.json's, as views (bundle.js); a project is a top-level track (PEP 0008).
+  VT.tracks = () => (VT.B ? VT.B.views() : []);
+  VT.findTrack = (id) => (VT.B ? VT.B.find(id) : null);
+  VT.findProject = (id) => { const t = VT.findTrack(id); return t && !(t.parent && VT.findTrack(t.parent)) ? VT.B.project(t) : null; };
+  VT.projectOf = (t) => {
+    if (!t || !VT.B) return null;
+    const top = VT.B.ancestors(t.id)[0] || t;
+    return VT.B.project(top);
   };
-  VT.needCount = (t) => (t.needs_you.open || 0) + (t.needs_you.open_questions || []).length + (t.needs_you.waiting_sessions || 0);
-  VT.liveCount = (t) => t.sessions.filter((s) => s.live).length;
+  /** How long the oldest thing waiting on you has waited, seconds: the age of state.json's answer.waiting.oldest, a
+   *  time vt state gave (null: no recorded time). Formatting a given time as an age is all the page does. */
+  VT.needAge = (t) => VT.secondsSince(t && t.needs_you ? t.needs_you.oldest_ts : null);
+  /** How many things wait on you: state.json's answer.waiting.count, never a count made here. */
+  VT.needCount = (t) => (t && t.needs_you ? t.needs_you.open || 0 : 0);
+  /** Live sessions: state.json's sessions.live (a summary carries counts; a track file carries the sessions). */
+  VT.liveCount = (t) => (t.sessions_live != null ? t.sessions_live : (t.sessions || []).filter((s) => s.live).length);
 
   /** The dot a track wears in the sidebar and lists, Claude's meanings: awaiting > error > running > ready > idle.
    *  `seenAt(id)` is when this viewer last opened the track (VT.seenAt when left out): "ready" is new since then. */
@@ -145,6 +150,7 @@
     // (B2's contract, tests/browser/home_b2.py); the "as of" lives on its sessions' still dots and in its why.
     if (w === 'working') return 'running';
     if (w === 'done' || w === 'archived') return 'done';
+    if (w === 'paused') return 'idle';   // a person's verdict: never "new since you looked"
     const last = t.last_action ? Date.parse(t.last_action.ts) : 0, at = (seenAt || VT.seenAt)(t.id);
     if (last && at && last > at) return 'ready';
     return 'idle';
@@ -161,38 +167,39 @@
   };
   /** "as of 3 min ago" for another machine's session: its host's last report, never a live claim. */
   VT.asOf = (s) => (s && s.remote ? `as of ${VT.ago(s.remote.as_of)}` : '');
-  VT.remoteTitle = (s) => s.remote ? `on ${s.remote.host}: ${s.remote.current ? 'reported' : 'last reported'} by its session hook, as of ${VT.ago(s.remote.as_of)} (${s.remote.host} ${s.remote.host_status}${s.remote.last_event ? ', last event ' + s.remote.last_event + ' ' + VT.ago(s.remote.last_event_ts) : ''}); not observed live from here` : '';
-  /** The machines a track runs on, besides this one (sources supplied there, or a current session). */
-  VT.hostChips = (t) => (t.hosts || []).map((h) => `<span class="hostchip ${h.status === 'online' ? '' : 'old'}" data-testid="vt-host-chip" title="${VT.esc(`runs on ${h.host} (${h.via.join(' and ')}) · ${h.host} last synced ${h.last_sync ? VT.ago(h.last_sync) : 'never'} (${h.status})`)}">${VT.esc(h.host)}</span>`).join('');
+  VT.remoteTitle = (s) => s.remote ? `on ${s.remote.host}: last reported as of ${VT.ago(s.remote.as_of)}; not observed live from here` : '';
+  /** The machines a track runs on, besides this one (a bundle names them per session, in the track file). */
+  VT.hostChips = (t) => (t.hosts || []).map((h) => `<span class="hostchip old" data-testid="vt-host-chip" title="${VT.esc(`runs on ${h.host}, as of ${h.as_of ? VT.ago(h.as_of) : 'unknown'}`)}">${VT.esc(h.host)}</span>`).join('');
   VT.dotTitle = (t) => `${VT.WORD[t.state.word] || t.state.word}: ${t.state.why}`;
   /** A track's state as VT.ui.stateWord's props. The page derives the count, the wait and the dot from the documents
    *  (the home document's clock, this viewer's "seen" times), so the part itself reads nothing. */
-  VT.stateProps = (t, doc) => ({
+  VT.stateProps = (t) => ({
     word: t.state.word, why: t.state.why, dot: VT.trackDot(t), needCount: VT.needCount(t),
-    waitingSeconds: t.state.word === 'needs_you' ? VT.needAge(t, doc) : null,
-    waitTitle: t.needs_you && t.needs_you.unknown_ages ? `${t.needs_you.unknown_ages} question(s) have no recorded ask time` : null,
+    waitingSeconds: t.state.word === 'needs_you' ? VT.needAge(t) : null,
+    waitTitle: t.state.word === 'needs_you' && VT.needAge(t) == null ? 'nothing waiting has a recorded ask time' : null,
     href: `#/review?track=${encodeURIComponent(t.id)}`,
   });
 
-  /** How to open a session: Claude Desktop's own deep link (the handoff URI), Remote Control, or the resume command. */
-  VT.openLinks = (s) => {
-    const out = [];
-    if (s.open && s.open.desktop) out.push(`<a class="openag" data-testid="vt-open-desktop" href="${VT.esc(s.open.desktop)}" title="Claude Desktop's own link for this session (${VT.esc(s.open.desktop)}). The system handler gives claude:// links to your primary Desktop profile; this session is on ${VT.esc(s.account)}.">${VT.ui.icon({ name: 'open' })}Open</a>`);
-    if (s.open && s.open.remote_control) out.push(`<a class="openag" href="${VT.esc(s.open.remote_control)}" target="_blank" rel="noopener" title="Remote Control: this session on claude.ai${s.remote ? ' (on ' + VT.esc(s.remote.host) + ')' : ''}">${VT.ui.icon({ name: 'open' })}${s.remote && s.remote.demo ? 'Demo link' : 'Web'}</a>`);
-    if (s.open && s.open.resume && !s.live) out.push(`<button class="openag" data-act="copy" data-text="${VT.esc(s.open.resume)}" title="${VT.esc(s.open.resume)}">${VT.ui.icon({ name: 'copy' })}Resume</button>`);
-    if (!out.length) out.push(s.remote
-      ? `<span class="openag none" title="on ${VT.esc(s.remote.host)}: its card has no Remote Control link (remoteControlAtStartup off there)">no link</span>`
-      : `<span class="openag none" title="live in ${VT.esc(s.entrypoint || 'Claude Code')} with no Desktop id or Remote Control link; resuming a live session could fork it">no link</span>`);
-    return out.join('');
+  /** How to open a session: the links its ADAPTER built (a track file's session `open[]`: {label, href} or {label,
+   *  command}), never ones this page makes up, so the page names no agent (PEP 0011 §2.3, "open[]"). An href opens;
+   *  a command copies. Absent, not greyed, when the bundle grants no open_links (an export never does). */
+  VT.openLinks = (s, max) => {
+    if (!(VT.B && VT.B.can('open_links'))) return '';
+    const links = (Array.isArray(s.open) ? s.open : []).slice(0, max || 4);
+    const out = links.map((o) => {
+      const label = VT.esc(o.label || 'Open');
+      if (o.href) {
+        const web = /^https?:/i.test(o.href);
+        return `<a class="openag" data-testid="vt-open-link" href="${VT.esc(o.href)}"${web ? ' target="_blank" rel="noopener"' : ''} title="${VT.esc(o.href)}">${VT.ui.icon({ name: 'open' })}${label}</a>`;
+      }
+      if (o.command) return `<button class="openag" data-act="copy" data-testid="vt-open-command" data-text="${VT.esc(o.command)}" title="${VT.esc(o.command)}">${VT.ui.icon({ name: 'copy' })}${label}</button>`;
+      return '';
+    }).filter(Boolean);
+    return out.length ? out.join('') : '<span class="openag none" title="its adapter gave no way to open it">no link</span>';
   };
 
-  /** The one Open a dense row has room for: the Desktop's deep link, else Remote Control, else the resume command. */
-  VT.openPrimary = (s) => {
-    const o = s.open || {};
-    if (o.desktop) return `<a class="openag" data-testid="vt-open-desktop" href="${VT.esc(o.desktop)}" title="Open in Claude Desktop (${VT.esc(o.desktop)}); claude:// links go to your primary Desktop profile, this session is on ${VT.esc(s.account)}">${VT.ui.icon({ name: 'open' })}Open</a>`;
-    if (o.remote_control) return `<a class="openag" href="${VT.esc(o.remote_control)}" target="_blank" rel="noopener" title="Remote Control: this session on claude.ai">${VT.ui.icon({ name: 'open' })}Open</a>`;
-    return VT.openLinks(s);
-  };
+  /** The one Open a dense row has room for: the adapter's first link. */
+  VT.openPrimary = (s) => VT.openLinks(s, 1);
 
   // ------------------------------------------------------------------ components (VT.ui): props -> HTML string
   // The page's primitives (docs/peps/0005, "Component conventions"; Storybook's Components layer). Each is a pure

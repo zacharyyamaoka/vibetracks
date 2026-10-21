@@ -47,17 +47,30 @@
       loaded.set(key, doc);
       return doc;
     },
-    /** The catalog of one track, fetched once (relative to the page, like ../roadmap/doc) and cached. */
+    /** The catalog of one track: its producers' facet catalogs (vt-facet-catalog/1 files beside each kpi_catalog.json,
+     *  named by its facet_catalogs), read through their bundle refs once and cached. An entry's image and page are
+     *  relative to its catalog file and become bundle refs too (PEP 0011 §2.2, "relative to the producer folder"). */
     load(track) {
       const key = track == null ? NO_TRACK : String(track);
       if (cache.has(key)) return cache.get(key);
-      if (key === NO_TRACK) return Promise.resolve({});
-      const promise = fetch(`../kpi/facets?track=${encodeURIComponent(key)}`, { headers: { Accept: 'application/json' } })
-        .then((r) => (r.ok ? r.json() : {}))
-        .catch(() => ({}))
-        // WHY unwrap: the route answers {track, facets: {facet: {id: entry}}, problems} (vibetracks/kpi/api.py)
-        .then((body) => (body && body.facets && typeof body.facets === 'object' ? body.facets : body) || {})
-        .then((doc) => { loaded.set(key, doc); return doc; });
+      if (key === NO_TRACK || !(VT.kpi && VT.kpi.whenLoaded && VT.B)) return Promise.resolve({});
+      const promise = VT.kpi.whenLoaded(key).then(async (e) => {
+        const files = (e && e.data && e.data.facets) || {};
+        const out = {};
+        await Promise.all(Object.entries(files).map(async ([facet, ref]) => {
+          if (!ref) return;
+          const data = await VT.B.text(ref).then((t) => JSON.parse(t)).catch(() => null);
+          const entries = {};
+          for (const entry of (data && data.entries) || []) {
+            if (!entry || entry.id == null) continue;
+            const shaped = Object.assign({}, entry);
+            for (const k of ['image', 'page']) if (typeof entry[k] === 'string') shaped[k] = VT.B.ref(VT.B.refJoin(ref, entry[k]));
+            entries[String(entry.id)] = shaped;
+          }
+          out[facet] = entries;
+        }));
+        return out;
+      }).catch(() => ({})).then((doc) => { loaded.set(key, doc); return doc; });
       cache.set(key, promise);
       return promise;
     },

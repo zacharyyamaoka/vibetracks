@@ -22,18 +22,25 @@ export function page(ctx, opts) {
   return wrap;
 }
 
-/** A fixture set with some documents replaced: `files` maps a file name (home.json, track.<id>.json,
- *  roadmap.<id>.json, needs.json …) to its body, or to null for "this document does not exist" (a 404).
- *  WHY: a page story's args are the page's real input; only the document the page reads is built from them. */
-export function derive(set, files, note) {
+/** A fixture set with some bundle files replaced: `files` maps a bundle path (bundle.json, state.json,
+ *  tracks/<id>.json) to its body, or to null for "this file does not exist" (a 404); `text` maps a ref
+ *  (f/<space>/self/<path>) to a file's text the same way.
+ *  WHY: a page story's args are the page's real input; only the file the page reads is built from them. */
+let derived = 0;
+export function derive(set, files, note, text) {
   const has = (f) => Object.prototype.hasOwnProperty.call(files, f);
-  const doc = has('home.json') ? files['home.json'] : set.doc;
-  return Object.assign({}, set, {
-    doc,
-    files: Object.assign({}, set.files, files),
-    get: (f) => (has(f) ? files[f] : set.get(f)),
+  const merged = Object.assign({}, set.files, files);
+  const out = Object.assign({}, set, {
+    files: merged,
+    text: Object.assign({}, set.text, text || {}),
+    // a name of its own: lib/home.js caches each ref's blob: URL by set name and path
+    name: `${set.name}+story${++derived}`,
     label: `${set.label} · ${note || 'parts built from the story\'s args'}`,
   });
+  out.doc = merged['state.json'];
+  out.bundle = merged['bundle.json'];
+  out.get = (f) => (has(f) ? files[f] : Object.prototype.hasOwnProperty.call(out.text, f) ? out.text[f] : set.get(f));
+  return out;
 }
 export const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 

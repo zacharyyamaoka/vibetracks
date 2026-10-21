@@ -1,0 +1,503 @@
+"""``vt serve``: the owner bundle on this machine's loopback, with the page and its local capabilities (PEP 0011 §6).
+
+    python3 -m vibetracks.views serve [--port 4815] [--bundle DIR] [--space NAME=PATH ...] [--person EMAIL]
+                                      [--host-id UUID] [--spool DIR] [--clear-env NAME ...]
+
+GET (the page and what it reads; nothing here computes a state word, a headline or a count):
+
+    /  /index.html               the page (vibetracks/home/static/index.html) with this launch's token in a <meta>
+    /static/<file>               the page's CSS and JS, and static/vendor/<lib>/<file>
+    /vendor/<path>               vendored engines laid out as shipped (Perspective's ES modules and .wasm)
+    /font/<name>                 Anthropic Sans when this machine has a local copy, else 404 (the page falls back)
+    /bundle.json /state.json     the bundle (the page's only entry point is bundle.json)
+    /tracks/<id>.json            one track's file
+    /evidence/<path>             an export's copies of evidence (a share bundle)
+    /f/<space>/<self|host>/<p>   a ref of the owner bundle, mapped to the file in that space (refs.py)
+    /processes                   the process registry (vt-process/1), local only     (capability processes)
+    /spec/log /spec/results /spec/artifact   a running suite's output, local only     (capability processes)
+    /health                      {ok, audience, capabilities, cleared_env}
+
+POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack (act.py). Each needs ALL of: a loopback Host (a DNS
+rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
+bundle's capability for that verb. Each writes one spool file or starts or stops a declared suite, nothing else.
+
+Retired from this path (they stay on the old Clank backend until close-out, CORE-BUILD-PLAN 3.3): /projection,
+/media/<id>, /kpi/*, /needs, /roadmap, /home/doc, /home/track, /home/project, /trackfile, /spec/doc, /spec/tracks,
+POST /tracks/<id>/title, /projects/<id>/name and /spec-run. Their data is in the bundle now, written ahead of time.
+
+WHY loopback only, a token AND an Origin check: the token stops drive-by requests from other local tools and other
+sites' pages (they can't read the page to learn it); the Origin check refuses a page of another origin even if it got
+the token; the Host check refuses a rebinding name. Honest-actor, not authentication (PEP 0011 §2.5).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hmac
+import json
+import os
+import re
+import secrets
+import signal
+import stat
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from ..safe_open import UnsafePath, open_no_symlinks
+from . import act, refs
+from .config import ConfigError, ServeConfig, load
+
+STATIC = Path(__file__).resolve().parents[1] / "home" / "static"
+INDEX = STATIC / "index.html"
+TOKEN_HEADER = "X-VT-Token"
+LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
+MAX_BODY = 64 * 1024
+CHUNK = 1 << 16
+DEFAULT_PORT = 4815
+#: The capabilities this page knows (vt-bundle-1); one the bundle omits is false: its controls are absent.
+CAPABILITIES = ("rerun", "stop", "rename", "answer", "edit", "open_links", "processes")
+
+
+def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
+    """(start, end) inclusive; None for no or an ignored Range; 'unsatisfiable' for one outside the file."""
+
+    if not header:
+        return None
+    match = re.fullmatch(r"\s*bytes=(\d*)-(\d*)\s*", header)
+    if not match or (not match.group(1) and not match.group(2)):
+        return None
+    first, last = match.group(1), match.group(2)
+    if first:
+        start = int(first)
+        end = min(int(last), size - 1) if last else size - 1
+    else:
+        length = int(last)
+        if length == 0:
+            return "unsatisfiable"
+        start, end = max(0, size - length), size - 1
+    if start >= size or start > end:
+        return "unsatisfiable"
+    return start, end
+
+
+class Served:
+    """What one launch serves: its config, its token, the session variables it cleared, the port it answers on."""
+
+    def __init__(self, config: ServeConfig, port: int, session_names: list[tuple[str, str]] | None = None,
+                 cleared: list[str] | None = None, token: str | None = None):
+        self.config = config
+        self.port = port
+        self.token = token or secrets.token_urlsafe(32)
+        self.session_names = list(session_names or [])
+        self.cleared = list(cleared or [])
+
+    # -- the bundle, read on each request (small files; the page polls bundle.json)
+    def read_json(self, name: str) -> Any:
+        try:
+            return json.loads((self.config.bundle / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def bundle(self) -> dict[str, Any]:
+        data = self.read_json("bundle.json")
+        return data if isinstance(data, dict) else {}
+
+    def capabilities(self) -> dict[str, bool]:
+        bundle = self.bundle()
+        caps = bundle.get("capabilities") if isinstance(bundle.get("capabilities"), dict) else {}
+        # WHY a share bundle grants nothing whatever it says: an export is view-only (PEP 0011 §4, v1)
+        owner = (bundle.get("audience") or {}).get("kind") == "owner"
+        return {name: bool(owner and caps.get(name) is True) for name in CAPABILITIES}
+
+    def owner(self) -> bool:
+        return (self.bundle().get("audience") or {}).get("kind") == "owner"
+
+    def hosts(self) -> set[str]:
+        return {f"{name}:{self.port}" for name in LOOPBACK}
+
+    def origins(self) -> set[str]:
+        return {f"http://{name}:{self.port}" for name in LOOPBACK}
+
+    def index(self) -> bytes:
+        html = INDEX.read_text(encoding="utf-8")
+        meta = (f'<meta name="vt-token" content="{self.token}">\n'
+                '<meta name="vt-serve" content="1">\n')
+        # WHY right after <meta charset>: the page's first script reads it before anything is fetched
+        return re.sub(r'(<meta charset="utf-8">\n)', lambda m: m.group(1) + meta, html, count=1).encode("utf-8")
+
+
+def _static_files() -> dict[str, Path]:
+    """The page's files: static/<file> and static/vendor/<lib>/<file> (the home's own allowlist, unchanged)."""
+
+    allowed = {path.name: path for path in STATIC.iterdir() if path.is_file()} if STATIC.is_dir() else {}
+    vendor = STATIC / "vendor"
+    if vendor.is_dir():
+        allowed.update({f"vendor/{lib.name}/{path.name}": path for lib in vendor.iterdir() if lib.is_dir()
+                        for path in lib.iterdir() if path.is_file()})
+    return allowed
+
+
+STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+                ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json"}
+
+
+def make_handler(served: Served):
+    config = served.config
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "vt-serve/1"
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            sys.stdout.write("[vt serve] " + (fmt % args) + "\n")
+
+        # ---------------------------------------------------------------- answers
+        def _send(self, status: int, body: bytes, headers: Mapping[str, str], head: bool = False) -> None:
+            self.send_response(status)
+            sent = {k.lower() for k in headers}
+            for key, value in headers.items():
+                self.send_header(key, value)
+            if "content-length" not in sent:
+                self.send_header("Content-Length", str(len(body)))
+            if "cache-control" not in sent:
+                self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            if not head and self.command != "HEAD" and body:
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        def _json(self, status: int, payload: Any, close: bool = False) -> None:
+            if close:
+                self.close_connection = True
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            headers = {"Content-Type": "application/json; charset=utf-8"}
+            if close:
+                headers["Connection"] = "close"
+            self._send(status, body, headers)
+
+        def _host_ok(self) -> bool:
+            host = (self.headers.get("Host") or "").strip().lower()
+            if host in served.hosts():
+                return True
+            self._json(403, {"error": "vt serve answers only to loopback names (127.0.0.1, localhost, [::1]) on its "
+                                      "own port"}, close=True)
+            return False
+
+        # ---------------------------------------------------------------- GET
+        def do_HEAD(self) -> None:
+            self._get(head=True)
+
+        def do_GET(self) -> None:
+            self._get(head=False)
+
+        def _get(self, head: bool) -> None:
+            if not self._host_ok():
+                return
+            url = urlsplit(self.path)
+            path = url.path
+            query = parse_qs(url.query)
+            if path in ("/", "/index.html"):
+                body = served.index()
+                return self._send(200, body, {"Content-Type": "text/html; charset=utf-8"}, head)
+            if path == "/health":
+                return self._json(200, {"ok": True, "audience": (served.bundle().get("audience") or {}).get("kind"),
+                                        "capabilities": served.capabilities(), "cleared_env": served.cleared})
+            if path.startswith("/static/"):
+                return self._static(unquote(path[len("/static/"):]), head)
+            if path.startswith("/vendor/"):
+                from ..home import vendor  # noqa: PLC0415
+                return self._mount(vendor.handle("GET", path[len("/vendor"):], query, self.headers), head)
+            if path.startswith("/font/"):
+                from ..home import api  # noqa: PLC0415 - the font lookup stays where it is (lane D trims FONT_DIRS)
+                return self._mount(api._font(path[len("/font/"):]), head)
+            if path.startswith("/f/"):
+                if not served.owner():
+                    # WHY: a share bundle carries its evidence as copies (evidence/…), never a path into a space
+                    return self._json(404, {"error": "this bundle is a share: it reads evidence/, never f/"})
+                return self._ref(lambda: refs.space_file(config, path[len("/f/"):]), head)
+            if path.lstrip("/") in refs.BUNDLE_TOP or path.startswith("/tracks/") or path.startswith("/evidence/"):
+                return self._ref(lambda: refs.bundle_file(config.bundle, path.lstrip("/")), head, bundle=True)
+            if path in ("/processes", "/processes/"):
+                if not served.capabilities()["processes"]:
+                    return self._json(404, {"error": "this bundle shows no processes"})
+                return self._json(200, _processes(served, query))
+            if path in ("/spec/log", "/spec/results", "/spec/artifact"):
+                if not served.capabilities()["processes"]:
+                    return self._json(404, {"error": "this bundle shows no processes"})
+                return self._mount(_spec_live(served, path[len("/spec"):], query, self.headers), head)
+            return self._json(404, {"error": f"no route {path!r} (vt serve reads the bundle; the computed routes are "
+                                             "retired)"})
+
+        def _static(self, name: str, head: bool) -> None:
+            path = _static_files().get(name)
+            if path is None or path.suffix not in STATIC_TYPES or name == "index.html":
+                return self._json(404, {"error": f"no page file {name!r}"})
+            body = path.read_bytes()
+            cache = "max-age=86400" if name.startswith("vendor/") else "no-cache"
+            self._send(200, body, {"Content-Type": STATIC_TYPES[path.suffix], "Cache-Control": cache}, head)
+
+        def _mount(self, answer: tuple[int, dict[str, str], Iterable[bytes]], head: bool) -> None:
+            status, headers, chunks = answer
+            try:
+                body = b"".join(chunks)
+            finally:
+                close = getattr(chunks, "close", None)
+                if callable(close):
+                    close()
+            headers = {k: v for k, v in dict(headers or {}).items() if k.lower() != "content-length"}
+            self._send(int(status), body, headers, head)
+
+        def _ref(self, find, head: bool, bundle: bool = False) -> None:
+            try:
+                found = find()
+            except refs.Refused as error:
+                return self._json(error.status, {"error": str(error)})
+            try:
+                fd = open_no_symlinks(str(found.path))
+            except UnsafePath:
+                return self._json(404, {"error": "no such file"})
+            except OSError as error:
+                return self._json(404, {"error": f"the file could not be opened: {error.strerror}"})
+            with os.fdopen(fd, "rb") as handle:
+                info = os.fstat(handle.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    return self._json(404, {"error": "not a regular file"})
+                etag = f'"{info.st_size:x}-{info.st_mtime_ns:x}"'
+                headers = {"Content-Type": found.content_type, "ETag": etag, "Accept-Ranges": "bytes",
+                           # WHY no-cache and an ETag: the page polls bundle.json every 10 s; an unchanged state.json
+                           # or track file revalidates as a 304 and is never re-read
+                           "Cache-Control": "no-cache"}
+                if found.active:
+                    headers["Content-Security-Policy"] = "sandbox allow-scripts"
+                if (self.headers.get("If-None-Match") or "") == etag:
+                    return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
+                size = info.st_size
+                wanted = parse_range(self.headers.get("Range"), size)
+                if wanted == "unsatisfiable":
+                    return self._send(416, b"", {**headers, "Content-Range": f"bytes */{size}", "Content-Length": "0"})
+                start, end = (0, size - 1) if wanted is None else wanted
+                length = max(0, end - start + 1)
+                status = 200 if wanted is None else 206
+                extra = {"Content-Length": str(length)}
+                if status == 206:
+                    extra["Content-Range"] = f"bytes {start}-{end}/{size}"
+                self.send_response(status)
+                for key, value in {**headers, **extra}.items():
+                    self.send_header(key, value)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                if head or self.command == "HEAD" or not length:
+                    return
+                try:
+                    handle.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        chunk = handle.read(min(CHUNK, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        # ---------------------------------------------------------------- POST
+        def _refuse_write(self) -> None:
+            self._json(405, {"error": f"{self.command} is not supported: vt serve's writes are POST /act/<verb>"},
+                       close=True)
+
+        do_PUT = do_PATCH = do_DELETE = _refuse_write
+
+        def do_POST(self) -> None:
+            if not self._host_ok():
+                return
+            path = urlsplit(self.path).path
+            match = re.fullmatch(r"/act/([a-z]+)", path)
+            if match is None or match.group(1) not in act.VERBS:
+                return self._json(404, {"error": f"no write at {path!r}: the writes are POST /act/<"
+                                                 f"{'|'.join(act.VERBS)}>"}, close=True)
+            verb = match.group(1)
+            origin = self.headers.get("Origin")
+            if origin not in served.origins():
+                return self._json(403, {"error": f"act/{verb} is accepted only from this page's own origin, not "
+                                                 f"{origin or 'a request with no Origin'}"}, close=True)
+            sent = self.headers.get(TOKEN_HEADER) or ""
+            if not hmac.compare_digest(sent.encode("utf-8"), served.token.encode("utf-8")):
+                return self._json(403, {"error": f"act/{verb} needs this launch's token ({TOKEN_HEADER}); reload "
+                                                 "the page"}, close=True)
+            payload, failure = self._body()
+            if failure is not None:
+                return self._json(failure[0], {"error": failure[1]}, close=True)
+            cap = act.capability_for(verb, payload)
+            if not served.capabilities().get(cap):
+                return self._json(403, {"error": f"this bundle grants no {cap!r}: act/{verb} is not available here"})
+            state = served.read_json("state.json") or {}
+            try:
+                if verb == "rerun":
+                    return self._json(202, act.rerun(config, payload, state))
+                if verb == "stop":
+                    return self._json(202, act.stop(payload, state))
+                track = payload.get("track") if isinstance(payload.get("track"), str) else ""
+                track_doc = served.read_json(f"tracks/{track}.json") if act.TRACK_ID.match(track or "") else None
+                by = act.stamp(config, served.session_names, via="page")
+                record = act.build_record(config, verb, payload, state, track_doc, by)
+                act.write_spool(config.spool, record)
+            except act.ActError as error:
+                return self._json(error.status, {"error": str(error), **error.extra})
+            return self._json(202, {"ok": True, "record": record["id"], "type": record["type"], "track": record["track"],
+                                    "by": record["by"]})
+
+        def _body(self) -> tuple[dict, None] | tuple[None, tuple[int, str]]:
+            raw = self.headers.get("Content-Length")
+            try:
+                length = int(raw) if raw is not None else 0
+            except ValueError:
+                return None, (400, "Content-Length is not a number")
+            if length < 0 or length > MAX_BODY:
+                return None, (413, f"the body must be 0-{MAX_BODY} bytes")
+            body = self.rfile.read(length) if length else b""
+            kind = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if kind != "application/json":
+                return None, (415, "Content-Type must be application/json")
+            try:
+                payload = json.loads(body.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as error:
+                return None, (400, f"the body is not JSON: {error}")
+            if not isinstance(payload, dict):
+                return None, (400, "the body must be a JSON object")
+            return payload, None
+
+    return Handler
+
+
+def _processes(served: Served, query: Mapping[str, list[str]]) -> list[dict[str, Any]]:
+    """The registry's records as the panel reads them; ``cancel`` names act/stop (absent without the stop capability)."""
+
+    from ..home.processes import shape  # noqa: PLC0415
+    from ..spec import registry  # noqa: PLC0415
+
+    track = ((query.get("track") or [""])[0] or "").strip() or None
+    can_stop = served.capabilities()["stop"]
+    out = []
+    for record in registry.records(track):
+        row = shape(record)
+        cancel = row.get("cancel")
+        row["cancel"] = ({"route": "act/stop", "body": {"track": row.get("track"), "process": row.get("id")}}
+                         if can_stop and cancel else None)
+        out.append(row)
+    return out
+
+
+def _spec_live(served: Served, subpath: str, query: Mapping[str, list[str]], headers: Mapping[str, str]):
+    """A running suite's log, results and artifacts (the panel's Output and Test results), read through the track's
+    own vibe-spec found from the bundle's state, never a path from the request.
+
+    WHY here and not spec/api.handle: that one finds notes in the old workspace registry; a 0011 note lives in a
+    space. Lane D's spec rework (vibe-spec.repo) replaces ``read_spec`` below and nothing else."""
+
+    from ..spec import api as spec_api  # noqa: PLC0415
+    from ..spec.config import SpecError, read_spec  # noqa: PLC0415
+
+    def answer(status: int, payload: Any):
+        body = json.dumps(payload).encode("utf-8")
+        return status, {"Content-Type": "application/json; charset=utf-8"}, [body]
+
+    track = ((query.get("track") or [""])[0] or "").strip()
+    state = served.read_json("state.json") or {}
+    summary = next((t for t in state.get("tracks") or [] if isinstance(t, dict) and t.get("id") == track), None)
+    if summary is None:
+        return answer(404, {"error": f"no track {track!r} in this bundle"})
+    note = served.config.note_path(str(summary.get("space")), track)
+    try:
+        spec = read_spec(note, track) if note is not None and note.is_file() else None
+    except SpecError as error:
+        return answer(422, {"error": str(error)})
+    if spec is None:
+        return answer(404, {"error": f"track {track!r} declares no vibe-spec"})
+    one = lambda name: ((query.get(name) or [""])[0] or "").strip()  # noqa: E731
+    if subpath == "/artifact":
+        return spec_api.artifact(spec, one("path"), headers)
+    if subpath == "/log" and one("run") and not one("process"):
+        # one suite run's log, only a run the track's own results table lists
+        from ..spec.tree import read_jsonl  # noqa: PLC0415
+        row = next((r for r in read_jsonl(spec.out / "runs_table.jsonl") if r.get("run_id") == one("run")), None)
+        if row is None or not isinstance(row.get("log"), str):
+            return answer(404, {"error": f"no run {one('run')!r} in track {track!r}"})
+        path = (spec.out / row["log"]).resolve()
+        if not path.is_relative_to(spec.out.resolve()) or not path.is_file():
+            return answer(404, {"error": "the log is missing"})
+        return spec_api._log_answer(path, one("offset"))  # noqa: SLF001
+    record = spec_api._process_of(spec, one("process"))  # noqa: SLF001 - the one registry lookup, track-checked
+    if record is None:
+        return answer(404, {"error": f"no process {one('process')!r} of track {track!r}"})
+    if subpath == "/results":
+        return answer(200, spec_api.results(spec, record))
+    relative = record.get("log")
+    if not isinstance(relative, str):
+        return answer(404, {"error": "that process has no log"})
+    path = (spec.out.parent / relative).resolve()
+    if not path.is_relative_to(spec.out.resolve()) or not path.is_file():
+        return answer(404, {"error": "the log is missing"})
+    return spec_api._log_answer(path, one("offset"))  # noqa: SLF001
+
+
+def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_names: list[tuple[str, str]] | None = None,
+          cleared: list[str] | None = None, token: str | None = None) -> tuple[ThreadingHTTPServer, Served]:
+    if host not in ("127.0.0.1", "::1", "localhost"):
+        raise SystemExit(f"refusing to bind {host}: vt serve is loopback only")
+    served = Served(config, port, session_names, cleared, token)
+    server = ThreadingHTTPServer((host, port), make_handler(served))
+    server.daemon_threads = True
+    if port == 0:
+        served.port = server.server_address[1]
+    return server, served
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="vt serve", description="Serve the owner bundle and its page on loopback.")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--bundle", help="the bundle folder (default: <vt home>/bundle)")
+    parser.add_argument("--space", action="append", default=[], metavar="NAME=PATH",
+                        help="a space this machine writes (default: config.toml's [spaces])")
+    parser.add_argument("--person", help="the person clicks are stamped as (default: config.toml's person)")
+    parser.add_argument("--host-id", help="this machine's id (default: ~/.folder-sync/host.json)")
+    parser.add_argument("--spool", help="where act/* records go (default: <vt home>/spool)")
+    parser.add_argument("--clear-env", action="append", default=[], metavar="NAME",
+                        help="another session variable to clear at start (the adapters' own are found on PATH)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        config = load(bundle=args.bundle, spool=args.spool, spaces=args.space or None, person=args.person,
+                      host=args.host_id)
+    except ConfigError as error:
+        raise SystemExit(f"vt serve: {error}") from error
+    # WHY first, before anything else runs: a page started from an agent session must stamp clicks as the person
+    # (PEP 0011 §2.5), and a suite it starts must not inherit the session's identity either.
+    names = act.session_env_names()
+    names += [("env", name) for name in args.clear_env if act.ENV_NAME.match(name)]
+    cleared = act.clear_session_env(names)
+    server, served = serve(config, args.port, session_names=names, cleared=cleared)
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+    audience = (served.bundle().get("audience") or {}).get("kind") or "no bundle yet"
+    print(f"[vt serve] {config.bundle} ({audience}) on http://127.0.0.1:{served.port}/"
+          f"{' · cleared ' + ', '.join(cleared) if cleared else ''}", flush=True)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

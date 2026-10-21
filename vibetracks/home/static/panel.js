@@ -92,12 +92,16 @@
   const tdot = (status) => dot(status === 'pass' ? 'passed' : status === 'skip' ? 'queued' : 'failed');
 
   // ------------------------------------------------------------------ the data source (the network, or a story's)
+  // vt serve answers processes, the logs and the results locally (capability processes); Stop is POST act/stop with
+  // this launch's token (VT.B.act). A story's `source` may give its own stop(); without one, Stop answers 501.
+  const canStop = () => !!(M.source && M.source.canStop ? M.source.canStop() : VT.B && VT.B.can('stop'));
   const net = {
     async processes() {
-      const r = await fetch('../processes', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+      const r = await fetch('processes', { headers: { Accept: 'application/json' }, cache: 'no-store' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     },
+    async stop(p) { return VT.B.act('stop', (p.cancel && p.cancel.body) || { track: p.track, process: p.id }); },
     async results(p) {
       const r = await fetch(`../${p.results_url}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -429,7 +433,8 @@
     const keep = pane.scrollTop;
     const row = (p) => {
       const stopping = !!M.stopping[p.id];
-      const stop = LIVE(p) && p.cancel ? `<button class="vpn-stop" data-pn="stop" data-id="${esc(p.id)}" data-testid="vt-panel-stop" title="Stop" aria-label="Stop ${esc(p.label)}"${stopping ? ' disabled' : ''}>${icon('stop')}${side ? '' : `<span>${stopping ? 'Stopping…' : 'Stop'}</span>`}</button>` : '';
+      // Stop only where the bundle grants it (vt serve names act/stop in `cancel`): absent otherwise, never greyed
+      const stop = LIVE(p) && p.cancel && canStop() ? `<button class="vpn-stop" data-pn="stop" data-id="${esc(p.id)}" data-testid="vt-panel-stop" title="Stop" aria-label="Stop ${esc(p.label)}"${stopping ? ' disabled' : ''}>${icon('stop')}${side ? '' : `<span>${stopping ? 'Stopping…' : 'Stop'}</span>`}</button>` : '';
       const time = LIVE(p) ? clock(elapsed(p)) : secs(elapsed(p));
       // WHY the row's text is one button and Stop its sibling: a control inside a clickable row is a nested control
       return `<div class="vpn-proc${p.id === M.sel ? ' sel' : ''}" data-id="${esc(p.id)}" data-state="${esc(p.state)}" data-testid="vt-panel-proc">`
@@ -683,12 +688,12 @@
   }
   async function stop(id) {
     const p = M.list.find((x) => x.id === id);
-    if (!p || !p.cancel || M.stopping[id]) return;
+    if (!p || !p.cancel || M.stopping[id] || !canStop()) return;
     M.stopping[id] = Date.now();
     paintProcesses();
     try {
-      const r = await fetch(`../${p.cancel.route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(p.cancel.body || {}) });
-      if (!r.ok && r.status !== 409) { const body = await r.json().catch(() => ({})); if (VT.toast) VT.toast(`Stop refused: ${body.error || 'HTTP ' + r.status}`); delete M.stopping[id]; }
+      const r = await M.source.stop(p);
+      if (!r.ok && r.status !== 409) { if (VT.toast) VT.toast(`Stop refused: ${(r.body && r.body.error) || 'HTTP ' + r.status}`); delete M.stopping[id]; }
     } catch (e) {
       delete M.stopping[id];
       if (VT.toast) VT.toast(`Stop failed: ${e && e.message ? e.message : e}`);

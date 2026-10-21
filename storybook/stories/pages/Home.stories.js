@@ -5,7 +5,7 @@ import { debugShot } from '../../lib/spec-debug.js';
 import { page, HOME } from '../_shared/page.js';
 import { PAGE, PHONE } from '../_shared/layers.js';
 
-const tracksIn = () => window.VT.doc.projects.flatMap((p) => p.tracks).length;
+const tracksIn = () => window.VT.doc.tracks.length;   // state.json's tracks (a project is a top-level track)
 /** The args are the viewer's Display settings (VT.S), the same object the home keeps in localStorage. */
 const render = ({ view, group, order, tabset, subs, ended, display }, ctx) =>
   page(ctx, { route: { name: 'home' }, prefs: { view, group, order, tabset, subs, ended }, pop: display ? 'display' : null });

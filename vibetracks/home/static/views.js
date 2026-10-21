@@ -20,29 +20,28 @@
     if (p.value == null) return `<span class="unk" title="${esc(p.unknown || '')}">${esc(p.unknown || 'unknown')}</span>`;
     const of = p.of != null ? p.of : null;
     const frac = of ? Math.max(0, Math.min(1, p.value / of)) : null;
-    const text = of != null ? `${p.value} / ${of}` : `${p.value}${p.unit ? ' ' + p.unit : ''}`;
+    const text = of != null ? `${VT.num(p.value)} / ${VT.num(of)}` : `${VT.num(p.value)}${p.unit ? ' ' + p.unit : ''}`;
     return `<span class="prog" title="${esc((p.label || '') + (p.iteration ? ' · ' + p.iteration : '') + (p.source ? ' · ' + p.source : ''))}">${frac != null ? `<span class="meter"><b style="width:${Math.round(frac * 100)}%"></b></span>` : ''}<span class="num">${esc(text)}</span></span>`;
   }
   function workCell(item, isTrack) {
     const w = item.worked || {}, last = item.last_action;
-    const loop = isTrack && item.last_loop_write ? ` · loop write ${VT.ago(item.last_loop_write.ts)}` : isTrack ? ' · loop write unknown' : '';
-    const title = `worked ${VT.dur(w.h24_s)} in 24 h, ${VT.dur(w.d7_s)} in 7 d (gaps up to 15 min between agent entries, overlap counted once)${loop}`;
-    return `<span class="wk" title="${esc(title)}"><span>${w.h24_s ? 'worked ' + VT.dur(w.h24_s) : 'no work today'}</span><small>${last ? 'last action ' + VT.ago(last.ts) : 'no agent entry in 7 d'}</small></span>`;
+    const loop = isTrack && item.last_loop_write ? ` · producer write ${VT.ago(item.last_loop_write.ts)}` : isTrack ? ' · no producer write' : '';
+    const why = isTrack && item.answer && item.answer.moving && item.answer.moving.why ? ` · ${item.answer.moving.why}` : '';
+    const title = `worked ${VT.dur(w.h24_s)} in 24 h, ${VT.dur(w.d7_s)} in 7 d (gaps up to 15 min between agent beats, overlap counted once)${loop}${why}`;
+    return `<span class="wk" title="${esc(title)}"><span>${w.h24_s ? 'worked ' + VT.dur(w.h24_s) : w.h24_s === 0 ? 'no work today' : 'worked unknown'}</span><small>${last ? 'last activity ' + VT.ago(last.ts) : 'no activity in 7 d'}</small></span>`;
   }
   const COLS = [['target', 'Target'], ['health', 'Health'], ['prog', 'Progress'], ['state', 'State'], ['agents', 'Agents'], ['work', 'Worked · last action']];
   const WIDTH = { target: '64px', health: '94px', prog: '118px', state: '160px', agents: '122px', work: '144px' };
-  /** The agents working on a track now: its live sessions (and, across machines, other hosts' current ones). */
-  const agentsOf = (t) => t.sessions.filter((s) => s.live || (s.remote && s.remote.current));
-  function agentsText(list) {
-    if (!list.length) return 'no agents';
-    const working = list.filter((s) => s.state.word === 'working').length;
-    const waiting = list.filter((s) => s.state.word === 'needs_you').length;
-    return `${list.length} agent${list.length === 1 ? '' : 's'}${working ? ` · ${working} working` : ''}${waiting ? ` · ${waiting} waiting` : ''}`;
+  /** The agents on a track now, as state.json counts them (sessions.live, .working): the rows are the track file's. */
+  function agentsText(live, working) {
+    if (live == null) return 'agents unknown';
+    if (!live) return 'no agents';
+    return `${live} agent${live === 1 ? '' : 's'}${working ? ` · ${working} working` : ''}`;
   }
   function agentsCell(t) {
-    const list = agentsOf(t);
-    const title = list.length ? list.map((s) => `${s.title || s.id.slice(0, 8)} (${VT.WORD[s.state.word] || s.state.word})`).join(' · ') : 'no live session matched this track';
-    return `<a class="agn${list.length ? '' : ' none'}" data-testid="vt-home-agents" href="#/track/${encodeURIComponent(t.id)}?tab=agents" title="${esc(title)}">${esc(agentsText(list))}</a>`;
+    const live = t.sessions_live, working = t.sessions_working;
+    const title = live ? `${live} live session${live === 1 ? '' : 's'} joined this track (the Agents tab lists them)` : 'no live session joined this track';
+    return `<a class="agn${live ? '' : ' none'}" data-testid="vt-home-agents" href="#/track/${encodeURIComponent(t.id)}?tab=agents" title="${esc(title)}">${esc(agentsText(live, working))}</a>`;
   }
   // WHY four templates (r3: at 1280 px the grid overflowed, at 1100 px the page scrolled sideways): as the page's own
   // width shrinks (the window, or a wider sidebar), the lowest-priority columns drop out, Target and Worked first, then
@@ -72,13 +71,15 @@
     else out.sort((a, b) => a.title.localeCompare(b.title));
     return out;
   }
+  /** The sessions under a track row (Display: "Show sessions under tracks", off by default): its file's sessions. */
   function kids(t) {
     if (!S.subs) return [];
+    const doc = VT.B.track(t.id).data;
     const recent = (s) => (s.last_action && VT.secondsSince(s.last_action.ts) < 86400) || (s.remote && s.remote.last_event_ts && VT.secondsSince(s.remote.last_event_ts) < 86400);
-    return t.sessions.filter((s) => s.live || (s.remote && s.remote.current) || (S.ended && recent(s)));
+    return ((doc && doc.sessions) || []).map(VT.B.session).filter((s) => s.live || (s.remote && s.remote.current) || (S.ended && recent(s)));
   }
   function sessionRow(s, depth, trackId) {
-    const title = s.title || s.id.slice(0, 8);
+    const title = s.title || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
     const join = s.join.by ? `matched by ${s.join.by}: ${s.join.value}` : (s.projects && s.projects.length ? `in this project's folders · no track rule matches` : 'no track rule matches');
     // WHY no account chip: which Claude account runs an agent is agent detail (the track page's Agents tab).
     const remote = s.remote;
@@ -145,30 +146,18 @@
   };
   const topWord = (x) => (x.n && x.t.rollup ? x.t.rollup.word : x.t.state.word);
   const subChip = (x) => (x.n ? `<span class="subn" data-testid="vt-subtrack-chip" title="${esc(VT.treeWhy(x.t, x.tree))}">${x.n} sub-track${x.n === 1 ? '' : 's'}</span>` : '');
-  function rollup(list) {
-    const c = { green: 0, yellow: 0, red: 0 };
-    list.forEach((t) => { if (c[t.health.color] != null) c[t.health.color]++; });
-    return `<span class="roll">${c.green ? `<span><span class="hdot green"></span>${c.green}</span>` : ''}${c.yellow ? `<span><span class="hdot yellow"></span>${c.yellow}</span>` : ''}${c.red ? `<span><span class="hdot red"></span>${c.red}</span>` : ''}</span>`;
-  }
-  function projectRow(p, list) {
-    let w = 0, need = 0;
-    list.forEach((t) => { w += t.worked.h24_s; if (t.state.word === 'needs_you') need++; });
-    const worst = list.length ? list.map((t) => t.health.color).sort((a, b) => VT.HRANK[a] - VT.HRANK[b])[0] : 'none';
-    const open = !S.collapsed['p:' + p.id];
-    const live = p.sessions_live || 0, loose = (p.sessions_unpinned || []).length, nf = (p.roots || []).length;
-    const sub = `${list.length} track${list.length === 1 ? '' : 's'} · ${nf} folder${nf === 1 ? '' : 's'} · ${live} live${loose ? ` (${loose} on no track)` : ''}`;
-    return `<div class="tr proj" id="row-p-${esc(p.id)}" data-testid="vt-home-project" data-project-id="${esc(p.id)}" data-act="fold" data-id="p:${esc(p.id)}"><div class="nm"><button class="chev ${open ? '' : 'closed'}" data-act="fold" data-id="p:${esc(p.id)}" aria-label="Fold project">${VT.ui.icon({ name: 'chev' })}</button><span class="pico" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</span>
-      <span class="t2"><a class="t" href="#/project/${encodeURIComponent(p.id)}" title="Open the ${esc(p.name)} project page">${esc(p.name)}</a><small title="${esc((p.roots || []).map((r) => r.path).join(' · '))}">${esc(sub)}</small></span></div>
-      ${cells({ target: p.target ? `<span class="num" title="earliest track target (${esc(p.target_from)})">${esc(VT.fmtDate(p.target))}</span>` : '<span class="faint">—</span>',
-        health: VT.ui.health({ color: worst }), prog: '', state: need ? `<span class="stw needs_you">${VT.ui.statusDot({ kind: 'awaiting' })}${need} need${need > 1 ? '' : 's'} you</span>` : rollup(list),
-        agents: (() => { const all = list.flatMap(agentsOf); return `<span class="agn${all.length ? '' : ' none'}" title="agents on this project's tracks">${esc(agentsText(all))}</span>`; })(),
-        work: `<span class="wk"><span>${w ? 'worked ' + VT.dur(w) : 'no work today'}</span><small>${rollup(list)}</small></span>` })}</div>`;
-  }
+  /** A project's row heading its lane or card: the top-level track's OWN state and its roll-up (vt state's), never a
+   *  tally made here (P6: the browser computes no state word or count; PEP 0011 §2.6: no totals across tracks). */
+  const projectState = (p) => {
+    const t = p.track;
+    return t ? VT.withPip(VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true })), VT.treeRoll(t, null)) : '';
+  };
   function tree() {
-    const d = VT.doc;
     let h = `<div class="tree" data-testid="vt-home-tree" style="${colStyle()}"><div class="thead"><div>Name</div>${COLS.filter(([k]) => S.props[k]).map(([k, l]) => `<div class="c-${k}">${l}</div>`).join('')}</div>`;
     const all = VT.tracks().filter(visible);
-    if (S.view === 'table' || S.group === 'none') {
+    // WHY "Project" is the tree itself (PEP 0008: a project is a top-level track): its row is the top-level track's own
+    // row, with vt state's roll-up on its dot, and its tracks nest under it. The old project row summed its tracks.
+    if (S.view === 'table' || S.group === 'none' || S.group === 'project') {
       h += nested(VT.tracks(), 0);
     } else if (S.group === 'health' || S.group === 'state') {
       const key = S.group;
@@ -178,13 +167,6 @@
         if (!list.length) continue;
         h += `<div class="tr proj" style="cursor:default"><div class="nm">${key === 'health' ? VT.ui.health({ color: g }) : `<span class="stw ${g}">${VT.WORD[g]}</span>`}<span class="faint">${list.length}</span></div>${cells({})}</div>` + sorted(list).map((t) => trackRow(t, 1)).join('');
       }
-    } else {
-      for (const p of d.projects) {
-        const list = p.tracks.filter(visible);
-        if (!list.length) continue;
-        h += projectRow(p, list);
-        if (!S.collapsed['p:' + p.id]) h += nested(p.tracks, 1);
-      }
     }
     if (!all.length) h += `<div class="tr" style="cursor:default"><div class="nm faint">No ${S.tabset === 'done' ? 'done or archived' : ''} tracks.</div></div>`;
     return h + '</div>';
@@ -192,27 +174,28 @@
 
   // ------------------------------------------------------------------ board: state x project swimlanes
   function card(x) {
-    const t = x.t, p = t.progress, n = x.n && t.rollup ? t.rollup.sessions_live : VT.liveCount(t);
+    const t = x.t, p = t.progress, n = VT.liveCount(t);
     const dot = VT.treeDot(t, x.tree);
-    const prog = p.value != null ? `<span class="num">${esc(p.of != null ? `${p.value} / ${p.of}` : `${p.value}${p.unit ? ' ' + p.unit : ''}`)}</span>` : `<span class="unk">${esc(p.unknown || 'unknown')}</span>`;
+    const prog = p.value != null ? `<span class="num">${esc(p.of != null ? `${VT.num(p.value)} / ${VT.num(p.of)}` : `${VT.num(p.value)}${p.unit ? ' ' + p.unit : ''}`)}</span>` : `<span class="unk">${esc(p.unknown || 'unknown')}</span>`;
     return `<a class="card" href="#/track/${encodeURIComponent(t.id)}" data-testid="vt-home-card" data-track-id="${esc(t.id)}" data-state="${esc(t.state.word)}"${x.n ? ` data-rollup="${esc(topWord(x))}"` : ''} data-dot="${dot}" title="${esc(x.n ? VT.treeWhy(t, x.tree) + ' · ' + t.state.why : t.state.why)}">
       <div class="ct">${VT.treeLead(t, dot, x.tree)}<span class="ell">${esc(t.title)}</span></div>
       <div class="cw">${esc(t.state.why)}</div>
       <div class="cm"><span class="prog">${prog}</span><span class="cmr">${subChip(x)}${parentChip(x)}${t.state.word === 'needs_you' ? VT.ui.ageBadge({ seconds: VT.needAge(t) }) : ''}${n ? `<span class="n" title="${n} live session${n === 1 ? '' : 's'}">${VT.ui.icon({ name: 'terminal' })}${n}</span>` : ''}</span></div></a>`;
   }
+  const pico = (p, sm) => `<span class="pico${sm ? ' sm' : ''}" style="background:var(--ink-3)">${esc((p.name || '?')[0].toUpperCase())}</span>`;
   function board() {
-    const d = VT.doc;
-    const cols = ['needs_you', 'error', 'stale', 'working', 'idle'].concat(S.tabset === 'active' ? [] : ['done', 'archived']);
-    const projects = d.projects.filter((p) => p.tracks.some(visible));
+    const cols = ['needs_you', 'error', 'stale', 'working', 'idle', 'paused'].concat(S.tabset === 'active' ? [] : ['done', 'archived']);
+    const all = VT.B.projects();
+    const projects = all.filter((p) => p.tracks.some(visible));
     let h = `<div class="board" data-testid="vt-home-board" style="--bcols:${cols.length}"><div class="bh corner"></div>`;
-    const top = d.projects.flatMap((p) => everyTrack(p.tracks));
+    const top = all.flatMap((p) => everyTrack(p.tracks));
     for (const c of cols) {
       const count = top.filter((x) => x.t.state.word === c).length;
       h += `<div class="bh" data-col="${c}"><span class="stw ${c}">${VT.ui.statusDot({ kind: c === 'needs_you' ? 'awaiting' : c === 'error' ? 'error' : c === 'working' ? 'running' : c === 'done' || c === 'archived' ? 'done' : 'idle' })}${VT.WORD[c]}</span><span class="faint">${count}</span></div>`;
     }
     for (const p of projects) {
-      const nf = (p.roots || []).length;
-      h += `<div class="lane" data-testid="vt-home-lane" data-project-id="${esc(p.id)}"><a href="#/project/${encodeURIComponent(p.id)}" class="lname"><span class="pico sm" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</span><span class="ell">${esc(p.name)}</span></a><small>${nf} folder${nf === 1 ? '' : 's'} · ${p.sessions_live || 0} live</small></div>`;
+      const live = p.sessions_live;
+      h += `<div class="lane" data-testid="vt-home-lane" data-project-id="${esc(p.id)}"><a href="#/project/${encodeURIComponent(p.id)}" class="lname">${pico(p, true)}<span class="ell">${esc(p.name)}</span></a><small>${live == null ? 'live unknown' : `${live} live`}</small></div>`;
       for (const c of cols) {
         const mine = everyTrack(p.tracks).filter((x) => x.t.state.word === c);
         h += `<div class="cell" data-col="${c}">${sorted(mine.map((x) => x.t)).map((t) => card(mine.find((x) => x.t === t))).join('')}</div>`;
@@ -225,31 +208,22 @@
     const top = tops(p.tracks);
     return sorted(top.map((x) => x.t)).map((t) => {
       const x = top.find((y) => y.t === t), dot = VT.treeDot(t, x.tree);
-      return `<a class="li" href="#/track/${encodeURIComponent(t.id)}" data-testid="vt-home-card" data-track-id="${esc(t.id)}" data-dot="${dot}"${x.n ? ` data-rollup="${esc(topWord(x))}"` : ''}>${VT.treeLead(t, dot, x.tree)}<span class="ell">${esc(t.title)}${subChip(x)}</span>${VT.ui.health({ color: x.n && t.rollup ? t.rollup.health : t.health.color })}<span class="lis">${VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true }))}</span></a>`;
+      return `<a class="li" href="#/track/${encodeURIComponent(t.id)}" data-testid="vt-home-card" data-track-id="${esc(t.id)}" data-dot="${dot}"${x.n ? ` data-rollup="${esc(topWord(x))}"` : ''}>${VT.treeLead(t, dot, x.tree)}<span class="ell">${esc(t.title)}${subChip(x)}</span>${VT.ui.health({ color: t.health.color })}<span class="lis">${VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true }))}</span></a>`;
     }).join('');
   }
   function cards() {
-    const d = VT.doc;
-    return `<div class="pcards" data-testid="vt-home-cards">${d.projects.map((p) => { const list = sorted(p.tracks.filter(visible)); if (!list.length) return '';
-      const nf = (p.roots || []).length;
-      return `<div class="pcard"><h3><span class="pico" style="background:${esc(p.color)}">${esc(p.name[0].toUpperCase())}</span><a class="ell" href="#/project/${encodeURIComponent(p.id)}">${esc(p.name)}</a><span class="faint num">${esc(VT.fmtDate(p.target))}</span></h3>
-        <div class="psub">${nf} folder${nf === 1 ? '' : 's'} · ${p.sessions_live || 0} live · ${rollup(list)}</div>
+    return `<div class="pcards" data-testid="vt-home-cards">${VT.B.projects().map((p) => { const list = sorted(p.tracks.filter(visible)); if (!list.length) return '';
+      const live = p.sessions_live;
+      return `<div class="pcard"><h3>${pico(p)}<a class="ell" href="#/project/${encodeURIComponent(p.id)}">${esc(p.name)}</a><span class="faint num">${esc(VT.fmtDate(p.target))}</span></h3>
+        <div class="psub">${live == null ? 'live unknown' : `${live} live`} · ${projectState(p)}</div>
         ${cardList(p)}</div>`; }).join('')}</div>`;
   }
+  /** The line under the title: how fresh the bundle is, always (PEP 0011 §6, "Freshness is always shown"), and the
+   *  sessions on no track (a local count only, never in an export). No totals across tracks (§2.6). */
   function summary() {
-    const s = VT.doc.summary;
-    const parts = [`${s.tracks} active track${s.tracks === 1 ? '' : 's'}`];
-    if (s.needs_you) parts.push(`<b class="warnword">${s.needs_you} need${s.needs_you > 1 ? '' : 's'} you</b>`);
-    if (s.error) parts.push(`<span class="errword">${s.error} error</span>`);
-    if (s.stale) parts.push(`${s.stale} stale`);
-    if (s.working) parts.push(`${s.working} working`);
-    parts.push(`${s.sessions_live} agent${s.sessions_live === 1 ? '' : 's'} live (${s.sessions_matched} on tracks, ${s.sessions_other} on no track)`);
-    const remote = VT.doc.remote;
-    if (remote && remote.hosts.length) {
-      // Other machines: counted apart, and each as of its own last report (never added to "live").
-      const hosts = remote.hosts.map((h) => `${h.host} ${h.last_sync ? 'as of ' + VT.ago(h.last_sync) : 'never synced'}`).join(', ');
-      parts.push(`<span data-testid="vt-home-remote-summary" title="${esc(remote.rule)}">${s.sessions_remote || 0} on other machines (${esc(hosts)})</span>`);
-    }
+    const parts = [`<span data-testid="vt-home-freshness">${esc(VT.B.freshness())}</span>`];
+    const other = VT.doc.other_sessions;
+    if (typeof other === 'number' && other) parts.push(`<span data-testid="vt-home-other" title="sessions no track's rules join: counted, never listed">${other} other session${other === 1 ? '' : 's'}</span>`);
     return parts.join(' · ');
   }
   function displayPop() {
@@ -265,25 +239,19 @@
       <hr><div class="lab">Display properties</div>
       <div class="props">${COLS.map(([k, l]) => `<button class="${S.props[k] ? 'on' : ''}" data-act="prop" data-id="${k}">${l}</button>`).join('')}</div></div>`;
   }
-  function joinCounts() {
-    const c = { branch: 0, cwd: 0, title: 0 };
-    for (const t of VT.tracks()) for (const s of t.sessions) if (s.live && c[s.join.by] != null) c[s.join.by]++;
-    return `branch ${c.branch} · cwd ${c.cwd} · title ${c.title} (live)`;
-  }
-
   VT.page('home', {
     title: () => 'Tracks',
     render(r) {
-      const d = VT.doc;
+      const d = VT.doc, b = VT.B.bundle || {};
       const body = S.view === 'board' ? board() : S.view === 'cards' ? cards() : tree();
-      const fresh = VT.fetchedAt ? `<span class="fresh" title="generated ${esc(d.generated_at)}">updated ${VT.ago(new Date(VT.fetchedAt).toISOString())}</span>` : '';
-      const t = d.sources.transcripts;
+      const fresh = VT.fetchedAt ? `<span class="fresh" title="bundle generated ${esc(b.generated_at || 'unknown')}">read ${VT.ago(new Date(VT.fetchedAt).toISOString())}</span>` : '';
+      const problems = Array.isArray(d.problems) ? d.problems : [];
       return `<div class="page wide" data-testid="vt-home-page" data-view="${esc(S.view)}"><div class="crumb">Home</div><h1>Tracks</h1><p class="sub">${summary()}</p>
-        ${VT.error ? `<div class="banner">Last refresh failed (${esc(VT.error)}); showing the document from ${esc(VT.ago(new Date(VT.fetchedAt).toISOString()))}.</div>` : ''}
+        ${VT.error ? `<div class="banner">Last refresh failed (${esc(VT.error)}); showing the bundle read ${esc(VT.ago(new Date(VT.fetchedAt).toISOString()))}.</div>` : ''}
         <div class="bar">${[['active', 'Active'], ['done', 'Done'], ['all', 'All tracks']].map(([k, l]) => `<button class="pill ${S.tabset === k ? 'on' : ''}" data-act="tabset" data-id="${k}">${l}</button>`).join('')}
           <span class="spacer"></span>${fresh}<button class="btn icon" data-act="refresh" title="Refresh now" aria-label="Refresh">${VT.ui.icon({ name: 'refresh' })}</button><button class="btn ${VT.pop === 'display' ? 'on' : ''}" data-act="pop" data-id="display" data-testid="vt-home-display-button">${VT.ui.icon({ name: 'display' })}Display</button></div>
         ${body}
-        <div class="foot">Derived from Claude Code's own files and the loops' files, never from what an agent says: ${t.recent} transcripts from the last 7 days (${t.subagent_files} of them subagents) of ${t.files} on disk · sessions matched by ${joinCounts()} · generated ${esc(d.generated_at)}${d.problems.length ? ` · ${d.problems.length} problem${d.problems.length > 1 ? 's' : ''}: ${esc(d.problems.map((p) => p.path + ': ' + p.error).join('; '))}` : ''}</div></div>`;
+        <div class="foot" data-testid="vt-home-foot">Computed by vt state from the spaces' files, never from what an agent says; this page only shows it · bundle generated ${esc(b.generated_at || 'unknown')}${b.vt ? ` by vt ${esc(b.vt)}` : ''}${problems.length ? ` · ${problems.length} problem${problems.length > 1 ? 's' : ''}: ${esc(problems.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join('; '))}` : ''}</div></div>`;
     },
     popover(pop) { return pop === 'display' ? displayPop() : ''; },
     key(ev) {

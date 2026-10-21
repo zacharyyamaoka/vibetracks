@@ -183,11 +183,13 @@
     return `<div class="pg-card pg-road"><div class="pg-ladder">${rows}</div><div class="pg-legend">${legend}</div><div class="pg-kvl">${meta}</div>${warn}
       <div class="pg-note">${esc(doc.title || '')} · as of ${esc((doc.as_of && doc.as_of.branch) || 'unknown branch')} ${esc(((doc.as_of && doc.as_of.head) || '').slice(0, 8))} · generated ${esc(VT.ago(doc.generated_at))}</div></div>`;
   };
-  /** The roadmap part of a track page: the projector's document, read here (VT.load), handed to the ladder. */
+  /** The roadmap part of a track page: a roadmap document the bundle names (none does yet: the projectors retire into
+   *  the spec tree and the gates' order, PEP 0011 §2.2), handed to the ladder; nothing when there is none. */
   function roadmap(t, d) {
-    const href = (d.roadmap && d.roadmap.href) || `../roadmap/doc?track=${encodeURIComponent(t.id)}`;
-    const e = VT.load(href, 60000);
-    return VT.ui.rungLadder({ roadmap: e.data, error: e.error, status: e.status, rung: (d.kpis || {}).rung || null });
+    const ref = d.roadmap && d.roadmap.href ? d.roadmap.href : null;
+    if (!ref) return '';
+    const e = VT.load(ref, 60000);
+    return `<h2 class="pg-h2">Roadmap <span class="faint pg-hs">· rung ladder</span></h2>${VT.ui.rungLadder({ roadmap: e.data, error: e.error, status: e.status, rung: (d.kpis || {}).rung || null })}`;
   }
 
   // ------------------------------------------------------------------ milestones: the loop's own milestone ladder
@@ -229,9 +231,12 @@
       <div class="pg-note">${esc(ms.source || '')}${ms.as_of && ms.as_of.note ? ' · ' + esc(ms.as_of.note) : ''}</div>`;
   };
 
+  /** The Overview, in the brief's order (docs/VIEWS.md, "Track · Overview"): README, destination, KPIs and gates,
+   *  rules of the road and dead ends, what was claimed, sub-tracks. E2 finalises the layout; this is the data. */
   function overview(t, d) {
     const readme = VT.readme ? VT.readme.block(t, (d.files || {}).readme) : '';
-    return readme + overviewBody(t, d);
+    const dest = `<h2 class="pg-h2">Destination <span class="faint pg-hs">· set by a person; an agent's change is a proposal</span></h2>${VT.ui.destination({ destination: d.destination, track: t.id, canDecide: VT.B.can('edit') })}`;
+    return readme + dest + overviewBody(t, d) + VT.ui.memoryList({ memory: d.memory }) + VT.ui.claimsList({ claims: d.claims }) + subtracks(t, d);
   }
   function overviewBody(t, d) {
     const k = d.kpis || {};
@@ -261,25 +266,28 @@
       return `${summary}
       <h2 class="pg-h2 bar2">KPIs <span class="faint pg-hs">· computed from runs; the headline, then its drivers</span></h2>${computed.html}${legacy}
       <h2 class="pg-h2">Hard gates <span class="faint pg-hs">· pass / fail, never averaged in</span></h2>${VT.ui.hardGates({ gates: gl })}
-      ${VT.ui.milestones({ milestones: d.milestones })}
-      <h2 class="pg-h2">Roadmap <span class="faint pg-hs">· rung ladder</span></h2>${roadmap(t, d)}`;
+      ${VT.ui.milestones({ milestones: d.milestones })}${roadmap(t, d)}`;
     }
     return `${summary}${computed ? computed.html : ''}
-      <h2 class="pg-h2 bar2">Soft KPIs <span class="faint pg-hs">· every dimension side by side, so a trade-off shows</span><span class="spacer"></span>${soft.length ? toggle : ''}</h2>
+      <h2 class="pg-h2 bar2">KPIs <span class="faint pg-hs">· computed from runs</span><span class="spacer"></span>${soft.length ? toggle : ''}</h2>
       ${nsGate ? `<p class="pg-p faint">The north star, ${esc(nsGate.label)}, is a hard gate below.</p>` : ''}${softHtml}
-      <h2 class="pg-h2">Hard gates <span class="faint pg-hs">· pass / fail, never averaged in</span></h2>${VT.ui.hardGates({ gates: gl })}
-      ${VT.ui.milestones({ milestones: d.milestones })}
-      <h2 class="pg-h2">Roadmap <span class="faint pg-hs">· rung ladder</span></h2>${roadmap(t, d)}${subtracks(t, d)}`;
+      ${gl.length ? `<h2 class="pg-h2">Hard gates <span class="faint pg-hs">· pass / fail, never averaged in</span></h2>${VT.ui.hardGates({ gates: gl })}` : ''}
+      ${VT.ui.milestones({ milestones: d.milestones })}${roadmap(t, d)}`;
   }
 
   // ------------------------------------------------------------------ sub-tracks (docs/peps/0005, "Nested tracks")
   // WHY direct children only (detail.tree): each child row wears its own subtree's worst state, so a grandchild that
   // needs you still shows here, one level down, and is never listed twice.
   function subtracks(t, d) {
-    const rows = (d.tree && d.tree.subtracks) || [];
+    // the direct children state.json lists, each with its own state, roll-up and headline (vt state's)
+    const rows = (t.children || []).map((id) => VT.findTrack(id)).filter(Boolean).map((c) => ({
+      track: c.id, title: c.title, state: c.state, health: c.health, rollup: c.rollup, children: (c.children || []).length,
+      group: false, unknown: c.progress.unknown || 'no headline KPI',
+      kpi: c.headline && c.headline.value != null ? { label: c.headline.title || c.headline.kpi, unit: c.headline.unit || null,
+        series: [{ value: c.headline.value, measured: true, iteration: c.headline.t ? VT.fmtDate(c.headline.t) : null }] } : null,
+    }));
     if (!rows.length) return '';
-    const p = VT.projectOf(t);
-    const tree = VT.treeOf(p ? p.tracks : VT.tracks());
+    const tree = VT.treeOf(VT.tracks());
     const kpi = (x) => {
       const k = x.kpi;
       const last = k ? (k.series || []).filter((v) => v.measured && v.value != null).pop() : null;
@@ -344,7 +352,7 @@
     return h + '</div>';
   };
   function activity(t, d) {
-    return `<p class="pg-p faint">Read-only: derived from Claude Code's transcripts, the loop's files, the needs documents and the audit files. Nothing here is editable; hover an event for its source file.</p>
+    return `<p class="pg-p faint">Read-only: computed by vt state from the agents' events, the producers' files and the records. Nothing here is editable; hover an event for its source.</p>
       <h2 class="pg-h2">Agent hours per day <span class="faint pg-hs">· last 7 days, not a KPI</span></h2>${VT.ui.agentHours({ days: d.worked_daily })}
       <h2 class="pg-h2">Timeline <span class="faint pg-hs">· newest first · ${(d.timeline || []).length} events</span></h2>${VT.ui.timeline({ events: d.timeline })}`;
   }
@@ -355,7 +363,7 @@
   // account and model, and how each was joined to this track is read here.
   const PROVIDERS = { 'claude-code': 'Claude Code', claude: 'Claude Code', codex: 'Codex' };
   function provider(s, info) {
-    const raw = String((info && info.provider) || (s.remote && s.remote.agent) || 'claude-code');
+    const raw = String((info && info.provider) || (s.remote && s.remote.agent) || 'unknown');
     const key = raw.toLowerCase();
     const extra = raw.includes('(') ? ' ' + raw.slice(raw.indexOf('(')) : '';
     const name = PROVIDERS[key] || (key.startsWith('claude') ? 'Claude Code' + extra : key.startsWith('codex') ? 'Codex' + extra : raw);
@@ -380,7 +388,8 @@
     const info = agents || {};
     return `<div class="pg-tbl pg-tagents" data-testid="vt-track-agents"><div class="pg-th"><div>Agent · branch / folder</div><div class="pg-x">Provider</div><div class="pg-x">Model</div><div class="pg-x">Account</div><div class="pg-x">Joined by</div><div>State</div><div class="pg-x">Worked</div><div class="pg-x">Open</div></div>
       ${list.map((s) => {
-        const title = s.title || s.id.slice(0, 8);
+        // no title: the first 8 characters of the agent's own id (a sid reads "<agent>:<native id>")
+        const title = s.title || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
         const i = info[s.id] || {};
         const model = i.model || (s.remote && s.remote.model) || null;
         const join = s.join && s.join.by ? `<span>${esc(s.join.by)}</span><small title="${esc(s.join.value || '')}">${esc(s.join.value || '')}</small>` : '<span class="unk">no rule matched</span>';
@@ -450,10 +459,16 @@
       <div class="pg-note">Audit files matched by ${esc((a.globs || []).join(' · ') || 'unknown globs')}; verdict read from each file's first lines, model and effort from the .log beside it, time to verdict from its prompt file's mtime.</div>`;
   };
   /** The Auditor tab: the open rounds' files read here (text/plain), handed to the part. */
+  /** The Auditor tab: the track's audit claims (PEP 0011 §2.5), each opening to the file its claim names (a bundle ref). */
   function auditorTab(t, d) {
-    const open = ((d.audits && d.audits.rounds) || []).map((r) => r.name).filter((name) => openAudits.has(name));
+    const rounds = (d.audits && d.audits.rounds) || [];
+    const open = rounds.map((r) => r.name).filter((name) => openAudits.has(name));
     const bodies = {};
-    for (const name of open) bodies[name] = loadText(`audit?track=${encodeURIComponent(t.id)}&name=${encodeURIComponent(name)}`);
+    for (const name of open) {
+      const r = rounds.find((x) => x.name === name);
+      const url = r && r.path ? VT.B.ref(r.path) : null;
+      bodies[name] = url ? loadText(url) : { data: null, error: 'the claim names no file' };
+    }
     return VT.ui.auditRounds({ audits: d.audits, open, bodies });
   }
 
@@ -515,48 +530,137 @@
   /** A track page's head: the breadcrumb, the title and mode, the state line, the purpose, the needs callout, the tabs.
    *  @param {TrackHeaderProps} props */
   VT.ui.trackHeader = ({ id, title, purpose, mode, project, ancestors = [], state, health, lastAction = null, clankHref = null,
-    needs = null, treeProblems = [], fileProblems = [], renaming = null, tabs = null } = {}) => {
-    const modeHtml = mode ? `<span class="pg-mode m-${esc(mode.word)}" data-testid="vt-track-mode" title="${esc(mode.why || '')}">${esc(MODE[mode.word] || mode.word)}</span>`
+    needs = null, treeProblems = [], fileProblems = [], renaming = null, tabs = null, showMode = true, topLevel = false,
+    canRename = true, freshness = null } = {}) => {
+    // showMode false: the data has no mode at all (a 0011 bundle), so there is nothing to call unknown
+    const modeHtml = !showMode ? '' : mode ? `<span class="pg-mode m-${esc(mode.word)}" data-testid="vt-track-mode" title="${esc(mode.why || '')}">${esc(MODE[mode.word] || mode.word)}</span>`
       : '<span class="pg-mode" data-testid="vt-track-mode" title="the backend reported no mode">mode unknown</span>';
     const clank = clankHref ? `<a class="openag pg-in" href="${esc(clankHref)}" target="_blank" rel="noopener" title="the track's deep-dive dashboard">${VT.ui.icon({ name: 'open' })}Open in Clank</a>` : '';
     const st = state || {};
     const sub = [VT.ui.stateWord(st), esc(st.why), VT.ui.health({ color: health }), lastAction ? `last action ${esc(VT.ago(lastAction))}` : '<span class="unk pg-in">no agent entry in 7 d</span>'].join(' <span class="faint">·</span> ') + (clank ? ' <span class="faint">·</span> ' + clank : '');
     const banner = (list, testid) => (list.length ? `<div class="banner" data-testid="${testid}">${list.map(esc).join('<br>')}</div>` : '');
     const above = ancestors.map((a) => `<a href="#/track/${encodeURIComponent(a.id)}" data-testid="vt-crumb-track">${esc(a.title)}</a> / `).join('');
-    const crumb = project && project.id ? `<a href="#/project/${encodeURIComponent(project.id)}">${esc(project.name)}</a>` : '<span class="faint">no project</span>';
-    const h1 = renaming ? `<h1 class="editing">${renaming}</h1>` : `<h1 data-rename="track:${encodeURIComponent(id)}:title" title="double-click to rename">${esc(title)}</h1>`;
-    return `<div class="crumb" data-testid="vt-track-crumb"><a href="#/">Home</a> / ${crumb} / ${above}<span>${esc(title)}</span></div>${banner(treeProblems, 'vt-track-tree-problem')}${banner(fileProblems, 'vt-track-files-problem')}
+    // a top-level track IS a project (PEP 0008): its crumb is Home / its title
+    const crumb = topLevel ? '' : `${project && project.id ? `<a href="#/project/${encodeURIComponent(project.id)}">${esc(project.name)}</a>` : '<span class="faint">no project</span>'} / `;
+    // the rename affordance only when the data allows a rename (absent, never greyed: docs/VIEWS.md)
+    const h1 = renaming ? `<h1 class="editing">${renaming}</h1>` : canRename ? `<h1 data-rename="track:${encodeURIComponent(id)}:title" title="double-click to rename">${esc(title)}</h1>` : `<h1>${esc(title)}</h1>`;
+    return `<div class="crumb" data-testid="vt-track-crumb"><a href="#/">Home</a> / ${crumb}${above}<span>${esc(title)}</span></div>${banner(treeProblems, 'vt-track-tree-problem')}${banner(fileProblems, 'vt-track-files-problem')}
       <div class="pg-titlerow">${h1}${modeHtml}</div>
-      <p class="sub pg-tsub">${sub}</p>${purpose ? `<p class="pg-purpose">${esc(purpose)}</p>` : ''}${needs ? VT.ui.needsBanner(needs) : ''}${tabs ? VT.ui.tabsBar(tabs) : ''}`;
+      <p class="sub pg-tsub">${sub}</p>${freshness ? `<p class="pg-note" data-testid="vt-track-freshness">${esc(freshness)}</p>` : ''}${purpose ? `<p class="pg-purpose">${esc(purpose)}</p>` : ''}${needs ? VT.ui.needsBanner(needs) : ''}${tabs ? VT.ui.tabsBar(tabs) : ''}`;
+  };
+
+  // ------------------------------------------------------------------ the track file -> the parts' props
+  // A track file (tracks/<id>.json, vt-state-track/1) mapped onto the props the parts above take. Every field is one
+  // the file carries, renamed; what it does not carry is null and the part says "unknown" (P6: nothing is computed).
+  const VERDICT_TONE = { pass: 'green', mixed: 'yellow', fail: 'red', blocked: 'red' };
+  const mapped = new WeakMap();
+  function trackDoc(id) {
+    const e = VT.B.track(id);
+    const f = e.data;
+    if (!f) return { e, d: null };
+    if (mapped.has(f)) return { e, d: mapped.get(f) };
+    const refs = f.refs || {};
+    const sessions = (f.sessions || []).map(VT.B.session);
+    const claims = f.claims || [];
+    const d = {
+      file: f, generated_at: VT.B.bundle ? VT.B.bundle.generated_at : null,
+      files: {
+        readme: refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null } : null,
+        tabs: (refs.tabs || []).map((x, i) => ({ i, title: x.title, path: x.ref, href: VT.B.ref(x.ref), mtime: null })),
+        // a producer folder with a catalog: the Results tab and the KPI head (kpi-chart.js reads it)
+        kpi: (refs.kpi || []).some((k) => k && k.catalog),
+        problems: (f.problems || []).map((p) => (typeof p === 'string' ? p : JSON.stringify(p))),
+      },
+      // the hard gates: vt state's latest verdict on each, in the file's order (by `order` when the producer set one)
+      kpis: { soft: [], summary: null, rung: null, unknown: (f.kpis || []).length ? null : 'this track has no KPI in the bundle',
+        gates: (f.gates || []).map((g) => ({ id: g.id, label: g.title || g.id, unit: null, target: null,
+          gate: { pass: g.pass === true ? true : g.pass === false ? false : null, why: g.pass === true ? 'pass' : g.pass === false ? 'fail' : 'not evaluated',
+            value: null, iteration: g.t ? VT.fmtDate(g.t) : null } })) },
+      timeline: (f.timeline || []).map((ev) => ({ ts: ev.ts, kind: ev.kind, title: ev.text, source: ev.ref || null })),
+      worked_daily: f.worked_daily || [],
+      sessions,
+      agents: Object.fromEntries((f.sessions || []).map((s) => [s.sid, { model: s.model || null, provider: s.agent || null, model_source: null }])),
+      audits: {
+        rounds: claims.filter((c) => c.kind === 'audit').map((c) => ({ name: c.id, path: c.file || null, ts: c.ts, verdict: c.verdict || null,
+          tone: VERDICT_TONE[c.verdict] || 'none', headline: c.text, took_s: null, model: (c.by || {}).model || null, effort: c.effort || null })),
+        globs: [], unknown: 'no audit claims recorded for this track',
+      },
+      destination: f.destination || null, memory: f.memory || [], claims, needs: f.needs || [], spec: f.spec || null, refs,
+    };
+    mapped.set(f, d);
+    return { e, d };
+  }
+  VT.trackDoc = (id) => trackDoc(id).d;
+
+  // ------------------------------------------------------------------ destination, memory, claims (PEP 0011 §2.6)
+  const COND = { true: ['met', 'p-true', '✓'], false: ['unmet', 'p-false', '✗'], null: ['unknown', 'p-unknown', '○'] };
+  /**
+   * @typedef {Object} DestinationProps
+   * @property {{goal: string|null, due: string|null, conditions: {cond: string, met: boolean|null, why: string}[],
+   *   proposals: {record: string, key: string, value: *, by: Object, ts: string}[]}|null} destination the track file's
+   * @property {string} [track]      the track id (an Accept or Reject names it)
+   * @property {boolean} [canDecide] the bundle grants `edit`: Accept and Reject are shown; otherwise they are absent
+   */
+  /** Where the track is headed (the person's: vibe-goal, -done-when, -target) and each condition met, unmet or unknown;
+   *  an agent's change is a proposal, styled apart, that changes nothing until a person accepts it.
+   *  @param {DestinationProps} props */
+  VT.ui.destination = ({ destination: dst = null, track = '', canDecide = false } = {}) => {
+    const x = dst || {};
+    const conds = (x.conditions || []).map((c) => {
+      const [word, cls, mark] = COND[c.met === true ? 'true' : c.met === false ? 'false' : 'null'];
+      return `<div class="pg-gate" data-testid="vt-dest-cond" data-met="${word}"><span class="pg-gp ${cls}">${mark} ${word}</span><span class="pg-gl"><span class="t"><code>${esc(c.cond)}</code></span></span><span class="pg-gw"><span class="pg-wrap">${esc(c.why || '')}</span></span></div>`;
+    }).join('');
+    const props = (x.proposals || []).map((p) => {
+      const who = [(p.by || {}).agent, (p.by || {}).model].filter(Boolean).join(' · ') || (p.by || {}).person || 'unknown';
+      const buttons = canDecide ? `<span class="pg-propact"><button class="btn small" data-act="propdecide" data-verb="accept" data-track="${esc(track)}" data-record="${esc(p.record)}" data-testid="vt-proposal-accept">Accept</button><button class="btn small" data-act="propdecide" data-verb="reject" data-track="${esc(track)}" data-record="${esc(p.record)}" data-testid="vt-proposal-reject">Reject</button></span>` : '';
+      return `<div class="pg-callout pg-proposal" data-testid="vt-proposal" data-record="${esc(p.record)}"><span class="pg-cb"><b>Proposed</b> <code>${esc(p.key)}</code>: ${esc(typeof p.value === 'string' ? p.value : JSON.stringify(p.value))} <small class="faint">by ${esc(who)} · ${esc(VT.ago(p.ts))}</small></span>${buttons}</div>`;
+    }).join('');
+    const head = x.goal ? `<p class="pg-p"><b>${esc(x.goal)}</b>${x.due ? ` <span class="faint">· due ${esc(VT.fmtDate(x.due))}</span>` : ''}</p>`
+      : `<p class="pg-p"><span class="unk">No destination set</span>${x.due ? ` <span class="faint">· due ${esc(VT.fmtDate(x.due))}</span>` : ''}</p>`;
+    return `<section data-testid="vt-destination">${head}${conds ? `<div class="pg-card pg-gates">${conds}</div>` : ''}${props}</section>`;
+  };
+  const MEMORY_KIND = { decision: 'Decision', dead_end: 'Dead end', gotcha: 'Gotcha', convention: 'Convention' };
+  /** The track's memory (its project's first, as the file orders it): rules of the road, then dead ends; a superseded
+   *  line is shown struck, never dropped. @param {{memory: Object[]}} props */
+  VT.ui.memoryList = ({ memory = [] } = {}) => {
+    if (!memory.length) return '';
+    const row = (m) => `<div class="pg-tr${m.status === 'current' ? '' : ' ended'}" data-testid="vt-memory" data-status="${esc(m.status || '')}"><div class="nm"><span class="t2"><span class="t${m.status === 'superseded' ? ' pg-struck' : ''}">${esc(m.text)}</span><small>${esc(MEMORY_KIND[m.kind] || m.kind)}${m.scope === 'project' ? ' · project' : ''}${m.why ? ' · ' + esc(m.why) : ''} · ${esc(VT.ago(m.ts))}${m.status && m.status !== 'current' ? ' · ' + esc(m.status) : ''}</small></span></div></div>`;
+    const rules = memory.filter((m) => m.kind !== 'dead_end'), dead = memory.filter((m) => m.kind === 'dead_end');
+    return `<h2 class="pg-h2">Rules of the road <span class="faint pg-hs">· what was decided, project first</span></h2><div class="pg-tbl">${rules.map(row).join('') || '<p class="faint pg-p">none</p>'}</div>`
+      + (dead.length ? `<h2 class="pg-h2">Dead ends</h2><div class="pg-tbl">${dead.map(row).join('')}</div>` : '');
+  };
+  const CHECK = { agrees: 'checked: agrees', disagrees: 'checked: disagrees', unchecked: 'not checked yet', uncheckable: 'cannot be checked' };
+  /** What was CLAIMED, styled apart from what was computed: each claim with its check (PEP 0011 §2.5); a claim never
+   *  colours a dot. @param {{claims: Object[]}} props */
+  VT.ui.claimsList = ({ claims = [] } = {}) => {
+    const list = claims.filter((c) => c.kind !== 'audit');
+    if (!list.length) return '';
+    return `<h2 class="pg-h2">Claimed <span class="faint pg-hs">· what agents and people said, checked against what was measured</span></h2><div class="pg-tbl pg-claims">${list.map((c) => `<div class="pg-tr pg-claim" data-testid="vt-claim" data-check="${esc(c.check || '')}"><div class="nm"><span class="t2"><span class="t">${esc(c.text)}</span><small>${esc(c.kind)} · ${esc(CHECK[c.check] || c.check || 'unknown')}${c.why ? ' · ' + esc(c.why) : ''} · ${esc([(c.by || {}).agent, (c.by || {}).model].filter(Boolean).join(' · ') || 'a person')} · ${esc(VT.ago(c.ts))}</small></span></div></div>`).join('')}</div>`;
   };
 
   // ------------------------------------------------------------------ the page
   const TAB_LABEL = { overview: 'Overview', results: 'Results', spec: 'Spec', activity: 'Activity', agents: 'Agents', auditor: 'Auditor' };
-  /** The header's props from the home document's track and the track document. */
+  /** The header's props from state.json's summary and the track file. */
   function header(t, d, tab) {
-    const p = VT.projectOf(t) || (d && d.project) || {};
+    const ancestorsAll = VT.B.ancestors(t.id);
+    const p = ancestorsAll[0] ? VT.B.project(ancestorsAll[0]) : null;
     const n = t.needs_you || {};
-    const live = t.sessions.filter((s) => s.live || (s.remote && s.remote.current)).length;
+    const live = t.sessions_live;
     const rounds = d && d.audits ? (d.audits.rounds || []).length : null;
-    const note = { agents: `${live} live`, auditor: rounds == null ? '' : plural(rounds, 'round'), spec: VT.spec ? VT.spec.note(t.id) : null };
+    const note = { agents: live == null ? null : `${live} live`, auditor: rounds == null ? '' : plural(rounds, 'round'), spec: VT.spec ? VT.spec.note(t.id) : null };
     const tabs = tabsFor(d).map((k) => {
       const custom = customOf(d, k);
       return custom ? { id: k, label: custom.title, title: custom.path, custom: true } : { id: k, label: TAB_LABEL[k], note: note[k] == null ? null : note[k] };
     });
-    // Nested tracks (docs/peps/0005): the breadcrumb walks the ancestry, top-level first; a refused vibe-parent is
-    // said here, naming the note to fix, and the track stands at top level until it is fixed.
-    const ancestors = ((t.tree && t.tree.ancestors) || []).map((id) => {
-      const a = VT.findTrack(id) || ((d && d.tree && d.tree.ancestors) || []).find((x) => x.id === id) || { title: id };
-      return { id, title: a.title };
-    });
-    const noteName = t.provenance && t.provenance.note ? String(t.provenance.note).split('/').pop() : 'the track note';
+    // Nested tracks: the breadcrumb walks state.json's parent chain, top-level first (the top-level one is the project)
+    const ancestors = ancestorsAll.slice(1).map((a) => ({ id: a.id, title: a.title }));
     return VT.ui.trackHeader({
-      id: t.id, title: t.title, purpose: t.purpose, mode: t.mode || null, project: p.id ? { id: p.id, name: p.name } : null, ancestors,
-      state: VT.stateProps(t), health: t.health.color, lastAction: t.last_action ? t.last_action.ts : null,
-      clankHref: t.links && t.links.track ? t.links.track : null,
+      id: t.id, title: t.title, purpose: null, mode: null, showMode: false, project: p ? { id: p.id, name: p.name } : null, ancestors,
+      topLevel: !p, canRename: VT.canRename ? VT.canRename() : false, freshness: VT.B.freshness(),
+      state: VT.stateProps(t), health: t.health.color, lastAction: t.last_action ? t.last_action.ts : null, clankHref: null,
       needs: t.state.word === 'needs_you' ? { href: `#/review?track=${encodeURIComponent(t.id)}`, blocking: n.blocking, open: n.open,
-        questions: (n.open_questions || []).length, waitingSessions: n.waiting_sessions, why: t.state.why, waitingSeconds: VT.needAge(t), unknownAges: n.unknown_ages } : null,
-      treeProblems: (t.problems || []).filter((x) => /vibe-parent/.test(x)).map((x) => `${noteName}: ${x}`),
+        questions: 0, waitingSessions: 0, why: n.why || t.state.why, waitingSeconds: VT.needAge(t), unknownAges: 0 } : null,
+      treeProblems: [],
       fileProblems: ((d && d.files) || {}).problems || [],
       renaming: VT.isRenaming('track', t.id, 'title') ? VT.rnInput('h1') : null,
       tabs: { tabs, selected: tab },
@@ -574,7 +678,7 @@
       docs/peps/0007), then the note's own. */
   function tabsFor(d) {
     const files = (d && d.files) || {};
-    const spec = !!(VT.spec && d && d.track && VT.spec.declares(d.track.id));
+    const spec = !!(VT.spec && d && d.file && VT.spec.declares(d.file.id));
     return STANDARD.filter((k) => (k !== 'results' || files.kpi) && (k !== 'spec' || spec)).concat((files.tabs || []).map((x) => `custom-${x.i}`));
   }
   /** The tab to show: the URL's, else the last standard tab opened, else Overview; one this track lacks is Overview.
@@ -600,8 +704,9 @@
     const c = customOf(d, k);
     if (!c || c.missing || c.too_big || !VT.keep) return;
     const id = `${t.id}:${c.i}`;
-    // the file's mtime in the query: a new version reloads the frame, nothing else does (a story's blob: href has none)
-    const src = c.href.includes('?') ? `${c.href}&v=${encodeURIComponent(c.mtime == null ? '' : c.mtime)}` : c.href;
+    // the bundle ref as it is (vt serve sends an ETag, so a changed file is re-read when the frame next loads)
+    const src = c.href;
+    if (!src) return;
     let frame = frames.get(id);
     if (!frame) {
       frame = document.createElement('iframe');
@@ -626,20 +731,19 @@
     },
     render(r) {
       const t0 = VT.findTrack(r.id);
-      const e = VT.load('track?id=' + encodeURIComponent(r.id), 15000);
-      const d = e.data;
-      if (!t0 && !d) {
+      const { e, d } = trackDoc(r.id);
+      if (!t0) {
         return `<div class="page pg" data-testid="vt-track-page"><div class="crumb"><a href="#/">Home</a> / ${esc(r.id)}</div><h1>${esc(r.id)}</h1>
-          ${e.error ? `<div class="banner">No track "${esc(r.id)}": ${esc(e.error)}</div>` : '<p class="sub">Reading the track…</p>'}</div>`;
+          <div class="banner">No track "${esc(r.id)}" in this bundle.</div></div>`;
       }
-      // The home doc's copy is the fresher (10 s poll); the track doc's copy fills anything it lacks.
-      const t = Object.assign({}, d ? d.track : {}, t0 || {});
+      // state.json's summary leads; the track file adds its sessions (the Agents tab, the Open links)
+      const t = Object.assign({}, t0, d ? { sessions: d.sessions } : {});
       const tab = tabOf(r, d);
       // a render replaces the tab list: a tab that had focus (a keyboard user) gets it back in after()
       const focused = document.activeElement;
       if (focused && focused.closest && focused.closest('.pg-tabs')) refocusTab = true;
       let body;
-      if (!d) body = e.error ? `<div class="banner">The track document could not be read: ${esc(e.error)}</div>` : '<p class="faint pg-p">Reading KPIs, activity and audits…</p>';
+      if (!d) body = e.error ? `<div class="banner">The track file could not be read: ${esc(e.error)}</div>` : '<p class="faint pg-p">Reading the track file…</p>';
       else if (tab === 'results') body = VT.results ? VT.results.tab(t, d) : '';
       else if (tab === 'spec') body = VT.spec ? VT.spec.tab(t, d) : '';
       else if (CUSTOM.test(tab)) body = customTab(t, d, tab);
@@ -648,12 +752,13 @@
       else if (tab === 'auditor') body = auditorTab(t, d);
       else body = overview(t, d);
       // data-entity-track: the hover cards on this page read this track's facet catalogs (cards.js)
+      const note = d && d.refs && d.refs.note ? VT.B.ref(d.refs.note) : null;
       return `<div class="page pg" data-testid="vt-track-page" data-track-id="${esc(t.id)}" data-tab="${tab}" data-entity-track="${esc(t.id)}">${header(t, d, tab)}<div class="pg-body" role="tabpanel" id="vt-tabpanel" aria-labelledby="vt-tab-${tab}">${body}</div>
-        <div class="foot">Derived on the backend from the track note, its loop's files and Claude Code's transcripts${d ? ` · track document generated ${esc(d.generated_at)}` : ''}${t.provenance && t.provenance.note ? ` · note ${esc(t.provenance.note)}` : ''}.</div></div>`;
+        <div class="foot">Computed by vt state from the track note, its producers' files and the agents' events${t.as_of ? ` · data as of ${esc(t.as_of)}` : ''}${note ? ` · <a href="${esc(note)}" target="_blank" rel="noopener" data-testid="vt-track-note">the note</a>` : ''}.</div></div>`;
     },
     after(main, r) {
-      const d = (VT.load('track?id=' + encodeURIComponent(r.id), 15000) || {}).data;
-      const t = d ? Object.assign({}, d.track, VT.findTrack(r.id) || {}) : null;
+      const d = trackDoc(r.id).d;
+      const t = d && VT.findTrack(r.id) ? Object.assign({}, VT.findTrack(r.id), { sessions: d.sessions }) : null;
       const tab = tabOf(r, d);
       if (t && tab === 'results' && VT.results) VT.results.after(t, d);
       else if (t && VT.results && tab === 'overview') VT.results.prefetch(t, d);
@@ -687,6 +792,10 @@
       return false;
     },
   });
+  // WHY #/project/<id> is the track page (docs/VIEWS.md, "Project page: merge into the track page"; PEP 0008): a
+  // project is a top-level track, so its page is that track's. project.js keeps its parts (the KPI panel, the chart)
+  // for the views lane to wire into the Overview.
+  VT.page('project', Object.assign({}, VT.pages.track, { title: (r) => (VT.findTrack(r.id) || {}).title || 'Project' }));
 
   Object.assign(VT.actions, {
     kpiview(el) { S.kpiView = el.dataset.id; },
@@ -698,6 +807,16 @@
       try { history.replaceState(null, '', `#/track/${encodeURIComponent(r.id)}?tab=${tab}`); } catch (e) { /* file:// */ }
     },
     audit(el) { const n = el.dataset.id; if (openAudits.has(n)) openAudits.delete(n); else openAudits.add(n); },
+    /** Accept or Reject an agent's proposal: one record (act/accept, act/reject); the note changes only when the writer
+     *  host applies it, so the page says so and shows the proposal until the next bundle drops it. */
+    propdecide(el) {
+      const verb = el.dataset.verb === 'reject' ? 'reject' : 'accept';
+      el.disabled = true;
+      VT.B.act(verb, { track: el.dataset.track, record: el.dataset.record }).then((a) => {
+        VT.toast(a.ok ? `${verb === 'accept' ? 'Accepted' : 'Rejected'}: the writer host applies it, then the page shows it.` : `Not sent: ${(a.body && a.body.error) || 'HTTP ' + a.status}`);
+      }).catch((err) => VT.toast(`Not sent: ${err && err.message ? err.message : err}`)).finally(() => VT.refresh());
+      return false;
+    },
   });
 
   let resizeTimer = null;

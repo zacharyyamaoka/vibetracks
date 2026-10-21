@@ -18,12 +18,14 @@
 <link rel="stylesheet" href="static/panel.css">
 </head>
 <body>
-<!-- The Vibe Tracks home (docs/peps/0001; B2 2026-10-09): a thin page over GET doc (vibetracks-home/1) and the
-     track / project documents beside it. It renders those documents and nothing else; every state word, count and
-     age on it is derived on the backend from harness and loop files. Areas: sidebar.js, views.js (Home),
-     review.js, project.js, track.js; core.js holds the shared helpers, app.js boots. -->
-<div id="vt-home" data-testid="vt-home" data-ready="0" class="vlm"><div class="boot">Reading sessions and transcripts…</div></div>
+<!-- The Vibe Tracks page (docs/peps/0011 §6): one static page over a bundle, bundle.json -> state.json ->
+     tracks/<id>.json -> refs (bundle.js). The same page runs under vt serve, in an export and online; only the data
+     present and the bundle's capabilities differ. It renders what vt state computed and nothing else: no state word,
+     headline or count is computed here. Areas: sidebar.js, views.js (Home), review.js, project.js, track.js;
+     core.js holds the shared helpers, bundle.js reads the bundle, app.js boots. -->
+<div id="vt-home" data-testid="vt-home" data-ready="0" class="vlm"><div class="boot">Reading the bundle…</div></div>
 <script src="static/core.js"></script>
+<script src="static/bundle.js"></script>
 <script src="static/media.js"></script>
 <script src="static/rename.js"></script>
 <script src="static/sidebar.js"></script>

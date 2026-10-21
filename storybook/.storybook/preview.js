@@ -9,6 +9,7 @@ import '@home/tokens.css';
 import '@home/home.css';
 import '@home/pages.css';
 import '@home/core.js';
+import '@home/bundle.js';
 import '@home/rename.js';
 import '@home/sidebar.js';
 import '@home/views.js';
@@ -28,10 +29,15 @@ import React from 'react';
 import { DocsContainer } from '@storybook/addon-docs/blocks';
 import { UPDATE_GLOBALS, GLOBALS_UPDATED, SET_GLOBALS } from 'storybook/internal/core-events';
 import './preview.css';
-import { releaseClock, fixClock } from '../lib/home.js';
+import { releaseClock, fixClock, fixtureSet, useFixture } from '../lib/home.js';
 import { themeFor } from './theme.js';
 
 setWorkerUrl(workerUrl);
+// Every story starts over the committed owner bundle (PEP 0011), so a part that asks the page's data layer what the
+// bundle allows (VT.B.can: the panel's Stop, the rename affordance) reads the owner's capabilities; page stories mount
+// their own set over it.
+useFixture(fixtureSet({ data: 'synthetic' }));
+releaseClock();
 
 /** The Theme toolbar drives html[data-theme] exactly as the home's own Settings › Theme does: 'system' removes the
  *  attribute, so tokens.css's prefers-color-scheme branch decides. */
