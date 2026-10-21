@@ -1,0 +1,10 @@
+schema: vt-share/1
+id: public
+title: Claim fixture
+audience:
+  public: true
+tracks: [t-claim]
+include:
+  sessions: none
+  needs: counts
+  evidence: summary

@@ -1,0 +1,16 @@
+schema: vt-share/1
+id: me
+title: Everything
+audience:
+  emails: [owner@example.com]
+tracks: [side-project, fixture-robotics]
+subtree: true
+include:
+  sessions: rows
+  needs: items
+  memory: true
+  claims: true
+  evidence: runs
+  readme: true
+  tabs: true
+  reports: true

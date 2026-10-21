@@ -1,0 +1,22 @@
+{
+ "now": "2026-10-09T19:00:00Z",
+ "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+ "host_name": "ws",
+ "person": "owner@example.com",
+ "vt": "0.4.0",
+ "home_space": "home",
+ "spaces": {
+  "home": {
+   "path": "spaces/home",
+   "writer": "b55e9683-7854-4121-a56a-9bae7c3ab1da"
+  },
+  "work": {
+   "path": "spaces/work",
+   "writer": "b55e9683-7854-4121-a56a-9bae7c3ab1da"
+  }
+ },
+ "hosts": {
+  "b55e9683-7854-4121-a56a-9bae7c3ab1da": "ws",
+  "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f": "laptop"
+ }
+}

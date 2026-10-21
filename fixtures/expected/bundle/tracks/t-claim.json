@@ -1,0 +1,353 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-claim",
+ "summary": {
+  "id": "t-claim",
+  "space": "work",
+  "title": "Claim fixture",
+  "parent": "fixture-robotics",
+  "children": [],
+  "status": null,
+  "priority": 7,
+  "state": {
+   "word": "stale",
+   "label": "Stale",
+   "rule": "stale",
+   "why": "no activity for 32 h (vibe-stall-hours 24)"
+  },
+  "health": "red",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "still",
+    "worked_s_24h": 0,
+    "worked_s_7d": 0,
+    "last_activity": "2026-10-08T11:00:00Z",
+    "why": "no agent time or producer write in 24 h (last activity 32 h ago)"
+   },
+   "improving": {
+    "word": "improving",
+    "kpi": "sppm",
+    "from": 12.078114185677258,
+    "to": 14.271764440772177,
+    "window_d": 7,
+    "why": "12.0781 → 14.2718 over 7 d"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": {
+   "kpi": "sppm",
+   "title": "Successful picks per minute",
+   "value": 14.271764440772177,
+   "unit": "picks/min",
+   "status": "measured",
+   "t": "2026-10-07T16:33:06Z",
+   "delta_7d": 2.1936502550949193,
+   "direction": "higher",
+   "target": null
+  },
+  "destination": {
+   "status": "set",
+   "goal": "Hold the success floor",
+   "due": null,
+   "met": 0,
+   "of": 1
+  },
+  "sessions": {
+   "live": 0,
+   "working": 0,
+   "total_7d": 1
+  },
+  "last_producer_write": "2026-10-07T16:33:06Z",
+  "as_of": "2026-10-09T16:00:00Z",
+  "detail": "tracks/t-claim.json"
+ },
+ "destination": {
+  "goal": "Hold the success floor",
+  "due": null,
+  "conditions": [
+   {
+    "cond": "gate:gate.success_floor",
+    "met": false,
+    "why": "gate.success_floor last evaluated fail (2026-10-07T16:33:06Z)"
+   }
+  ],
+  "proposals": []
+ },
+ "kpis": [
+  {
+   "id": "sppm",
+   "title": "Successful picks per minute",
+   "level": 0,
+   "unit": "picks/min",
+   "direction": "higher",
+   "folder": "producers/syn",
+   "latest": {
+    "t": "2026-10-07T16:33:06Z",
+    "value": 14.271764440772177,
+    "status": "measured",
+    "n": 30
+   },
+   "best": 14.748658281781308,
+   "change": 2.1936502550949193,
+   "trend": "improving",
+   "target": null
+  },
+  {
+   "id": "success_rate",
+   "title": "Grasp success rate",
+   "level": 1,
+   "unit": "",
+   "direction": "higher",
+   "folder": "producers/syn",
+   "latest": {
+    "t": "2026-10-07T16:33:06Z",
+    "value": 0.5277777777777778,
+    "status": "measured",
+    "n": 30
+   },
+   "best": 0.5582750582750583,
+   "change": 0.033333333333333326,
+   "trend": "improving",
+   "target": 0.8
+  },
+  {
+   "id": "compute_mean_s",
+   "title": "Grasp computation time",
+   "level": 1,
+   "unit": "s",
+   "direction": "lower",
+   "folder": "producers/syn",
+   "latest": {
+    "t": "2026-10-07T16:33:06Z",
+    "value": 2.2188333333333334,
+    "status": "measured",
+    "n": 30
+   },
+   "best": 2.2188333333333334,
+   "change": -0.2373999999999996,
+   "trend": "improving",
+   "target": null
+  },
+  {
+   "id": "compute_p95_s",
+   "title": "Computation time p95",
+   "level": 1,
+   "unit": "s",
+   "direction": "lower",
+   "folder": "producers/syn",
+   "latest": {
+    "t": "2026-10-07T16:33:06Z",
+    "value": 2.519,
+    "status": "measured",
+    "n": 30
+   },
+   "best": 2.487,
+   "change": -0.2839999999999998,
+   "trend": "improving",
+   "target": null
+  }
+ ],
+ "gates": [
+  {
+   "id": "gate.success_floor",
+   "title": "Success rate ≥ 55 %",
+   "pass": false,
+   "t": "2026-10-07T16:33:06Z",
+   "order": null,
+   "due": null,
+   "milestone": null
+  }
+ ],
+ "needs": [],
+ "sessions": [
+  {
+   "sid": "claude-code:11111111-0000-4000-8000-00000000000b",
+   "agent": "claude-code",
+   "account": "fixa",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "kind": "interactive",
+   "title": null,
+   "branch": "claude/t-claim-gg77",
+   "model": "claude-opus-5-5",
+   "word": "ended",
+   "live": false,
+   "as_of": "2026-10-08T11:01:00Z",
+   "join": {
+    "by": "branch",
+    "rule": "claude/t-claim-*"
+   },
+   "worked_s_24h": 0,
+   "open": [
+    {
+     "label": "Resume",
+     "command": "claude --resume 11111111-0000-4000-8000-00000000000b"
+    }
+   ]
+  }
+ ],
+ "worked_daily": [
+  {
+   "date": "2026-10-03",
+   "s": 0
+  },
+  {
+   "date": "2026-10-04",
+   "s": 0
+  },
+  {
+   "date": "2026-10-05",
+   "s": 0
+  },
+  {
+   "date": "2026-10-06",
+   "s": 0
+  },
+  {
+   "date": "2026-10-07",
+   "s": 0
+  },
+  {
+   "date": "2026-10-08",
+   "s": 0
+  },
+  {
+   "date": "2026-10-09",
+   "s": 0
+  }
+ ],
+ "memory": [
+  {
+   "id": "rec-fixture-0001",
+   "scope": "project",
+   "kind": "convention",
+   "text": "Fixture tracks never point at real loop data",
+   "why": "the repo is public",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T15:00:00Z",
+   "evidence": [],
+   "status": "current"
+  },
+  {
+   "id": "rec-fixture-0003",
+   "scope": "track",
+   "kind": "decision",
+   "text": "The success floor reads success_rate at 55 %",
+   "why": null,
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T16:00:00Z",
+   "evidence": [],
+   "status": "current"
+  },
+  {
+   "id": "rec-fixture-0002",
+   "scope": "track",
+   "kind": "decision",
+   "text": "The success floor gate reads success_rate, not sppm",
+   "why": null,
+   "by": {
+    "person": "owner@example.com",
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "sid": "claude-code:11111111-0000-4000-8000-00000000000b",
+    "via": "cli"
+   },
+   "ts": "2026-10-08T11:00:00Z",
+   "evidence": [
+    "gate:gate.success_floor"
+   ],
+   "status": "superseded"
+  }
+ ],
+ "claims": [
+  {
+   "id": "rec-fixture-0006",
+   "kind": "audit",
+   "text": "Audit round 2: sound with two minor findings",
+   "target": null,
+   "verdict": "mixed",
+   "file": "f/work/self/tracks/t-claim/audits/2026-10-08-claim-r2.md",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-08T17:10:00Z",
+   "check": "uncheckable",
+   "why": "an audit claim carries a verdict, not a target"
+  },
+  {
+   "id": "rec-fixture-0005",
+   "kind": "audit",
+   "text": "Audit round 1: the ruler can be gamed",
+   "target": null,
+   "verdict": "fail",
+   "file": "f/work/self/tracks/t-claim/audits/2026-10-08-claim-r1.md",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-08T17:00:00Z",
+   "check": "uncheckable",
+   "why": "an audit claim carries a verdict, not a target"
+  },
+  {
+   "id": "rec-fixture-0004",
+   "kind": "done",
+   "text": "The success floor holds",
+   "target": {
+    "kind": "gate",
+    "id": "gate.success_floor",
+    "op": "passes"
+   },
+   "verdict": null,
+   "file": null,
+   "by": {
+    "person": "owner@example.com",
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "sid": "claude-code:11111111-0000-4000-8000-00000000000b",
+    "via": "cli"
+   },
+   "ts": "2026-10-08T11:00:30Z",
+   "check": "disagrees",
+   "why": "gate gate.success_floor last evaluated fail (2026-10-07T16:33:06Z)"
+  }
+ ],
+ "spec": null,
+ "refs": {
+  "note": "f/work/self/tracks/t-claim.md",
+  "readme": "f/work/self/tracks/t-claim/README.md",
+  "kpi": [
+   {
+    "folder": "producers/syn",
+    "catalog": "f/work/self/producers/syn/kpi_catalog.json",
+    "series": "f/work/self/producers/syn/kpi_series.jsonl",
+    "runs": "f/work/self/producers/syn/runs_table.jsonl",
+    "local_only": false
+   }
+  ],
+  "tabs": [
+   {
+    "title": "Wave notes",
+    "ref": "f/work/self/tracks/t-claim/wave-notes.html"
+   }
+  ],
+  "reports": [
+   "f/work/self/tracks/t-claim/reports/wave-1.html"
+  ]
+ },
+ "problems": []
+}

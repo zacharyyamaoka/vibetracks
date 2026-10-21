@@ -1,0 +1,22 @@
+{
+ "schema": "vt-live/1",
+ "ts": "2026-10-09T01:02:00Z",
+ "ttl_s": 600,
+ "host": "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f",
+ "host_name": "laptop",
+ "os": "darwin",
+ "vt": "0.4.0",
+ "adapters": [
+  {
+   "name": "claude-code",
+   "ok": true,
+   "problem": null,
+   "sees_all": true,
+   "open": [
+    "claude-code:22222222-0000-4000-8000-000000000001",
+    "claude-code:22222222-0000-4000-8000-000000000002"
+   ],
+   "unsure": []
+  }
+ ]
+}

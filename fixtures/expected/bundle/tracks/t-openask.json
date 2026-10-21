@@ -1,0 +1,197 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-openask",
+ "summary": {
+  "id": "t-openask",
+  "space": "work",
+  "title": "Open question fixture",
+  "parent": "fixture-robotics",
+  "children": [],
+  "status": null,
+  "priority": 5,
+  "state": {
+   "word": "needs_you",
+   "label": "Needs you",
+   "rule": "open_question",
+   "why": "unanswered question “Which gripper should the bench use?” (50 min ago)"
+  },
+  "health": "yellow",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "moving",
+    "worked_s_24h": 780,
+    "worked_s_7d": 780,
+    "last_activity": "2026-10-09T18:58:00Z",
+    "why": "13 min of agent time in 24 h"
+   },
+   "improving": {
+    "word": null,
+    "kpi": null,
+    "from": null,
+    "to": null,
+    "window_d": 7,
+    "why": "no headline KPI"
+   },
+   "waiting": {
+    "count": 1,
+    "blocking": 0,
+    "live": 0,
+    "oldest": "2026-10-09T18:10:00Z",
+    "why": "1 unanswered question (session ended)"
+   }
+  },
+  "headline": null,
+  "destination": {
+   "status": "unset",
+   "goal": null,
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": 1,
+   "working": 1,
+   "total_7d": 2
+  },
+  "last_producer_write": null,
+  "as_of": "2026-10-09T18:59:00Z",
+  "detail": "tracks/t-openask.json"
+ },
+ "destination": {
+  "goal": null,
+  "due": null,
+  "conditions": [],
+  "proposals": []
+ },
+ "kpis": [],
+ "gates": [],
+ "needs": [
+  {
+   "target": "ask:claude-code:11111111-0000-4000-8000-000000000005#toolu_fix0005000003",
+   "source": "session",
+   "ask": "Which gripper should the bench use?",
+   "question_md": null,
+   "group": "waiting",
+   "created": "2026-10-09T18:10:00Z",
+   "recommendation_md": null,
+   "options": [],
+   "default": null,
+   "media": [],
+   "answer": null,
+   "session_ended": true
+  }
+ ],
+ "sessions": [
+  {
+   "sid": "claude-code:11111111-0000-4000-8000-000000000006",
+   "agent": "claude-code",
+   "account": "fixa",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "kind": "interactive",
+   "title": "Open question fixture session",
+   "branch": "claude/t-openask-ee55",
+   "model": "claude-opus-5-5",
+   "word": "working",
+   "live": true,
+   "as_of": "2026-10-09T18:59:00Z",
+   "join": {
+    "by": "branch",
+    "rule": "claude/t-openask-*"
+   },
+   "worked_s_24h": 480,
+   "open": [
+    {
+     "label": "Open in Claude",
+     "href": "claude://code/continue?session=local_fix_1005"
+    },
+    {
+     "label": "Resume",
+     "command": "claude --resume 11111111-0000-4000-8000-000000000006"
+    }
+   ]
+  },
+  {
+   "sid": "claude-code:11111111-0000-4000-8000-000000000005",
+   "agent": "claude-code",
+   "account": "fixa",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "kind": "interactive",
+   "title": null,
+   "branch": "claude/t-openask-ee55",
+   "model": "claude-opus-5-5",
+   "word": "needs_you",
+   "live": false,
+   "as_of": "2026-10-09T18:11:00Z",
+   "join": {
+    "by": "branch",
+    "rule": "claude/t-openask-*"
+   },
+   "worked_s_24h": 300,
+   "open": [
+    {
+     "label": "Resume",
+     "command": "claude --resume 11111111-0000-4000-8000-000000000005"
+    }
+   ]
+  }
+ ],
+ "worked_daily": [
+  {
+   "date": "2026-10-03",
+   "s": 0
+  },
+  {
+   "date": "2026-10-04",
+   "s": 0
+  },
+  {
+   "date": "2026-10-05",
+   "s": 0
+  },
+  {
+   "date": "2026-10-06",
+   "s": 0
+  },
+  {
+   "date": "2026-10-07",
+   "s": 0
+  },
+  {
+   "date": "2026-10-08",
+   "s": 0
+  },
+  {
+   "date": "2026-10-09",
+   "s": 780
+  }
+ ],
+ "memory": [
+  {
+   "id": "rec-fixture-0001",
+   "scope": "project",
+   "kind": "convention",
+   "text": "Fixture tracks never point at real loop data",
+   "why": "the repo is public",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T15:00:00Z",
+   "evidence": [],
+   "status": "current"
+  }
+ ],
+ "claims": [],
+ "spec": null,
+ "refs": {
+  "note": "f/work/self/tracks/t-openask.md",
+  "readme": null,
+  "kpi": [],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

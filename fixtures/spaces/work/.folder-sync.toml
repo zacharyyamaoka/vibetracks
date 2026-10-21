@@ -1,0 +1,9 @@
+# folder-sync project config (docs/peps/0001). Synthetic fixture.
+project = "work"
+bucket = "folder-sync"
+peers_dir = "hosts"
+interval = "10s"
+max_delete = 50
+ignore = []
+
+[modes]

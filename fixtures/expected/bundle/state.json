@@ -1,0 +1,758 @@
+{
+ "schema": "vt-state/1",
+ "generated_on": {
+  "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+  "host_name": "ws",
+  "vt": "0.4.0"
+ },
+ "inputs": [
+  {
+   "space": "home",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "read_to": "2026-10-09T18:59:00Z",
+   "live_ts": "2026-10-09T18:59:30Z",
+   "live_fresh": true,
+   "adapters": [
+    {
+     "name": "claude-code",
+     "ok": true,
+     "problem": null,
+     "sees_all": true,
+     "open": [
+      "claude-code:11111111-0000-4000-8000-000000000001",
+      "claude-code:11111111-0000-4000-8000-000000000002",
+      "claude-code:11111111-0000-4000-8000-000000000004",
+      "claude-code:11111111-0000-4000-8000-000000000006",
+      "claude-code:11111111-0000-4000-8000-000000000007",
+      "claude-code:11111111-0000-4000-8000-000000000008"
+     ],
+     "unsure": [
+      "claude-code:11111111-0000-4000-8000-000000000007/a1b2c3d4e5f60718"
+     ]
+    }
+   ],
+   "problems": []
+  },
+  {
+   "space": "home",
+   "host": "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f",
+   "host_name": "laptop",
+   "read_to": "2026-10-09T00:53:00Z",
+   "live_ts": "2026-10-09T01:02:00Z",
+   "live_fresh": false,
+   "adapters": [
+    {
+     "name": "claude-code",
+     "ok": true,
+     "problem": null,
+     "sees_all": true,
+     "open": [
+      "claude-code:22222222-0000-4000-8000-000000000001",
+      "claude-code:22222222-0000-4000-8000-000000000002"
+     ],
+     "unsure": []
+    }
+   ],
+   "problems": [
+    "1 line of a type newer than this vt, skipped"
+   ]
+  },
+  {
+   "space": "work",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "read_to": "2026-10-09T18:00:00Z",
+   "live_ts": null,
+   "live_fresh": null,
+   "problems": []
+  }
+ ],
+ "tracks": [
+  {
+   "id": "side-project",
+   "space": "home",
+   "title": "Side project",
+   "parent": null,
+   "children": [],
+   "status": null,
+   "priority": 1,
+   "state": {
+    "word": "idle",
+    "label": "Idle",
+    "rule": "idle",
+    "why": "last activity 18 h ago · nothing open"
+   },
+   "health": "green",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": 2280,
+     "worked_s_7d": 2280,
+     "last_activity": "2026-10-09T00:39:00Z",
+     "why": "38 min of agent time in 24 h"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 0,
+    "working": 0,
+    "total_7d": 1
+   },
+   "last_producer_write": null,
+   "as_of": "2026-10-09T00:40:00Z",
+   "detail": "tracks/side-project.json"
+  },
+  {
+   "id": "fixture-robotics",
+   "space": "work",
+   "title": "Fixture Robotics",
+   "parent": null,
+   "children": [
+    "t-ratelimit",
+    "t-stale",
+    "t-busy",
+    "t-openask",
+    "t-claim",
+    "t-needs",
+    "t-paused"
+   ],
+   "status": null,
+   "priority": 0,
+   "state": {
+    "word": "working",
+    "label": "Working",
+    "rule": "recent",
+    "why": "last activity 15 min ago"
+   },
+   "health": "green",
+   "rollup": {
+    "word": "needs_you",
+    "counts": {
+     "needs_you": 3,
+     "error": 1,
+     "stale": 1,
+     "working": 3,
+     "idle": 1,
+     "paused": 1
+    }
+   },
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": 0,
+     "worked_s_7d": 0,
+     "last_activity": "2026-10-09T18:45:00Z",
+     "why": "agent activity 15 min ago"
+    },
+    "improving": {
+     "word": "improving",
+     "kpi": "sppm",
+     "from": 12.078114185677258,
+     "to": 14.271764440772177,
+     "window_d": 7,
+     "why": "12.0781 → 14.2718 over 7 d"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": {
+    "kpi": "sppm",
+    "title": "Successful picks per minute",
+    "value": 14.271764440772177,
+    "unit": "picks/min",
+    "status": "measured",
+    "t": "2026-10-07T16:33:06Z",
+    "delta_7d": 2.1936502550949193,
+    "direction": "higher",
+    "target": null,
+    "track": "t-claim"
+   },
+   "destination": {
+    "status": "set",
+    "goal": "Every rule case reads as designed",
+    "due": null,
+    "met": 0,
+    "of": 1
+   },
+   "sessions": {
+    "live": 1,
+    "working": 1,
+    "total_7d": 1
+   },
+   "last_producer_write": null,
+   "as_of": "2026-10-09T18:46:00Z",
+   "detail": "tracks/fixture-robotics.json"
+  },
+  {
+   "id": "t-waiting",
+   "space": "work",
+   "title": "Waiting fixture",
+   "parent": "t-subagent",
+   "children": [],
+   "status": null,
+   "priority": 1,
+   "state": {
+    "word": "needs_you",
+    "label": "Needs you",
+    "rule": "waiting",
+    "why": "1 live session waiting (input needed)"
+   },
+   "health": "yellow",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": 1560,
+     "worked_s_7d": 1560,
+     "last_activity": "2026-10-09T18:57:00Z",
+     "why": "26 min of agent time in 24 h"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 1,
+     "blocking": 0,
+     "live": 1,
+     "oldest": "2026-10-09T18:59:00Z",
+     "why": "1 live session waiting (input needed)"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 1,
+    "working": 0,
+    "total_7d": 1
+   },
+   "last_producer_write": null,
+   "as_of": "2026-10-09T18:59:00Z",
+   "detail": "tracks/t-waiting.json"
+  },
+  {
+   "id": "t-ratelimit",
+   "space": "work",
+   "title": "Rate-limit fixture",
+   "parent": "fixture-robotics",
+   "children": [],
+   "status": null,
+   "priority": 2,
+   "state": {
+    "word": "error",
+    "label": "Error",
+    "rule": "error_entry",
+    "why": "last agent entry is an error, 40 min ago · rate limit · resets in 5 h 20 min"
+   },
+   "health": "red",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": 3000,
+     "worked_s_7d": 3000,
+     "last_activity": "2026-10-09T18:20:00Z",
+     "why": "50 min of agent time in 24 h"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 1,
+    "working": 0,
+    "total_7d": 1
+   },
+   "last_producer_write": null,
+   "as_of": "2026-10-09T18:21:00Z",
+   "detail": "tracks/t-ratelimit.json"
+  },
+  {
+   "id": "t-stale",
+   "space": "work",
+   "title": "Stale fixture",
+   "parent": "fixture-robotics",
+   "children": [],
+   "status": null,
+   "priority": 3,
+   "state": {
+    "word": "working",
+    "label": "Working",
+    "rule": "recent",
+    "why": "last activity 4 min ago"
+   },
+   "health": "green",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": 3360,
+     "worked_s_7d": 6960,
+     "last_activity": "2026-10-09T18:56:00Z",
+     "why": "56 min of agent time in 24 h"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 0,
+    "working": 0,
+    "total_7d": 2
+   },
+   "last_producer_write": null,
+   "as_of": "2026-10-09T18:57:00Z",
+   "detail": "tracks/t-stale.json"
+  },
+  {
+   "id": "t-busy",
+   "space": "work",
+   "title": "Busy fixture",
+   "parent": "fixture-robotics",
+   "children": [
+    "t-subagent"
+   ],
+   "status": null,
+   "priority": 4,
+   "state": {
+    "word": "working",
+    "label": "Working",
+    "rule": "busy",
+    "why": "1 live session busy"
+   },
+   "health": "green",
+   "rollup": {
+    "word": "needs_you",
+    "counts": {
+     "needs_you": 1,
+     "working": 1,
+     "idle": 1
+    }
+   },
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": 2400,
+     "worked_s_7d": 2400,
+     "last_activity": "2026-10-09T18:40:00Z",
+     "why": "40 min of agent time in 24 h"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 1,
+    "working": 1,
+    "total_7d": 1
+   },
+   "last_producer_write": null,
+   "as_of": "2026-10-09T18:41:00Z",
+   "detail": "tracks/t-busy.json"
+  },
+  {
+   "id": "t-openask",
+   "space": "work",
+   "title": "Open question fixture",
+   "parent": "fixture-robotics",
+   "children": [],
+   "status": null,
+   "priority": 5,
+   "state": {
+    "word": "needs_you",
+    "label": "Needs you",
+    "rule": "open_question",
+    "why": "unanswered question “Which gripper should the bench use?” (50 min ago)"
+   },
+   "health": "yellow",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": 780,
+     "worked_s_7d": 780,
+     "last_activity": "2026-10-09T18:58:00Z",
+     "why": "13 min of agent time in 24 h"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 1,
+     "blocking": 0,
+     "live": 0,
+     "oldest": "2026-10-09T18:10:00Z",
+     "why": "1 unanswered question (session ended)"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 1,
+    "working": 1,
+    "total_7d": 2
+   },
+   "last_producer_write": null,
+   "as_of": "2026-10-09T18:59:00Z",
+   "detail": "tracks/t-openask.json"
+  },
+  {
+   "id": "t-subagent",
+   "space": "work",
+   "title": "Subagent fixture",
+   "parent": "t-busy",
+   "children": [
+    "t-waiting"
+   ],
+   "status": null,
+   "priority": 6,
+   "state": {
+    "word": "idle",
+    "label": "Idle",
+    "rule": "idle",
+    "why": "last activity 1 h 50 min ago · nothing open"
+   },
+   "health": "green",
+   "rollup": {
+    "word": "needs_you",
+    "counts": {
+     "needs_you": 1,
+     "idle": 1
+    }
+   },
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": 1200,
+     "worked_s_7d": 1200,
+     "last_activity": "2026-10-09T17:10:00Z",
+     "why": "20 min of agent time in 24 h"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 1,
+    "working": 0,
+    "total_7d": 2
+   },
+   "last_producer_write": null,
+   "as_of": "2026-10-09T17:11:00Z",
+   "detail": "tracks/t-subagent.json"
+  },
+  {
+   "id": "t-claim",
+   "space": "work",
+   "title": "Claim fixture",
+   "parent": "fixture-robotics",
+   "children": [],
+   "status": null,
+   "priority": 7,
+   "state": {
+    "word": "stale",
+    "label": "Stale",
+    "rule": "stale",
+    "why": "no activity for 32 h (vibe-stall-hours 24)"
+   },
+   "health": "red",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "still",
+     "worked_s_24h": 0,
+     "worked_s_7d": 0,
+     "last_activity": "2026-10-08T11:00:00Z",
+     "why": "no agent time or producer write in 24 h (last activity 32 h ago)"
+    },
+    "improving": {
+     "word": "improving",
+     "kpi": "sppm",
+     "from": 12.078114185677258,
+     "to": 14.271764440772177,
+     "window_d": 7,
+     "why": "12.0781 → 14.2718 over 7 d"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": {
+    "kpi": "sppm",
+    "title": "Successful picks per minute",
+    "value": 14.271764440772177,
+    "unit": "picks/min",
+    "status": "measured",
+    "t": "2026-10-07T16:33:06Z",
+    "delta_7d": 2.1936502550949193,
+    "direction": "higher",
+    "target": null
+   },
+   "destination": {
+    "status": "set",
+    "goal": "Hold the success floor",
+    "due": null,
+    "met": 0,
+    "of": 1
+   },
+   "sessions": {
+    "live": 0,
+    "working": 0,
+    "total_7d": 1
+   },
+   "last_producer_write": "2026-10-07T16:33:06Z",
+   "as_of": "2026-10-09T16:00:00Z",
+   "detail": "tracks/t-claim.json"
+  },
+  {
+   "id": "t-needs",
+   "space": "work",
+   "title": "Needs fixture",
+   "parent": "fixture-robotics",
+   "children": [],
+   "status": null,
+   "priority": 8,
+   "state": {
+    "word": "needs_you",
+    "label": "Needs you",
+    "rule": "needs",
+    "why": "3 needs waiting on you (1 blocking) in producers/needs-loop"
+   },
+   "health": "yellow",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": null,
+     "worked_s_7d": null,
+     "last_activity": "2026-10-09T15:30:00Z",
+     "why": "a producer write 3 h 30 min ago"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 3,
+     "blocking": 1,
+     "live": 0,
+     "oldest": "2026-10-08T15:00:00Z",
+     "why": "3 needs (1 blocking)"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "proposed",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 0,
+    "working": 0,
+    "total_7d": 0
+   },
+   "last_producer_write": "2026-10-09T15:30:00Z",
+   "as_of": "2026-10-09T17:30:00Z",
+   "detail": "tracks/t-needs.json"
+  },
+  {
+   "id": "t-paused",
+   "space": "work",
+   "title": "Paused fixture",
+   "parent": "fixture-robotics",
+   "children": [],
+   "status": "paused",
+   "priority": 9,
+   "state": {
+    "word": "paused",
+    "label": "Paused",
+    "rule": "person",
+    "why": "marked paused in the note (vibe-status)"
+   },
+   "health": "none",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "still",
+     "worked_s_24h": 0,
+     "worked_s_7d": 0,
+     "last_activity": null,
+     "why": "no agent time or producer write in 24 h (none observed)"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 0,
+    "working": 0,
+    "total_7d": 0
+   },
+   "last_producer_write": null,
+   "as_of": null,
+   "detail": "tracks/t-paused.json"
+  }
+ ],
+ "other_sessions": 1,
+ "problems": []
+}

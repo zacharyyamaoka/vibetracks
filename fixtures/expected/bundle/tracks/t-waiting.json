@@ -1,0 +1,176 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-waiting",
+ "summary": {
+  "id": "t-waiting",
+  "space": "work",
+  "title": "Waiting fixture",
+  "parent": "t-subagent",
+  "children": [],
+  "status": null,
+  "priority": 1,
+  "state": {
+   "word": "needs_you",
+   "label": "Needs you",
+   "rule": "waiting",
+   "why": "1 live session waiting (input needed)"
+  },
+  "health": "yellow",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "moving",
+    "worked_s_24h": 1560,
+    "worked_s_7d": 1560,
+    "last_activity": "2026-10-09T18:57:00Z",
+    "why": "26 min of agent time in 24 h"
+   },
+   "improving": {
+    "word": null,
+    "kpi": null,
+    "from": null,
+    "to": null,
+    "window_d": 7,
+    "why": "no headline KPI"
+   },
+   "waiting": {
+    "count": 1,
+    "blocking": 0,
+    "live": 1,
+    "oldest": "2026-10-09T18:59:00Z",
+    "why": "1 live session waiting (input needed)"
+   }
+  },
+  "headline": null,
+  "destination": {
+   "status": "unset",
+   "goal": null,
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": 1,
+   "working": 0,
+   "total_7d": 1
+  },
+  "last_producer_write": null,
+  "as_of": "2026-10-09T18:59:00Z",
+  "detail": "tracks/t-waiting.json"
+ },
+ "destination": {
+  "goal": null,
+  "due": null,
+  "conditions": [],
+  "proposals": []
+ },
+ "kpis": [],
+ "gates": [],
+ "needs": [
+  {
+   "target": "ask:claude-code:11111111-0000-4000-8000-000000000001#status-1001-waiting",
+   "source": "session",
+   "ask": "input needed",
+   "question_md": null,
+   "group": "waiting",
+   "created": "2026-10-09T18:59:00Z",
+   "recommendation_md": null,
+   "options": [],
+   "default": null,
+   "media": [],
+   "answer": null,
+   "session_ended": false
+  }
+ ],
+ "sessions": [
+  {
+   "sid": "claude-code:11111111-0000-4000-8000-000000000001",
+   "agent": "claude-code",
+   "account": "fixa",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "kind": "interactive",
+   "title": "Waiting fixture session",
+   "branch": "claude/t-waiting-aa11",
+   "model": "claude-opus-5-5",
+   "word": "needs_you",
+   "live": true,
+   "as_of": "2026-10-09T18:59:00Z",
+   "join": {
+    "by": "branch",
+    "rule": "claude/t-waiting-*"
+   },
+   "worked_s_24h": 1560,
+   "open": [
+    {
+     "label": "Open in Claude",
+     "href": "claude://code/continue?session=local_fix_1001"
+    },
+    {
+     "label": "Remote control",
+     "href": "https://claude.ai/code/session_01FixWaiting"
+    },
+    {
+     "label": "Resume",
+     "command": "claude --resume 11111111-0000-4000-8000-000000000001"
+    }
+   ]
+  }
+ ],
+ "worked_daily": [
+  {
+   "date": "2026-10-03",
+   "s": 0
+  },
+  {
+   "date": "2026-10-04",
+   "s": 0
+  },
+  {
+   "date": "2026-10-05",
+   "s": 0
+  },
+  {
+   "date": "2026-10-06",
+   "s": 0
+  },
+  {
+   "date": "2026-10-07",
+   "s": 0
+  },
+  {
+   "date": "2026-10-08",
+   "s": 0
+  },
+  {
+   "date": "2026-10-09",
+   "s": 1560
+  }
+ ],
+ "memory": [
+  {
+   "id": "rec-fixture-0001",
+   "scope": "project",
+   "kind": "convention",
+   "text": "Fixture tracks never point at real loop data",
+   "why": "the repo is public",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T15:00:00Z",
+   "evidence": [],
+   "status": "current"
+  }
+ ],
+ "claims": [],
+ "spec": null,
+ "refs": {
+  "note": "f/work/self/tracks/t-waiting.md",
+  "readme": null,
+  "kpi": [],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

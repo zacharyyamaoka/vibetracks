@@ -1,0 +1,127 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-paused",
+ "summary": {
+  "id": "t-paused",
+  "space": "work",
+  "title": "Paused fixture",
+  "parent": "fixture-robotics",
+  "children": [],
+  "status": "paused",
+  "priority": 9,
+  "state": {
+   "word": "paused",
+   "label": "Paused",
+   "rule": "person",
+   "why": "marked paused in the note (vibe-status)"
+  },
+  "health": "none",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "still",
+    "worked_s_24h": 0,
+    "worked_s_7d": 0,
+    "last_activity": null,
+    "why": "no agent time or producer write in 24 h (none observed)"
+   },
+   "improving": {
+    "word": null,
+    "kpi": null,
+    "from": null,
+    "to": null,
+    "window_d": 7,
+    "why": "no headline KPI"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": null,
+  "destination": {
+   "status": "unset",
+   "goal": null,
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": 0,
+   "working": 0,
+   "total_7d": 0
+  },
+  "last_producer_write": null,
+  "as_of": null,
+  "detail": "tracks/t-paused.json"
+ },
+ "destination": {
+  "goal": null,
+  "due": null,
+  "conditions": [],
+  "proposals": []
+ },
+ "kpis": [],
+ "gates": [],
+ "needs": [],
+ "sessions": [],
+ "worked_daily": [
+  {
+   "date": "2026-10-03",
+   "s": 0
+  },
+  {
+   "date": "2026-10-04",
+   "s": 0
+  },
+  {
+   "date": "2026-10-05",
+   "s": 0
+  },
+  {
+   "date": "2026-10-06",
+   "s": 0
+  },
+  {
+   "date": "2026-10-07",
+   "s": 0
+  },
+  {
+   "date": "2026-10-08",
+   "s": 0
+  },
+  {
+   "date": "2026-10-09",
+   "s": 0
+  }
+ ],
+ "memory": [
+  {
+   "id": "rec-fixture-0001",
+   "scope": "project",
+   "kind": "convention",
+   "text": "Fixture tracks never point at real loop data",
+   "why": "the repo is public",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T15:00:00Z",
+   "evidence": [],
+   "status": "current"
+  }
+ ],
+ "claims": [],
+ "spec": null,
+ "refs": {
+  "note": "f/work/self/tracks/t-paused.md",
+  "readme": null,
+  "kpi": [],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

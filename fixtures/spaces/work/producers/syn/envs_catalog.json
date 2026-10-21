@@ -1,0 +1,29 @@
+{
+ "schema": "vt-facet-catalog/1",
+ "entries": [
+  {
+   "id": "graspnet1b/seen",
+   "family": "graspnet1b",
+   "title": "graspnet1b/seen",
+   "summary": "a made-up environment",
+   "image": "media/scene-1.png",
+   "page": "pages/graspnet1b-seen.html"
+  },
+  {
+   "id": "graspnet1b/novel",
+   "family": "graspnet1b",
+   "title": "graspnet1b/novel",
+   "summary": "a made-up environment",
+   "image": "media/scene-2.png",
+   "page": "pages/graspnet1b-novel.html"
+  },
+  {
+   "id": "clutter6d/hard",
+   "family": "clutter6d",
+   "title": "clutter6d/hard",
+   "summary": "a made-up environment",
+   "image": "media/scene-3.png",
+   "page": "pages/clutter6d-hard.html"
+  }
+ ]
+}
