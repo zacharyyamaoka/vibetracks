@@ -190,6 +190,10 @@ class Reader:
         self.problems: list[dict[str, str]] = []
         self._seen: dict[str, set[tuple[str, str]]] = {"vt-event/1": set(), "vt-record/1": set()}
 
+    def _old(self, line: dict) -> bool:
+        when = _parse_or_none(line.get("ts"))
+        return when is not None and when < self.ctx.now.astimezone(UTC) - WEEK - DAY
+
     def input(self, space: str, host: str) -> Input:
         return self.inputs.setdefault((space, host), Input(space, host))
 
@@ -225,6 +229,12 @@ class Reader:
                 continue
             if line.get("type") not in known:
                 row.newer += 1                   # a newer peer's type: skipped and counted, never fatal
+                continue
+            if line.get("type") == "beat" and self._old(line):
+                # WHY before validation: beats are one a minute per session, nearly every line; one older than the
+                # window (plus a day of slack, PEP 0011 §1) feeds no number, and validating a year of them took 30 s.
+                if line.get("host") == row.host and isinstance(line.get("ts"), str):
+                    row.times.append(line["ts"])
                 continue
             if check.errors(line):
                 row.bad += 1
@@ -615,8 +625,17 @@ class State:
                                                         ("runs", "runs_table.jsonl"), ("needs", "needs.jsonl"))
                 if (path / name).is_file()}
 
-    def ref(self, track: Track, path: str) -> str:
-        return f"f/{track.space}/{track.owner}/{path}"
+    def ref(self, track: Track, path: Any) -> str | None:
+        """A bundle-relative ref (PEP 0011 §2.6): ``f/<space>/<self|writer>/<path>`` for a space path; a ``{local}`` or
+        ``{repo, path}`` ref resolves on this host only (``f/local/…``, never in an export)."""
+
+        if isinstance(path, str):
+            return f"f/{track.space}/{track.owner}/{path}"
+        if isinstance(path, dict) and isinstance(path.get("local"), str):
+            return "f/local/" + Path(os.path.expanduser(path["local"])).as_posix().lstrip("/")
+        if isinstance(path, dict) and isinstance(path.get("repo"), str) and path["repo"] in self.ctx.repos:
+            return "f/local/" + (Path(self.ctx.repos[path["repo"]]) / str(path.get("path") or "")).as_posix().lstrip("/")
+        return None
 
     # -- joins
     def join_sessions(self, sessions: dict[str, Session]) -> int:
@@ -1062,7 +1081,7 @@ class State:
         """Sessions with an event in the last 7 days, or running now: older ones are history, not rows."""
 
         last = max((parse(t) for t in session.times), default=None)
-        return session.live is not False or (last is not None and self.now - last <= WEEK)
+        return session.live is True or (last is not None and self.now - last <= WEEK)
 
     def space_rank(self, name: str) -> tuple:
         return (name,)
@@ -1317,7 +1336,7 @@ class State:
                                              "note": "a note claim carries no target"}.get(r["kind"], "no target")
             out.append({"id": r["id"], "kind": r["kind"], "text": r["text"], "target": r.get("target"),
                         "verdict": r.get("verdict"),
-                        "file": self.ref(track, r["file"]) if isinstance(r.get("file"), str) else None,
+                        "file": self.ref(track, r.get("file")) if r.get("file") else None,
                         "by": r["by"], "ts": r["ts"], "check": check, "why": why})
         return out
 
@@ -1355,13 +1374,10 @@ class State:
         for pattern in data.get("vibe-reports") or []:
             if isinstance(pattern, str):
                 reports += [self.ref(track, p.relative_to(root).as_posix()) for p in sorted(root.glob(pattern))]
-        readme = data.get("vibe-readme")
-        return {"note": self.ref(track, f"tracks/{track.id}.md"),
-                "readme": self.ref(track, readme) if isinstance(readme, str) else None,
-                "kpi": kpi_refs,
-                "tabs": [{"title": t["title"], "ref": self.ref(track, t["path"])} for t in data.get("vibe-tabs") or []
-                         if isinstance(t, dict) and isinstance(t.get("path"), str)],
-                "reports": reports}
+        tabs = [{"title": t["title"], "ref": self.ref(track, t.get("path"))} for t in data.get("vibe-tabs") or []
+                if isinstance(t, dict) and isinstance(t.get("title"), str)]
+        return {"note": self.ref(track, f"tracks/{track.id}.md"), "readme": self.ref(track, data.get("vibe-readme")),
+                "kpi": kpi_refs, "tabs": [t for t in tabs if t["ref"]], "reports": reports}
 
     def timeline(self, track: Track, info: dict) -> list[dict]:
         """At most TIMELINE_MAX entries, newest first: session starts and ends, asks, error turns, headline points,
