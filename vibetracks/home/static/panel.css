@@ -1,11 +1,8 @@
 /* <vt-panel> · the panel (panel.js; docs/peps/0007, "Processes"). Colours and type from tokens.css only, so light, dark
-   and a pinned theme follow the page. Three docks over the same contents:
-     V1 [data-dock=panel]  VS Code's Panel: across the main area, 35 px title row, uppercase tabs with an underline, a
-                           4 px sash on the top edge that shows on hover;
-     V2 [data-dock=side]   Claude Desktop's side panel: docked right, quiet rounded tabs, the Background tasks card below;
-     V3 [data-dock=pill]   a status pill at the foot of the main area that opens a compact popover.
-   z-index 34: above the page and the KPI cards, under the phone drawer's scrim (35), the sidebar (40), the Prototype
-   switch (55) and the side peek (60), which opens on top of every dock. */
+   and a pinned theme follow the page. One dock, the one Zach picked (Oct 20): Claude Desktop's side panel, docked right,
+   quiet rounded tabs, the Background tasks card below, a 4 px sash on its left edge that shows on hover.
+   z-index 34: above the page and the KPI cards, under the phone drawer's scrim (35), the sidebar (40) and the side peek
+   (60), which opens on top of it. */
 
 vt-panel { position: fixed; z-index: 34; display: flex; flex-direction: column; color: var(--ink); font: var(--fs-body)/1.45 var(--font); }
 vt-panel[hidden] { display: none; }
@@ -14,66 +11,34 @@ vt-panel .vpn-box { flex: 1; min-height: 0; display: flex; flex-direction: colum
 vt-panel svg.i { width: 16px; height: 16px; }
 vt-panel button { font: inherit; color: inherit; }
 
-/* ------------------------------------------------------------------ V1: VS Code's panel */
-vt-panel[data-dock="panel"] { left: var(--vpn-left, 0px); right: 0; bottom: 0; height: var(--vpn-h, 280px); box-shadow: 0 -1px 0 var(--line); }
-vt-panel[data-dock="panel"][data-max] { top: 0; height: auto; }
-vt-panel[data-dock="panel"] .vpn-head { height: 35px; padding: 0 8px 0 10px; }
-vt-panel[data-dock="panel"] .vpn-tab { height: 35px; padding: 0 9px; font-size: 11px; letter-spacing: .04em; color: var(--ink-3); box-shadow: inset 0 -1px 0 transparent; }
-vt-panel[data-dock="panel"] .vpn-tab:hover { color: var(--ink-2); }
-vt-panel[data-dock="panel"] .vpn-tab.on { color: var(--ink); box-shadow: inset 0 -1px 0 var(--ink); }
-
-/* ------------------------------------------------------------------ V2: Claude's side panel */
-vt-panel[data-dock="side"] { top: 0; right: 0; bottom: 0; width: var(--vpn-w, 420px); box-shadow: -1px 0 0 var(--line); }
-vt-panel[data-dock="side"][data-max] { left: var(--vpn-left, 0px); width: auto; }
-vt-panel[data-dock="side"] .vpn-box { background: var(--side); }
-vt-panel[data-dock="side"] .vpn-head { height: 44px; padding: 0 8px 0 10px; gap: 2px; }
-vt-panel[data-dock="side"] .vpn-tabs { gap: 2px; }
-vt-panel[data-dock="side"] .vpn-tab { height: 28px; padding: 0 10px; border-radius: var(--radius); color: var(--ink-2); }
-vt-panel[data-dock="side"] .vpn-tab:hover { background: var(--hover); }
-vt-panel[data-dock="side"] .vpn-tab.on { background: var(--alpha-1); color: var(--ink); }
-vt-panel[data-dock="side"] .vpn-head .vpn-tools { order: 3; }
-vt-panel[data-dock="side"] .vpn-tools .vpn-meta { display: none; }
+/* ------------------------------------------------------------------ Claude's side panel */
+vt-panel { top: 0; right: 0; bottom: 0; width: var(--vpn-w, 420px); box-shadow: -1px 0 0 var(--line); }
+vt-panel[data-max] { left: var(--vpn-left, 0px); width: auto; }
+vt-panel .vpn-box { background: var(--side); }
+vt-panel .vpn-head { height: 44px; padding: 0 8px 0 10px; gap: 2px; }
+vt-panel .vpn-tabs { gap: 2px; }
+vt-panel .vpn-tab { height: 28px; padding: 0 10px; border-radius: var(--radius); color: var(--ink-2); }
+vt-panel .vpn-tab:hover { background: var(--hover); }
+vt-panel .vpn-tab.on { background: var(--alpha-1); color: var(--ink); }
+vt-panel .vpn-head .vpn-tools { order: 3; }
+vt-panel .vpn-tools .vpn-meta { display: none; }
 vt-panel.vpn-cards .vpn-body { gap: 8px; padding: 0 8px 8px; }
 vt-panel.vpn-cards .vpn-pane:not([data-pane="processes"]) { border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
 vt-panel.vpn-cards .vpn-pane[data-pane="processes"] { flex: none; max-height: 42%; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); padding: 4px 0 6px; }
 .vpn-card-h { display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px 12px 4px; font-size: var(--fs-footnote); font-weight: 500; color: var(--ink-2); }
 
-/* ------------------------------------------------------------------ V3: the status pill and its popover */
-vt-panel[data-dock="pill"] { left: calc(var(--vpn-left, 0px) + 16px); bottom: 14px; display: block; }
-vt-panel[data-dock="pill"] .vpn-box { position: absolute; left: 0; bottom: calc(100% + 8px); width: min(620px, calc(100vw - var(--vpn-left, 0px) - 32px));
-  height: min(400px, 62vh); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
-vt-panel[data-dock="pill"][data-open="0"] .vpn-box { display: none; }
-vt-panel[data-dock="pill"] .vpn-head { height: 36px; padding: 0 6px 0 8px; }
-vt-panel[data-dock="pill"] .vpn-tab { height: 26px; padding: 0 9px; border-radius: var(--radius); color: var(--ink-2); font-size: var(--fs-footnote); }
-vt-panel[data-dock="pill"] .vpn-tab.on { background: var(--alpha-1); color: var(--ink); }
-vt-panel[data-dock="pill"] .vpn-tools .vpn-meta { display: none; }
-vt-panel.vpn-embed[data-dock="pill"] .vpn-box { width: min(620px, calc(100% - 32px)); }
-.vpn-pill { display: none; }
-vt-panel[data-dock="pill"] .vpn-pill { display: inline-flex; align-items: center; gap: 8px; height: 28px; max-width: min(520px, calc(100vw - var(--vpn-left, 0px) - 32px));
-  padding: 0 12px 0 10px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); color: var(--ink-2); font-size: var(--fs-footnote); white-space: nowrap; }
-vt-panel[data-dock="pill"] .vpn-pill:hover { color: var(--ink); }
-vt-panel[data-dock="pill"] .vpn-pill[aria-expanded="true"] { color: var(--ink); box-shadow: var(--shadow), 0 0 0 1px var(--alpha-3); }
-.vpn-pill-t { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-
 /* opening: a short slide from its edge (none with reduced motion); closing is immediate, as in VS Code */
-vt-panel.vpn-enter[data-dock="panel"] .vpn-box { animation: vpn-up .16s ease-out; }
-vt-panel.vpn-enter[data-dock="side"] .vpn-box { animation: vpn-left .16s ease-out; }
-vt-panel.vpn-enter[data-dock="pill"] .vpn-box { animation: vpn-up .12s ease-out; }
-@keyframes vpn-up { from { transform: translateY(14px); opacity: .4; } }
+vt-panel.vpn-enter .vpn-box { animation: vpn-left .16s ease-out; }
 @keyframes vpn-left { from { transform: translateX(18px); opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { vt-panel.vpn-enter .vpn-box { animation: none !important; } }
 
 /* ------------------------------------------------------------------ the sash: 4 px, shown on hover or while dragging */
 .vpn-sash { position: absolute; z-index: 2; touch-action: none; }
-vt-panel[data-dock="panel"] .vpn-sash { left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; }
-vt-panel[data-dock="side"] .vpn-sash { top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; }
-vt-panel[data-dock="pill"] .vpn-sash, vt-panel[data-max] .vpn-sash { display: none; }
-.vpn-sash::after { content: ""; position: absolute; background: transparent; transition: background .1s .15s; }
-vt-panel[data-dock="panel"] .vpn-sash::after { left: 0; right: 0; top: 1px; height: 4px; }
-vt-panel[data-dock="side"] .vpn-sash::after { top: 0; bottom: 0; left: 1px; width: 4px; }
-.vpn-sash:hover::after, .vpn-sash:focus-visible::after, .vpn-dragging-y .vpn-sash::after, .vpn-dragging-x .vpn-sash::after { background: var(--accent); }
+vt-panel .vpn-sash { top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; }
+vt-panel[data-max] .vpn-sash { display: none; }
+.vpn-sash::after { content: ""; position: absolute; background: transparent; transition: background .1s .15s; top: 0; bottom: 0; left: 1px; width: 4px; }
+.vpn-sash:hover::after, .vpn-sash:focus-visible::after, .vpn-dragging-x .vpn-sash::after { background: var(--accent); }
 .vpn-sash:focus-visible { outline: none; }
-html.vpn-dragging-y, html.vpn-dragging-y * { cursor: row-resize !important; user-select: none !important; }
 html.vpn-dragging-x, html.vpn-dragging-x * { cursor: col-resize !important; user-select: none !important; }
 
 /* ------------------------------------------------------------------ the title row: tabs, the tab's tools, maximize and close */
@@ -81,11 +46,10 @@ html.vpn-dragging-x, html.vpn-dragging-x * { cursor: col-resize !important; user
 .vpn-tabs { display: flex; align-items: center; min-width: 0; overflow: hidden; }
 .vpn-tab { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .vpn-tab:focus-visible, .vpn-btn:focus-visible, .vpn-test:focus-visible, .vpn-pmain:focus-visible, .vpn-stop:focus-visible, .vpn-fold:focus-visible,
-.vpn-pill:focus-visible, .vpn-tw:focus-visible, .vpn-log:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+.vpn-tw:focus-visible, .vpn-log:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
 .vpn-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--alpha-2); color: var(--ink);
   font: 600 10.5px/1 var(--font); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .vpn-badge.warn { background: color-mix(in srgb, var(--danger) 22%, transparent); color: var(--danger-ink); }
-.vpn-badge.quiet { background: var(--alpha-1); color: var(--ink-2); font-weight: 500; }
 .vpn-tools { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 .vpn-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-footnote); padding: 0 6px; }
 .vpn-acts { flex: none; display: flex; align-items: center; gap: 2px; }
@@ -146,7 +110,7 @@ html.vpn-dragging-x, html.vpn-dragging-x * { cursor: col-resize !important; user
 .vpn-test .vpn-dur { margin-left: 0; }
 .vpn-test:not(:has(.vpn-msg)) .vpn-where { margin-left: auto; }
 
-/* Processes (V2: the Background tasks card): live first, the finished folded */
+/* Processes, the Background tasks card: live first, the finished folded */
 .vpn-procs { padding: 2px 0 44px; }
 .vpn-proc { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px 0 0; color: var(--ink-2); min-width: 0; }
 .vpn-proc:hover { background: var(--hover); }
@@ -160,8 +124,8 @@ html.vpn-dragging-x, html.vpn-dragging-x * { cursor: col-resize !important; user
 .vpn-stop svg.i { width: 14px; height: 14px; color: var(--danger); }
 .vpn-stop:hover { background: var(--hover); }
 .vpn-stop[disabled] { opacity: .6; cursor: default; }
-vt-panel[data-dock="side"] .vpn-stop { width: 22px; padding: 0; justify-content: center; }
-vt-panel[data-dock="side"] .vpn-pat, vt-panel[data-dock="side"] .vpn-pword { display: none; }
+vt-panel .vpn-stop { width: 22px; padding: 0; justify-content: center; }
+vt-panel .vpn-pat, vt-panel .vpn-pword { display: none; }
 .vpn-fold { display: flex; align-items: center; gap: 4px; width: 100%; height: 26px; padding: 0 14px 0 8px; color: var(--ink-3); font-size: var(--fs-footnote); }
 .vpn-fold:hover { color: var(--ink); }
 .vpn-fold svg.i { width: 13px; height: 13px; transition: transform .12s; }
@@ -194,23 +158,13 @@ vt-panel[data-dock="side"] .vpn-pat, vt-panel[data-dock="side"] .vpn-pword { dis
 .vpn-log .ansi-green-bg, .vpn-log .ansi-bright-green-bg { background: color-mix(in srgb, var(--success-ink) 25%, transparent); }
 .vpn-log .ansi-yellow-bg, .vpn-log .ansi-bright-yellow-bg { background: color-mix(in srgb, var(--warn) 25%, transparent); }
 
-/* ------------------------------------------------------------------ the page makes room (V1 below it, V2 beside it) */
-html.vpn-open[data-vpn-dock="panel"] #vt-home > .main { padding-bottom: var(--vpn-h); }
-html.vpn-open[data-vpn-dock="side"] #vt-home > .main { margin-right: var(--vpn-w); }
-/* the Prototype switch (bottom-right, above the Stable/Preview chip) moves clear of an open dock */
-html.vpn-open[data-vpn-dock="panel"] .vt-variant { bottom: calc(var(--vpn-h) + 12px); }
-html.vpn-open[data-vpn-dock="side"] .vt-variant { right: calc(var(--vpn-w) + 12px); }
-.vt-variant.vt-proto { flex-direction: column; align-items: stretch; height: auto; gap: 2px; padding: 6px 6px 6px 10px; }
-.vt-variant.vt-proto label { justify-content: space-between; height: 24px; }
-.vt-proto-h { font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); }
+/* ------------------------------------------------------------------ the page makes room beside it */
+html.vpn-open #vt-home > .main { margin-right: var(--vpn-w); }
 
 @media (max-width: 760px) {
-  vt-panel[data-dock="side"] { width: 100vw; left: 0; }
-  html.vpn-open[data-vpn-dock="side"] #vt-home > .main { margin-right: 0; }
-  html.vpn-open[data-vpn-dock="side"] .vt-variant { right: 12px; }
-  html.vpn-pop[data-vpn-dock="pill"] .vt-variant { bottom: calc(min(400px, 62vh) + 64px); }
+  vt-panel { width: 100vw; left: 0; }
+  html.vpn-open #vt-home > .main { margin-right: 0; }
   .vpn-tools .vpn-meta { display: none; }
-  vt-panel[data-dock="panel"] .vpn-tab { padding: 0 7px; }
   .vpn-pat, .vpn-pword, .vpn-where { display: none; }
   .vpn-chan { max-width: 40vw; }
   .vpn-find input { width: 110px; }

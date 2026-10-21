@@ -100,12 +100,6 @@
     // A row's fold chevron and its `···` take their own clicks (sidebar.js): double-clicking them never renames.
     if (!el || ev.target.closest('[data-testid="vt-rename"]') || ev.target.closest('[data-act="treefold"], [data-act="rowmenu"]')) return;
     const [kind, id, where] = el.dataset.rename.split(':');
-    if (kind === 'project' && where === 'side' && el.dataset.act === 'sidefold') {
-      // A header that folds on click (v2): the double-click's first click folded it (the second is ignored,
-      // sidebar.js); undo that fold. A v1 project row opens on click instead, so there is nothing to undo.
-      VT.S.side[id] = !VT.S.side[id];
-      VT.save();
-    }
     ev.preventDefault();
     const sel = window.getSelection && window.getSelection();
     if (sel) sel.removeAllRanges();

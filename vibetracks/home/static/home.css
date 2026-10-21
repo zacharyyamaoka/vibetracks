@@ -64,33 +64,17 @@ html.vt-resizing, html.vt-resizing * { cursor: col-resize !important; user-selec
 .srow.empty:hover { background: none; }
 .sd.lead { color: var(--ink-3); }
 .sd.lead svg.i { width: var(--icon); height: var(--icon); }
-/* the group header: 12 px / 16 px text-muted, 12 px above, the caret shown on hover and turned when open */
+/* a project's group: its row, its tree, its loose sessions */
 .sgroup { margin-top: 8px; }
-.sgh-row { display: flex; align-items: center; height: var(--row-h); margin-bottom: var(--row-stack-gap); padding-top: 0; }
-.sgh { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 100%; padding: 0 var(--row-px) 0 calc(var(--row-px) + var(--label-inset));
-  color: var(--ink-3); font-size: var(--group-font); line-height: 16px; font-weight: 400; border-radius: var(--radius); }
-.sgh .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* inline rename (rename.js): the name becomes its own text, selected, in place (Claude's rename) */
 .rn { flex: 1; min-width: 0; width: 100%; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--accent);
   border-radius: 4px; padding: 0 4px; height: 22px; outline: none; margin: 0; }
 .rn::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .rn.h1 { height: auto; font-size: inherit; font-weight: inherit; letter-spacing: inherit; padding: 0 6px; max-width: 100%; }
 h1.editing { flex: 1; min-width: 0; }
-.srow.editing, .sgh.editing { cursor: default; }
-.sgh.editing { color: var(--ink); }
+.srow.editing { cursor: default; }
 [data-rename] { cursor: default; }
 a[data-rename], button[data-rename] { cursor: pointer; }
-.sgh:hover { color: var(--ink-2); }
-.sgh .caret { display: inline-grid; place-items: center; width: 12px; height: 12px; opacity: 0; transition: opacity .1s; }
-.sgh .caret svg { width: 11px; height: 11px; }
-.sgh .caret.open svg { transform: rotate(90deg); }
-.sgh:hover .caret, .sgroup.closed .sgh .caret { opacity: 1; }
-.sgh .fc { margin-left: 4px; color: var(--ink-3); opacity: .8; white-space: nowrap; }
-.sgh.static { cursor: default; }
-.sgh.static:hover { color: var(--ink-3); }
-.sgh-go { flex: none; width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: var(--radius); color: var(--ink-3); opacity: .7; }
-.sgh-go svg.i { width: 13px; height: 13px; }
-.sgh-go:hover, .sgh-go.sel { background: var(--side-hover); color: var(--ink); opacity: 1; }
 /* nested tracks (docs/peps/0005): each level steps the row in by --tree-ind; the fold chevron lives in the leading slot
    (Notion's row, below) */
 :root { --tree-ind: 14px; }
@@ -135,35 +119,22 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .more { flex: none; display: none; width: 20px; height: 20px; place-items: center; border-radius: 4px; color: var(--ink-3); cursor: pointer; }
 .more svg.i { width: 16px; height: 16px; stroke-width: 2.6; }
 .more:hover { background: var(--alpha-2); color: var(--ink); }
-.nrow:hover .more, .nrow:focus-visible .more, .nrow.menu-open .more,
-.sgh-row:hover .more, .sgh-row.menu-open .more { display: inline-grid; }
-.sgh-row .more { margin-right: 4px; }
+.nrow:hover .more, .nrow:focus-visible .more, .nrow.menu-open .more { display: inline-grid; }
 .srow.nrow.menu-open { background: var(--side-hover); }
-/* v1 · a project is a top-level row: the same anatomy, its name a little heavier; projects follow one another like
+/* a project is a top-level row: the same anatomy, its name a little heavier; projects follow one another like
    Notion's top-level pages, with a breath between them */
 .srow.prow { font-weight: 500; }
-.sgroup.v1 { margin-top: 6px; }
-.sgroup.v1:first-child { margin-top: 0; }
+.sgroup.prj { margin-top: 6px; }
+.sgroup.prj:first-child { margin-top: 0; }
 .srow.sind, .srow.sub { padding-left: calc(var(--row-px) + var(--tree-ind) * var(--depth, 0)); }
 .srow.sub { color: var(--ink-3); font-size: var(--fs-footnote); }
 .srow.sub:hover { background: none; }
-/* v3 · the "Needs you" shelf (Notion's Favorites): a muted label, then one row per track waiting on Zach */
-.shelf-sec { margin: 2px 0 10px; }
-.slabel { display: flex; align-items: center; gap: 8px; height: var(--row-h); padding: 0 var(--row-px) 0 calc(var(--row-px) + var(--label-inset));
-  color: var(--ink-3); font-size: var(--group-font); }
-.slabel .fc { opacity: .8; font-variant-numeric: tabular-nums; }
 /* the `···` menu, opened beside its row */
 .menu.rowmenu { min-width: 0; }
 .rowmenu .mi { width: 100%; }
 .rowmenu .mi:hover { background: var(--hover); }
 .rowmenu .mi .sd { color: var(--ink-3); }
 .rowmenu .mi.faint { color: var(--ink-3); padding-left: 8px; }
-/* the temporary prototype switch (sidebar.js): bottom-right, stacked above the Stable/Preview chip's corner */
-.vt-variant { position: fixed; right: 12px; bottom: 56px; z-index: 55; display: flex; align-items: center; height: 28px; padding: 0 4px 0 10px;
-  background: var(--surface); color: var(--ink-3); border-radius: 8px; box-shadow: var(--shadow); font: 12px/1 var(--font); }
-.vt-variant label { display: flex; align-items: center; gap: 6px; }
-.vt-variant select { font: inherit; color: var(--ink); background: transparent; border: 0; height: 24px; padding: 0 2px; cursor: pointer; max-width: 190px; }
-.vt-variant select:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
 /* the account button: 28 px, avatar, 13 px name text-secondary with a muted suffix */
 .side-foot { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); margin: 6px calc(-1 * var(--side-inset)) 0; padding: 8px var(--side-inset) 0; }
 .acct { display: flex; align-items: center; gap: var(--row-gap); height: var(--foot-btn-h); max-width: 100%; padding: 0 8px 0 var(--row-px); border-radius: var(--radius); color: var(--ink-2); font-size: var(--row-font); white-space: nowrap; }
@@ -376,7 +347,6 @@ a.agn:hover { color: var(--ink); text-decoration: underline; }
   .side-resize { display: none; }
   .side { position: fixed; left: 0; top: 0; bottom: 0; height: auto; width: min(300px, 86vw); transform: translateX(-105%); transition: transform .18s ease; box-shadow: var(--shadow); }
   .vlm.drawer .side { transform: none; }
-  .vt-variant { z-index: 30; }   /* under the open drawer and its scrim: the drawer's rows stay clear */
   .vlm.drawer .scrim { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .25); z-index: 35; }
   .topbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px 0; min-width: 0; }
   .page, .page.wide { padding: 10px 16px 48px; }

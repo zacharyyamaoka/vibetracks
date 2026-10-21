@@ -121,7 +121,9 @@ export const Plain = {};
     def test_the_rename_stories_are_regression_checks_for_vt_012(self) -> None:
         text = (Path(__file__).resolve().parents[1] / "storybook/stories/patterns/SidebarTree.stories.js").read_text(encoding="utf-8")
         stories = story_marks(text)["stories"]
-        for export in ("RenameProject", "RenameProjectHeader", "RenameTrack"):
+        # WHY two and no longer three: RenameProjectHeader renamed a V2 section header, and the V2 sidebar was cut at the
+        # bar (PEP 0011 §10.4; Zach picked V1); a project's rename is RenameProject's, on the row V1 draws.
+        for export in ("RenameProject", "RenameTrack"):
             (feature, purpose, said), = stories[export]["features"]
             self.assertEqual(feature, "VT-012")
             self.assertTrue(purpose)

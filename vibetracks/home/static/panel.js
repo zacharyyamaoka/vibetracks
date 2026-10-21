@@ -4,22 +4,18 @@
    Zach, Oct 20: "When I run tests, I think it would be cool if a bottom panel popped up like in an IDE that showed the
    results, and potentially as you run different processes you would see them there." The reference is VS Code's Panel
    (and JetBrains' Run tool window); later the same day, "Or possibly you use the side panel style of Claude... maybe you
-   can make mockups for both and other options." So the contents are built once and sit in one of three docks, switched
-   live from the bottom-right Prototype drop-down (remembered in this browser; never a URL flag, his rule):
+   can make mockups for both and other options."
 
-     V1 'panel'  VS Code's Panel: across the main area (never under the sidebar), a sash on its top edge, maximize and
-                 close on the right, tabs TEST RESULTS · OUTPUT · PROCESSES with count badges. The default.
-     V2 'side'   Claude Desktop's side panel: docked right, tabs Results · Output (+ picks the channel), maximize and
-                 close, and a "Background tasks" card below: each process with its live elapsed time and a square stop,
-                 the finished ones folded ("7 finished"). The side peek (vt-peek.js) opens ON TOP of it: the peek is the
-                 drill-down from a row in it, its 45 % minimum width covers the panel (whose width is held under it), and
-                 Esc or Back returns to the panel exactly as it was.
-     V3 'pill'   a quiet status pill at the foot of the main area ("● Running · storybook · 0:42", "✓ 293 passed · 2 min
-                 ago") that opens a compact popover with the same three tabs; a run start opens it only if you have
-                 opened it before.
+   ONE DOCK: Claude Desktop's side panel. Docked right, tabs Results · Output (+ picks the channel), maximize and close,
+   and a "Background tasks" card below: each process with its live elapsed time and a square stop, the finished ones
+   folded ("7 finished"). The side peek (vt-peek.js) opens ON TOP of it: the peek is the drill-down from a row in it, its
+   45 % minimum width covers the panel (whose width is held under it), and Esc or Back returns to the panel as it was.
+   WHY this dock and no other: Zach picked it, V2, Oct 20 ("for muscle memory I like getting comfortable with this AI-like
+   interface... other things will go in that side panel"). V1 (VS Code's bottom panel), V3 (a status pill) and the
+   bottom-right Prototype drop-down that switched them were cut at the bar (PEP 0011 §10.4, P8: one view per pick).
 
    VS CODE'S CONVENTIONS KEPT: Ctrl+J (⌘J) toggles it; it opens on a test run's start with the run's results in front
-   (testing.openTesting: openOnTestStart) and never takes the keyboard from a field; the sash's height is remembered;
+   (testing.openTesting: openOnTestStart) and never takes the keyboard from a field; the sash's width is remembered;
    maximize fills the main area; Output has a channel picker, follows the tail unless scrolled up or scroll-locked,
    renders ANSI colours, finds with Ctrl+F inside the panel and clears its view. Esc closes it only when it is the
    innermost layer (docs/peps/0006): a lightbox, a hover card, full screen, a maximized pivot, the side peek, a popover
@@ -39,7 +35,7 @@
    navigation between tracks never touch it (same node, same scroll, same unfolded rows).
 
    API: VT.panel.mount({host, embed, source}) · open({tab, focus}) · close() · toggle({focus}) · setTab(tab) ·
-   select(id) · setVariant('panel'|'side'|'pill') · runStarting() · runStarted({process}|{error}) · sync() · state().
+   select(id) · runStarting() · runStarted({process}|{error}) · sync() · state().
    `source` replaces the network (Storybook): {processes(), results(record), log(record, offset)}. */
 (function () {
   'use strict';
@@ -47,12 +43,11 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   VT.ui = VT.ui || {};
 
-  const VARIANTS = { panel: 'V1 · VS Code panel', side: 'V2 · Claude side panel', pill: 'V3 · Status pill' };
-  const TABS = { results: 'Test results', output: 'Output', processes: 'Processes' };
+  // the tabs; the processes are the Background tasks card below them, always shown
+  const TABS = { results: 'Results', output: 'Output' };
   const WORD = { queued: 'Queued', running: 'Running', passed: 'Passed', failed: 'Failed', cancelled: 'Cancelled' };
   const LIVE = (p) => p && (p.state === 'running' || p.state === 'queued');
-  const H = { min: 120, def: 280, room: 80 };      // V1 height: VS Code's default third, never less than its title + 3 lines
-  const W = { min: 320, def: 420 };                 // V2 width; never wider than the peek's minimum (45vw), which covers it
+  const W = { min: 320, def: 420 };                 // its width; never wider than the peek's minimum (45vw), which covers it
   const STORE = 'vt-panel';
   const ICON = {
     up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -67,12 +62,11 @@
   const icon = (k) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 
   // ------------------------------------------------------------------ what this viewer chose (localStorage, a convenience)
-  // WHY 'side' by default: Zach picked V2, Claude Desktop's side panel, Oct 20 ("for muscle memory I like getting comfortable
-  // with this AI-like interface... other things will go in that side panel"). V1 and V3 stay behind the Prototype switch.
-  let S = { open: false, tab: 'results', h: H.def, w: W.def, max: false, variant: 'side', pillUsed: false, lock: false };
+  let S = { open: false, tab: 'results', w: W.def, max: false, lock: false };
   try { S = Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}') || {}); } catch (e) { /* private window */ }
-  if (!VARIANTS[S.variant]) S.variant = 'side';
-  if (!TABS[S.tab]) S.tab = 'results';
+  // a browser that last ran the cut prototypes still holds their keys; they mean nothing now
+  delete S.variant; delete S.h; delete S.pillUsed;
+  if (!TABS[S.tab]) S.tab = S.tab === 'processes' ? 'output' : 'results';
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { /* private window: this page only */ } };
 
   // ------------------------------------------------------------------ small words
@@ -85,7 +79,6 @@
   };
   const clock = (s) => { s = Math.max(0, Math.round(s || 0)); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; };
   const at = (iso) => { const t = Date.parse(iso || ''); return isNaN(t) ? '' : new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); };
-  const ago = (iso) => (iso && VT.ago ? VT.ago(iso) : '');
   const elapsed = (p) => { const a = Date.parse(p.started_at || ''); const b = p.ended_at ? Date.parse(p.ended_at) : Date.now(); return isNaN(a) ? null : (b - a) / 1000; };
   const shortSha = (line) => { const m = /HEAD ([0-9a-f]{7,40})/.exec(line || ''); return m ? m[1].slice(0, 7) + (/\+ dirty/.test(line) ? ' + dirty' : '') : ''; };
   const dot = (state, extra = '') => `<span class="vpn-dot ${esc(state || 'unknown')}${extra}" role="img" aria-label="${esc(WORD[state] || state || 'unknown')}"></span>`;
@@ -139,11 +132,11 @@
       this.setAttribute('role', 'region');
       this.setAttribute('aria-label', 'Panel');
       this.dataset.testid = 'vt-panel';
-      this.innerHTML = `<div class="vpn-sash" role="separator" aria-orientation="horizontal" aria-label="Resize the panel" tabindex="0" data-testid="vt-panel-sash" title="Drag to resize"></div>
-        <button class="vpn-pill" data-pn="pill" data-testid="vt-panel-pill" aria-expanded="false"></button>
+      this.classList.add('vpn-cards');
+      this.innerHTML = `<div class="vpn-sash" role="separator" aria-orientation="vertical" aria-label="Resize the panel" tabindex="0" data-testid="vt-panel-sash" title="Drag to resize"></div>
         <div class="vpn-box">
           <div class="vpn-head"><div class="vpn-tabs" role="tablist" aria-label="Panel" data-testid="vt-panel-tabs"></div>
-            <button class="vpn-btn vpn-plus" data-pn="chanmenu" hidden title="Pick the output channel" aria-label="Pick the output channel" data-testid="vt-panel-plus">${icon('plus')}</button>
+            <button class="vpn-btn vpn-plus" data-pn="chanmenu" title="Pick the output channel" aria-label="Pick the output channel" data-testid="vt-panel-plus">${icon('plus')}</button>
             <div class="vpn-tools" data-testid="vt-panel-tools"></div>
             <div class="vpn-acts"><button class="vpn-btn" data-pn="max" data-testid="vt-panel-max"></button>
               <button class="vpn-btn" data-pn="close" data-testid="vt-panel-close" title="Close Panel (Ctrl+J)" aria-label="Close the panel">${icon('close')}</button></div></div>
@@ -165,20 +158,17 @@
       this.querySelector('.vpn-log').addEventListener('scroll', onLogScroll);
       this.querySelector('.vpn-sash').addEventListener('pointerdown', sashDown);
       this.querySelector('.vpn-sash').addEventListener('keydown', sashKey);
-      this.querySelector('.vpn-sash').addEventListener('dblclick', () => { if (dock() === 'side') S.w = W.def; else S.h = H.def; S.max = false; save(); layout(); });
+      this.querySelector('.vpn-sash').addEventListener('dblclick', () => { S.w = W.def; S.max = false; save(); layout(); });
     }
   }
   if (!customElements.get('vt-panel')) customElements.define('vt-panel', VtPanel);
   const $ = (sel) => M.el && M.el.querySelector(sel);
-  const dock = () => S.variant;
 
   // ------------------------------------------------------------------ geometry
   // a frame not laid out yet (a story's, before it is attached) sets no limit; the ResizeObserver re-lays it out
-  function maxH() { const room = M.embed ? M.host.clientHeight : innerHeight; return room ? Math.max(H.min, room - H.room) : Infinity; }
   function maxW() { const room = M.embed ? M.host.clientWidth : innerWidth; return room ? Math.max(W.min, Math.floor(room * 0.45)) : Infinity; }
-  const clampH = (h) => Math.round(Math.min(maxH(), Math.max(H.min, h || H.def)));
   const clampW = (w) => Math.round(Math.min(maxW(), Math.max(W.min, w || W.def)));
-  /** Where the main area starts: VS Code's panel spans the editor area, never the sidebar. */
+  /** Where the main area starts: maximized, the panel covers the main area, never the sidebar. */
   function mainLeft() {
     if (M.embed) return 0;
     const main = document.querySelector('#vt-home > .main, #vt-home main.main');
@@ -187,29 +177,22 @@
   }
   function layout() {
     if (!M.el) return;
-    const v = dock();
     const open = isOpen();
-    M.el.dataset.dock = v;
     M.el.dataset.open = open ? '1' : '0';
-    M.el.toggleAttribute('data-max', !!(S.max && open && v !== 'pill'));
-    M.el.hidden = v !== 'pill' && !open;
-    const h = clampH(S.h), w = clampW(S.w);
+    M.el.toggleAttribute('data-max', !!(S.max && open));
+    M.el.hidden = !open;
+    const w = clampW(S.w);
     M.el.style.setProperty('--vpn-left', `${mainLeft()}px`);
-    M.el.style.setProperty('--vpn-h', `${h}px`);
     M.el.style.setProperty('--vpn-w', `${w}px`);
     const sash = $('.vpn-sash');
-    sash.setAttribute('aria-orientation', v === 'side' ? 'vertical' : 'horizontal');
-    sash.setAttribute('aria-valuemin', String(v === 'side' ? W.min : H.min));
-    const most = v === 'side' ? maxW() : maxH();
+    sash.setAttribute('aria-valuemin', String(W.min));
+    const most = maxW();
     if (isFinite(most)) sash.setAttribute('aria-valuemax', String(most)); else sash.removeAttribute('aria-valuemax');
-    sash.setAttribute('aria-valuenow', String(v === 'side' ? w : h));
+    sash.setAttribute('aria-valuenow', String(w));
     if (!M.embed) {
-      // the page beside it makes room, as VS Code's editor shrinks (V1 below, V2 beside); the pill floats
+      // the page beside it makes room, as Claude Desktop's conversation narrows beside its side panel
       const html = document.documentElement;
-      html.classList.toggle('vpn-open', open && v !== 'pill');
-      html.classList.toggle('vpn-pop', open && v === 'pill');
-      html.dataset.vpnDock = v;
-      html.style.setProperty('--vpn-h', `${S.max ? 0 : h}px`);
+      html.classList.toggle('vpn-open', open);
       html.style.setProperty('--vpn-w', `${w}px`);
     }
   }
@@ -218,10 +201,8 @@
   const isOpen = () => !!S.open;
   function open({ tab, focus = false } = {}) {
     if (tab && TABS[tab]) S.tab = tab;
-    if (dock() === 'side' && S.tab === 'processes') S.tab = 'output';
     const was = S.open;
     S.open = true;
-    if (dock() === 'pill') S.pillUsed = true;
     save();
     layout();
     if (!was && M.el) { M.el.classList.remove('vpn-enter'); void M.el.offsetWidth; M.el.classList.add('vpn-enter'); }
@@ -244,7 +225,7 @@
   }
   function toggle({ focus = false } = {}) { if (isOpen()) close(); else open({ focus }); }
   function setTab(tab) {
-    if (!TABS[tab] || (dock() === 'side' && tab === 'processes')) return;
+    if (!TABS[tab]) return;
     S.tab = tab;
     save();
     paintAll();
@@ -254,7 +235,7 @@
     const b = M.el && M.el.querySelector('.vpn-tab[aria-selected="true"]');
     if (b) b.focus({ preventScroll: true });
   }
-  function tabsFor() { return dock() === 'side' ? ['results', 'output'] : ['results', 'output', 'processes']; }
+  const TAB_KEYS = Object.keys(TABS);
 
   // ------------------------------------------------------------------ badges (VS Code's: a count beside the title)
   function badge(tab) {
@@ -264,46 +245,37 @@
       const failed = r ? (r.totals || {}).failed || 0 : 0;
       return failed ? { n: failed, title: `${failed} failing in this run`, warn: true } : null;
     }
-    if (tab === 'output') return M.list.filter((x) => x.log_url).length ? { n: M.list.filter((x) => x.log_url).length, title: 'channels' } : null;
-    const live = M.list.filter(LIVE).length;
-    return live ? { n: live, title: `${live} running` } : (M.list.length ? { n: M.list.length, title: 'processes', quiet: true } : null);
+    const channels = M.list.filter((x) => x.log_url).length;
+    return channels ? { n: channels, title: 'channels' } : null;
   }
 
   function paintChrome() {
     if (!M.el) return;
-    const v = dock();
-    const tabs = tabsFor();
-    if (!tabs.includes(S.tab)) S.tab = tabs[0];
+    if (!TABS[S.tab]) S.tab = TAB_KEYS[0];
     // WHY keyed: the panel repaints every second while a run goes; replacing a focused tab or an open <select> would
     // take the keyboard or close the list under the cursor
-    const tabKey = JSON.stringify([v, S.tab, tabs.map(badge)]);
+    const tabKey = JSON.stringify([S.tab, TAB_KEYS.map(badge)]);
     const strip = $('.vpn-tabs');
     if (strip.dataset.key !== tabKey) {
       const hadFocus = M.el.contains(document.activeElement) && document.activeElement.classList.contains('vpn-tab');
       strip.dataset.key = tabKey;
-      strip.innerHTML = tabs.map((k) => {
+      strip.innerHTML = TAB_KEYS.map((k) => {
         const on = k === S.tab;
         const b = badge(k);
-        const name = v === 'panel' ? TABS[k].toUpperCase() : (k === 'results' ? 'Results' : TABS[k]);
-        return `<button class="vpn-tab${on ? ' on' : ''}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-pn="tab" data-tab="${k}" data-testid="vt-panel-tab-${k}">${esc(name)}`
-          + `${b ? `<span class="vpn-badge${b.warn ? ' warn' : ''}${b.quiet ? ' quiet' : ''}" title="${esc(b.title)}" data-testid="vt-panel-badge-${k}">${b.n}</span>` : ''}</button>`;
+        return `<button class="vpn-tab${on ? ' on' : ''}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-pn="tab" data-tab="${k}" data-testid="vt-panel-tab-${k}">${esc(TABS[k])}`
+          + `${b ? `<span class="vpn-badge${b.warn ? ' warn' : ''}" title="${esc(b.title)}" data-testid="vt-panel-badge-${k}">${b.n}</span>` : ''}</button>`;
       }).join('');
       if (hadFocus) focusTab();
     }
-    // V2: Claude's "Terminal +", the + beside the last tab (Output) that picks the channel
-    $('.vpn-plus').hidden = v !== 'side';
     const max = $('[data-pn="max"]');
     const maxed = !!S.max;
-    max.innerHTML = icon(v === 'side' ? (maxed ? 'collapse' : 'expand') : (maxed ? 'down' : 'up'));
+    max.innerHTML = icon(maxed ? 'collapse' : 'expand');
     max.title = maxed ? 'Restore Panel Size' : 'Maximize Panel Size';
     max.setAttribute('aria-label', max.title);
     max.setAttribute('aria-pressed', String(maxed));
-    max.hidden = v === 'pill';
-    M.el.querySelectorAll('.vpn-pane').forEach((s) => { s.hidden = v === 'side' && s.dataset.pane === 'processes' ? false : s.dataset.pane !== S.tab; });
-    // V2's Background tasks card is the processes pane, always shown below the tab's pane
-    M.el.classList.toggle('vpn-cards', v === 'side');
+    // the Background tasks card is the processes pane, always shown below the tab's pane
+    M.el.querySelectorAll('.vpn-pane').forEach((s) => { s.hidden = s.dataset.pane !== 'processes' && s.dataset.pane !== S.tab; });
     paintTools();
-    paintPill();
   }
   function paintTools() {
     const tools = $('.vpn-tools');
@@ -318,32 +290,6 @@
       + `<button class="vpn-btn${S.lock ? ' on' : ''}" data-pn="lock" aria-pressed="${!!S.lock}" title="${S.lock ? 'Turn Auto Scrolling On' : 'Turn Auto Scrolling Off'}" aria-label="${S.lock ? 'Turn auto scrolling on' : 'Turn auto scrolling off'}" data-testid="vt-panel-lock">${icon(S.lock ? 'lock' : 'unlock')}</button>`
       + `<button class="vpn-btn" data-pn="clear" title="Clear Output" aria-label="Clear the output view" data-testid="vt-panel-clear">${icon('clear')}</button>`;
   }
-  /** V3's pill: the newest live process, else the last run's numbers. */
-  function paintPill() {
-    const pill = $('.vpn-pill');
-    if (!pill) return;
-    const live = M.list.find(LIVE);
-    const p = live || selected() || M.list[0];
-    const r = p && M.results[p.id];
-    let text, state;
-    if (M.starting && !live) { state = 'queued'; text = 'Starting a run…'; }
-    else if (!p) { state = 'none'; text = 'No runs yet'; }
-    else if (LIVE(p)) {
-      const suite = (p.progress && p.progress.suite) || (p.suites || []).join(', ');
-      state = 'running'; text = `Running · ${suite || p.label} · ${clock(elapsed(p))}`;
-    } else {
-      const t = r ? r.totals || {} : (p.progress || {});
-      state = p.state;
-      text = p.state === 'cancelled' ? `Cancelled · ${ago(p.ended_at)}`
-        : `${t.passed || 0} passed${t.failed ? ` · ${t.failed} failed` : ''} · ${ago(p.ended_at) || ago(p.started_at)}`;
-    }
-    pill.innerHTML = `${dot(state)}<span class="vpn-pill-t">${esc(text)}</span>`;
-    pill.dataset.state = state;
-    pill.title = p ? `${p.label} · ${WORD[p.state] || p.state} · Ctrl+J` : 'Test results and output · Ctrl+J';
-    pill.setAttribute('aria-expanded', String(isOpen()));
-    pill.setAttribute('aria-label', `${text}. ${isOpen() ? 'Close' : 'Open'} the panel`);
-  }
-
   // ------------------------------------------------------------------ Test results
   function paintResults() {
     const pane = $('[data-pane="results"]');
@@ -419,22 +365,21 @@
     location.hash = `#/track/${encodeURIComponent(track)}?${params.toString()}`;
   }
 
-  // ------------------------------------------------------------------ Processes (V2: the Background tasks card)
+  // ------------------------------------------------------------------ Processes: the Background tasks card
   function paintProcesses() {
     const pane = $('[data-pane="processes"]');
     if (!pane) return;
-    const side = dock() === 'side';
     const live = M.list.filter(LIVE);
     const done = M.list.filter((p) => !LIVE(p));
-    const openDone = M.finishedOpen == null ? !side : M.finishedOpen;
-    const key = JSON.stringify([side, openDone, M.sel, M.stopping, M.list.map((p) => [p.id, p.state, LIVE(p) ? Math.floor(elapsed(p) || 0) : 0, p.progress && p.progress.suite])]);
+    const openDone = !!M.finishedOpen;     // Claude's card: the finished ones folded until asked
+    const key = JSON.stringify([openDone, M.sel, M.stopping, M.list.map((p) => [p.id, p.state, LIVE(p) ? Math.floor(elapsed(p) || 0) : 0, p.progress && p.progress.suite])]);
     if (pane.dataset.key === key) return;
     pane.dataset.key = key;
     const keep = pane.scrollTop;
     const row = (p) => {
       const stopping = !!M.stopping[p.id];
       // Stop only where the bundle grants it (vt serve names act/stop in `cancel`): absent otherwise, never greyed
-      const stop = LIVE(p) && p.cancel && canStop() ? `<button class="vpn-stop" data-pn="stop" data-id="${esc(p.id)}" data-testid="vt-panel-stop" title="Stop" aria-label="Stop ${esc(p.label)}"${stopping ? ' disabled' : ''}>${icon('stop')}${side ? '' : `<span>${stopping ? 'Stopping…' : 'Stop'}</span>`}</button>` : '';
+      const stop = LIVE(p) && p.cancel && canStop() ? `<button class="vpn-stop" data-pn="stop" data-id="${esc(p.id)}" data-testid="vt-panel-stop" title="Stop" aria-label="Stop ${esc(p.label)}"${stopping ? ' disabled' : ''}>${icon('stop')}</button>` : '';
       const time = LIVE(p) ? clock(elapsed(p)) : secs(elapsed(p));
       // WHY the row's text is one button and Stop its sibling: a control inside a clickable row is a nested control
       return `<div class="vpn-proc${p.id === M.sel ? ' sel' : ''}" data-id="${esc(p.id)}" data-state="${esc(p.state)}" data-testid="vt-panel-proc">`
@@ -446,9 +391,9 @@
         + `<span class="vpn-dur" data-testid="vt-panel-proc-time">${esc(time)}</span></button>${stop}</div>`;
     };
     if (!M.list.length) {
-      pane.innerHTML = `${side ? '<div class="vpn-card-h">Background tasks</div>' : ''}<p class="vpn-empty">${M.loaded ? 'Nothing has run yet.' : 'Reading…'}</p>`;
+      pane.innerHTML = `<div class="vpn-card-h">Background tasks</div><p class="vpn-empty">${M.loaded ? 'Nothing has run yet.' : 'Reading…'}</p>`;
     } else {
-      pane.innerHTML = `${side ? `<div class="vpn-card-h">Background tasks${live.length ? ` <span class="vpn-badge">${live.length}</span>` : ''}</div>` : ''}`
+      pane.innerHTML = `<div class="vpn-card-h">Background tasks${live.length ? ` <span class="vpn-badge" data-testid="vt-panel-badge-processes">${live.length}</span>` : ''}</div>`
         + `<div class="vpn-procs">${live.map(row).join('')}`
         + `${done.length ? `<button class="vpn-fold" data-pn="finished" aria-expanded="${openDone}" data-testid="vt-panel-finished">${icon('caret')}${done.length} finished</button>${openDone ? done.map(row).join('') : ''}` : ''}</div>`;
     }
@@ -605,12 +550,12 @@
     if (what === 'tab') { setTab(b.dataset.tab); return; }
     if (what === 'close') { close(); return; }
     if (what === 'max') { S.max = !S.max; save(); layout(); paintChrome(); return; }
-    if (what === 'pill') { toggle(); return; }
     if (what === 'fold') { const k = b.dataset.fold; M.folds[k] = k.endsWith(':passed') ? !M.folds[k] : M.folds[k] === false; paintResults(); return; }
-    if (what === 'finished') { M.finishedOpen = !(M.finishedOpen == null ? dock() !== 'side' : M.finishedOpen); paintProcesses(); return; }
+    if (what === 'finished') { M.finishedOpen = !M.finishedOpen; paintProcesses(); return; }
     if (what === 'test') { openCheck(b.dataset.track, b.dataset.check); return; }
     if (what === 'stop') { ev.stopPropagation(); stop(b.dataset.id); return; }
-    if (what === 'proc') { select(b.dataset.id); if (dock() !== 'side') setTab('output'); return; }
+    // a task's row selects it: the tab in front (its results, or its output) follows it, as Claude's card does
+    if (what === 'proc') { select(b.dataset.id); return; }
     if (what === 'find') { findOpen(); return; }
     if (what === 'findclose') { findClose(); return; }
     if (what === 'findnext') { findStep(1); return; }
@@ -628,7 +573,7 @@
     if (ev.target.closest('.vpn-find') && ev.key === 'Enter') { ev.preventDefault(); findStep(ev.shiftKey ? -1 : 1); return; }
     if (ev.target.closest('.vpn-find') && ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); findClose(); return; }
     if (ev.target.matches('.vpn-tab') && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'Home' || ev.key === 'End')) {
-      const tabs = tabsFor();
+      const tabs = TAB_KEYS;
       const i = tabs.indexOf(S.tab);
       const next = ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1 : (i + (ev.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
       ev.preventDefault();
@@ -637,23 +582,21 @@
     }
   }
 
-  // ------------------------------------------------------------------ the sash: native pointer events
+  // ------------------------------------------------------------------ the sash on the left edge: native pointer events
   let drag = null;
   function sashDown(ev) {
-    if (ev.button !== 0 || dock() === 'pill') return;
+    if (ev.button !== 0) return;
     ev.preventDefault();
-    const side = dock() === 'side';
-    drag = { side, from: side ? ev.clientX : ev.clientY, start: side ? clampW(S.w) : (S.max ? maxH() : clampH(S.h)), id: ev.pointerId };
+    drag = { from: ev.clientX, start: clampW(S.w), id: ev.pointerId };
     try { ev.target.setPointerCapture(ev.pointerId); } catch (e) { /* a synthetic pointer (a test) has none */ }
-    document.documentElement.classList.add(side ? 'vpn-dragging-x' : 'vpn-dragging-y');
+    document.documentElement.classList.add('vpn-dragging-x');
     ev.target.addEventListener('pointermove', sashMove);
     ev.target.addEventListener('pointerup', sashUp);
     ev.target.addEventListener('pointercancel', sashUp);
   }
   function sashMove(ev) {
     if (!drag) return;
-    if (drag.side) S.w = clampW(drag.start + (drag.from - ev.clientX));
-    else { S.h = clampH(drag.start + (drag.from - ev.clientY)); S.max = false; }
+    S.w = clampW(drag.start + (drag.from - ev.clientX));
     layout();
   }
   function sashUp(ev) {
@@ -662,19 +605,15 @@
     ev.target.removeEventListener('pointermove', sashMove);
     ev.target.removeEventListener('pointerup', sashUp);
     ev.target.removeEventListener('pointercancel', sashUp);
-    document.documentElement.classList.remove('vpn-dragging-x', 'vpn-dragging-y');
+    document.documentElement.classList.remove('vpn-dragging-x');
     save();
   }
   function sashKey(ev) {
-    const side = dock() === 'side';
-    const k = ev.key;
-    const grow = side ? k === 'ArrowLeft' : k === 'ArrowUp';
-    const shrink = side ? k === 'ArrowRight' : k === 'ArrowDown';
+    const grow = ev.key === 'ArrowLeft', shrink = ev.key === 'ArrowRight';
     if (!grow && !shrink) return;
     ev.preventDefault();
     const step = ev.shiftKey ? 64 : 16;
-    if (side) S.w = clampW(clampW(S.w) + (grow ? step : -step));
-    else { S.h = clampH(clampH(S.h) + (grow ? step : -step)); S.max = false; }
+    S.w = clampW(clampW(S.w) + (grow ? step : -step));
     save();
     layout();
   }
@@ -703,8 +642,7 @@
   /** A Re-run was clicked (spec.js): VS Code opens the Test Results view at a test run's start. Never takes focus. */
   function runStarting() {
     M.starting = Date.now();
-    if (dock() !== 'pill' || S.pillUsed) open({ tab: 'results' });
-    else paintAll();
+    open({ tab: 'results' });
   }
   /** The POST answered: follow its process (or stop saying "starting" when it was refused). */
   function runStarted({ process, error } = {}) {
@@ -743,12 +681,12 @@
       if (!first && fresh.length) {
         M.sel = fresh[0].id;
         M.starting = null;
-        if (!isOpen() && (dock() !== 'pill' || S.pillUsed)) open({ tab: 'results' });
-        else if (isOpen()) { S.tab = 'results'; save(); }
+        if (!isOpen()) open({ tab: 'results' });
+        else { S.tab = 'results'; save(); }
       }
       if (!M.sel || !list.some((p) => p.id === M.sel)) M.sel = list.length ? (list.find(LIVE) || list[0]).id : null;
       const p = selected();
-      if (p && p.results_url && (isOpen() || dock() === 'pill')) {
+      if (p && p.results_url && isOpen()) {
         const r = M.results[p.id];
         const doneKey = `${p.state}:${(p.run_ids || []).length}:${p.progress ? p.progress.suite : ''}`;
         if (!r || LIVE(p) || M.resultsKey[p.id] !== doneKey) {
@@ -763,38 +701,6 @@
     if (gen !== M.gen) return;
     const live = M.list.some(LIVE) || M.starting;
     M.timer = setTimeout(tick, live ? 1000 : (VT.POLL_MS || 10000));
-  }
-
-  // ------------------------------------------------------------------ the Prototype drop-down (temporary, bottom-right)
-  // WHY merged into the sidebar lane's switch when it is there: one bottom-right box above the Stable/Preview chip, two
-  // selects (the dispatcher, Oct 20); alone, it is its own box in the same place.
-  function protoBox() {
-    if (M.embed || document.querySelector('[data-testid="vt-panel-variant-select"]')) return;
-    let box = document.querySelector('[data-testid="vt-side-variant"]');
-    if (!box) {
-      box = document.createElement('div');
-      box.className = 'vt-variant';
-      box.dataset.testid = 'vt-proto';
-      document.body.appendChild(box);
-    }
-    box.classList.add('vt-proto');
-    box.title = 'Temporary: prototypes over the same data, remembered in this browser.';
-    box.insertAdjacentHTML('afterbegin', '<span class="vt-proto-h">Prototype</span>');
-    box.insertAdjacentHTML('beforeend', `<label><span>Panel</span><select data-testid="vt-panel-variant-select" aria-label="Panel prototype">${Object.entries(VARIANTS)
-      .map(([k, name]) => `<option value="${k}"${k === S.variant ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>`);
-    box.querySelector('[data-testid="vt-panel-variant-select"]').addEventListener('change', (ev) => setVariant(ev.target.value));
-  }
-  function setVariant(v) {
-    if (!VARIANTS[v]) return;
-    S.variant = v;
-    S.max = false;
-    save();
-    const sel = document.querySelector('[data-testid="vt-panel-variant-select"]');
-    if (sel && sel.value !== v) sel.value = v;
-    if (M.el) M.el.querySelectorAll('[data-key]').forEach((x) => { delete x.dataset.key; });
-    layout();
-    paintAll();
-    kick();
   }
 
   // ------------------------------------------------------------------ mount and the page's keys
@@ -813,7 +719,6 @@
     M.resize = embed && window.ResizeObserver ? new ResizeObserver(() => layout()) : null;
     if (M.resize) M.resize.observe(host);
     resetOutput(null);
-    protoBox();
     layout();
     paintAll();
     tick();
@@ -848,13 +753,13 @@
   addEventListener('resize', () => layout());
 
   VT.panel = {
-    mount, open, close, toggle, setTab, select, setVariant, runStarting, runStarted,
+    mount, open, close, toggle, setTab, select, runStarting, runStarted,
     setMax(on) { S.max = !!on; save(); layout(); paintChrome(); },
-    setSize({ h, w } = {}) { if (h) S.h = clampH(h); if (w) S.w = clampW(w); save(); layout(); },
+    setSize({ w } = {}) { if (w) S.w = clampW(w); save(); layout(); },
     /** After each home render: the main area may have moved (the sidebar's width, the phone drawer). */
     sync() { if (M.el && !M.embed) layout(); },
-    state: () => ({ open: isOpen(), tab: S.tab, h: clampH(S.h), w: clampW(S.w), max: !!S.max, variant: S.variant, sel: M.sel, list: M.list.slice(), lock: !!S.lock }),
+    state: () => ({ open: isOpen(), tab: S.tab, w: clampW(S.w), max: !!S.max, sel: M.sel, list: M.list.slice(), lock: !!S.lock }),
     refresh: kick,
-    VARIANTS, TABS,
+    TABS,
   };
 })();
