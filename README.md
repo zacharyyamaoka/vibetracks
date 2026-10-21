@@ -1,228 +1,129 @@
 # Vibe Tracks
 
-File-first feature tracking for humans and AI agents working in parallel.
+**Vibe Tracks computes, from files, whether each work track is moving, improving and waiting on you.**
 
-Ordinary Markdown notes are the database — one note per feature, frontmatter
-for trackable state, body for the durable conversation. Vibe Tracks renders
-that folder as three interchangeable lenses:
+A track is a Markdown note plus, optionally, a folder of measurements that a project writes. Agents' logs are read
+through adapters. `vt state` folds all of it into one computed `state.json`, and every view, from the page to an export,
+only reads that file.
 
-- **Graph** — what unlocks what (dependency topology).
-- **Kanban** — where is everything (state sweep).
-- **Focus** — what needs the human now (reviews, frontier decisions, ready work).
+**The test of the scope:** adding a track takes zero app commits. Vibe Tracks defines the file contracts, and
+everything else implements them ([PEP 0010](docs/peps/0010-scope-files-in-state-out.md),
+[PEP 0011](docs/peps/0011-file-contracts.md)).
 
-Every view is time-aware. The panel cannot watch an agent's process, so it
-watches the one thing it can: when each note last changed on disk. Cards carry
-their age, a `running` claim that has gone quiet for 15 minutes is drawn as
-**stale**, a board where nothing claims to run and nothing has changed says
-*"nothing is reporting work"*, and anything touched since you last marked the
-board seen is flagged as new. A board that renders an hour-old claim exactly
-like a live one is indistinguishable from a static document; this one tells
-you which it is.
+## Install
 
-Closing the renderer loses nothing: the complete project state stays readable
-and editable by humans, Obsidian, scripts, Claude, Codex, or any future
-dispatcher. The panel is the shared control surface where a human and a
-dispatch agent coordinate: the agent lays out features and dependencies, the
-human rewires edges, flips statuses, and drops feedback — all through the same
-files.
-
-## Set up this machine (agents: start here)
-
-Two repos, like Obsidian and a vault: **this repo** (`zacharyyamaoka/vibetracks`) is the app, public code;
-**`zacharyyamaoka/vibetracks-share`** is the database, private, small synced files with one folder per machine. One
-command installs the app, clones the database and starts syncing. If `~/vibetracks` is not a clone of this repo yet:
+One line, given [uv](https://docs.astral.sh/uv/):
 
 ```bash
-git clone https://github.com/zacharyyamaoka/vibetracks ~/vibetracks
+uvx vibetracks install
 ```
 
-Then, with the lower-case hostname or the name Zach gives (e.g. `win-a`). Windows (Git Bash), then Linux/macOS:
+It runs, in order: `uv tool install vibetracks`; `vt init` (your config, this machine's id and your home space folder);
+`vt doctor` (which agents, adapters and folder-sync it finds); and `vt service install` (a systemd user unit, a
+launchd agent, or a Task Scheduler at-logon task) that keeps `vt service run` going. On a cloud VM, add `--no-service`
+and run `vt tick` at a session's start and end.
+
+Without uv, the same installer from one line:
 
 ```bash
-PYTHONIOENCODING=utf-8 /c/Users/BAM/miniconda3/python ~/vibetracks/scripts/setup-machine --host win-a
+curl -LsSf https://vibetracks.dev/install.sh | sh
 ```
+
+```bat
+cmd /c "cd /d %USERPROFILE% && curl.exe -fsSLo vt-install.cmd https://vibetracks.dev/install.cmd && vt-install.cmd"
+```
+
+The second line is for Windows: paste it into cmd.exe or PowerShell 5.1. It keeps everything under
+`%USERPROFILE%\.vibetracks`.
+
+**Not published yet.** Nothing is on PyPI or vibetracks.dev until the public history is cut (PEP 0011 §9, N8). Until
+then, install from a checkout (`<checkout>` is its absolute path):
 
 ```bash
-python3 ~/vibetracks/scripts/setup-machine --host <name>
+uvx --from <checkout> vibetracks install --from <checkout>
 ```
 
-Each step prints `✓` (done now) or `·` (already done); a summary to paste back to Zach ends the run. It stops at
-one question, the shared hook line in `~/.claude/settings.json`: **ask Zach before rerunning with `--install-hook`**.
-To update later: `git -C ~/vibetracks pull`, then the same command again. Details and the manual fallback:
-[`docs/remote/WORKER_SETUP.md`](docs/remote/WORKER_SETUP.md); how it works: [`docs/remote/DESIGN.md`](docs/remote/DESIGN.md).
-Once a machine syncs, its sessions appear on the Vibe Tracks home (the hub's `/`, and Stable on the workstation),
-labelled with its name and "as of" its last sync.
+`install/install.sh` and `install/install.cmd` take the same source through `VT_INSTALL_FROM`.
 
-## Quick start
+## The scope card
+
+| Vibe Tracks does | Vibe Tracks does not |
+|---|---|
+| Keep a registry of tracks as files: a track is a note, `tracks/<id>.md` (`vt-track/1`) | Sync files across machines: that is folder-sync's job, a separate tool that shares one file with it (`host.json`) |
+| Take in activity through adapters: one per agent, each turning that agent's logs into one neutral event log (`vt-event/1`); the core never names an agent | Run, launch or steer agents |
+| Compute state: `vt state` is a pure function, files in, `state.json` out (`vt-state/1`) | Hold a number typed by hand: producers measure (`vt-kpi/1`) |
+| Show state: the page from `vt serve`, a static export, an Obsidian Base; each reads the bundle only | Act as a ticket tracker |
+| Re-run a track's declared checks: it launches them, the runner writes the results, the core reads them | Contain any project's code or data; count tokens itself; store prompts, transcripts or code |
+
+### Layers
+
+| Layer | What | Where |
+|---|---|---|
+| Core | the contracts, `vt state`, `vt check`, ingest, apply, export; stdlib Python plus PyYAML; no network, no agent names, no absolute paths, no project code | `vibetracks/core` |
+| Adapters | `vt-adapter-claude-code`, `vt-adapter-codex`: each prints `vt-event/1` lines and a status line | `vt_adapters/` (shipped as console scripts; the core never imports them) |
+| Views | `vt serve` (the page and its side panel), `vt export`; they read the bundle only, never recompute | `vibetracks/views`, `vibetracks/home/static` |
+| Data | track notes, producer folders, the event log, records, shares | a space, `~/vt/<space>/`, kept in step by folder-sync, never in git |
+
+## Files in, state out
+
+People **declare** (notes, `space.yaml`, shares), producers **measure** (`vt-kpi/1` folders, `needs.jsonl`), adapters
+**observe** (`vt-event/1`, `vt-live/1`), and people and agents **say** things (`vt-record/1`). `vt state` folds them
+into a bundle: `bundle.json`, `state.json` and one `tracks/<id>.json` per track. What was said never becomes what was
+measured: the state word, the KPIs and the headline come from events, live files and producer files only.
+
+```
+~/vt/<space>/                     one space = one folder-sync project
+  space.yaml  tracks/<id>.md      written by the space's writer machine only
+  producers/<name>/               vt-kpi/1 (+ needs.jsonl), written by the project's own code
+  events/<host>/<day>.jsonl       vt-event/1, written by `vt ingest` on that host
+  records/<host>/<day>.jsonl      vt-record/1: answers, claims, memory, proposed edits
+  shares/<id>.yaml  exports/<id>/ view-only shares and their exports
+~/.vibetracks/                    this machine only: config.toml, live.json, spool/, bundle/
+```
+
+Every contract is a JSON Schema in [`schemas/`](schemas/); `vt check` validates a space against them.
+
+## Commands
+
+| | |
+|---|---|
+| Set up | `vt init`, `vt doctor`, `vt space join <path> --writer <machine>`, `vt space set-writer <machine>`, `vt service install` |
+| Plumbing (stable `--json`) | `vt state`, `vt check [--strict] [--summary] [--publishable]`, `vt ingest`, `vt apply`, `vt export`, `vt tick` (one pass of all four), `vt spec run` |
+| Views | `vt serve` (loopback only; `--as <share>` shows a share exactly as its audience will), `vt export`, `vt share apply` |
+| Agents | `vt brief [<track>]` (where a track stands and its next leg), `vt bind`, `vt claim`, `vt remember`, `vt agents-md` |
+| People | `vt answer`, `vt answers --json`, `vt set`, `vt accept`, `vt reject`, `vt ack`, `vt new <space> <id> --title …` |
+
+`vt <command> --help` says what each takes. An agent's edit is always a proposal: it shows on the page and changes
+nothing until a person accepts it.
+
+## The page
+
+`vt serve` serves the owner bundle on loopback: Home, Review, and each track's Overview, Results, Spec, Activity,
+Agents, Auditor and Reports, with the side peek and the run panel. It is display only: the browser never folds events
+or computes a state word. Controls follow the bundle's capabilities, so an export shows the same page with no
+Stop, re-run, rename or Accept; they are absent, not greyed out. [`docs/VIEWS.md`](docs/VIEWS.md) is the view set, one
+view per pick.
+
+## Develop
 
 ```bash
-git clone https://github.com/zacharyyamaoka/vibetracks.git
-cd vibetracks
-bash agent/install.sh          # CLI + /vibetracks skill for Claude Code & Codex
+python3 -m pytest -q tests
 ```
+
+That is the gate, and it runs fixtures only. Tests that read this machine's real data (live agent sessions, a
+project's loop folders, a stored snapshot) live in `tests/live/`, a separate suite outside the gate:
 
 ```bash
-vibetracks serve examples/pyblocks/Project.base   # try the included example
+VT_LIVE=1 python3 -m pytest -q tests/live
 ```
 
-```bash
-cd ~/your/repo && vibetracks init && vibetracks serve   # track your own repo
-```
-
-Or, with zero installation: `python3 -m vibetracks …` from this checkout.
-
-## Working with an agent
-
-Type `/vibetracks` in Claude Code or Codex. The agent installs itself as the
-project's **dispatcher**: it finds (or scaffolds) the nearest track, serves the
-panel, hands you the URL, and from then on turns whatever context you paste
-into feature notes with honest dependencies — executing ready work, finishing
-each piece into `review` with a media-rich HTML review packet, and watching the
-files for your feedback. Under PEP 0011 the agent's whole protocol is one command,
-`vt brief <track>` ([docs/peps/0011](docs/peps/0011-file-contracts.md) §5), which folds in the old dispatcher
-briefing (`vibetracks agent` points at it).
-
-Concepts stay separate by design: the **feature** is the stable identity;
-worker **attempts**, **review packets/evidence**, **human feedback**, and the
-current projected **status** all hang off the feature note. Agents are
-temporary; the files are not.
-
-## CLI
-
-```text
-vibetracks serve [descriptor] [--port N] [--host H]   # browser panel (default command)
-vibetracks init [path] [--title T] [--base|--vibetrack]
-vibetracks new "Title" [--area A]… [--depends-on X]… [--status S] [--description D] [--priority P] [--body M]
-vibetracks status <id> <status>
-vibetracks comment <id> "text" [--author L]
-vibetracks inspect [descriptor] [--json]
-vibetracks track [--panel URL]                        # list lanes
-vt brief [track] [--full] [--json]                    # an agent's brief (PEP 0011 §5; `vibetracks agent` points here)
-```
-
-Descriptor discovery: current folder → ancestors (stopping at the repo
-boundary) → one level down. The default port walks forward when busy so
-parallel sessions coexist.
-
-## Tracks
-
-A **track** is one lane of the graph: the features carrying one area tag. It is
-a projection of the same notes, not a second entity, so nothing has to be kept
-in sync.
-
-```bash
-vibetracks track                 # which lanes exist, and where the pressure is
-vt brief whiteboard              # a brief for the agent working the whiteboard track (PEP 0011 §5)
-```
-
-The per-lane brief is folded into `vt brief`: one command tells any agent where
-its track stands, its next leg and its rules of the road. That is the seam between two workflows that look like rivals and are not: one
-pinned agent per track gives you liveness you can see directly — a spinner, a
-crash, a usage limit — and someone to talk to; the notes give durability those
-sessions do not have, surviving compaction, a closed tab, and the end of the
-session. Point several pinned agents at one board and the board is what they
-share.
-
-## `.base` or `.vibetrack`?
-
-One schema, two host-facing extensions. Inside an Obsidian vault use a real
-`.base` file — Vibe Tracks reads ordinary Base `filters`/`views`, and
-`vibetracks-graph|kanban|focus` are custom view types a future Obsidian
-plugin can register, with a native table view as fallback. Outside a vault,
-`.vibetrack` accepts the same YAML plus the `vibetracks:` host block. One
-parser, one feature-note schema, never two databases.
-
-```yaml
-filters:
-  and:
-    - 'note["vibe-track"] == "feature"'
-    - 'file.inFolder("features")'
-
-vibetracks:
-  title: My project
-  source: features
-  idPrefix: VT
-  statuses: [backlog, ready, running, waiting, review, frontier, done, archived]
-  areas:                # project memory: the shared tagging vocabulary
-    backend: Server, model, and storage work
-  obsidianVault: My Vault   # enables obsidian:// note links
-```
-
-Feature notes are plain Markdown:
-
-```markdown
----
-vibe-track: feature
-vibe-id: VT-042
-vibe-status: review
-vibe-areas: [backend]
-vibe-depends-on: ["[[VT-017 - Workspace index]]"]
-vibe-review-packet: ../reports/VT-042-review.html
----
-
-# Close the first round trip
-
-Human intent, agent summaries, decisions, and feedback callouts live here.
-```
-
-## Safety model
-
-- **Files are the source of truth**; the server re-derives every response from
-  disk and holds no state.
-- **Three narrow writes** (status, dependencies, feedback comment), each
-  revision-fenced: the client sends the note revision it reviewed, the server
-  rechecks it immediately before an atomic replace, and stale writes get HTTP
-  409 instead of silently clobbering newer work. Only the intended span
-  changes — untouched frontmatter and body keep their exact formatting.
-  API details: [`docs/api.md`](docs/api.md).
-- **Boundary:** disk writes cannot see a live editor's unsaved buffer. Don't
-  mutate a note that is open and dirty in Obsidian; a future embedded Base
-  view should write through Obsidian's `processFrontMatter`.
-- Media serving is confined to the project root; embedded HTML review packets
-  render in a sandboxed iframe under a restrictive CSP with scripts disabled.
-
-## Verify
-
-```bash
-python3 -m unittest discover -s tests -v
-```
-
-```bash
-python3 -m vibetracks inspect examples/pyblocks/Project.base
-```
-
-The liveness chrome is interaction-checked against a real panel. Serve a track
-that contains a deliberately stale `running` claim, then:
-
-```bash
-uv run --isolated --with playwright python tests/browser_liveness.py http://127.0.0.1:8811/
-```
-
-## Interface
-
-- [Modern UI implementation gallery](docs/modern-ui-gallery.html) — the
-  browser-verified SystemSketch-aligned shell across Graph, Kanban, Focus, and
-  a 390 px mobile viewport, with the design-token mapping and test evidence.
-
-## Design explorations
-
-- [Track-layout prototypes](docs/track-layout-prototypes-2026-08-25.html) —
-  five browser-verified ways to make a dependency DAG read as parallel work
-  tracks. The provisional splice is derived, borderless corridors at rest plus
-  selected-lineage focus; this is design evidence, not a production UI change.
+The page's parts are built and checked in Storybook, on synthetic fixture bundles: `npm --prefix storybook test`. The
+golden spaces in `fixtures/spaces/` pass `vt check --strict`.
 
 ## Status
 
-V0.3. Implemented: descriptor loading, recursive note discovery, dependency
-resolution, all three views + feature rail + detail panel, area catalog
-memory, review-packet embedding, polling with cheap unchanged checks, fenced
-writes, scaffolding, the dispatcher CLI verbs, per-track briefings,
-deep-linkable views, the liveness chrome (ages, stale claims, new-since-you-
-looked), and the `/vibetracks` agent skill. Not yet: file watching/SSE,
-drag-and-drop, automatic dependency inference, transcript ingestion, or the
-Obsidian plugin wrapper.
-
-Known limit, stated plainly: the panel infers liveness from file mtimes, which
-is a proxy. It can prove that nobody is reporting; it cannot prove that
-somebody is working. A per-track agent that never claims its work is still
-invisible — the panel now just says so out loud instead of looking empty.
+Version 0.4.0, on the PEP 0011 branch. Built: the contracts and `vt check`, `vt state`, both adapters, spaces and
+ingest, the record verbs and `vt brief`, the page and `vt serve`, view-only shares with `vt export`, and packaging.
+Not yet: `vt status` (a terminal reader of the bundle), publishing (N8), and removing the Aug 25 panel, the Clank
+plugin and the git share, which wait on their own steps (PEP 0011 §9). Until then, `vibetracks serve`, `init` and
+`new` under the old name are still the Aug 25 panel's; `vt` is always PEP 0011's.
