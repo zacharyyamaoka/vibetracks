@@ -100,6 +100,10 @@ const boxes = (page, selector) => page.evaluate((sel) => [...document.querySelec
   return { w: r.width, h: r.height, x: r.x, y: r.y, visible: r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' }
 }).filter((b) => b.visible), selector)
 
+// VT_SHOTS=<dir>: also a screenshot of each measured state (evidence for a report; synthetic data only)
+const SHOTS = process.env.VT_SHOTS || null
+const shot = async (page, label, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) }) } }
+
 async function measure(page, label) {
   const base = `http://127.0.0.1:${PORT}/`
   const go = async (hash) => { await page.evaluate((h) => { location.hash = h }, hash); await page.waitForTimeout(900) }
@@ -108,11 +112,13 @@ async function measure(page, label) {
   const out = {}
   out.tracks = (await boxes(page, '[data-testid="vt-home-track"]')).length
   out.newProject = await boxes(page, '[data-testid="vt-side-newproject"]')
+  await shot(page, label, '1-home')
   // the panel (Processes and Stop): opened the way a person does (Ctrl+J), if it is on the page at all
   await page.keyboard.press('Control+j')
   await page.waitForTimeout(1500)
   out.panel = await boxes(page, 'vt-panel[data-open="1"], vt-panel .vpn-box')
   out.stop = await boxes(page, '[data-testid="vt-panel-stop"]')
+  await shot(page, label, '2-panel')
   await page.keyboard.press('Escape')
   // rename: the row menu's Rename (hover the row, click its ···), and the title's double-click affordance
   const row = page.locator('[data-testid="vt-side-track"][data-track-id="t-busy"]')
@@ -120,19 +126,24 @@ async function measure(page, label) {
   await row.locator('[data-testid="vt-side-more"]').click()
   await page.waitForTimeout(300)
   out.renameMenu = await boxes(page, '[data-testid="vt-rowmenu-rename"]')
+  await shot(page, label, '3-rowmenu')
   await page.keyboard.press('Escape')
   await go('#/track/t-needs')
   out.renameTitle = await boxes(page, 'main h1[data-rename]')
   out.accept = await boxes(page, '[data-testid="vt-proposal-accept"], [data-testid="vt-proposal-reject"]')
   out.proposal = await boxes(page, '[data-testid="vt-proposal"]')
+  await shot(page, label, '4-proposal')
   await go('#/track/t-openask?tab=agents')
   out.claudeLinks = await boxes(page, 'a[href^="claude://"]')
   out.agentRows = (await boxes(page, '[data-testid="vt-track-agent"]')).length
+  await shot(page, label, '5-agents')
   await go('#/review')
   out.answer = await boxes(page, '[data-testid="vt-review-answer"], [data-testid="vt-review-answer-other"], [data-testid="vt-review-dismiss"]')
   out.reviewItems = (await boxes(page, '[data-testid="vt-review-item"]')).length
+  await shot(page, label, '6-review')
   await go('#/track/t-claim?tab=overview')
   await page.waitForSelector('[data-testid="vt-readme"][data-state="ready"], [data-testid="vt-readme"][data-state="error"]', { timeout: 8000 }).catch(() => null)
+  await shot(page, label, '7-track')
   out.readme = await page.evaluate(() => (document.querySelector('[data-testid="vt-readme"]') || {}).dataset || null)
   out.readmeState = out.readme ? out.readme.state : null
   console.log(`-- ${label}: ${JSON.stringify(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Array.isArray(v) ? v.length : v])))}`)

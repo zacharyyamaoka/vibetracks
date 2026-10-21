@@ -567,7 +567,8 @@
       files: {
         readme: refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null } : null,
         tabs: (refs.tabs || []).map((x, i) => ({ i, title: x.title, path: x.ref, href: VT.B.ref(x.ref), mtime: null })),
-        kpi: VT.kpi && VT.kpi.has ? VT.kpi.has(f) : false,
+        // a producer folder with a catalog: the Results tab and the KPI head (kpi-chart.js reads it)
+        kpi: (refs.kpi || []).some((k) => k && k.catalog),
         problems: (f.problems || []).map((p) => (typeof p === 'string' ? p : JSON.stringify(p))),
       },
       // the hard gates: vt state's latest verdict on each, in the file's order (by `order` when the producer set one)

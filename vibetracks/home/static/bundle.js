@@ -40,8 +40,13 @@
   /** The URL of a bundle-relative path (a ref, a track file). A path that is not bundle-relative is refused (null). */
   B.ref = (path) => {
     if (typeof path !== 'string' || !path || path.startsWith('/') || /(^|\/)\.\.(\/|$)/.test(path) || /^[a-z]+:/i.test(path)) return null;
+    // a host that answers refs itself (Storybook: blob: URLs of the fixture's files, for an <iframe> or an <img>)
+    const hosted = B.urlFor ? B.urlFor(path) : null;
+    if (hosted) return hosted;
     return B.base + path.split('/').map(encodeURIComponent).join('/');
   };
+  /** Replaces where refs point (Storybook): (path) => URL | null (null: the normal relative URL). */
+  B.urlFor = null;
   /** A ref's directory, for paths written relative to the file (a README's images, a catalog's facet files). */
   B.refDir = (path) => (typeof path === 'string' && path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '');
   /** A ref joined with a path relative to it ("media/a.png" beside "f/work/self/producers/syn/kpi_catalog.json"). */
@@ -110,7 +115,8 @@
     const fresh = !B.bundle || B.bundle.generated_at !== bundle.generated_at;
     if (!B.state || fresh) {
       const state = checkSchema(await readJson('state.json'), MAJOR.state, 'state.json');
-      if (!B.state || JSON.stringify(state) !== JSON.stringify(B.state)) { B.state = state; views = null; }
+      // WHY keep the old object when nothing changed: the views are cached per state object
+      if (!B.state || JSON.stringify(state) !== JSON.stringify(B.state)) B.state = state;
       // WHY revalidate every track file on a new pass: a memory line or a claim changes a track's file even when its
       // summary did not move; an unchanged file answers 304, so this costs a few bytes
       for (const e of tracks.values()) e.stale = true;
@@ -124,7 +130,6 @@
   B.use = (bundle, state) => {
     B.bundle = checkSchema(bundle, MAJOR.bundle, 'bundle.json');
     B.state = checkSchema(state, MAJOR.state, 'state.json');
-    views = null;
     tracks.clear();
     B.fetchedAt = Date.parse(bundle.generated_at) || Date.now();
     B.error = null;
@@ -165,7 +170,7 @@
   /** Hand a track file in directly (Storybook). */
   B.provideTrack = (id, doc) => { tracks.set(id, { data: doc, error: null, inflight: false, at: Date.now(), status: 200, stale: false }); };
   /** Forget every track file (a story mounting another bundle). */
-  B.forget = () => { tracks.clear(); views = null; };
+  B.forget = () => { tracks.clear(); };
   /** Every listed track's file, read in parallel (Review lists needs across tracks). */
   B.allTracks = () => (B.state ? B.state.tracks.map((t) => [t.id, B.track(t.id)]) : []);
 
@@ -199,7 +204,6 @@
 
   // ------------------------------------------------------------------ the mappers: bundle fields -> the parts' props
   // Each is a renaming of fields the bundle carries; nothing is computed here (see the header).
-  let views = null;           // id -> view (rebuilt when state.json changes)
   /** A track summary (state.json tracks[]) as the views read it: the summary's own fields, plus the old names the
    *  parts take, each one a field of the summary. */
   B.view = (t) => {
@@ -224,48 +228,57 @@
       hosts: [],
     });
   };
-  /** Every track as a view, in state.json's order (waiting on you first, then priority, then title). */
-  B.views = () => {
-    if (!B.state) return [];
-    if (!views) {
-      views = new Map();
-      for (const t of B.state.tracks || []) views.set(t.id, B.view(t));
-    }
-    return [...views.values()];
+  // Every helper below takes the state document it reads (a part passes its own `doc` prop, so it stays a pure function
+  // of its props: Storybook's convention); the B.x() forms read the page's own state.json.
+  const byState = new WeakMap();   // state.json document -> Map(id -> view)
+  /** Every track of `state` as a view, in state.json's order (waiting on you first, then priority, then title). */
+  B.viewsOf = (state) => {
+    if (!state) return [];
+    let map = byState.get(state);
+    if (!map) { map = new Map((state.tracks || []).map((t) => [t.id, B.view(t)])); byState.set(state, map); }
+    return [...map.values()];
   };
-  B.find = (id) => { B.views(); return (views && views.get(id)) || null; };
+  B.findIn = (state, id) => { B.viewsOf(state); const map = state ? byState.get(state) : null; return (map && map.get(id)) || null; };
+  B.views = () => B.viewsOf(B.state);
+  B.find = (id) => B.findIn(B.state, id);
   /** A track's ancestors, top-level first: the parent chain state.json gives (a guard stops a cycle). */
-  B.ancestors = (id) => {
+  B.ancestorsIn = (state, id) => {
     const out = [];
     const seen = new Set([id]);
-    let t = B.find(id);
+    let t = B.findIn(state, id);
     while (t && t.parent && !seen.has(t.parent)) {
       seen.add(t.parent);
-      const p = B.find(t.parent);
+      const p = B.findIn(state, t.parent);
       if (!p) break;
       out.unshift(p);
       t = p;
     }
     return out;
   };
+  B.ancestors = (id) => B.ancestorsIn(B.state, id);
   /** Its whole subtree below it (children before grandchildren, in state.json's order). */
-  B.descendants = (id) => {
+  B.descendantsIn = (state, id) => {
     const out = [];
     const seen = new Set([id]);
+    const all = B.viewsOf(state);
     const walk = (pid) => {
-      for (const t of B.views()) if (t.parent === pid && !seen.has(t.id)) { seen.add(t.id); out.push(t); walk(t.id); }
+      for (const t of all) if (t.parent === pid && !seen.has(t.id)) { seen.add(t.id); out.push(t); walk(t.id); }
     };
     walk(id);
     return out;
   };
+  B.descendants = (id) => B.descendantsIn(B.state, id);
   /** A project is a top-level track (PEP 0008): the wrapper the project-shaped parts take. */
-  B.project = (t) => (t ? { id: t.id, name: t.title, color: null, track: t, tracks: [t].concat(B.descendants(t.id)), roots: [],
+  B.projectIn = (state, t) => (t ? { id: t.id, name: t.title, color: null, track: t, tracks: [t].concat(B.descendantsIn(state, t.id)), roots: [],
     sessions_live: t.sessions_live, sessions_unpinned: [], target: t.target, revision: null } : null);
-  B.projects = () => B.views().filter((t) => !t.parent || !B.find(t.parent)).map(B.project);
+  B.project = (t) => B.projectIn(B.state, t);
+  B.projectsOf = (state) => B.viewsOf(state).filter((t) => !t.parent || !B.findIn(state, t.parent)).map((t) => B.projectIn(state, t));
+  B.projects = () => B.projectsOf(B.state);
 
   /** A session of a track file as the parts take it (agentsTable, openLinks): sid -> id, rule -> join.value. */
-  B.session = (s) => {
-    const self = B.state && B.state.generated_on ? B.state.generated_on.host : null;
+  B.session = (s, state) => {
+    const st = state && state.schema ? state : B.state;   // (a map's index is not a state)
+    const self = st && st.generated_on ? st.generated_on.host : null;
     const elsewhere = s.host && self && s.host !== self;
     return {
       id: s.sid, sid: s.sid, title: s.title || null, live: s.live, status: null, waiting_for: null, branch: s.branch || null,

@@ -119,7 +119,9 @@
     }
     const series = read.flatMap((x) => x.series.filter((p) => p && p.kpi));
     // A run's media and the facet catalogs name files relative to their producer folder: joined onto its refs here.
-    const runs = read.flatMap((x) => x.runs.filter((r) => r && r.run_id).map((r) => Object.assign({}, r, { folder: x.ref.folder,
+    const runs = read.flatMap((x) => x.runs.filter((r) => r && r.run_id).map((r) => Object.assign({}, r, { folder: x.ref.folder, runsRef: x.ref.runs || x.ref.catalog,
+      // `available`: the drill-down offers a run's items only when its row names an items file
+      items: r.items ? Object.assign({ available: !!r.items.path }, r.items) : null,
       media: (r.media || []).map((m) => Object.assign({}, m, { url: m.url || VT.B.ref(VT.B.refJoin(x.ref.runs || x.ref.catalog, m.path)) })) })));
     const facets = {};
     for (const x of read) {
@@ -918,26 +920,57 @@
     }
     if (path === 'slice') {
       const s = K.slicesOf(doc, q.kpi);
-      if (q.by && !q.ids_given_for_point && s && s[q.by]) {
+      if (q.by && s && s[q.by]) {
         const omitted = (doc.summary[q.kpi] || {}).omitted || 0;
         return { status: 200, data: { track: doc.track, kpi: q.kpi, by: q.by, rows: s[q.by], basis: `vt state's slices of the latest point${omitted ? ` (${omitted} more not shown)` : ''}`, whole: null } };
       }
       return { status: 404, error: q.by ? `the bundle holds no ${q.by} slices for this point (vt state precomputes the latest point's)` : 'the bundle carries no per-point recomputation' };
     }
-    if (path === 'items') return { status: 404, error: 'this bundle carries no items for that run' };
+    if (path === 'items') return itemsOf(doc, q.run);
     return { status: 404, error: `no ${path} in the bundle` };
   }
-  /** An answer, synchronously, from the doc in hand (selection is cheap; nothing is cached, so a new bundle answers
-   *  anew). While the doc is still being read the entry says so (inflight); the doc's arrival re-renders. */
+  // A run's items: the producer's items file the run names (vt-run/1 items.path, relative to its producer folder),
+  // read once through its bundle ref; or items a host handed in with the doc (Storybook).
+  const itemFiles = {};
+  function itemsOf(doc, runId) {
+    if (doc.items && doc.items[runId]) { const items = doc.items[runId]; return { status: 200, data: { run: runId, total: items.length, offset: 0, items } }; }
+    const run = (doc.runs || []).find((r) => String(r.run_id) === String(runId));
+    const rel = run && run.items && run.items.path;
+    const ref = rel && run.runsRef ? VT.B.refJoin(run.runsRef, rel) : null;
+    if (!ref) return { status: 404, error: 'the producer records no items file for this run' };
+    let f = itemFiles[ref];
+    if (!f) {
+      f = itemFiles[ref] = { data: null, error: null, inflight: true };
+      f.promise = VT.B.jsonl(ref).then((rows) => {
+        f.data = rows.map((row) => Object.assign({}, row, { raw: row,
+          media: (row.media || []).map((m) => Object.assign({}, m, { url: m.url || VT.B.ref(VT.B.refJoin(run.runsRef, m.path)) })) }));
+      }).catch((err) => { f.error = err && err.message ? err.message : String(err); }).finally(() => { f.inflight = false; });
+    }
+    if (f.inflight) return { status: null, inflight: true, promise: f.promise };
+    if (f.error) return { status: 404, error: f.error };
+    return { status: 200, data: { run: runId, total: f.data.length, offset: 0, items: f.data } };
+  }
+  /** An answer from the doc in hand (selection is cheap; nothing is cached, so a new bundle answers anew): the doc the
+   *  drill-down was shown with (K.shown), else the track's. While a doc or a file is still being read the entry says
+   *  so, and its promise settles only when it arrives (never at once: an immediate resolve would re-ask forever). */
+  K.shown = {};
+  const pending = new Promise(() => {});
   function getJson(key) {
-    const entry = { data: null, error: null, inflight: false, status: null, at: Date.now(), promise: Promise.resolve() };
+    const entry = { data: null, error: null, inflight: false, status: null, at: Date.now(), promise: pending };
     const m = /^bundle:([a-z]+):([^?]*)\?(.*)$/.exec(key);
     if (!m) { entry.error = `not a bundle question: ${key}`; entry.status = 400; return entry; }
-    const [, path, track, qs] = m;
-    const docEntry = K.load(decodeURIComponent(track));
-    if (!docEntry.data) { entry.inflight = !docEntry.error; entry.error = docEntry.error; return entry; }
-    const a = answer(docEntry.data, path, Object.fromEntries(new URLSearchParams(qs)));
+    const [, path, raw, qs] = m;
+    const track = decodeURIComponent(raw);
+    let doc = K.shown[track] || null;
+    if (!doc) {
+      const docEntry = K.load(track);
+      // the doc's arrival re-renders the page, and the peek shows the drill-down again with it: nothing to wire here
+      if (!docEntry.data) { entry.inflight = !docEntry.error; entry.error = docEntry.error; return entry; }
+      doc = docEntry.data;
+    }
+    const a = answer(doc, path, Object.fromEntries(new URLSearchParams(qs)));
     entry.status = a.status; entry.data = a.data || null; entry.error = a.error || null;
+    if (a.inflight) { entry.inflight = true; entry.promise = a.promise; }
     return entry;
   }
   K.getJson = getJson;
@@ -988,6 +1021,7 @@
       this._key = key;
       const sameTrack = this.track === trackId;
       this.track = trackId; this.stack = stack; this.doc = doc;
+      if (doc) K.shown[trackId] = doc;   // the drill-down's questions are answered from the doc it shows (getJson)
       const kpiId = stack[0] && stack[0].id;
       if (!sameTrack) this.state = { window: 'all', x: 'run', by: '', byValue: '' };
       const deep = stack.length > 1;

@@ -297,8 +297,8 @@
   /** v3 · a Notion-Favorites-style shelf on top: only the tracks whose derived state needs Zach, oldest wait first, so
    *  the first glance answers "what needs me". Each row opens its track; the tree below is v1's. */
   function needsShelf(d, r, ui) {
-    const list = VT.tracks().filter((t) => VT.ACTIVE(t) && VT.trackDot(t, ui.seenAt) === 'awaiting')
-      .map((t) => ({ t, p: VT.projectOf(t) || { name: '' }, age: VT.needAge(t) }));
+    const list = VT.B.viewsOf(d).filter((t) => VT.ACTIVE(t) && VT.trackDot(t, ui.seenAt) === 'awaiting')
+      .map((t) => ({ t, p: { name: (VT.B.ancestorsIn(d, t.id)[0] || t).title }, age: VT.needAge(t) }));
     list.sort((a, b) => (b.age ?? -1) - (a.age ?? -1));
     const rows = list.map(({ t, p, age }) => row({ href: `#/track/${encodeURIComponent(t.id)}`, sel: r.name === 'track' && r.id === t.id, cls: 'shelf',
       testid: 'vt-side-shelf-row', extra: ` data-shelf-id="${esc(t.id)}"`, title: `${t.title} · ${p.name} · ${VT.dotTitle(t)}`,
@@ -309,7 +309,8 @@
 
   /**
    * @typedef {Object} SidebarProps
-   * @property {Object|null} doc     the home document (vibetracks-home/1); null while it is read (Home and New project only)
+   * @property {Object|null} doc     state.json (vt-state/1): its tracks, a top-level one being a project; null while it is
+   *   read (Home only)
    * @property {{name: string, id?: string|null}} route the open page: its row is selected
    * @property {number|null} [width] the viewer's dragged width, px (VT.S.sideW; null: Claude's 288). The handle reports
    *   it; the host applies it as --side-w on #vt-home (VT.applySideWidth), so a drag never waits for a render
@@ -343,7 +344,7 @@
     h += '</nav><div class="side-list">';
     if (d) {
       if (v === 'v3') h += needsShelf(d, r, ui);
-      for (const p of VT.B.projects()) h += v === 'v2' ? projectSection(p, r, ui) : projectRow(p, r, ui);
+      for (const p of VT.B.projectsOf(d)) h += v === 'v2' ? projectSection(p, r, ui) : projectRow(p, r, ui);
       const other = typeof d.other_sessions === 'number' ? d.other_sessions : 0;
       if (other) {
         // "Other sessions" (PEP 0011 §2.4, step 9): sessions no track's rules join, a count only, never listed.
