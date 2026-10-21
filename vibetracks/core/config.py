@@ -251,7 +251,7 @@ def _value(value: Any) -> str:
 
 
 def render_config(data: dict[str, Any], header: Iterable[str] = (HEADER,)) -> str:
-    """TOML for ``data``: top-level keys, then each table (``[spaces.zach]``), in the order they were read."""
+    """TOML for ``data``: top-level keys, then each table (``[spaces.work]``), in the order they were read."""
 
     lines = list(header)
 

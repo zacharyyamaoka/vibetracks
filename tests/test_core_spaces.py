@@ -183,7 +183,8 @@ class ConfigTest(TempCase):
                 hits.append(str(path.relative_to(REPO)))
         self.assertEqual(hits, [], "one data-path resolver: vibetracks/core/config.py")
         api = (REPO / "vibetracks" / "home" / "api.py").read_text(encoding="utf-8")
-        self.assertNotIn("/home/bam/", api, "no literal font folders")
+        self.assertNotIn("FONT_DIRS =", api, "no literal font folders: config.font_dirs() lists them")
+        self.assertNotIn(str(Path.home()) + "/", api, "no path into this machine's home")
 
 
 class InitTest(TempCase):
