@@ -1,0 +1,40 @@
+vt brief · fixture-robotics · Fixture Robotics (work)
+state computed on ws at 2026-10-09T19:00:00Z (read from --bundle) · track data as of 2026-10-09T18:46:00Z
+You are the engine, Vibe Tracks is the driver, and the person sets the destination.
+
+## 1. Destination (the person's; an agent changes it only with `vt set`, which proposes)
+goal: Every rule case reads as designed
+done when (0 of 1 met):
+  [ ] gate:gate.success_floor in t-claim — gate.success_floor in t-claim last evaluated fail (2026-10-07T16:33:06Z)
+due: not set
+open proposals: none
+
+## 2. Position (computed from what was observed and measured)
+state: Working — last activity 15 min ago
+moving: moving — agent activity 15 min ago
+improving: improving — sppm 12.0781 → 14.2718 over 7 d
+waiting on the person: 0 — nothing waiting on you
+sessions: 1 live · 1 working · 1 in 7 d
+headline: sppm 14.2718 picks/min (2026-10-07T16:33:06Z), read in t-claim
+KPIs: none (no producer folder in vibe-kpi)
+
+## 3. Next leg
+gate:gate.success_floor in t-claim: unmet (gate.success_floor in t-claim last evaluated fail (2026-10-07T16:33:06Z)); the first done-when condition not yet met.
+
+## 4. Rules of the road (the project's memory first, then this track's; newest first)
+  [project · convention] Fixture tracks never point at real loop data — the repo is public
+
+## 5. Dead ends (tried, and why not again)
+  none recorded (when one turns up: vt remember fixture-robotics dead_end "<what, and why not>")
+
+## 6. How to verify
+  this note declares no vibe-spec, so there is no suite for vt spec run fixture-robotics: verify by running the thing, and claim only what a gate, KPI, test or need can check
+  vt check <space> --strict    the note and its producer folders against the contracts
+
+## 7. How to report (small, attributed lines; vt stamps who said it)
+  vt claim fixture-robotics done "<what>" --target gate:<id>    checked against the measurement, never trusted
+  vt claim fixture-robotics note "<one line>"  ·  vt claim fixture-robotics audit --verdict <v> --file <ref> (an audit you ran)
+  vt remember fixture-robotics <convention|gotcha|decision|dead_end> "<one line>"    --project for the project's memory
+  vt set fixture-robotics <key> <value>    a proposal: it changes nothing until owner@example.com accepts it
+  Work on a branch matching vt/fixture-robotics-* so your session joins this track (or run vt bind fixture-robotics).
+  Never: vt answer · accept · reject · ack — they are the person's, and refuse inside an agent session. vibe-status done is the person's verdict.

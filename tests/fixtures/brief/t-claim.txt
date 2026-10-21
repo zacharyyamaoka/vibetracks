@@ -1,0 +1,54 @@
+vt brief · t-claim · Claim fixture (work)
+state computed on ws at 2026-10-09T19:00:00Z (read from --bundle) · track data as of 2026-10-09T16:00:00Z
+You are the engine, Vibe Tracks is the driver, and the person sets the destination.
+part of fixture-robotics; its project's memory comes first below
+
+## 1. Destination (the person's; an agent changes it only with `vt set`, which proposes)
+goal: Hold the success floor
+done when (0 of 1 met):
+  [ ] gate:gate.success_floor — gate.success_floor last evaluated fail (2026-10-07T16:33:06Z)
+due: not set
+open proposals: none
+
+## 2. Position (computed from what was observed and measured)
+state: Stale — no activity for 32 h (vibe-stall-hours 24)
+moving: still — no agent time or producer write in 24 h (last activity 32 h ago)
+improving: improving — sppm 12.0781 → 14.2718 over 7 d
+waiting on the person: 0 — nothing waiting on you
+sessions: 0 live · 0 working · 1 in 7 d
+headline: sppm 14.2718 picks/min (2026-10-07T16:33:06Z)
+KPIs:
+  L0 sppm 14.2718 picks/min (2026-10-07T16:33:06Z) · best 14.7487 · 7 d +2.19365 · improving
+  L1 success_rate 0.527778 (2026-10-07T16:33:06Z) · best 0.558275 · 7 d +0.0333333 · improving · target 0.8
+  L1 compute_mean_s 2.21883 s (2026-10-07T16:33:06Z) · best 2.21883 · 7 d -0.2374 · improving
+  L1 compute_p95_s 2.519 s (2026-10-07T16:33:06Z) · best 2.487 · 7 d -0.284 · improving
+gates, in order:
+  [fail] gate.success_floor — Success rate ≥ 55 % (2026-10-07T16:33:06Z)
+claimed (checked against what was measured, never trusted):
+  audit mixed "Audit round 2: sound with two minor findings" — uncheckable · f/work/self/tracks/t-claim/audits/2026-10-08-claim-r2.md
+  audit fail "Audit round 1: the ruler can be gamed" — uncheckable · f/work/self/tracks/t-claim/audits/2026-10-08-claim-r1.md
+  done "The success floor holds" — disagrees: gate gate.success_floor last evaluated fail (2026-10-07T16:33:06Z)
+
+## 3. Next leg
+gate gate.success_floor (Success rate ≥ 55 %): failing (2026-10-07T16:33:06Z); the lowest-order failing gate (no order set, first in the catalog). Make it pass, then claim it: vt claim … done --target gate:gate.success_floor
+
+## 4. Rules of the road (the project's memory first, then this track's; newest first)
+  [project · convention] Fixture tracks never point at real loop data — the repo is public
+  [track · decision] The success floor reads success_rate at 55 %
+  (1 superseded not shown → --full)
+
+## 5. Dead ends (tried, and why not again)
+  none recorded (when one turns up: vt remember t-claim dead_end "<what, and why not>")
+
+## 6. How to verify
+  this note declares no vibe-spec, so there is no suite for vt spec run t-claim: verify by running the thing, and claim only what a gate, KPI, test or need can check
+  vt check <space> --strict    the note and its producer folders against the contracts
+
+## 7. How to report (small, attributed lines; vt stamps who said it)
+  vt claim t-claim done "<what>" --target gate:<id>    checked against the measurement, never trusted
+  vt claim t-claim note "<one line>"  ·  vt claim t-claim audit --verdict <v> --file <ref> (an audit you ran)
+  vt remember t-claim <convention|gotcha|decision|dead_end> "<one line>"    --project for the project's memory
+  vt set t-claim <key> <value>    a proposal: it changes nothing until owner@example.com accepts it
+  Work on a branch matching vt/t-claim-* so your session joins this track (or run vt bind t-claim).
+  Reports go where vibe-reports points: tracks/t-claim/reports/*.html.
+  Never: vt answer · accept · reject · ack — they are the person's, and refuse inside an agent session. vibe-status done is the person's verdict.

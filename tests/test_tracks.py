@@ -9,10 +9,9 @@ from threading import Thread
 import tempfile
 import unittest
 
-from vibetracks.errors import VibeTracksError
 from vibetracks.project import load_project
 from vibetracks.server import VibeTracksApplication, VibeTracksHandler, probe_panel
-from vibetracks.tracks import UNTRACKED, lane_table, lanes, track_briefing
+from vibetracks.tracks import UNTRACKED, lane_table, lanes
 
 DESCRIPTOR = """filters:
   and:
@@ -96,27 +95,8 @@ class LaneTests(unittest.TestCase):
             self.assertIn("panel: not running", table)
             self.assertIn("1 review", table)
 
-    def test_briefing_names_cross_lane_blockers_and_scopes_the_panel(self) -> None:
-        with tempfile.TemporaryDirectory() as raw:
-            project = load_project(_fixture(Path(raw)))
-            brief = track_briefing(project, "docs", "http://127.0.0.1:8781/")
-            self.assertIn("You are the **docs** track", brief)
-            self.assertIn("http://127.0.0.1:8781/#kanban/docs", brief)
-            self.assertIn("waits on another track: F-1 (review)", brief)
-            self.assertIn("Never set `done`", brief)
-
-    def test_briefing_of_a_self_contained_lane_claims_no_blockers(self) -> None:
-        with tempfile.TemporaryDirectory() as raw:
-            brief = track_briefing(load_project(_fixture(Path(raw))), "canvas", None)
-            self.assertNotIn("waits on another track", brief)
-            self.assertIn("F-2 · Zoom parity [high]", brief)
-
-    def test_unknown_track_lists_the_real_ones(self) -> None:
-        with tempfile.TemporaryDirectory() as raw:
-            project = load_project(_fixture(Path(raw)))
-            with self.assertRaises(VibeTracksError) as caught:
-                track_briefing(project, "nope", None)
-            self.assertIn("canvas", str(caught.exception))
+    # WHY the three track_briefing tests went (core lane F): the per-lane brief is folded into `vt brief <track>`
+    # (PEP 0011 §5); tests/test_core_brief.py holds the brief to stored copies instead.
 
 
 class ProbeTests(unittest.TestCase):

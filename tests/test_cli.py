@@ -113,10 +113,12 @@ class CliCommandTests(unittest.TestCase):
             "hardware", [entry["name"] for entry in snapshot["areaCatalog"]]
         )
 
-    def test_agent_briefing_prints(self) -> None:
+    def test_agent_points_at_vt_brief(self) -> None:
+        # WHY changed (core lane F, PEP 0011 §5): the dispatcher briefing (AGENT.md) is folded into `vt brief`; the
+        # verb stays so old skills and install.sh still get an answer, and that answer is the one command
         briefing = self.run_cli("agent")
+        self.assertIn("vt brief <track>", briefing)
         self.assertIn("dispatcher", briefing.lower())
-        self.assertIn("vibetracks serve", briefing)
 
 
 if __name__ == "__main__":

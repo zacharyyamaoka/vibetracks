@@ -1328,7 +1328,10 @@ class State:
             then = [p for p in points if parse(p["t"]) <= written]
             if then and points and then[-1].get("pass") is not points[-1].get("pass"):
                 return True
-        return False
+        # a cited test or feature: the clean spec runs then and now (core lane F, records.py)
+        from .records import spec_cites_changed  # noqa: PLC0415
+
+        return spec_cites_changed(owner.folders, record)
 
     def claims(self, track: Track, info: dict) -> list[dict]:
         out = []
@@ -1367,7 +1370,10 @@ class State:
                 return "unchecked", "its target has no evaluation yet"
             group = self.need_group(track, need)
             return ("agrees" if group in ("answered", "done", "defaulted") else "disagrees", f"need {name} is {group}")
-        return "unchecked", f"{kind} results are read from spec runs, not read yet"
+        # test and feature targets: the clean spec runs in the track's own folders (core lane F, records.py)
+        from .records import check_spec_claim  # noqa: PLC0415
+
+        return check_spec_claim(track.folders, target)
 
     def refs(self, track: Track) -> dict:
         data, space = track.data, self.spaces[track.space]
