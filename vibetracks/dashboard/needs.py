@@ -55,6 +55,7 @@ from vibetracks.dashboard.registry import read_registry
 from vibetracks.errors import VibeTracksError
 from vibetracks.safe_open import UnsafePath, open_no_symlinks
 from vibetracks.sources import load_sources
+from vibetracks.core.config import legacy_workspace
 
 SCHEMA = "vibetracks-needs/1"
 SCHEMA_ALL = "vibetracks-needs-all/1"
@@ -69,8 +70,6 @@ NEEDS_DEFAULTS: dict[str, str] = {
     "rig_loop_branch": "claude/rig-loop-work-continue-cb3c52",
 }
 
-#: This repo's checked-in workspace: the registry /needs reads when the backend exported no VIBETRACKS_WORKSPACE.
-DEFAULT_WORKSPACE = Path(__file__).resolve().parents[2] / "workspace"
 #: Track ids and order used only when the registry cannot be read (titles then show the id, and the doc says why).
 FALLBACK_TRACK_IDS = ["kinsim", "rig", "grasping", "detection", "pyblocks"]
 
@@ -1033,7 +1032,7 @@ def registry_tracks(workspace: str | os.PathLike[str] | None = None) -> tuple[li
     page too, and a hard-coded title went stale ("Sim to Real · 1-DOF rig"). When the registry cannot be read, the
     fallback ids come back with the id as their title, and ``problem`` says why.
     """
-    root = workspace or os.environ.get("VIBETRACKS_WORKSPACE") or DEFAULT_WORKSPACE
+    root = workspace or legacy_workspace()   # $VIBETRACKS_WORKSPACE, else workspace/ (vibetracks/core/config.py)
     try:
         registry = read_registry(root)
     except (VibeTracksError, OSError, ValueError) as error:

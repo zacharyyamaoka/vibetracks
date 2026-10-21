@@ -5,9 +5,13 @@
     python3 -m vibetracks spec gaps [-v] [--json]
     python3 -m vibetracks spec tree
     python3 -m vibetracks spec brief VT-012
+    vt spec run bernini3d [--checkout <path>] [--space <name|path>]
 
-The track is ``--track <id>`` in ``--workspace`` (default ``$VIBETRACKS_WORKSPACE``, else this checkout's
-``workspace/``), or ``--note <path>``; with neither, the one track there whose note declares ``vibe-spec``.
+The track is ``vt spec run <id>`` (or ``--track <id>``): its note is found in this host's spaces (config.toml, writer
+copies; ``--space`` names one), and its suites run in the checkout ``vibe-spec.repo`` maps to in ``[repos]``, or in
+``--checkout`` (a lane worktree of that repo). A track no space holds, or ``--workspace`` /
+``$VIBETRACKS_WORKSPACE``, reads the pre-0011 workspace (default: this checkout's ``workspace/``); ``--note <path>``
+names a note directly. With no track, the one track in the workspace whose note declares ``vibe-spec``.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from . import registry
 from .api import PROCESS_ENV, label, log_url, results_url, spec_notes
 from .artifacts import MODES
 from .brief import brief
-from .config import SpecConfig, SpecError, read_spec, select
+from .config import SpecConfig, SpecError, find_note, read_spec, select
 from .run import BUSY_EXIT, CANCEL_EXIT, CONTROL, Busy, check_url, run_spec
 from .tree import build_tree, format_gaps, gaps
 
@@ -40,9 +44,15 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         verb = verbs.add_parser(name, help=text)
         if name == "brief":
             verb.add_argument("feature", help="A feature id, such as VT-012")
+        else:
+            verb.add_argument("track_id", nargs="?", metavar="track", help="Track id (same as --track)")
         verb.add_argument("--track", help="Track id (default: the one track declaring vibe-spec)")
         verb.add_argument("--note", help="The track note itself, instead of --track")
-        verb.add_argument("--workspace", help="Workspace (default: $VIBETRACKS_WORKSPACE, else <checkout>/workspace)")
+        verb.add_argument("--space", help="The space to find the track in (a name from config.toml, or a path)")
+        verb.add_argument("--checkout", help="Run in this checkout of vibe-spec.repo (a lane worktree) instead of "
+                          "the one [repos] maps")
+        verb.add_argument("--workspace", help="A pre-0011 workspace (default: $VIBETRACKS_WORKSPACE, else "
+                          "<checkout>/workspace)")
         if name == "run":
             verb.add_argument("--suite", nargs="+", default=["all"], help="Suite ids from the note's vibe-spec, or all")
             verb.add_argument("--target", default="lane",
@@ -67,11 +77,27 @@ def _workspace(value: str | None) -> Path:
 
 
 def resolve(args: argparse.Namespace) -> SpecConfig:
+    track = getattr(args, "track_id", None) or args.track
+    if getattr(args, "track_id", None) and args.track and args.track_id != args.track:
+        raise VibeTracksError(f"two tracks named: {args.track_id} and --track {args.track}")
+    args.track = track
+    checkout = getattr(args, "checkout", None)
     if args.note:
-        config = read_spec(args.note, args.track)
+        config = read_spec(args.note, args.track, checkout=checkout)
         if config is None:
             raise VibeTracksError(f"{args.note} declares no vibe-spec")
         return config
+    legacy = bool(args.workspace or os.environ.get("VIBETRACKS_WORKSPACE"))
+    if args.track and not legacy:
+        # PEP 0011 §2.1: the note is found in this host's spaces; its suites run where vibe-spec.repo maps
+        note = find_note(args.track, getattr(args, "space", None))
+        if note is not None:
+            config = read_spec(note, args.track, checkout=checkout)
+            if config is None:
+                raise VibeTracksError(f"track {args.track} ({note}) declares no vibe-spec")
+            return config
+        if getattr(args, "space", None):
+            raise VibeTracksError(f"no track {args.track!r} in space {args.space}")
     notes = spec_notes(_workspace(args.workspace))
     if args.track:
         if args.track not in notes:
@@ -83,7 +109,7 @@ def resolve(args: argparse.Namespace) -> SpecConfig:
     else:
         raise VibeTracksError(f"pass --track: {len(notes)} tracks declare vibe-spec in {_workspace(args.workspace)}"
                               + (f" ({', '.join(notes)})" if notes else ""))
-    config = read_spec(note)
+    config = read_spec(note, checkout=checkout)
     assert config is not None
     return config
 
@@ -150,6 +176,8 @@ def run(args: argparse.Namespace) -> None:
             raise VibeTracksError(str(error)) from error
         print(f"{config.track}: {', '.join(suites)} · target {args.target} · mode {args.mode} · results {config.out}",
               flush=True)
+        print(f"checkout {config.root}" + (f" ({config.repo}, release branch {config.branch or 'none'})"
+                                           if config.repo else ""), flush=True)
         say, finish = _process(config, suites, args.target, args.mode)
         try:
             done = run_spec(config, suites, args.target, say=say, mode=args.mode)

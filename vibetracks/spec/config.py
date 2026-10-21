@@ -10,15 +10,30 @@ A track note declares it in its frontmatter (docs/peps/0007):
         storybook: {runner: vitest, dir: storybook, project: storybook, env: {VITE_VT_SB_DATA: synthetic}}
         browser:   {runner: harness, files: [tests/browser/home_b2.py, tests/browser/home_r3.py]}
 
-Every path is relative to the checkout the note lives in (its git top level) and may not leave it. A suite names a
-``runner``, one of ``RUNNERS``; the command each runner starts is fixed in ``vibetracks.spec.run``, and a suite only
-fills in its parameters. WHY no ``command:`` key: the note is the allowlist a page's one-click re-run is checked
-against (clank/backend/server.py, ``POST /spec-run``), so the most a request can do is name a suite the note already
-declares; it can never carry a command, a path or an argument.
+A note in a space (PEP 0011 §2.1) also names the repo its suites live in, and the branch whose clean runs count:
 
-Results go to ``$VIBETRACKS_SPEC_HOME/<slug>`` (default ``~/.local/share/vibetracks/spec/<slug>``); the slug is
-``vibe-spec.slug``, else the name of the main checkout (git's common directory's parent), so a lane worktree and the
-main clone write one history, each run stamped with its commit and target.
+    vibe-spec:
+      repo: github.com/example/robot       # resolved per host through config.toml's [repos], never from the note
+      branch: main                         # default: the repo's default branch
+      suites: {unit: {runner: pytest, start: tests}}
+
+**Which checkout.** ``repo`` is resolved on each host through ``~/.vibetracks/config.toml``'s ``[repos]`` (``vt init``
+fills it from git remotes), or ``--checkout <path>`` names one checkout of that repo (a lane worktree); a checkout of
+another repo is refused. WHY never from where the note sits: a note lives in a space, and its suites can live in any
+repo. A note without ``repo`` is a pre-0011 note inside this repo's ``workspace/``, and runs in its own checkout.
+
+Every path is relative to that checkout and may not leave it. A suite names a ``runner``, one of ``RUNNERS``; the
+command each runner starts is fixed in ``vibetracks.spec.run``, and a suite only fills in its parameters. WHY no
+``command:`` key: the note is the allowlist a page's one-click re-run is checked against (``POST /spec-run``), so the
+most a request can do is name a suite the note already declares; it can never carry a command, a path or an argument.
+A repo whose tests use another tool wraps them in a harness file in that repo, so a new tool never needs an app commit.
+
+**Where results go.** A note in a space writes ``<space>/producers/spec-<slug>/`` (this host's own folder, even when
+the note is read from the writer's copy under ``hosts/``); the slug is ``vibe-spec.slug``, else the track id. A
+pre-0011 note writes ``$VIBETRACKS_SPEC_HOME/<slug>`` (default ``~/.local/share/vibetracks/spec/<slug>``), the slug
+``vibe-spec.slug``, else the name of the main checkout. Either way a lane worktree and the main clone write one
+history, each run stamped with its commit, branch and whether the tree was dirty; only clean runs on ``branch`` are
+``release`` runs (vibetracks/spec/run.py).
 """
 
 from __future__ import annotations
@@ -34,8 +49,10 @@ from ..edits import read_note_exact
 from ..notes import parse_frontmatter
 
 KEY = "vibe-spec"
-RUNNERS = ("unittest", "vitest", "harness")
+RUNNERS = ("unittest", "pytest", "vitest", "harness")
 SUITE_ID = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+TOP_KEYS = {"repo", "branch", "features", "slug", "suites"}
 ENV_NAME = re.compile(r"^VITE_[A-Z0-9_]{1,60}$")
 DEFAULT_TIMEOUT_S = 1800
 
@@ -49,7 +66,7 @@ class Suite:
     id: str
     runner: str
     title: str
-    start: str | None = None                 # unittest: the discover start directory
+    start: str | None = None                 # unittest: the discover start directory; pytest: a folder or a file
     dir: str | None = None                   # vitest: the package directory (its node_modules/.bin/vitest)
     project: str | None = None               # vitest: --project
     env: tuple[tuple[str, str], ...] = ()    # vitest: VITE_* variables only
@@ -75,10 +92,13 @@ class SpecConfig:
     features: Path
     suites: dict[str, Suite] = field(default_factory=dict)
     title: str = ""
+    repo: str | None = None                  # vibe-spec.repo (None: a pre-0011 note in its own checkout)
+    branch: str | None = None                # the release branch: vibe-spec.branch, else the repo's default branch
+    results: Path | None = None              # <space>/producers/spec-<slug> for a note in a space
 
     @property
     def out(self) -> Path:
-        return results_home() / self.slug
+        return self.results if self.results is not None else results_home() / self.slug
 
 
 def results_home() -> Path:
@@ -133,7 +153,7 @@ def _suite(root: Path, suite_id: str, raw: Any) -> Suite:
     timeout = raw.get("timeout_s", DEFAULT_TIMEOUT_S)
     if not isinstance(timeout, int) or isinstance(timeout, bool) or not 10 <= timeout <= 4 * 3600:
         raise SpecError(f"suite {suite_id}: timeout_s must be 10-14400 seconds")
-    if runner == "unittest":
+    if runner in ("unittest", "pytest"):
         return Suite(suite_id, runner, title, start=_inside(root, raw.get("start"), f"suite {suite_id} start"),
                      timeout_s=timeout)
     if runner == "vitest":
@@ -155,25 +175,88 @@ def _suite(root: Path, suite_id: str, raw: Any) -> Suite:
     return Suite(suite_id, runner, title, files=checked, timeout_s=timeout)
 
 
-def parse_spec(track: str, note: Path, raw: Any, title: str = "") -> SpecConfig:
-    """The ``vibe-spec`` value ``raw`` of ``note`` (track ``track``) checked against its checkout."""
+def default_branch(root: Path) -> str | None:
+    """The repo's default branch: origin's HEAD, else ``main`` or ``master`` when one exists, else None."""
+
+    head = _git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    if head and "/" in head:
+        return head.split("/", 1)[1]
+    for name in ("main", "master"):
+        if _git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+            return name
+    return None
+
+
+def _repo_root(note: Path, repo: Any, checkout: str | os.PathLike[str] | None) -> Path:
+    """The checkout ``vibe-spec.repo`` runs in on this host: ``--checkout``, else config.toml's ``[repos]``."""
+
+    from ..core import config as core_config  # noqa: PLC0415 - stdlib only; read when a spec is parsed
+
+    if not isinstance(repo, str) or not core_config.REPO_ID.match(repo):
+        raise SpecError(f"{note.name}: vibe-spec repo {repo!r} is not a repo id (github.com/<owner>/<name> or "
+                        "local/<name>)")
+    if checkout is not None:
+        path = Path(checkout).expanduser().resolve()
+        identity = core_config.repo_identity(path)
+        if identity is None:
+            raise SpecError(f"--checkout {path} is not a git checkout")
+        if identity[0] != repo:
+            raise SpecError(f"--checkout {path} is a checkout of {identity[0]}, not {repo}")
+        top = _git(path, "rev-parse", "--show-toplevel")
+        return Path(top).resolve() if top else path
+    try:
+        mapped = core_config.repo_checkout(repo)
+    except core_config.ConfigError as error:
+        raise SpecError(str(error)) from error
+    if mapped is None:
+        raise SpecError(f"{note.name}: repo {repo} has no checkout on this host: add it to [repos] in "
+                        f"{core_config.config_path()} (`vt init` scans your checkouts), or pass --checkout <path>")
+    path = mapped.expanduser().resolve()
+    if not path.is_dir():
+        raise SpecError(f"[repos] maps {repo} to {path}, which is not here")
+    return path
+
+
+def parse_spec(track: str, note: Path, raw: Any, title: str = "",
+               checkout: str | os.PathLike[str] | None = None) -> SpecConfig:
+    """The ``vibe-spec`` value ``raw`` of ``note`` (track ``track``), checked against the checkout its suites run in."""
+
+    from ..core.space import space_root_of  # noqa: PLC0415
 
     if not isinstance(raw, Mapping):
         raise SpecError(f"{note.name}: vibe-spec must be a mapping with suites")
-    root, main = checkout_of(note.parent)
-    slug = str(raw.get("slug") or main)
-    if not SUITE_ID.match(slug.lower()):
+    unknown = set(raw) - TOP_KEYS
+    if unknown:
+        raise SpecError(f"{note.name}: vibe-spec has unknown key(s) {', '.join(sorted(map(str, unknown)))} "
+                        f"(it takes {', '.join(sorted(TOP_KEYS))})")
+    space = space_root_of(note)
+    repo = raw.get("repo")
+    if repo is not None:
+        root = _repo_root(note, repo, checkout)
+        main = root.name
+    elif space is not None:
+        raise SpecError(f"{note.name}: a note in a space names the repo its suites live in: vibe-spec repo: "
+                        "github.com/<owner>/<name> (or local/<name>)")
+    else:
+        root, main = checkout_of(Path(checkout).expanduser() if checkout is not None else note.parent)
+    slug = str(raw.get("slug") or (track if space is not None else main))
+    if not (SLUG.match(slug.lower()) if space is not None else SUITE_ID.match(slug.lower())):
         raise SpecError(f"{note.name}: vibe-spec slug {slug!r} is not a plain name")
     features = root / _inside(root, raw.get("features") or "Project.vibetrack", "vibe-spec features")
     suites_raw = raw.get("suites")
     if not isinstance(suites_raw, Mapping) or not suites_raw:
         raise SpecError(f"{note.name}: vibe-spec declares no suites")
     suites = {str(suite_id): _suite(root, str(suite_id), body) for suite_id, body in suites_raw.items()}
+    branch = raw.get("branch")
+    if branch is not None and (not isinstance(branch, str) or not branch.strip()):
+        raise SpecError(f"{note.name}: vibe-spec branch must be a branch name")
+    results = space / "producers" / f"spec-{slug.lower()}" if space is not None else None
     return SpecConfig(track=track, note=note, root=root, slug=slug, features=features, suites=suites,
-                      title=title or track)
+                      title=title or track, repo=repo, branch=branch or default_branch(root), results=results)
 
 
-def read_spec(note: str | os.PathLike[str], track: str | None = None) -> SpecConfig | None:
+def read_spec(note: str | os.PathLike[str], track: str | None = None,
+              checkout: str | os.PathLike[str] | None = None) -> SpecConfig | None:
     """The note's ``vibe-spec`` (None when it declares none). Raises SpecError when it declares a bad one."""
 
     path = Path(note).resolve()
@@ -182,7 +265,22 @@ def read_spec(note: str | os.PathLike[str], track: str | None = None) -> SpecCon
     if raw is None:
         return None
     return parse_spec(track or str(frontmatter.get("vibe-id") or path.stem), path, raw,
-                      str(frontmatter.get("vibe-title") or ""))
+                      str(frontmatter.get("vibe-title") or ""), checkout=checkout)
+
+
+def find_note(track: str, space: str | os.PathLike[str] | None = None) -> Path | None:
+    """The track's note in this host's spaces (``--space`` names one), read from each space's writer copy."""
+
+    from ..core import config as core_config  # noqa: PLC0415
+    from ..core import space as core_space  # noqa: PLC0415
+
+    try:
+        config = core_config.read_config()
+        only = [core_space.space_named(space, config)] if space else None
+        found = core_space.find_track(track, config, only=only)
+    except core_config.ConfigError:
+        return None
+    return found[1] if found else None
 
 
 def select(config: SpecConfig, wanted: str | list[str] | tuple[str, ...]) -> list[str]:
@@ -200,5 +298,5 @@ def select(config: SpecConfig, wanted: str | list[str] | tuple[str, ...]) -> lis
     return [suite for suite in config.suites if suite in names]   # the note's order
 
 
-__all__ = ["KEY", "RUNNERS", "SpecConfig", "SpecError", "Suite", "checkout_of", "parse_spec", "read_spec",
-           "results_home", "select"]
+__all__ = ["KEY", "RUNNERS", "SpecConfig", "SpecError", "Suite", "checkout_of", "default_branch", "find_note",
+           "parse_spec", "read_spec", "results_home", "select"]

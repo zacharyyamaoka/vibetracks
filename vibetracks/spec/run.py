@@ -74,7 +74,7 @@ from typing import Any, Iterator
 from . import artifacts, history, registry
 from .collect import harness_features, harness_marks, story_marks, story_name
 from .config import SpecConfig, Suite
-from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_items
+from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_channel, run_items
 
 LANE_PORT = 4494
 PREVIEW_URL = "http://127.0.0.1:4396/api/plugins/vibetracks/home/"
@@ -162,6 +162,23 @@ def now_iso() -> str:
 
 def head_line(sha: str | None, dirty: bool) -> str:
     return f"HEAD {sha or 'unknown'}{' + dirty' if dirty else ''};"
+
+
+def channel_of(head: Mapping[str, Any], release_branch: str | None) -> tuple[str, str]:
+    """``("release" | "lane", why)`` for a run at ``head`` (PEP 0011 §2.1).
+
+    Only a clean tree on the release branch is a release run, and only release runs count toward the headline. WHY
+    (Zach's Oct 20 pick, P8): a lane worktree or a dirty tree is work in progress; its results are shown, never
+    counted, so a half-done change can't move the number a track is judged by."""
+
+    if not release_branch:
+        return "lane", "lane run (shown, never counted): this repo has no release branch (vibe-spec.branch)"
+    if head.get("branch") != release_branch:
+        return "lane", (f"lane run (shown, never counted): on {head.get('branch') or 'a detached HEAD'}, "
+                        f"not {release_branch}")
+    if head.get("dirty"):
+        return "lane", f"lane run (shown, never counted): {release_branch} with uncommitted changes"
+    return "release", f"release run: a clean checkout of {release_branch}"
 
 
 # ------------------------------------------------------------------------------------------------ the lock
@@ -425,6 +442,53 @@ def run_unittest(suite: Suite, root: Path, log: Path, scratch: Path, art: Path,
     return items, (result.get("summary") or {}).get("tests_run"), code, problem
 
 
+#: The pytest plugin's folder, put first on PYTHONPATH (it imports nothing from Vibe Tracks: spec/pytest_plugin).
+PYTEST_PLUGIN_DIR = Path(__file__).resolve().parent / "pytest_plugin"
+
+
+def suite_python(root: Path) -> str:
+    """The interpreter a pytest suite runs under: the checkout's ``.venv``, else its main checkout's, else this one.
+
+    WHY the repo's own: its tests import its dependencies, which live in its environment, not in Vibe Tracks'; a lane
+    worktree shares its main checkout's environment."""
+
+    folders = [root]
+    try:
+        common = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        common = ""
+    if common:
+        real = Path(os.path.realpath(common))
+        folders.append(real.parent if real.name == ".git" else real)
+    for folder in folders:
+        for candidate in (folder / ".venv" / "bin" / "python", folder / ".venv" / "Scripts" / "python.exe"):
+            if candidate.is_file():
+                return str(candidate)
+    return sys.executable
+
+
+def run_pytest(suite: Suite, root: Path, log: Path, scratch: Path, art: Path,
+               debug: bool = False) -> tuple[list[dict[str, Any]], int | None, int, str | None]:
+    out = scratch / f"{suite.id}.json"
+    env = _env(root, _artifact_env(art, debug))
+    env["PYTHONPATH"] = os.pathsep.join([str(PYTEST_PLUGIN_DIR), env["PYTHONPATH"]])
+    command = [suite_python(root), "-m", "pytest", "-p", "vt_pytest_json", f"--vt-json={out}", "-p",
+               "no:cacheprovider", "-q", "--rootdir", str(root), suite.start or "tests"]
+    code, problem = _execute(command, root, env, log, suite.timeout_s)
+    try:
+        result = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], None, code, problem or "pytest wrote no result (is pytest installed in the repo's environment? see the log)"
+    if code == 5 and not result.get("checks"):
+        problem = problem or f"pytest collected no tests under {suite.start}"
+    items = [_item(suite, row["id"], row.get("title") or row["id"], row.get("file"), row.get("line"),
+                   row.get("features") or [], row.get("status") or "error", row.get("duration_s"), row.get("message"),
+                   holder=bool(row.get("holder")), kept=_kept(art, artifacts.folder_for(row["id"])))
+             for row in result.get("checks") or []]
+    return items, (result.get("summary") or {}).get("tests_run"), code, problem
+
+
 VITEST_STATUS = {"passed": "pass", "failed": "fail", "skipped": "skip", "pending": "skip", "todo": "skip"}
 
 
@@ -615,6 +679,10 @@ def catalog(config: SpecConfig) -> dict[str, Any]:
         "facets": ["suite"],
         "aggregate": {"op": "ratio", "num": "with_purpose", "den": "checks", "times": 1, "stratify_by": None},
     })
+    for kpi in kpis:
+        # WHY: only release runs (a clean checkout of the release branch) count; a lane run's points carry role
+        # "lane" and are shown, never read as the track's number (PEP 0011 §2.1, §2.2)
+        kpi["headline_role"] = "release"
     return {"schema": "vt-kpi-catalog/1", "unit_of_iteration": "run", "title": f"{config.track} tests (spec run)",
             "kpis": kpis, "gates": [],
             "item_metrics": {"run": "ran", "passed": "success", "failed": "failed", "skipped": "skipped",
@@ -627,11 +695,17 @@ def _ratio(good: int, total: int) -> float | None:
 
 
 def series_points(config: SpecConfig, out: Path, t: str, target: str,
-                  fresh: Iterable[str] | None = None) -> list[dict[str, Any]]:
+                  fresh: Iterable[str] | None = None, channel: str = "lane") -> list[dict[str, Any]]:
     """The L0 point, the L1 points (tests with a purpose, and each suite run in this invocation: ``fresh`` run ids,
-    default all) and the L0 sliced by feature and area, all over each suite's latest run."""
+    default all) and the L0 sliced by feature and area, all over each suite's latest run.
 
-    latest = latest_runs(out, config.suites)
+    Every point carries ``labels.role``: the invocation's channel. A ``release`` invocation's points are computed over
+    each suite's latest *release* run only, so a lane run never leaks into a number that counts; a lane invocation's
+    are over the latest runs of either kind, and the catalog's ``headline_role: release`` keeps them out of the
+    headline (PEP 0011 §2.2, "Which points count")."""
+
+    latest = latest_runs(out, config.suites, channel="release" if channel == "release" else None,
+                         release_branch=config.branch)
     if not latest:
         return []
     index = feature_index(config)
@@ -657,7 +731,8 @@ def series_points(config: SpecConfig, out: Path, t: str, target: str,
                                  "value": _ratio(int(metrics.get("passed") or 0), int(metrics.get("run") or 0)),
                                  "n": int(metrics.get("run") or 0),
                                  "status": "estimate" if facets.get("dirty") else "measured",
-                                 "labels": {"lane": suite_id, "target": facets.get("target")},
+                                 "labels": {"lane": suite_id, "target": facets.get("target"),
+                                            "role": run_channel(run, config.branch)},
                                  "source": {"code_sha": facets.get("sha"), "run_ids": [run.get("run_id")]}})
         for item in run_items(out, run):
             if not item.get("ran"):
@@ -671,7 +746,7 @@ def series_points(config: SpecConfig, out: Path, t: str, target: str,
                 cell[1] += 1
     source = {"code_sha": ",".join(sorted(s for s in shas if s)) or None,
               "run_ids": [run.get("run_id") for run in latest.values()], "dirty": dirty}
-    labels = {"lane": "spec", "target": target}
+    labels = {"lane": "spec", "target": target, "role": channel}
     status = "estimate" if dirty else "measured"
 
     def point(kpi: str, value: float | None, n: int, slice_: dict[str, str] | None = None) -> dict[str, Any]:
@@ -702,6 +777,8 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
         (out / sub).mkdir(parents=True, exist_ok=True)
     with held(out, f"spec run {' '.join(suites)} --target {target} --mode {mode} in {config.root}"):
         head = head_of(config.root)
+        head["channel"], why = channel_of(head, config.branch)
+        say(why)
         stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S")
         invocation = f"spec-{stamp}-{(head['sha'] or 'nohead')[:8]}"
         line = head_line(head["sha"], head["dirty"])
@@ -741,7 +818,8 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
         artifacts.prune(out / "artifacts", keep=[run.get("run_id") for run in latest_runs(out, config.suites).values()])
         if rows or not CONTROL.cancelled:
             _append(out / "kpi_series.jsonl", series_points(config, out, now_iso(), target_name,
-                                                            fresh=[row["run_id"] for row in rows]))
+                                                            fresh=[row["run_id"] for row in rows],
+                                                            channel=head["channel"]))
     return {"invocation": invocation, "head": head, "head_line": line, "rows": rows, "out": str(out), "mode": mode,
             "cancelled": CONTROL.cancelled}
 
@@ -768,6 +846,8 @@ def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url:
     started = time.monotonic()
     if suite.runner == "unittest":
         items, reported, code, problem = run_unittest(suite, config.root, log, scratch, art, debug)
+    elif suite.runner == "pytest":
+        items, reported, code, problem = run_pytest(suite, config.root, log, scratch, art, debug)
     elif suite.runner == "vitest":
         items, reported, code, problem = run_vitest(suite, config.root, log, scratch, art, debug)
     else:
@@ -795,7 +875,8 @@ def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url:
                "linked": sum(1 for i in items if i["linked"]),
                "with_purpose": sum(1 for i in items if i["with_purpose"]), "duration_s": duration}
     row = {"schema": "vt-run/1", "run_id": run_id, "t": t,
-           "facets": {"suite": suite_id, "target": target_name if suite.needs_target else "headless",
+           "facets": {"suite": suite_id, "channel": head["channel"],
+                      "target": target_name if suite.needs_target else "headless",
                       "sha": (head["sha"] or "")[:12] or None, "dirty": head["dirty"],
                       "branch": head["branch"], "lane": suite_id, "mode": mode},
            "metrics": metrics,

@@ -33,8 +33,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from ...edits import read_note_exact
 from ...errors import VibeTracksError
 from ...notes import parse_frontmatter, string_list
@@ -74,18 +72,15 @@ def project_features(descriptor: Path, *, now: str, head: str | None = None) -> 
 
 
 def roadmap_axes(descriptor: Path) -> dict[str, str]:
-    """``vibetracks.roadmap.axes`` of the descriptor: area id -> axis title, in declared order (empty when absent)."""
+    """``vibetracks.roadmap.axes`` of the descriptor; it lives in ``vibetracks/spec/axes.py`` now (PEP 0011 §9), and
+    this projector, deleted at build-plan step 3.2, keeps raising its own error type."""
+
+    from ...spec.axes import AxesError, roadmap_axes as spec_axes  # noqa: PLC0415
 
     try:
-        raw = yaml.safe_load(Path(descriptor).read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError) as error:
-        raise ProjectionError(f"cannot read {descriptor}: {error}") from error
-    meta = raw.get("vibetracks") if isinstance(raw, Mapping) else None
-    roadmap = meta.get("roadmap") if isinstance(meta, Mapping) else None
-    axes = roadmap.get("axes") if isinstance(roadmap, Mapping) else None
-    if not isinstance(axes, Mapping):
-        return {}
-    return {str(area): str(title or area) for area, title in axes.items()}
+        return spec_axes(descriptor)
+    except AxesError as error:
+        raise ProjectionError(str(error)) from error
 
 
 class _FeaturesProjector:

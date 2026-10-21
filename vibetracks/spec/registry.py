@@ -1,6 +1,7 @@
 """The process registry: one JSON file per process Vibe Tracks started or knows about (docs/peps/0007, "Processes").
 
-    <results home>/_processes/<id>.json      (``$VIBETRACKS_SPEC_HOME``, default ~/.local/share/vibetracks/spec)
+    ~/.vibetracks/processes/<id>.json        (PEP 0011 §1: local, never synced; ``$VT_HOME`` moves it)
+    $VIBETRACKS_SPEC_HOME/_processes/<id>.json   when that is set (tests, and pre-0011 setups that set it)
 
 The home's bottom panel lists them (``GET /processes``, vibetracks/home/processes.py) and needs no change when a new
 kind of runner appears: a runner writes its own record, with the URLs of its log and its results and how to stop it.
@@ -45,7 +46,16 @@ ENV = "VT_PROCESS_ID"
 
 
 def home() -> Path:
-    return results_home() / "_processes"
+    """``$VIBETRACKS_SPEC_HOME/_processes`` when that is set, else ``<local dir>/processes`` (PEP 0011 §1).
+
+    WHY the override wins: tests point ``VIBETRACKS_SPEC_HOME`` at a temporary folder so a fixture run never lands in
+    Zach's panel; the processes stay beside those results."""
+
+    if os.environ.get("VIBETRACKS_SPEC_HOME"):
+        return results_home() / "_processes"
+    from ..core.config import local_dir  # noqa: PLC0415
+
+    return local_dir() / "processes"
 
 
 def now_iso() -> str:
