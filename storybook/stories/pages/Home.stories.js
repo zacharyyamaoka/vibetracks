@@ -1,11 +1,16 @@
-// views.js: the Home ledger in its four views (Rows, Table, Board, Cards) and the Display popover, with the
-// sidebar beside it, exactly as app.js renders the page.
+// views.js: the Home (docs/VIEWS.md, "Home"): the Linear ledger in four views (Rows, Table, Board, Cards) behind
+// Display, every row answering PEP 0010's question in three parts (moving: the 7-day spin strip; improving: the headline
+// and its 7-day change; waiting: its own count), under the decisions strip, with the sidebar beside it. Every number is
+// the bundle's: the plays measure what the page drew against state.json and the track files it was given.
 import { expect } from 'storybook/test';
 import { debugShot } from '../../lib/spec-debug.js';
-import { page, HOME } from '../_shared/page.js';
+import { page, until, HOME } from '../_shared/page.js';
 import { PAGE, PHONE } from '../_shared/layers.js';
 
 const tracksIn = () => window.VT.doc.tracks.length;   // state.json's tracks (a project is a top-level track)
+const active = (t) => t.state.word !== 'done' && t.state.word !== 'archived';
+const box = (el) => el.getBoundingClientRect();
+const row = (root, id) => root.querySelector(`[data-testid="vt-home-track"][data-track-id="${id}"]`);
 /** The args are the viewer's Display settings (VT.S), the same object the home keeps in localStorage. */
 const render = ({ view, group, order, tabset, subs, ended, display }, ctx) =>
   page(ctx, { route: { name: 'home' }, prefs: { view, group, order, tabset, subs, ended }, pop: display ? 'display' : null });
@@ -13,9 +18,9 @@ const render = ({ view, group, order, tabset, subs, ended, display }, ctx) =>
 export default {
   title: 'Pages/Home',
   tags: ['autodocs'],
-  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'The home: every track of every project in one ledger, ranked by what needs attention, with the sidebar beside it. '
-    + 'Four views over the same document (Rows, Table, Board, Cards); Display chooses the view, grouping, order and which tracks show. '
-    + 'Every word is derived by the backend from observed activity; a field it could not observe reads "unknown".' } } },
+  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'The home: every track of every project in one ledger, with the sidebar beside it. '
+    + 'Each row answers the one question in three parts, all read from the bundle: moving (agent time per day for 7 days, a mark on the day a producer wrote), improving (the headline and its 7-day change, or vt state\'s reason there is none), waiting (its own count). '
+    + 'The decisions strip on top lists the tracks waiting on you, one line each, and opens Review. Four views over the same document (Rows, Table, Board, Cards) behind Display.' } } },
   argTypes: {
     view: { control: 'inline-radio', options: ['rows', 'table', 'board', 'cards'], description: 'VT.S.view' },
     group: { control: 'inline-radio', options: ['project', 'health', 'state', 'none'], description: 'VT.S.group: Grouping' },
@@ -36,10 +41,76 @@ export const Rows = {
   play: debugShot(async ({ canvasElement }) => {
     const rows = canvasElement.querySelectorAll('[data-testid="vt-home-track"]');
     await expect(rows.length).toBe(tracksIn());
-    // one grid: every row's State cell starts on the same pixel column
-    const lefts = new Set([...canvasElement.querySelectorAll('[data-testid="vt-home-track"] .c-state')].map((c) => Math.round(c.getBoundingClientRect().left)));
-    await expect(lefts.size).toBe(1);
+    // one grid: the answer columns and the State column each start on one pixel column, at every depth
+    for (const col of ['c-moving', 'c-improving', 'c-waiting', 'c-state']) {
+      const lefts = new Set([...canvasElement.querySelectorAll(`[data-testid="vt-home-track"] .${col}`)].map((c) => Math.round(box(c).left)));
+      await expect(lefts.size, col).toBe(1);
+    }
   }),
+};
+
+/** MOVING: each row's spin strip is drawn from its track file's worked_daily: a day with agent time has a bar taller
+ *  than a day without, and the mark sits on the day of the last producer write. */
+export const Moving = {
+  name: 'Moving · the 7-day spin strip',
+  play: async ({ canvasElement }) => {
+    const VT = window.VT;
+    await until(() => canvasElement.querySelectorAll('[data-testid="vt-spin"][data-state="ready"]').length === tracksIn(), 'every strip drawn from its track file');
+    for (const t of VT.doc.tracks) {
+      const days = VT.B.track(t.id).data.worked_daily;
+      const bars = [...row(canvasElement, t.id).querySelectorAll('[data-day]')];
+      await expect(bars.map((g) => g.dataset.day), t.id).toEqual(days.map((d) => d.date));
+      for (const g of bars) {
+        const h = box(g.querySelector('.spin-bar')).height;
+        if (+g.dataset.s > 0) await expect(h, `${t.id} ${g.dataset.day}`).toBeGreaterThan(1.5);
+        else await expect(h, `${t.id} ${g.dataset.day}`).toBeLessThanOrEqual(1.01);
+      }
+    }
+    // t-claim's producer last wrote on Oct 8: its strip carries the mark over that day, and only there
+    const claim = row(canvasElement, 't-claim');
+    const mark = claim.querySelector('[data-testid="vt-spin-write"]');
+    await expect(mark.closest('[data-day]').dataset.day).toBe(VT.findTrack('t-claim').last_producer_write.slice(0, 10));
+  },
+};
+
+/** IMPROVING and WAITING: the headline as vt state gave it (or its reason there is none), and each track's own count. */
+export const ImprovingAndWaiting = {
+  name: 'Improving and waiting',
+  play: async ({ canvasElement }) => {
+    const VT = window.VT;
+    for (const t of VT.doc.tracks) {
+      const im = row(canvasElement, t.id).querySelector('[data-testid="vt-home-improving"]');
+      await expect(box(im).width, t.id).toBeGreaterThan(0);
+      if (t.headline) await expect(im.textContent, t.id).toContain(VT.num(t.headline.value));
+      else await expect(im.textContent, t.id).toContain(t.answer.improving.why);
+      await expect(im.dataset.word, t.id).toBe(t.answer.improving.word || 'none');
+      const w = row(canvasElement, t.id).querySelector('[data-testid="vt-home-waiting"]');
+      await expect(+w.dataset.count, t.id).toBe(t.answer.waiting.count);
+    }
+    // a waiting count opens that track's Review
+    await expect(row(canvasElement, 't-needs').querySelector('[data-testid="vt-home-waiting"]').getAttribute('href')).toBe('#/review?track=t-needs');
+  },
+};
+
+/** The decisions strip: one line per waiting track (its own count, its first ask), blocking first; no total. */
+export const DecisionsStrip = {
+  name: 'Decisions strip',
+  play: async ({ canvasElement }) => {
+    const VT = window.VT;
+    const strip = canvasElement.querySelector('[data-testid="vt-decisions"]');
+    const lines = [...strip.querySelectorAll('[data-testid="vt-decision"]')];
+    const waiting = VT.doc.tracks.filter((t) => active(t) && t.answer.waiting.count > 0);
+    await expect(lines.map((l) => l.dataset.trackId).sort()).toEqual(waiting.map((t) => t.id).sort());
+    await expect(lines[0].dataset.trackId).toBe('t-needs');                       // the one blocking track leads
+    await expect(lines[0].dataset.group).toBe('blocking');
+    await expect(lines[0].textContent).toContain('Which gripper for the first real pick?');   // its file's first ask
+    // WHY no digit in the head: vt state computes no total across tracks and the page sums none (P6)
+    await expect(/\d/.test(strip.querySelector('.dshead').textContent)).toBe(false);
+    // the strip sits over the ledger, every line inside it
+    const s = box(strip), tree = box(canvasElement.querySelector('[data-testid="vt-home-tree"]'));
+    await expect(s.bottom).toBeLessThanOrEqual(tree.top);
+    for (const l of lines) { const b = box(l); await expect(b.height).toBeGreaterThan(20); await expect(b.left).toBeGreaterThanOrEqual(s.left); await expect(b.right).toBeLessThanOrEqual(s.right + 0.5); }
+  },
 };
 export const Table = { args: { view: 'table' } };
 export const Board = {
@@ -64,5 +135,14 @@ export const DisplayPopover = {
 };
 /** Sessions listed under their tracks. */
 export const WithSessions = { name: 'Rows with sessions', args: { subs: true } };
-/** At 390 px the sidebar becomes a drawer behind the menu button. */
-export const Phone = { name: 'Phone · 390', ...PHONE };
+/** At 390 px the sidebar becomes a drawer behind the menu button; a row keeps its name and state, the strip its asks. */
+export const Phone = {
+  name: 'Phone · 390',
+  ...PHONE,
+  play: async ({ canvasElement }) => {
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    const r = row(canvasElement, 't-needs');
+    await expect(box(r.querySelector('.c-state')).width).toBeGreaterThan(0);
+    await expect(box(r.querySelector('.c-moving')).width).toBe(0);
+  },
+};

@@ -99,7 +99,8 @@ def parse_space_flag(raw: str) -> Space:
 
 def load(*, home: Path | None = None, bundle: str | None = None, spool: str | None = None,
          spaces: list[str] | None = None, person: str | None = None, host: str | None = None,
-         host_json: Path | None = None, environ: os._Environ | dict = os.environ) -> ServeConfig:
+         host_json: Path | None = None, environ: os._Environ | dict = os.environ,
+         home_space: str | None = None) -> ServeConfig:
     """The serve configuration from flags first, then the config file."""
 
     home = home or vt_home(environ)
@@ -119,6 +120,8 @@ def load(*, home: Path | None = None, bundle: str | None = None, spool: str | No
                 continue
             writer = entry.get("writer") if isinstance(entry.get("writer"), str) else None
             chosen[name] = Space(name, Path(os.path.expanduser(entry["path"])).resolve(), writer)
+    if home_space is not None and not SPACE_ID.match(home_space):
+        raise ConfigError(f"--home-space must be a space id, not {home_space!r}")
     who = person if person is not None else data.get("person")
     if who is not None and (not isinstance(who, str) or not EMAIL.match(who)):
         raise ConfigError(f"the person must be an email, not {who!r}")
@@ -130,5 +133,6 @@ def load(*, home: Path | None = None, bundle: str | None = None, spool: str | No
         person=who,
         host=this_host,
         host_name=host_name if this_host == found_host else None,
-        home_space=data.get("home") if isinstance(data.get("home"), str) else None,
+        # WHY it matters here: a share in the home space may name any space's tracks, elsewhere only its own (§4)
+        home_space=home_space if home_space is not None else data.get("home") if isinstance(data.get("home"), str) else None,
     )

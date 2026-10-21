@@ -10,7 +10,9 @@
 
    CONTRACT
      VT.readme.block(track, info) -> HTML string (a part: it survives the home's whole-page re-render)
-       info = {path: the README's bundle ref (refs.readme), href: its URL, mtime: null}, or null (track.js)
+       info = {path: the README's bundle ref (refs.readme), href: its URL, mtime: null}, or null (track.js); with
+       note: true it is the track's own note (refs.note): no vibe-readme means the note's body is the README (PEP 0011
+       §2.1), shown without its front matter, and nothing at all when the body is empty
      VT.readme.after(main): measures whether the collapsed body hides anything (the "Show all" control shows only then)
      VT.readme.lib() -> Promise<{marked, DOMPurify}>   VT.readme.html(markdown, {track, dir}) -> sanitised HTML string
    The file is fetched from info.href (the bundle ref, f/… or evidence/…) once per bundle. Collapsed by default to
@@ -95,7 +97,13 @@
       const body = await r.text();
       if (!r.ok) { let why = body; try { why = JSON.parse(body).error || body; } catch (err) { /* plain text */ } throw new Error(why || `HTTP ${r.status}`); }
       return body;
-    })]).then(([, text]) => { e.html = html(text, { track: t.id, dir, ref: info.path }); e.error = null; })
+    })]).then(([, text]) => {
+      // WHY strip the front matter: it is the note's contract (vibe-* keys), shown by the parts it feeds, not prose
+      const body = info.note ? String(text).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '') : text;
+      e.empty = !!info.note && !body.trim();
+      e.html = e.empty ? '' : html(body, { track: t.id, dir, ref: info.path });
+      e.error = null;
+    })
       .catch((err) => { e.error = err && err.message ? err.message : String(err); })
       .finally(() => { e.inflight = false; if (VT.render) VT.render(); });
     return e;
@@ -105,10 +113,12 @@
   function block(t, info) {
     if (!info) return '';
     const updated = info.mtime != null ? `updated ${VT.ago ? VT.ago(new Date(info.mtime * 1000).toISOString()) : ''}` : '';
-    const head = (extra) => `<div class="vt-rd-h"><span class="vt-rd-l">README</span><span class="vt-rd-src" title="${esc(info.path)}">${esc(updated || info.path)}</span>${extra || ''}</div>`;
+    const src = info.note ? 'the note\'s body' : updated || info.path;
+    const head = (extra) => `<div class="vt-rd-h"><span class="vt-rd-l">README</span><span class="vt-rd-src" title="${esc(info.path)}">${esc(src)}</span>${extra || ''}</div>`;
     if (info.missing) return `<section class="vt-rd vt-rd-msg" data-testid="vt-readme">${head()}<p class="pg-p unk pg-wrap">The note declares a README that does not exist: ${esc(info.path)}</p></section>`;
     if (info.too_big) return `<section class="vt-rd vt-rd-msg" data-testid="vt-readme">${head()}<p class="pg-p unk pg-wrap">The README is ${esc(Math.round(info.bytes / 1024))} KB, over the 256 KB a README is shown up to: ${esc(info.path)}</p></section>`;
     const e = load(t, info);
+    if (e.empty) return '';
     if (e.html == null) return `<section class="vt-rd" data-testid="vt-readme" data-state="${e.error ? 'error' : 'loading'}">${head()}<p class="pg-p ${e.error ? 'unk pg-wrap' : 'faint'}">${e.error ? 'The README could not be read: ' + esc(e.error) : 'Reading the README…'}</p></section>`;
     const isOpen = open.has(t.id);
     const toggle = `<button class="vt-rd-more" data-act="readme" data-id="${esc(t.id)}" aria-expanded="${isOpen}" aria-controls="vt-rd-body" data-testid="vt-readme-more">${isOpen ? 'Show less' : 'Show all'}</button>`;

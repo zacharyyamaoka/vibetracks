@@ -1279,9 +1279,14 @@
             ${fk.map((f) => `<td>${facetValue(f, (i.facets || {})[f])}</td>`).join('')}<td>${esc(i.failure_mode || '')}</td></tr>`).join('')}</tbody></table></div>
           ${items.data.total > rows.length ? `<p class="faint">${rows.length} of ${items.data.total} items shown.</p>` : ''}`;
       }
+      // The Evidence Card's blocks (evidence.js; docs/VIEWS.md, "Side peek"): distribution, failure Pareto, worst cases
+      // and the raw row, read from this run's item rows; the run's own head above is its headline
+      const firstImage = (i) => { const m = (i.media || []).find((x) => x && x.url && (x.kind === 'image' || /\.(png|jpe?g|webp|gif)$/i.test(x.url))); return m ? `<img class="ev-thumb" src="${esc(m.url)}" alt="" loading="lazy" decoding="async">` : ''; };
+      const evidence = VT.ui && VT.ui.evidenceBlocks && run.items && run.items.available
+        ? `<h3 class="vtk-h3">Evidence <span class="faint">· from this run's rows</span></h3>${VT.ui.evidenceBlocks({ items: items.data ? items.data.items || [] : items.error ? [] : null, run: Object.assign({}, run, { media: undefined }), thumb: firstImage })}` : '';
       return `<div class="vtk-card" data-testid="vtk-run"><div class="vtk-dd-title"><h2 title="${esc(run.run_id)}">${esc(run.run_id)}</h2>${run.link ? `<a class="openag" href="${esc(run.link)}" target="_blank" rel="noopener">open in the producer's viewer</a>` : ''}</div>
         <div class="vtk-kvs"><div class="pg-kvl vtk-kv"><span class="faint">when</span><span>${esc(when(run.t))}</span>${facets}</div><div class="pg-kvl vtk-kv">${metrics}</div></div>${thumbsHtml(run.media)}</div>
-        <h3 class="vtk-h3">Items <span class="faint">· ${items.data ? esc(items.data.total) : '…'}</span></h3>${list}`;
+        ${evidence}<h3 class="vtk-h3">Items <span class="faint">· ${items.data ? esc(items.data.total) : '…'}</span></h3>${list}`;
     }
     _itemView(runId, itemId) {
       const items = this._later(getJson(this._q('items', { run: runId, limit: 200 })));

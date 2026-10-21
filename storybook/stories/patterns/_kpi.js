@@ -7,6 +7,7 @@ import '@home/kpi-chart.css';
 // import sets window.echarts first, so the stories run the same build with no network.
 import '@home/vendor/echarts/echarts.common.min.js';
 import '@home/vt-peek.js';
+import '@home/evidence.js';
 import '@home/kpi-chart.js';
 import docSyn from '../../fixtures/synthetic/kpi-doc.syn.json';
 import docRuck from '../../fixtures/synthetic/kpi-doc.ruck.json';

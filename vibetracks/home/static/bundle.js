@@ -120,6 +120,7 @@
       // WHY revalidate every track file on a new pass: a memory line or a claim changes a track's file even when its
       // summary did not move; an unchanged file answers 304, so this costs a few bytes
       for (const e of tracks.values()) e.stale = true;
+      if (shares) shares.stale = true;
     }
     B.bundle = bundle;
     B.fetchedAt = Date.now();
@@ -131,6 +132,7 @@
     B.bundle = checkSchema(bundle, MAJOR.bundle, 'bundle.json');
     B.state = checkSchema(state, MAJOR.state, 'state.json');
     tracks.clear();
+    shares = null;
     B.fetchedAt = Date.parse(bundle.generated_at) || Date.now();
     B.error = null;
   };
@@ -171,6 +173,32 @@
   B.provideTrack = (id, doc) => { tracks.set(id, { data: doc, error: null, inflight: false, at: Date.now(), status: 200, stale: false }); };
   /** Forget every track file (a story mounting another bundle). */
   B.forget = () => { tracks.clear(); };
+  // ------------------------------------------------------------------ shares (the Sharing part, owner only)
+  let shares = null;   // {data, error, inflight, stale}
+  /** The share list vt serve answers (shares.json: each share of the pinned writer, its audience, include levels and the
+   *  tracks it covers, worked out by vt serve, never here). Null when this bundle is a share: a share's viewer sees only
+   *  what it carries (PEP 0011 §4), so the Sharing part is absent, not greyed. */
+  B.shares = () => {
+    if (!B.owner()) return null;
+    if (shares && (!shares.stale || shares.inflight)) return shares;
+    if (!shares) shares = { data: null, error: null, inflight: false, stale: false };
+    const e = shares;
+    e.inflight = true;
+    e.stale = false;
+    let same = false;
+    readJson('shares.json')
+      .then((doc) => {
+        same = !!e.data && JSON.stringify(e.data) === JSON.stringify(doc);
+        if (!same) e.data = doc && Array.isArray(doc.shares) ? doc : { shares: [], problems: ['shares.json holds no share list'] };
+        e.error = null;
+      })
+      .catch((err) => { e.error = err && err.message ? err.message : String(err); })
+      .finally(() => { e.inflight = false; if (!same && VT.render) VT.render(); });
+    return e;
+  };
+  /** The shares that cover one track (vt serve's `covers`), as given. */
+  B.sharesOf = (id) => { const e = B.shares(); return e && e.data ? e.data.shares.filter((s) => (s.covers || []).includes(id)) : null; };
+
   /** Every listed track's file, read in parallel (Review lists needs across tracks). */
   B.allTracks = () => (B.state ? B.state.tracks.map((t) => [t.id, B.track(t.id)]) : []);
 

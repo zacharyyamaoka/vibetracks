@@ -1,0 +1,145 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "side-project",
+ "summary": {
+  "id": "side-project",
+  "space": "home",
+  "title": "Side project",
+  "parent": null,
+  "children": [],
+  "status": null,
+  "priority": 1,
+  "state": {
+   "word": "idle",
+   "label": "Idle",
+   "rule": "idle",
+   "why": "last activity 18 h ago · nothing open"
+  },
+  "health": "green",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "moving",
+    "worked_s_24h": 2280,
+    "worked_s_7d": 2280,
+    "last_activity": "2026-10-09T00:39:00Z",
+    "why": "38 min of agent time in 24 h"
+   },
+   "improving": {
+    "word": null,
+    "kpi": null,
+    "from": null,
+    "to": null,
+    "window_d": 7,
+    "why": "no headline KPI"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": null,
+  "destination": {
+   "status": "unset",
+   "goal": null,
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": 0,
+   "working": 0,
+   "total_7d": 1
+  },
+  "last_producer_write": null,
+  "as_of": "2026-10-09T00:40:00Z",
+  "detail": "tracks/side-project.json"
+ },
+ "destination": {
+  "goal": null,
+  "due": null,
+  "conditions": [],
+  "proposals": []
+ },
+ "kpis": [],
+ "gates": [],
+ "needs": [],
+ "sessions": [
+  {
+   "sid": "claude-code:22222222-0000-4000-8000-000000000001",
+   "agent": "claude-code",
+   "account": "fixb",
+   "host": "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f",
+   "host_name": "laptop",
+   "kind": "interactive",
+   "title": "Side pane",
+   "branch": "claude/side-pane-x1",
+   "model": "claude-opus-5-5",
+   "word": "unknown",
+   "live": null,
+   "as_of": "2026-10-09T00:40:00Z",
+   "join": {
+    "by": "branch",
+    "rule": "claude/side-*"
+   },
+   "worked_s_24h": 2280,
+   "open": [
+    {
+     "label": "Resume",
+     "command": "claude --resume 22222222-0000-4000-8000-000000000001"
+    }
+   ]
+  }
+ ],
+ "worked_daily": [
+  {
+   "date": "2026-10-03",
+   "s": 0
+  },
+  {
+   "date": "2026-10-04",
+   "s": 0
+  },
+  {
+   "date": "2026-10-05",
+   "s": 0
+  },
+  {
+   "date": "2026-10-06",
+   "s": 0
+  },
+  {
+   "date": "2026-10-07",
+   "s": 0
+  },
+  {
+   "date": "2026-10-08",
+   "s": 0
+  },
+  {
+   "date": "2026-10-09",
+   "s": 2280
+  }
+ ],
+ "timeline": [
+  {
+   "ts": "2026-10-09T00:00:00Z",
+   "kind": "session",
+   "text": "session started: Side pane"
+  }
+ ],
+ "memory": [],
+ "claims": [],
+ "spec": null,
+ "refs": {
+  "note": "f/home/self/tracks/side-project.md",
+  "readme": null,
+  "kpi": [],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

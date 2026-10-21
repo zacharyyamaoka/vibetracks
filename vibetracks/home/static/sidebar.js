@@ -366,6 +366,7 @@
       if (pop === 'rowmenu') return rowMenu();
       if (pop === 'acct') return acctMenu();
       if (pop === 'newproject') return newProject();
+      if (pop === 'share') return shareDialog();
       return '';
     },
   });
@@ -384,6 +385,8 @@
       const t = VT.findTrack(m.id);
       if (!t) return '';
       if (VT.canRename()) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
+      // Sharing (docs/VIEWS.md, "Sharing"): the owner's to see; a share's viewer gets no such item (absent, not greyed)
+      if (VT.B && VT.B.owner()) items += act('open', 'Share…', `data-act="share" data-id="${esc(t.id)}" data-testid="vt-rowmenu-share"`);
     } else {
       const p = VT.findProject(m.id);
       if (!p) return '';
@@ -404,7 +407,7 @@
     const d = VT.doc, t = VT.S.theme;
     const seg = (k, l) => `<button class="${t === k ? 'on' : ''}" data-act="theme" data-id="${k}" aria-pressed="${t === k}">${l}</button>`;
     return `<div class="menu acctmenu" data-pop data-testid="vt-home-settings" role="menu">
-      ${machines(d)}${adapters(d)}
+      ${machines(d)}${adapters(d)}${sharing()}
       <div class="mh">Settings</div>
       <div class="mi"><span class="sd">${VT.ui.icon({ name: 'sun' })}</span><span>Theme</span><span class="seg r">${seg('system', 'System')}${seg('light', 'Light')}${seg('dark', 'Dark')}</span></div>
       <div class="sep"></div>
@@ -429,6 +432,56 @@
     if (!seen.size) return '';
     const rows = [...seen.values()].map(({ host, a }) => `<div class="mi" data-testid="vt-adapter">${VT.ui.statusDot({ kind: a.ok ? 'ready' : 'error' })}<span class="ell" title="${esc(a.problem || (a.sees_all ? 'sees every session of its agent' : 'does not see every session: liveness reads unknown'))}">${esc(a.name)}</span><span class="r">${esc(host)}</span></div>`).join('');
     return `<div class="mh">Agent adapters</div>${rows}<div class="sep"></div>`;
+  }
+
+  // ------------------------------------------------------------------ Sharing (view-only in v1, PEP 0011 §4, N5)
+  const AUDIENCE = (a) => (a && a.public ? 'Public' : a && a.emails ? `${a.emails.length} ${a.emails.length === 1 ? 'person' : 'people'}` : a && a.domains ? a.domains.join(', ') : 'nobody');
+  const VIEW_AS = (a) => (a && a.public ? 'the public' : a && a.domains ? 'the company' : a && a.emails && a.emails.length === 1 ? 'that person' : 'those people');
+  const INCLUDE = { sessions: 'sessions', needs: 'needs', memory: 'memory', claims: 'claims', evidence: 'evidence', readme: 'README', tabs: 'tabs', reports: 'reports' };
+  const includeText = (inc) => Object.entries(INCLUDE).map(([k, l]) => {
+    const v = (inc || {})[k];
+    return v === true ? l : v === false ? `no ${l}` : `${l} ${v}`;
+  }).join(' · ');
+  /**
+   * @typedef {Object} SharePanelProps
+   * @property {{id: string, title: string}} track
+   * @property {Object[]|null} shares the shares that cover it (vt serve's shares.json, `covers` worked out there); null
+   *   while the list is read
+   * @property {string[]} [problems] what vt serve could not read among the share files
+   * @property {string|null} [error]  why the list could not be read
+   */
+  /** Which shares cover a track, each with its audience and include levels, and "View as" (the command that renders that
+   *  export locally, `vt serve --as <share>`). View-only in v1: nothing here changes a share; a share is one file in its
+   *  space, shares/<id>.yaml, written on the writer machine. @param {SharePanelProps} props */
+  VT.ui.sharePanel = ({ track, shares = null, problems = [], error = null } = {}) => {
+    let body;
+    if (error) body = `<div class="banner">The share list could not be read: ${esc(error)}</div>`;
+    else if (!shares) body = '<p class="faint">Reading the shares…</p>';
+    else if (!shares.length) body = '<div class="empty-state" data-testid="vt-share-none">No share covers this track: only your own machines show it.</div>';
+    else body = shares.map((x) => `<div class="shr" data-testid="vt-share-row" data-share-id="${esc(x.id)}" data-space="${esc(x.space)}">
+        <div class="shh"><b>${esc(x.title || x.id)}</b><code>${esc(x.space)}/${esc(x.id)}</code><span class="pg-tag aud ${x.audience && x.audience.public ? 'pub' : ''}" data-testid="vt-share-audience">${esc(AUDIENCE(x.audience))}</span></div>
+        ${x.audience && (x.audience.emails || x.audience.domains) ? `<div class="shl faint">${esc((x.audience.emails || x.audience.domains).join(', '))}</div>` : ''}
+        <div class="shl"><span class="faint">Carries</span> ${esc(includeText(x.include))}</div>
+        <div class="shl"><span class="faint">Covers this track</span> ${(x.tracks || []).includes(track.id) ? 'by name' : 'under a named track (subtree)'} · ${esc((x.covers || []).length)} track${(x.covers || []).length === 1 ? '' : 's'} in all${x.expires ? ` · expires ${esc(x.expires)}` : ''} · ${x.export ? 'its export is written' : 'not exported yet'}</div>
+        <div class="shv">View as ${esc(VIEW_AS(x.audience))}: <button class="btn small" data-act="copy" data-what="the View as command" data-text="${esc(x.command)}" data-testid="vt-share-viewas">${VT.ui.icon({ name: 'copy' })}${esc(x.command)}</button></div></div>`).join('');
+    const probs = (problems || []).length ? `<div class="pg-note" data-testid="vt-share-problems">${(problems || []).map(esc).join('<br>')}</div>` : '';
+    return `<div class="sharep" data-testid="vt-share-panel" data-track-id="${esc(track.id)}"><p class="dsub">View-only: a share shows an export of the tracks it lists to you, named people, a company domain or the public. Editing by other people waits for per-person keys.</p>${body}${probs}</div>`;
+  };
+  function shareDialog() {
+    const t = VT.findTrack(VT.shareFor);
+    if (!t) return '';
+    const e = VT.B.shares();
+    return `<div class="dialog-scrim"><div class="dialog" data-pop data-testid="vt-share" role="dialog" aria-label="${esc('Share ' + t.title)}">
+      <div class="dh"><b>Share · ${esc(t.title)}</b><button class="btn icon ghost" data-act="pop" data-id="share" aria-label="Close">${VT.ui.icon({ name: 'x' })}</button></div>
+      ${VT.ui.sharePanel({ track: { id: t.id, title: t.title }, shares: VT.B.sharesOf(t.id), problems: e && e.data ? e.data.problems : [], error: e ? e.error : null })}
+      <div class="dfoot"><button class="btn" data-act="pop" data-id="share">Close</button></div></div></div>`;
+  }
+  /** Settings' Sharing section: every share, its audience, how many tracks it carries, and View as. */
+  function sharing() {
+    const e = VT.B && VT.B.shares();
+    if (!e || !e.data || !e.data.shares.length) return '';
+    const rows = e.data.shares.map((x) => `<div class="mi" data-testid="vt-settings-share" data-share-id="${esc(x.id)}"><span class="sd">${VT.ui.icon({ name: 'open' })}</span><span class="ell" title="${esc(includeText(x.include))}">${esc(x.title || x.id)} <span class="faint">· ${esc(AUDIENCE(x.audience))} · ${esc((x.covers || []).length)} tracks</span></span><button class="r btn small ghost" data-act="copy" data-what="the View as command" data-text="${esc(x.command)}" title="${esc(x.command)}">View as</button></div>`).join('');
+    return `<div class="mh">Sharing <span class="faint">· view-only</span></div>${rows}<div class="sep"></div>`;
   }
 
   // ------------------------------------------------------------------ New project (a top-level track, PEP 0008)
@@ -492,6 +545,8 @@
     rowcopy(el) { VT.pop = null; VT.copy(el.dataset.text, el.dataset.what); },
     theme(el) { VT.S.theme = el.dataset.id; VT.applyTheme(); },
     npspace(el) { NP.space = el.dataset.id; },
+    /** Opens the Share dialog for a track (its ··· menu, or the track page's Share button). */
+    share(el) { VT.shareFor = el.dataset.id; VT.pop = 'share'; },
   });
   // ------------------------------------------------------------------ the tree's keys (WAI-ARIA tree view pattern)
   // ← folds an open row, else moves to its parent; → unfolds a folded row, else moves to its first sub-row; ↑ ↓ move;

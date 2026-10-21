@@ -46,7 +46,9 @@ function storySet(set, args) {
     text[ref] = t.html || '';
     return { title: t.title, ref };
   });
-  file.refs = Object.assign({}, file.refs, { tabs, kpi: [] });
+  // WHY reports: [] here: these stories are about the standard tabs and the note's own; the Reports tab (only with
+  // vibe-reports) has its own stories under Pages/Track
+  file.refs = Object.assign({}, file.refs, { tabs, kpi: [], reports: [] });
   if (args.kpi) {
     text[`${PRODUCER}/kpi_catalog.json`] = JSON.stringify(Object.assign({ schema: 'vt-kpi-catalog/1' }, kpiDoc.catalog));
     text[`${PRODUCER}/kpi_series.jsonl`] = jsonl(kpiDoc.series);
@@ -174,7 +176,7 @@ export const Phone = {
   },
 };
 
-/** The committed fixture's own files (make_fixtures.py): t-claim declares a README, one custom tab and vibe-kpi, read
+/** The committed fixture's own files (make_fixtures.py): t-claim declares a README, one custom tab, vibe-kpi and vibe-reports, read
     from the fixture's documents as the backend wrote them. */
 export const FromFixture = {
   name: 'From the fixture',
@@ -182,7 +184,7 @@ export const FromFixture = {
   parameters: { data: 'synthetic' },
   play: async ({ canvasElement }) => {
     await loaded(canvasElement, 'overview');
-    await expect(tabs(canvasElement).map((b) => b.dataset.id)).toEqual(['overview', 'results', 'activity', 'agents', 'auditor', 'custom-0']);
+    await expect(tabs(canvasElement).map((b) => b.dataset.id)).toEqual(['overview', 'results', 'activity', 'agents', 'auditor', 'reports', 'custom-0']);
     await until(() => canvasElement.querySelector('[data-testid="vt-readme"][data-state="ready"]'), 'the fixture README');
     await expect(canvasElement.querySelector('[data-testid="vt-readme-body"] h2').textContent).toBe('Claim fixture: where the track stands');
   },

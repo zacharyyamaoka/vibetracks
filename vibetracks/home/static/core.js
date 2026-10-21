@@ -5,7 +5,8 @@
 
    Routes (the hash, so every view is a link and Back works):
      #/                 home (Rows / Table / Board / Cards over state.json)
-     #/review[?track=]  review (the needs in the tracks' files)
+     #/review[?track=]  review: the inbox, one line per project (?open=<project>|all unfolds; ?track= one track)
+     #/review?zen=1     Zen: one decision at a time (&project= or &track= narrows it, &i= is the position)
      #/project/<id>     a project: a top-level track's page (PEP 0008)
      #/track/<id>       track page (tracks/<id>.json)
    Hooks for checks: window.__vtHomeDoc (state.json), #vt-home[data-ready="1"], #vt-home[data-route]. */
@@ -17,8 +18,10 @@
   VT.POLL_MS = 10000;
   // WHY subs off (Zach, Oct 9: "you have made agents too primary. Agents work on tracks"): a track row says how many
   // agents work on it; the sessions themselves are one toggle (Display) or one click (the track's Agents tab) away.
-  VT.DEFAULTS = { v: 2, view: 'rows', group: 'project', order: 'attention', tabset: 'active', subs: false, ended: false,
-    props: { target: 1, health: 1, prog: 1, state: 1, agents: 1, work: 1 }, collapsed: {},
+  // WHY these columns by default (docs/VIEWS.md, "Home"; PEP 0010's one question): a row answers moving, improving and
+  // waiting first; the due date and health are one Display click away.
+  VT.DEFAULTS = { v: 3, view: 'rows', group: 'project', order: 'attention', tabset: 'active', subs: false, ended: false,
+    props: { moving: 1, improving: 1, waiting: 1, state: 1, agents: 1, target: 0, health: 0 }, collapsed: {},
     theme: 'system', side: {}, sideW: null, kpiView: 'cards', trackTab: 'overview' };
   /** The sidebar's width: Claude's default (tokens.css --side-w), dragged between these bounds, remembered per viewer. */
   VT.SIDE = { def: 288, min: 220, max: 480 };
@@ -29,6 +32,8 @@
       const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
       // v1 (B2) saved "sessions under tracks" on by default; v2 starts everyone on the new default once.
       if ((saved.v || 1) < 2) { delete saved.subs; delete saved.otherOpen; saved.v = 2; }
+      // v3 (the final view set): the Home's columns became moving / improving / waiting; old column choices start over
+      if (saved.v < 3) { delete saved.props; saved.v = 3; }
       if (saved.trackTab === 'sessions') saved.trackTab = 'agents';
       return Object.assign({}, VT.DEFAULTS, saved, { props: Object.assign({}, VT.DEFAULTS.props, saved.props || {}),
         collapsed: Object.assign({}, saved.collapsed || {}), side: Object.assign({}, saved.side || {}) });

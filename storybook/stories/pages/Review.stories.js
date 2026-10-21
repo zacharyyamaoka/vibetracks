@@ -1,52 +1,138 @@
-// review.js: the Review page over the needs in the bundle's track files (vt-state-track/1 needs[], each in the group
-// vt state gave it). One decision alone is Patterns › Review item.
-import { expect } from 'storybook/test';
-import { page, derive, until, HOME } from '../_shared/page.js';
+// review.js: Review (docs/VIEWS.md, "Review"): the Oct 9 V1 default, Inbox -> Zen. The inbox is one line per project,
+// unfolding to one row per decision; Zen shows one decision at a time. Every need is a track file's (vt-state-track/1
+// needs[], in the group vt state gave it). The plays measure what is on screen against those files.
+import { expect, userEvent } from 'storybook/test';
+import { page, derive, clone, until, HOME } from '../_shared/page.js';
 import { PAGE, PHONE } from '../_shared/layers.js';
 
-/** Every track file of the set with its needs replaced: two decisions on the first track for 'synthetic', none at all
- *  for 'none'. The needs are in the track file's own shape (target, source, ask, group, options, default …). */
-function withNeeds(set, which) {
-  const first = set.doc.tracks[0].id;
-  const need = (id, group, ask, def) => ({ target: `need:${first}/${id}`, source: 'producer', ask, question_md: null, group, created: set.bundle.generated_at,
-    recommendation_md: null, options: [{ id: 'yes', label: 'Yes', recommended: true }, { id: 'no', label: 'No' }], default: { text: def }, media: [], answer: null });
-  const files = {};
-  for (const t of set.doc.tracks) {
-    const file = set.get(`tracks/${t.id}.json`);
-    if (!file) continue;
-    files[`tracks/${t.id}.json`] = Object.assign({}, file, { needs: which === 'synthetic' && t.id === first ? [
-      need('q1', 'blocking', 'Run the next wave on the night GPU budget?', 'Waits; nothing runs tonight.'),
-      need('q2', 'defaulted', 'Keep the held-out set as the ruler?', 'Keeps it and notes the choice in the audit request.'),
-    ] : [] });
+const WAITING = ['blocking', 'no_default', 'waiting'];
+const RANK = { blocking: 0, no_default: 1, waiting: 2, defaulted: 3 };
+/** Every waiting (and defaulted) need of the set's active tracks, from their files. */
+function needsOf(filter) {
+  const VT = window.VT;
+  const out = [];
+  for (const t of VT.doc.tracks) {
+    if (filter ? t.id !== filter : ['done', 'archived'].includes(t.state.word)) continue;
+    for (const n of VT.B.track(t.id).data.needs || []) out.push(Object.assign({ track: t.id }, n));
   }
-  return derive(set, files, `needs: ${which}`);
+  return out;
 }
-const render = ({ needs }, ctx) => page(ctx, (set) => ({ route: { name: 'review' }, set: needs === 'fixture' ? set : withNeeds(set, needs) }));
+// WHY the closed-details test as well as the box: Chromium lays out a closed <details>' content (content-visibility:
+// hidden) and reports its boxes, though nothing of it is painted
+const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.closest('details:not([open])'); };
+const boxes = (root, sel) => [...root.querySelectorAll(sel)].filter(visible);
+/** The set seen as an export would carry it: audience share, no capabilities (PEP 0011 §4). */
+const asShare = (set) => {
+  const bundle = clone(set.bundle);
+  bundle.audience = { kind: 'share', share: 'public', public: true };
+  bundle.capabilities = {};
+  return derive(set, { 'bundle.json': bundle }, 'as a share sees it (no capabilities)');
+};
+const render = ({ mode, track, open, share }, ctx) => page(ctx, (set) => {
+  const query = {};
+  if (mode === 'zen') query.zen = '1';
+  if (track) query.track = track;
+  if (open) query.open = open;
+  return { route: { name: 'review', id: null, query }, set: share ? asShare(set) : set };
+});
 
 export default {
   title: 'Pages/Review',
   tags: ['autodocs'],
-  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'Every open decision the loops hold, grouped by project, in triage order: blocking now, waiting with no default, waiting, defaulting without you. '
-    + 'A placeholder pending the review proposals; nothing is sent from it, each decision copies as Markdown for the loop\'s own answer channel.' } } },
+  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'What waits on you. The inbox: one line per project (its waiting tracks, each with its own count and age), unfolding to one row per decision, what defaults without you folded into one optional line. '
+    + 'Start review (Enter) runs Zen: one decision at a time, the one-line ask leading, media first, the full question below, "(Recommended)" first; Enter takes the recommendation, 1-9 an option, S skips, Esc returns. '
+    + 'An answer is one record the loop reads with vt answers, only where the bundle grants `answer`; an export reads as a read-only list.' } } },
   argTypes: {
-    needs: { control: 'inline-radio', options: ['fixture', 'synthetic', 'none'], description: 'The track files\' needs: the fixture bundle\'s own, two synthetic decisions, or none (nothing waits on you)' },
+    mode: { control: 'inline-radio', options: ['inbox', 'zen'], description: 'The inbox, or Zen (`?zen=1`)' },
+    track: { control: 'text', description: '`?track=`: one track\'s review' },
+    open: { control: 'text', description: '`?open=`: the projects unfolded (a project id, or all)' },
+    share: { control: 'boolean', description: 'Story only: the bundle as a share sees it (no answer capability)' },
   },
-  args: { needs: 'fixture' },
+  args: { mode: 'inbox', track: '', open: '', share: false },
   render,
 };
 
-export const Review = {
+/** The first screen: one line per project, nothing unfolded; each project line names its waiting tracks. */
+export const Inbox = {
   play: async ({ canvasElement }) => {
-    await until(() => canvasElement.querySelector('[data-testid="vt-review"]') && !/Reading the tracks/.test(canvasElement.textContent), 'the track files');
+    const VT = window.VT;
+    const lines = boxes(canvasElement, '[data-testid="vt-review-project-line"]');
+    await expect(lines.length).toBe(1);   // the fixture's one project holds every waiting track
+    await expect(boxes(canvasElement, '[data-testid="vt-review-row"]').length).toBe(0);
+    const chips = boxes(canvasElement, '[data-testid="vt-review-chip"]').map((c) => c.dataset.trackId).sort();
+    await expect(chips).toEqual(VT.doc.tracks.filter((t) => t.answer.waiting.count > 0).map((t) => t.id).sort());
+    // one line: its chips sit on the line's own row
+    const line = lines[0].getBoundingClientRect();
+    for (const c of boxes(canvasElement, '[data-testid="vt-review-chip"]')) await expect(c.getBoundingClientRect().bottom).toBeLessThanOrEqual(line.bottom + 0.5);
+    await expect(visible(canvasElement.querySelector('[data-testid="vt-review-start"]'))).toBe(true);
   },
 };
-export const WithDecisions = {
-  name: 'With decisions (synthetic)',
-  args: { needs: 'synthetic' },
+/** Unfolded: one row per waiting decision in triage order (the groups vt state gave), the defaulted one folded away. */
+export const Unfolded = {
+  args: { open: 'all' },
   play: async ({ canvasElement }) => {
-    await until(() => canvasElement.querySelectorAll('[data-testid="vt-review-item"]').length === 2, 'two decisions');
-    // triage order: blocking before defaulting
-    await expect([...canvasElement.querySelectorAll('[data-testid="vt-review-item"]')].map((i) => i.dataset.group)).toEqual(['blocking', 'defaulting']);
+    const rows = boxes(canvasElement, '[data-testid="vt-review-row"]');
+    const want = needsOf().filter((n) => WAITING.includes(n.group));
+    await expect(rows.length).toBe(want.length);
+    const groups = rows.map((r) => r.dataset.group);
+    await expect(groups).toEqual(groups.slice().sort((a, b) => RANK[a] - RANK[b]));
+    // the optional line holds the defaulted need, folded: its row has no box until it is opened
+    const opt = canvasElement.querySelector('[data-testid="vt-review-optional"]');
+    await expect(opt.querySelector('summary').textContent).toMatch(/^1 defaulting without you/);
+    await expect(boxes(opt, '[data-testid="vt-review-row"]').length).toBe(0);
+    // rows lie on top of one another, never side by side
+    for (let i = 1; i < rows.length; i++) await expect(rows[i].getBoundingClientRect().top).toBeGreaterThanOrEqual(rows[i - 1].getBoundingClientRect().bottom - 0.5);
   },
 };
-export const Phone = { name: 'Phone · 390', ...PHONE, args: { needs: 'synthetic' } };
+/** Zen: one decision, its ask leading, its options with the recommended one first; S steps to the next. */
+export const Zen = {
+  args: { mode: 'zen' },
+  play: async ({ canvasElement }) => {
+    const card = await until(() => canvasElement.querySelector('[data-testid="vt-review-item"]'), 'the Zen card');
+    const zen = canvasElement.querySelector('[data-testid="vt-review-zen"]');
+    await expect(+zen.dataset.of).toBe(needsOf().filter((n) => WAITING.includes(n.group) || n.group === 'defaulted').length);
+    await expect(card.dataset.group).toBe('blocking');
+    // the ask leads: it is the card's first text block, above the question
+    const ask = card.querySelector('[data-testid="vt-review-ask"]').getBoundingClientRect();
+    const q = card.querySelector('[data-testid="vt-review-question"]').getBoundingClientRect();
+    await expect(ask.bottom).toBeLessThanOrEqual(q.top);
+    // Recommended first, answerable here (the owner bundle grants answer)
+    const opts = boxes(card, '.zopt');
+    await expect(opts[0].textContent).toMatch(/\(Recommended\)/);
+    await expect(boxes(card, '[data-testid="vt-review-answer"], [data-testid="vt-review-answer-other"]').length).toBeGreaterThan(1);
+    await userEvent.keyboard('s');
+    await until(() => canvasElement.querySelector('[data-testid="vt-review-zen"]').dataset.at === '1', 'the next decision');
+  },
+};
+/** Start review from the inbox opens Zen at the first decision. */
+export const StartReview = {
+  name: 'Inbox → Start review',
+  play: async ({ canvasElement }) => {
+    canvasElement.querySelector('[data-testid="vt-review-start"]').click();
+    const zen = await until(() => canvasElement.querySelector('[data-testid="vt-review-zen"]'), 'Zen');
+    await expect(zen.dataset.at).toBe('0');
+  },
+};
+/** Per-track review is the same view with ?track=: only that track's decisions, its project unfolded. */
+export const OneTrack = {
+  name: 'One track (?track=)',
+  args: { track: 't-needs' },
+  play: async ({ canvasElement }) => {
+    const rows = boxes(canvasElement, '[data-testid="vt-review-row"]');
+    await expect(rows.length).toBe(needsOf('t-needs').filter((n) => WAITING.includes(n.group)).length);
+    await expect(canvasElement.querySelector('[data-testid="vt-review-project"]').dataset.open).toBe('true');
+  },
+};
+/** A share's viewer (online, an export): the same Zen, read-only: no answer control has a box. */
+export const ReadOnly = {
+  name: 'Read-only (a share)',
+  args: { mode: 'zen', share: true },
+  play: async ({ canvasElement }) => {
+    const card = await until(() => canvasElement.querySelector('[data-testid="vt-review-item"]'), 'the Zen card');
+    await expect(boxes(card, '[data-testid="vt-review-answer"], [data-testid="vt-review-answer-other"], [data-testid="vt-review-dismiss"]').length).toBe(0);
+    await expect(boxes(card, '.zopt').length).toBeGreaterThan(0);   // the options still read
+    await expect(canvasElement.textContent).toMatch(/Read-only/);
+  },
+};
+export const Phone = { name: 'Phone · 390', ...PHONE, args: { mode: 'zen' },
+  play: async () => { await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth); } };
