@@ -253,7 +253,7 @@ def status(homes: list[Path], state: Path, now: datetime, proc_root: str = "/pro
     seen = hooks_seen(state)
     if events and seen is None:
         live.why.append("hooks configured but none has run yet")
-        live.problem = "Codex hooks are configured but none has run: trust them in Codex once (/hooks)"
+        live.problem = "Codex hooks are configured but none has run: Codex shows new hooks for review; trust them once"
     if not procfs:
         live.why.append("no /proc on this host: a pid can't be proved")
     else:

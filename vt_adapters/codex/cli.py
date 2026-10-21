@@ -143,7 +143,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     lines.append(f"  now: {len(live.open)} open, {len(live.unsure)} unsure, {len(live.processes)} codex process(es)")
     if not live.sees_all:
         lines.append("  Without hooks every Codex session reads unknown (null), never idle. To opt in, merge these")
-        lines.append(f"  entries into {homes[0] / 'hooks.json'} and trust them once in Codex (/hooks):")
+        lines.append(f"  entries into {homes[0] / 'hooks.json'}; Codex marks a new hook 'review required' until you trust it:")
         lines.append(json.dumps(report["hooks_snippet"], indent=1))
     print("\n".join(lines))
     return 0
