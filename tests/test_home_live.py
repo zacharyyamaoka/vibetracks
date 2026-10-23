@@ -259,7 +259,7 @@ class RealDataSpotCheck(unittest.TestCase):
 
     def test_projects_and_targets(self) -> None:
         names = [project["name"] for project in self.doc["projects"]]
-        self.assertEqual(sorted(names), sorted(["ArUco Studio", "BAM Robotics", "claude-transcript-viewer", "pyblocks", "vibetracks"]))
+        self.assertEqual(sorted(names), sorted(["ArUco Studio", "BAM Robotics", "ClaudeParty", "claude-transcript-viewer", "pyblocks", "vibetracks"]))
         targets = {tid: t["target"] for tid, t in self.tracks.items() if t.get("target")}
         self.assertEqual(targets, {"rig": "2026-10-22"})
         for work_track in self.registry.tracks:
