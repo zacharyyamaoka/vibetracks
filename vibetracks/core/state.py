@@ -1088,7 +1088,7 @@ class State:
 
     def subtree_activity(self, track: Track) -> tuple[datetime | None, str]:
         """The newest activity in the track's subtree (itself included) and what it was, naming the member when it
-        is not the track itself: ``a producer write in tycoon-crm``."""
+        is not the track itself: ``a producer write in t-needs``."""
 
         best: tuple[datetime | None, str] = self.newest_activity(track)
         for member in self.descendants(track.id):
@@ -1802,8 +1802,8 @@ class State:
         """Timeline entries for gates: one when a gate's verdict changes, its first evaluation included; more than
         GATE_FOLD changes at one time fold into one entry, "N gates evaluated: x pass, y fail".
 
-        WHY (fix round C-10): every gate's latest evaluation was an entry, so a bench with 197 per-check gates filled
-        the 200-entry timeline (fivebar: 199 gate entries, 1 of its 4 KPI moves left) and said nothing had changed."""
+        WHY (fix round C-10): every gate's latest evaluation was an entry, so a bench with ~200 per-check gates filled
+        the 200-entry timeline (all but one of its KPI moves pushed out) and said nothing had changed."""
 
         _kpis, _gates, series = self.merged(track.folders)
         ids = set(info["gates"])
@@ -1849,8 +1849,8 @@ def role_why(why: str, points: list[dict], role: dict) -> str:
 
 def run_count(point: dict) -> int | None:
     """How many runs a KPI point was computed from: its ``source.run_ids``, or None when it names none (contract D).
-    WHY apart from ``n``: n is the point's sample size (197 checks), never its run count (1 run); the tile said
-    "computed from 197 runs" (fix round C-09)."""
+    WHY apart from ``n``: n is the point's sample size (N checks), never its run count (1 run); the tile said
+    "computed from N runs" (fix round C-09)."""
 
     ids = (point.get("source") or {}).get("run_ids") if isinstance(point.get("source"), dict) else None
     return len(ids) if isinstance(ids, list) and ids else None
