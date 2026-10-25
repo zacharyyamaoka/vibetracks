@@ -791,6 +791,29 @@ class TickTest(unittest.TestCase):
             self.assertTrue(wait_for(lambda: self.get(served, "/bundle.json")[0] == 200, 25),
                             "the next pass after the lock is free runs")
 
+    def test_before_the_first_bundle_the_page_is_told_why(self) -> None:
+        # WHY: on a machine's first launch the first pass (a 7-day ingest) took 30 s on real data, and the page read
+        # "The bundle could not be read: no such file", which looks broken; the server says what it is doing instead
+        from vibetracks.core import ingest  # noqa: PLC0415
+
+        with ingest.ingest_lock(self.machine.vt_home):             # hold the first pass off: no bundle yet
+            served = self.start()
+            status, body = self.get(served, "/bundle.json")
+            self.assertEqual(status, 404)
+            error = json.loads(body)["error"]
+            self.assertTrue(error.startswith("no bundle yet: vt serve's tick writes it when a pass ends"), error)
+            self.assertIn(served.tick()["last"].split(" ", 1)[-1][:20], error, "it names what the tick last said")
+        served = self.start(tick=False)
+        error = json.loads(self.get(served, "/bundle.json")[1])["error"]
+        self.assertIn("this launch only serves it", error)
+        self.assertIn("--no-tick", error)
+        self.assertIn("vt state", error)
+        custom = self.machine.root / "empty-bundle"
+        custom.mkdir()
+        served = self.start(load(bundle=str(custom)), tick=True)
+        error = json.loads(self.get(served, "/bundle.json")[1])["error"]
+        self.assertIn("the tick writes <vt home>/bundle, not this one", error)
+
     def run_cli(self, *flags: str) -> tuple[subprocess.Popen, int]:
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(REPO)}
         process = subprocess.Popen([sys.executable, "-m", "vibetracks.views", "serve", "--port", "0", *flags],

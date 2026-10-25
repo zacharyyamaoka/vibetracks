@@ -24,7 +24,7 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /static/<file>               the page's CSS and JS, and static/vendor/<lib>/<file>
     /vendor/<path>               vendored engines laid out as shipped (Perspective's ES modules and .wasm)
     /font/<name>                 Anthropic Sans when this machine has a local copy, else 404 (the page falls back)
-    /bundle.json /state.json     the bundle (the page's only entry point is bundle.json)
+    /bundle.json /state.json     the bundle (the page's only entry point is bundle.json; with none yet, a 404 says why)
     /tracks/<id>.json            one track's file
     /evidence/<path>             an export's copies of evidence (a share bundle)
     /f/<space>/<self|host>/<p>   a ref of the owner bundle, mapped to the file in that space (refs.py)
@@ -196,11 +196,27 @@ class Served:
         self.ticker: Ticker | None = None
         #: why this launch has no tick (/health's ``tick.last`` when it is off)
         self.tick_off = "off"
+        #: whether the tick's state step writes the bundle this launch serves (``<vt home>/bundle``)
+        self.ticks_this_bundle = False
 
     def tick(self) -> dict[str, Any]:
         if self.ticker is None:
             return {"running": False, "last_pass": None, "last": self.tick_off}
         return self.ticker.health()
+
+    def no_bundle(self) -> str:
+        """What GET /bundle.json answers while the served folder has none (the page shows it in its banner).
+
+        WHY: on a machine's first launch the tick's first pass is a 7-day ingest (30 s on real data) and the page read
+        "The bundle could not be read: no such file", which looks broken; the server says what it is doing instead."""
+
+        tick = self.tick()
+        if tick["running"] and self.ticks_this_bundle:
+            return f"no bundle yet: vt serve's tick writes it when a pass ends (the tick: {tick['last']})"
+        if tick["running"]:
+            return ("no bundle here yet: the tick writes <vt home>/bundle, not this one; vt state --out <this folder> "
+                    "writes one")
+        return f"no bundle here yet, and this launch only serves it (the tick is {tick['last']}); vt state writes one"
 
     # -- the bundle, read on each request (small files; the page polls bundle.json)
     def read_json(self, name: str) -> Any:
@@ -337,6 +353,8 @@ def make_handler(served: Served):
                     return self._json(404, {"error": "a share bundle lists no shares"})
                 from . import shares  # noqa: PLC0415 - YAML is read only when the Sharing part asks
                 return self._json(200, shares.index(config))
+            if path == "/bundle.json" and not (config.bundle / "bundle.json").is_file():
+                return self._json(404, {"error": served.no_bundle()})
             if path.lstrip("/") in refs.BUNDLE_TOP or path.startswith("/tracks/") or path.startswith("/evidence/"):
                 return self._ref(lambda: refs.bundle_file(config.bundle, path.lstrip("/")), head, bundle=True)
             if path in ("/processes", "/processes/"):
@@ -591,6 +609,7 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
         served.port = server.server_address[1]
     target = tick_target()
     owner_bundle = _same(config.bundle, target)
+    served.ticks_this_bundle = owner_bundle
     if tick is None:
         tick = owner_bundle
         served.tick_off = "off: this launch serves a bundle the tick does not write (--tick starts it)" \
