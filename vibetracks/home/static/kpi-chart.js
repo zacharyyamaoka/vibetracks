@@ -680,9 +680,15 @@
       return null;
     }
     const doc = e.data, h = K.headline(doc), sum = doc.summary || {};
-    if (!h.l0.length && !h.l1.length) return null;
-    const lead = h.l0[0] || h.l1[0];
-    const rest = (h.l0.length ? h.l0.slice(1) : h.l1.slice(1)).concat(h.l0.length ? h.l1 : []);
+    // WHY vt state's headline and never the first level-0 row (polish W-01): with two folders in vibe-kpi the first L0
+    // is the first folder's, while vibe-headline may name another's (rig: the tile drew twin_gap while state, Home and
+    // the note said stations_twinned). A headline read ` in <track>` is a descendant's KPI, not one of these; with no
+    // headline in state the first L0 stands, as the PEP's default does.
+    const hk = t.headline && !t.headline.track ? t.headline.kpi : null;
+    const lead = (hk && K.byId(doc)[hk]) || h.l0[0] || h.l1[0];
+    if (!lead) return null;
+    const rest = h.l0.concat(h.l1).filter((k) => k !== lead);
+    const l2s = h.l2.filter((k) => k !== lead);
     const ls = sum[lead.id] || {};
     // WHY latest.runs and never latest.n (V-01, contract D 1): n is the point's sample size (its checks), runs the
     // runs it was computed from (1); a bundle that does not carry runs shows no run count rather than a wrong one
@@ -703,7 +709,7 @@
     const leadFoot = leadLines && !num(lt.value) ? `${leadLines.length} line${leadLines.length === 1 ? '' : 's'} by ${esc(ls.lines_by)} · ${measured} measured`
       : `${best}${runs}${sample}${lt.t ? ' · ' + esc(day(lt.t)) : ''}`;
     const l0 = `<button class="vtk-tile vtk-l0${num(lt.value) || measured ? '' : ' empty'}${leadLines ? ' vtk-lines' : ''}" data-act="kpiopen" data-id="${esc(lead.id)}" data-testid="vtk-l0" data-kpi-id="${esc(lead.id)}" title="${esc((lead.title || lead.id) + '\n' + (lead.description || '') + '\nClick: open the drill-down')}">
-      <span class="vtk-tl"><span class="ell">${esc(lead.title || lead.id)}</span><span class="pg-tag" title="the track's headline KPI">L0</span>${leadLines ? `<span class="faint">· one line per ${esc(ls.lines_by)}</span>` : ''}</span>
+      <span class="vtk-tl"><span class="ell">${esc(lead.title || lead.id)}</span><span class="pg-tag" title="${esc(hk === lead.id ? 'the track\'s headline KPI (vt state\'s)' : 'the first level-0 KPI: vt state names no headline here')}">L${esc(lead.level == null ? 0 : lead.level)}</span>${leadLines ? `<span class="faint">· one line per ${esc(ls.lines_by)}</span>` : ''}</span>
       ${leadValue}
       <span class="vtk-mini" data-testid="vtk-mini" data-pgw="vtkmini">${K.miniSvg(doc, lead.id, w, 150)}</span>
       <span class="vtk-tf"><span>${leadFoot}</span><span class="vtk-formula" title="${esc(lead.formula || '')}">${esc(lead.formula || '')}</span></span></button>`;
@@ -724,7 +730,7 @@
         <span class="vtk-spark">${spark}</span></button>`;
     }).join('');
     // Level 2 (V-04): the track file's own rows, one click away (calm: folded), each opening its drill-down
-    const l2 = h.l2.length ? `<details class="vtk-l2s" data-testid="vtk-l2s" data-keep="l2:${esc(t.id)}"><summary>${h.l2.length} level-2 KPI${h.l2.length === 1 ? '' : 's'}</summary><div class="vtk-l2list">${h.l2.map((k) => l2Button(doc, k)).join('')}</div></details>` : '';
+    const l2 = l2s.length ? `<details class="vtk-l2s" data-testid="vtk-l2s" data-keep="l2:${esc(t.id)}"><summary>${l2s.length} level-2 KPI${l2s.length === 1 ? '' : 's'}</summary><div class="vtk-l2list">${l2s.map((k) => l2Button(doc, k)).join('')}</div></details>` : '';
     // Gates (V-08): vt state's verdicts. Only the FAILING ones are chips here; the rung ladder below lists them in
     // order and folds the rest. WHY: a regression's per-check gates (one per check) made its Overview many screens tall.
     const allGates = doc.catalog.gates || [];
