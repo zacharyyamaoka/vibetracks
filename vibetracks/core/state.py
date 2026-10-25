@@ -280,6 +280,8 @@ class Input:
     torn: int = 0
     bad: int = 0
     problems: list[str] = field(default_factory=list)
+    #: the line times read, by contract ("vt-event/1", "vt-record/1"): the bundle's newest_input names which (K-12)
+    kinds: dict[str, list[str]] = field(default_factory=dict)
 
 
 class Reader:
@@ -342,6 +344,7 @@ class Reader:
                 # window (plus a day of slack, PEP 0011 §1) feeds no number, and validating a year of them took 30 s.
                 if line.get("host") == row.host and isinstance(line.get("ts"), str):
                     row.times.append(line["ts"])
+                    row.kinds.setdefault(expect, []).append(line["ts"])
                 continue
             if check.errors(line):
                 row.bad += 1
@@ -354,6 +357,7 @@ class Reader:
                 continue
             self._seen[expect].add(key)
             row.times.append(line["ts"])
+            row.kinds.setdefault(expect, []).append(line["ts"])
             yield line
 
     def day_files(self, folder: Path, expect: str, name: str, space: str, host: str) -> list[dict]:
@@ -1500,6 +1504,13 @@ class State:
                 row["slices"] = slices
             if omitted:
                 row["omitted"] = omitted
+            role = entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None
+            cuts = rules.slice_points(self._points.get(id(track.folders), {}).get(entry["id"], []), entry["id"], role) \
+                if not rules.lines_facet(entry) else []
+            if cuts:
+                # K-08: the drill's "Moving slices", ranked here from counted points (P6: the page only shows them);
+                # a lines KPI's lines carry their own 7-day change instead
+                row["moving"] = rules.moving_slices(cuts, self.now, entry.get("direction"), cap=SLICE_CAP)
             if rules.lines_facet(entry):
                 row["lines_by"] = rules.lines_facet(entry)
                 row["lines"], more = self.lines_of(entry, track.folders)
@@ -1708,7 +1719,43 @@ class State:
                  "problems": problems}
         bundle = {"schema": "vt-bundle/1", "generated_at": ts(self.now), "vt": ctx.vt, "audience": {"kind": "owner"},
                   "capabilities": dict(CAPABILITIES), "state": "state.json", "as_of": self.as_of()}
+        newest = self.newest_input()
+        if newest is not None:
+            bundle["newest_input"] = newest
         return {"bundle": bundle, "state": state, "tracks": details}
+
+    def newest_input(self) -> dict[str, str] | None:
+        """``{t, what}``: the newest data time among the lines this pass read (events, records, every track's producer
+        folders and spec runs), as written, and what it was. Live files are left out: ``as_of`` carries them, per
+        machine, and they move every poll with nothing measured.
+
+        WHY (polish round K-12): the freshness line showed bundle.as_of, the live file's time, so a bundle computed
+        after a producer write read "as of" a time before it. bundle.json says when it was computed
+        (``generated_at``: the one compute time, in the one file rewritten every pass; never in state.json or
+        tracks/*.json, which change bytes only with their content, PEP 0011 §2.6) and the newest input behind it,
+        which moves only when an input does."""
+
+        found: list[tuple[datetime, str, str]] = []
+        for (space, host), row in self.reader.inputs.items():
+            for kind, word in (("vt-event/1", "an event"), ("vt-record/1", "a record")):
+                t = rules.newest(row.kinds.get(kind) or [])
+                if t:
+                    found.append((parse(t), f"{word} from {self.host_name(host)} in {space}", t))
+        seen: set[int] = set()
+        for track in self.tracks.values():
+            for folders, word in ((track.folders, "a producer write"), (track.spec_extra, "a test run")):
+                for folder in folders:
+                    if id(folder) in seen:
+                        continue
+                    seen.add(id(folder))
+                    t = self.producer_write([folder])
+                    if t:
+                        where = f"{track.id}'s host-local folder" if folder["local_only"] else f"{track.space}/{folder['ref']}"
+                        found.append((parse(t), f"{word} in {where}", t))
+        if not found:
+            return None
+        when, what, t = max(found, key=lambda item: (item[0], item[1]))
+        return {"t": rules.as_written(t), "what": what}
 
     def in_window(self, session: Session) -> bool:
         """Sessions with an event in the last 7 days, or running now: older ones are history, not rows."""
@@ -2082,9 +2129,34 @@ class State:
         reports = [ref for pattern in data.get("vibe-reports") or [] for ref in self.report_refs(track, pattern)]
         tabs = [{"title": t["title"], "ref": self.file_ref(track, t.get("path"), "vibe-tabs")}
                 for t in data.get("vibe-tabs") or [] if isinstance(t, dict) and isinstance(t.get("title"), str)]
-        return {"note": self.ref(track, f"tracks/{track.id}.md"),
-                "readme": self.file_ref(track, data.get("vibe-readme"), "vibe-readme"),
-                "kpi": kpi_refs, "tabs": [t for t in tabs if t["ref"]], "reports": reports}
+        out = {"note": self.ref(track, f"tracks/{track.id}.md"),
+               "readme": self.file_ref(track, data.get("vibe-readme"), "vibe-readme"),
+               "kpi": kpi_refs, "tabs": [t for t in tabs if t["ref"]], "reports": reports}
+        names = self.local_names([out["readme"], *(t["ref"] for t in out["tabs"]), *reports,
+                                  *(ref for k in kpi_refs for key, ref in k.items() if key not in ("folder", "local_only"))])
+        if names:
+            out["names"] = names
+        return out
+
+    def local_names(self, refs: Iterable[Any]) -> dict[str, str]:
+        """``{ref: file name}`` for each host-local ref (``f/local/<key>[/<rest>]``): the file's own name, never a path.
+
+        WHY (polish round K-09): a host-local ref is an opaque key by design (contract B: no absolute path in any ref),
+        so the README's source and the Reports tab read 'f/local/<16 hex>'. The name rides beside the ref; an export
+        drops both."""
+
+        out: dict[str, str] = {}
+        for ref in refs:
+            if not isinstance(ref, str) or not ref.startswith("f/local/"):
+                continue
+            parts = ref.split("/")
+            root = self.roots.get(parts[2]) if len(parts) > 2 else None
+            if root is None:
+                continue
+            name = parts[-1] if len(parts) > 3 else Path(root["path"]).name
+            if name:
+                out[ref] = name
+        return out
 
     def timeline(self, track: Track, info: dict) -> list[dict]:
         """At most TIMELINE_MAX entries, newest first: session starts and ends, asks, error turns, headline points,
@@ -2103,12 +2175,19 @@ class State:
             if error:
                 out.append({"ts": ts(error[0]), "kind": "session", "text": f"error: {ERROR_WORDS.get(error[1], error[1])}"})
         head = info["headline"]
-        for point in info["points"][-20:]:
-            out.append({"ts": ts(parse(point["t"])), "kind": "kpi", "text": f"{head['kpi']} = {point['value']:g}"})
+        # WHY a move is a changed value (polish round K-10): the Activity tab logged the same KPI value twice, a minute
+        # apart; a point that repeats the value before it moved nothing. The first one is a move.
+        moves, previous = [], object()
+        for point in info["points"]:
+            if point["value"] != previous:
+                moves.append(point)
+            previous = point["value"]
+        for point in moves[-20:]:
+            out.append({"ts": rules.as_written(point["t"]), "kind": "kpi", "text": f"{head['kpi']} = {point['value']:g}"})
         out += self.gate_changes(track, info)
         for need in info["needs"]:
             if need.get("created"):
-                out.append({"ts": ts(parse(need["created"])), "kind": "need", "text": f"need: {need['ask'][:120]}"})
+                out.append({"ts": rules.as_written(need["created"]), "kind": "need", "text": f"need: {need['ask'][:120]}"})
         for r in self.records:
             if r.get("track") != track.id:
                 continue

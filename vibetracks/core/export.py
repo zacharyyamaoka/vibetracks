@@ -354,7 +354,7 @@ def _track_spec(share: Share) -> dict:
 def _bundle_spec() -> dict:
     return {"schema": LEAF, "generated_at": LEAF,
             "audience": {"kind": LEAF, "space": LEAF, "share": LEAF, "title": LEAF, "public": LEAF},
-            "capabilities": {}, "state": LEAF, "as_of": [{"as_of": LEAF}]}
+            "capabilities": {}, "state": LEAF, "as_of": [{"as_of": LEAF}], "newest_input": {"t": LEAF}}
 
 
 def outside(value: Any, spec: Any, path: str = "") -> list[str]:
@@ -501,9 +501,13 @@ class Projector:
             audience["title"] = self.share.data["title"]
         audience["public"] = self.share.public
         # WHY no names: a viewer sees "as of 22:45", never which machine computed it (§4)
-        return {"schema": "vt-bundle/1", "generated_at": owner["generated_at"], "audience": audience,
-                "capabilities": {}, "state": "state.json",
-                "as_of": [{"as_of": entry.get("as_of")} for entry in owner.get("as_of") or []]}
+        out = {"schema": "vt-bundle/1", "generated_at": owner["generated_at"], "audience": audience,
+               "capabilities": {}, "state": "state.json",
+               "as_of": [{"as_of": entry.get("as_of")} for entry in owner.get("as_of") or []]}
+        if isinstance(owner.get("newest_input"), dict):
+            # K-12: the newest input's time travels; what it was can name a machine or a host-local folder, so not
+            out["newest_input"] = {"t": owner["newest_input"]["t"]}
+        return out
 
     def summary(self, s: dict) -> dict:
         share = self.share
@@ -545,7 +549,7 @@ class Projector:
         for kpi in doc.get("kpis") or []:
             row = {k: copy.deepcopy(kpi[k]) for k in ("id", "title", "level", "unit", "direction", "folder", "latest",
                                                        "best", "change", "trend", "target", "headline_role", "slices",
-                                                       "omitted", "lines_by", "lines", "lines_omitted")
+                                                       "omitted", "moving", "lines_by", "lines", "lines_omitted")
                    if k in kpi}
             if row.get("folder") in local:
                 row.pop("folder")       # a {local} or {repo} folder's label is this host's path

@@ -218,6 +218,59 @@ def line_points(series: Iterable[dict], kpi: str, facet: str, value: Any, headli
     return sorted((p for p in series if counts(p)), key=lambda p: parse_ts(p["t"]))
 
 
+def slice_points(series: Iterable[dict], kpi: str, headline_role: str | None = None) -> list[dict]:
+    """A KPI's counted SLICE points, oldest first: the headline-point rule with a non-empty ``slice`` instead of none
+    (a number, never null; a ``labels.role`` other than ``reference``; the KPI's ``headline_role`` if it declares one)."""
+
+    def counts(point: dict) -> bool:
+        role = (point.get("labels") or {}).get("role")
+        number = point.get("value")
+        return (point.get("kpi") == kpi and isinstance(point.get("slice"), dict) and bool(point["slice"])
+                and isinstance(number, (int, float)) and not isinstance(number, bool) and role != "reference"
+                and (headline_role is None or role == headline_role))
+
+    return sorted((p for p in series if counts(p)), key=lambda p: parse_ts(p["t"]))
+
+
+def moving_slices(points: list[dict], now: datetime, direction: str | None = "higher", window_d: int = WINDOW_D,
+                  cap: int = 12) -> dict[str, Any]:
+    """"Moving slices" for one KPI: every slice series of its counted slice points (:func:`slice_points`) whose value
+    changed over the window, by the same 7-day change as "improving" (:func:`improving`: the newest point inside the
+    window against the latest at or before its start, else the first inside), largest RELATIVE change first, then by
+    name. ``{window_d, slices: [{slice, facet, value, from, to, change, from_t, to_t, points, model?}], omitted?}``.
+
+    WHY in vt state (P6; polish round K-08): the drill ranked these in the browser, from rows that mixed a
+    browser-measured slice with a later stand-in, the mix headline_role keeps out of the headline. WHY relative (the
+    page's own rule, kept): slices of one KPI live on scales orders of magnitude apart, so an absolute ranking buried
+    the move that matters behind near-trivial ones. ``points`` counts the slice's points inside the window."""
+
+    groups: dict[str, list[dict]] = {}
+    for point in points:
+        groups.setdefault(json.dumps(point["slice"], sort_keys=True), []).append(point)
+    cut = now - timedelta(days=window_d)
+    moved = []
+    for key, mine in groups.items():
+        change = improving(mine, now, direction, window_d)
+        if change["from"] is None or change["to"] is None or change["from"] == change["to"]:
+            continue
+        last = mine[-1]
+        before = [p for p in mine if parse_ts(p["t"]) <= cut]
+        base = before[-1] if before else next(p for p in mine if parse_ts(p["t"]) > cut)     # improving's base
+        facet = sorted(last["slice"])[0]
+        row = {"slice": last["slice"], "facet": facet, "value": last["slice"][facet], "from": change["from"],
+               "to": change["to"], "change": change["to"] - change["from"], "from_t": as_written(base["t"]),
+               "to_t": as_written(last["t"]), "points": sum(1 for p in mine if parse_ts(p["t"]) > cut)}
+        model = (last.get("labels") or {}).get("model")
+        if isinstance(model, str):
+            row["model"] = model
+        moved.append((abs(row["change"]) / max(abs(change["from"]), 1e-9), key, row))
+    moved.sort(key=lambda item: (-item[0], item[1]))
+    out: dict[str, Any] = {"window_d": window_d, "slices": [row for _rel, _key, row in moved[:cap]]}
+    if len(moved) > cap:
+        out["omitted"] = len(moved) - cap
+    return out
+
+
 def worst_verdict(verdicts: Iterable[bool | None]) -> bool | None:
     """A gate evaluated per line reads as its worst line (VT-076, the feature note's default): false when any line
     fails, else null when any line is not evaluated yet, else true. WHY null below pass: "every platform must pass",
