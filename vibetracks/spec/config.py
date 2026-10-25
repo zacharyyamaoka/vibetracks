@@ -3,7 +3,7 @@
 A track note declares it in its frontmatter (docs/peps/0007):
 
     vibe-spec:
-      features: Project.vibetrack          # the descriptor whose feature notes are the tree's interior nodes
+      features: Project.vibetrack          # optional: the descriptor whose feature notes are the tree's interior nodes
       suites:
         python:    {runner: unittest, start: tests, title: Python tests}
         clank:     {runner: unittest, start: clank/backend, title: Backend tests}
@@ -92,7 +92,7 @@ class SpecConfig:
     note: Path
     root: Path
     slug: str
-    features: Path
+    features: Path | None                    # vibe-spec.features: the descriptor; None when the note names none
     suites: dict[str, Suite] = field(default_factory=dict)
     title: str = ""
     repo: str | None = None                  # vibe-spec.repo (None: a pre-0011 note in its own checkout)
@@ -220,6 +220,18 @@ def _repo_root(note: Path, repo: Any, checkout: str | os.PathLike[str] | None) -
     return path
 
 
+def release_root(config: SpecConfig) -> Path:
+    """The checkout this host reads the track's spec from: ``vibe-spec.repo`` through ``[repos]``, never the run's
+    ``--checkout`` (a lane worktree); a pre-0011 note's own checkout. Raises SpecError when this host has none.
+
+    WHY (fix round Q-03): the feature tree file is the track's spec, so it must not depend on which checkout ran last;
+    a lane's results are runs, never the spec (vibetracks/spec/tree.py ``release_tree``)."""
+
+    if config.repo is not None:
+        return _repo_root(config.note, config.repo, None)
+    return checkout_of(config.note.parent)[0]
+
+
 def parse_spec(track: str, note: Path, raw: Any, title: str = "",
                checkout: str | os.PathLike[str] | None = None) -> SpecConfig:
     """The ``vibe-spec`` value ``raw`` of ``note`` (track ``track``), checked against the checkout its suites run in."""
@@ -245,7 +257,12 @@ def parse_spec(track: str, note: Path, raw: Any, title: str = "",
     slug = str(raw.get("slug") or (track if space is not None else main))
     if not (SLUG.match(slug.lower()) if space is not None else SUITE_ID.match(slug.lower())):
         raise SpecError(f"{note.name}: vibe-spec slug {slug!r} is not a plain name")
-    features = root / _inside(root, raw.get("features") or "Project.vibetrack", "vibe-spec features")
+    # WHY no default (fix round Q-01): vt-track-1 makes `features` optional, and the old default named the Aug 25
+    # descriptor model's file (Project.vibetrack), which most repos do not have, so every note without the key showed
+    # "cannot read Project.vibetrack" on its Spec tab. No key is no feature list, and that is not a problem; a key that
+    # names a missing descriptor still is one (spec/tree.py feature_index).
+    named = raw.get("features")
+    features = root / _inside(root, named, "vibe-spec features") if named is not None else None
     suites_raw = raw.get("suites")
     if not isinstance(suites_raw, Mapping) or not suites_raw:
         raise SpecError(f"{note.name}: vibe-spec declares no suites")
@@ -302,4 +319,4 @@ def select(config: SpecConfig, wanted: str | list[str] | tuple[str, ...]) -> lis
 
 
 __all__ = ["KEY", "RUNNERS", "SpecConfig", "SpecError", "Suite", "checkout_of", "default_branch", "find_note",
-           "parse_spec", "read_spec", "results_home", "select"]
+           "parse_spec", "read_spec", "release_root", "results_home", "select"]
