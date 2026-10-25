@@ -340,7 +340,12 @@ class Checker:
             return
         self.report.files += 1
         if inner == ("space.yaml",):
-            self._check_yaml(path, where, "vt-space-1", "vt-space/1", mode)
+            declared = self._check_yaml(path, where, "vt-space-1", "vt-space/1", mode)
+            from .config import RESERVED_SPACES  # noqa: PLC0415
+
+            if isinstance(declared, dict) and declared.get("name") in RESERVED_SPACES:
+                self.report.add("error", where, f"name {declared['name']!r} is reserved (the owner bundle's host-local "
+                                "refs are f/local/<key>); name the space something else")
         elif head == "tracks" and len(inner) == 2 and inner[1].endswith(".md"):
             data = self._check_note(path, where, mode)
             if data is not None and peer is None:
@@ -554,7 +559,17 @@ class Checker:
                 for dup in sorted({i for i in ids if ids.count(i) > 1 and i is not None}):
                     self.report.add("warning", where, f"{kind[:-1]} {dup!r} is defined twice; readers take the first")
             return
+        run_lines: dict[str, str] = {}
         for line, where_line in self._check_lines(path, where, name, expect, mode):
+            if name == "vt-run-1" and isinstance(line.get("run_id"), str):
+                # WHY (PEP 0011 §2.1; fix round C-15): a run is identified by (folder, run_id), so a repeated run_id is
+                # two runs no reader can tell apart; a scratch runs table with one run twice read "3 runs", 0 errors
+                first = run_lines.setdefault(line["run_id"], where_line)
+                if first != where_line:
+                    level = "error" if mode == "strict" else "warning"
+                    self.report.add(level, where_line, f"run_id {line['run_id']!r} repeats line "
+                                    f"{first.rsplit(':', 1)[-1]} (lines {first.rsplit(':', 1)[-1]} and "
+                                    f"{where_line.rsplit(':', 1)[-1]}): a run is identified by (folder, run_id)")
             if name == "vt-kpi-point-1" and line.get("status") in UNMEASURED and line.get("value") == 0 \
                     and not isinstance(line.get("value"), bool):
                 self.report.add("error", where_line, f"an unmeasured point ({line['status']}) carries value null, never 0")
@@ -1071,6 +1086,22 @@ def publishable(paths: list[Path], report: Report, cap: int = 60) -> None:
         report.add("error", "publishable", f"{shown - cap} more hits not shown")
 
 
+def _check_config(report: Report) -> None:
+    """This machine's config.toml: a space may not take a reserved name (``local``: the owner bundle's host-local refs
+    are ``f/local/<key>``, which ``f/<space>/…`` of a space so named would shadow; PEP 0011 contract B)."""
+
+    from .config import space_name_problem  # noqa: PLC0415
+
+    try:
+        data = tomllib.loads((_config_dir() / "config.toml").read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return
+    for name in sorted((data.get("spaces") or {}) if isinstance(data.get("spaces"), dict) else {}):
+        problem = space_name_problem(str(name))
+        if problem:
+            report.add("error", f"config.toml [spaces.{name}]", problem)
+
+
 # ---------------------------------------------------------------- the command
 
 
@@ -1108,6 +1139,7 @@ def run(argv: list[str] | None = None) -> tuple[int, Report, argparse.Namespace]
     if args.publishable:
         publishable(paths, report)
     else:
+        _check_config(report)
         Checker(strict=args.strict, sync=args.sync, now=now, report=report).check(paths, display)
         if args.summary:
             for folder in _producer_folders(paths):

@@ -111,6 +111,8 @@ class AgentSession:
     model: str | None = None
     account: str | None = None
     env: str | None = None
+    #: the adapter says this process is a subagent whose env names its parent's session (``child: true``)
+    child: bool = False
 
 
 def _known_adapters() -> dict[str, dict]:
@@ -128,8 +130,9 @@ def _ask_adapter(exe: Path, environ: dict[str, str]) -> dict | None:
     """``<exe> session-env``: one JSON line naming the session this shell is inside (its ``sid`` null when none)."""
 
     try:
-        done = subprocess.run([str(exe), "session-env"], capture_output=True, text=True, timeout=SESSION_ENV_TIMEOUT_S,
-                              env=environ, stdin=subprocess.DEVNULL)
+        done = subprocess.run(ingest.adapter_command(exe, "session-env"), capture_output=True, text=True,
+                              timeout=SESSION_ENV_TIMEOUT_S, env=ingest.adapter_env(exe, environ),
+                              stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return None
     for body in reversed(done.stdout.splitlines()):
@@ -172,7 +175,8 @@ def agent_session(environ: dict[str, str] | None = None) -> AgentSession | None:
         account = info.get("account") if isinstance(info, dict) and isinstance(info.get("account"), str) else None
         if account is not None and ("@" in account or len(account) > 40):
             account = None                         # a label such as "work", never an email (vt-record/1 by.account)
-        return AgentSession(agent, sid, model or None, account or None, var or (info or {}).get("env"))
+        child = isinstance(info, dict) and info.get("child") is True
+        return AgentSession(agent, sid, model or None, account or None, var or (info or {}).get("env"), child)
     return None
 
 
@@ -1026,6 +1030,10 @@ def cmd_bind(args: argparse.Namespace, ctx: Ctx) -> int:
         raise VerbError("vt bind <track>, or vt bind --clear")
     if not args.clear and not args.track:
         raise VerbError("vt bind <track> (or --clear)")
+    if not args.sid and ctx.session is not None and ctx.session.child:
+        # WHY (fix round C-13): a subagent's env names its parent's session; binding it would move the orchestrator
+        raise VerbError(f"this shell is a subagent: its env names the parent session {ctx.session.sid}, so `vt bind` "
+                        "would rebind the parent; pass --sid <agent>:<id> to bind a session on purpose")
     sid = args.sid or (ctx.session.sid if ctx.session else None)
     if sid is None:
         raise VerbError("no session to bind: this shell is not inside an agent session; pass --sid <agent>:<id>")

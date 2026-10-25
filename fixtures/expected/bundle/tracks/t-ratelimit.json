@@ -13,7 +13,7 @@
    "word": "error",
    "label": "Error",
    "rule": "error_entry",
-   "why": "last agent entry is an error, 40 min ago · rate limit · resets in 5 h 20 min"
+   "why": "last agent entry is an error at 2026-10-09 18:20Z · rate limit · resets at 2026-10-10 00:20Z"
   },
   "health": "red",
   "rollup": null,
@@ -86,6 +86,8 @@
     "rule": "claude/t-ratelimit-*"
    },
    "worked_s_24h": 3000,
+   "parent": null,
+   "worked_s_7d": 3000,
    "open": [
     {
      "label": "Open in Claude",

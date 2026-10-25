@@ -38,6 +38,20 @@ from typing import Any, Iterable
 HOST_SCHEMA = "folder-sync-host/1"
 HOST_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 SPACE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+#: Space names a space may not take. WHY ``local``: the owner bundle's host-local refs are ``f/local/<key>``, so a space
+#: named local would shadow them (``f/<space>/…``) (PEP 0011 contract B).
+RESERVED_SPACES = frozenset({"local"})
+
+
+def space_name_problem(name: str) -> str | None:
+    """Why ``name`` can't name a space, or None."""
+
+    if not SPACE_NAME.match(name):
+        return f"space name {name!r}: lowercase letters, digits and '-' (it is a folder-sync project)"
+    if name in RESERVED_SPACES:
+        return (f"space name {name!r} is reserved: the owner bundle's host-local refs are f/{name}/<key>, which a "
+                "space of that name would shadow; pick another name")
+    return None
 REPO_ID = re.compile(r"^([a-z0-9-]+([.][a-z0-9-]+)+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|local/[A-Za-z0-9_.-]+)$")
 CONFIG_NAME = "config.toml"
 HEADER = "# ~/.vibetracks/config.toml (PEP 0011 §1): local to this machine, never synced. vt init / vt space write it."
@@ -195,8 +209,9 @@ class Config:
         return self.spaces.get(self.home or "") if self.home else None
 
     def set_space(self, name: str, path: Path, writer: str | None) -> None:
-        if not SPACE_NAME.match(name):
-            raise ConfigError(f"space name {name!r}: lowercase letters, digits and '-' (it is a folder-sync project)")
+        problem = space_name_problem(name)
+        if problem:
+            raise ConfigError(problem)
         spaces = self.data.setdefault("spaces", {})
         entry = dict(spaces.get(name) or {})
         entry["path"] = str(path)

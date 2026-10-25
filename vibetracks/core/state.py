@@ -38,12 +38,15 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import os
+import re
 import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -66,6 +69,11 @@ CAPABILITIES = {"rerun": True, "stop": True, "rename": True, "answer": True, "ed
 TIMELINE_MAX = 200
 SLICE_CAP = 12
 DESTINATION_NEED = "destination-reached"
+NO_ROLE: dict[str, Any] = {"role": None, "uncounted": 0}
+#: vt-state-track-1's $defs/sid: <agent>:<native id>
+SID = re.compile(r"^[a-z0-9][a-z0-9-]*:.+$")
+#: More gate verdict changes than this at one time fold into one timeline entry (fix round C-10)
+GATE_FOLD = 8
 
 
 # ---------------------------------------------------------------- context: where the spaces are, who this host is
@@ -96,6 +104,12 @@ class Context:
     repos: dict[str, str] = field(default_factory=dict)
     #: host id -> name, for machines whose live file is not here yet
     hosts: dict[str, str] = field(default_factory=dict)
+    #: the zone whose calendar days ``worked_daily`` uses: config.toml ``tz`` (IANA), else this host's zone at load.
+    #: WHY not UTC days: tonight's work in Vancouver was labelled tomorrow ("Wed 21") on the Activity tab (C-06).
+    #: Fixtures pin UTC.
+    tz: str = "UTC"
+    #: problems found while building the context (an unknown config.toml tz), reported in state.json
+    problems: list[dict[str, str]] = field(default_factory=list)
 
 
 def _vt_version() -> str:
@@ -112,10 +126,70 @@ def config_dir() -> Path:
     return Path(home) if home else Path.home() / ".vibetracks"
 
 
+_FIXED = re.compile(r"^UTC([+-])(\d\d):(\d\d)$")
+
+
+def zone(name: str | None) -> tzinfo | None:
+    """The tzinfo of an IANA name or a fixed ``UTC±hh:mm`` offset; None when it is neither."""
+
+    if not isinstance(name, str) or not name:
+        return None
+    fixed = _FIXED.match(name)
+    if fixed:
+        offset = timedelta(hours=int(fixed.group(2)), minutes=int(fixed.group(3)))
+        return timezone(-offset if fixed.group(1) == "-" else offset)
+    if name == "UTC":
+        return UTC
+    try:
+        from zoneinfo import ZoneInfo  # noqa: PLC0415
+
+        return ZoneInfo(name)
+    except Exception:  # noqa: BLE001 - not a zone this host's tz database knows
+        return None
+
+
+def local_zone() -> str:
+    """This host's zone at load, as an IANA name: ``$TZ``, else ``/etc/localtime``'s zoneinfo target, else
+    ``/etc/timezone``; with none of those (Windows without tzdata), the fixed offset in force now (``UTC-07:00``)."""
+
+    candidates = [os.environ.get("TZ", "").lstrip(":")]
+    try:
+        real = os.path.realpath("/etc/localtime")
+        if "/zoneinfo/" in real:
+            candidates.append(re.sub(r"^(posix|right)/", "", real.split("/zoneinfo/", 1)[1]))
+    except OSError:
+        pass
+    try:
+        candidates.append(Path("/etc/timezone").read_text(encoding="utf-8").strip())
+    except OSError:
+        pass
+    for name in candidates:
+        if name and not name.startswith("/") and zone(name) is not None:
+            return name
+    offset = datetime.now().astimezone().utcoffset() or timedelta(0)
+    if not offset:
+        return "UTC"
+    sign, offset = ("-", -offset) if offset < timedelta(0) else ("+", offset)
+    minutes = int(offset.total_seconds() // 60)
+    return f"UTC{sign}{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _tz_of(data: dict) -> tuple[str, str | None]:
+    """(zone, problem): config.toml ``tz`` when it names a zone, else this host's local zone."""
+
+    wanted = data.get("tz")
+    if wanted is None:
+        return local_zone(), None
+    if zone(wanted) is not None:
+        return wanted, None
+    here = local_zone()
+    return here, f"config.toml tz {wanted!r} is not a zone this host knows; worked_daily uses {here}"
+
+
 def load_context(config: Path | None = None, now: datetime | None = None) -> Context:
-    """The context from ``config.toml`` (``person``, ``home``, ``[spaces.<name>] path, writer``, ``[repos]``) and the
-    machine id both tools share. WHY here and small: core lane D's data-path resolver replaces this reader; until then
-    ``vt state`` reads the same two files ``vt check`` reads."""
+    """The context from ``config.toml`` (``person``, ``home``, ``tz``, ``[spaces.<name>] path, writer``, ``[repos]``)
+    and the machine id both tools share. WHY here and small: core lane D's data-path resolver replaces this reader;
+    until then ``vt state`` reads the same two files ``vt check`` reads."""
 
     path = config or config_dir() / "config.toml"
     try:
@@ -128,8 +202,37 @@ def load_context(config: Path | None = None, now: datetime | None = None) -> Con
         if isinstance(entry, dict) and isinstance(entry.get("path"), str):
             spaces.append(Space(space_name, Path(os.path.expanduser(entry["path"])), entry.get("writer")))
     repos = {str(k): os.path.expanduser(str(v)) for k, v in (data.get("repos") or {}).items()}
+    tz, problem = _tz_of(data)
     return Context(now=now or datetime.now(UTC), host=host, host_name=name, person=data.get("person"),
-                   vt=_vt_version(), home=data.get("home"), spaces=spaces, local_dir=path.parent, repos=repos)
+                   vt=_vt_version(), home=data.get("home"), spaces=spaces, local_dir=path.parent, repos=repos, tz=tz,
+                   problems=[{"where": "config.toml", "what": problem}] if problem else [])
+
+
+def context_of(config: Any, now: datetime) -> Context:
+    """The Context of a parsed ``config.toml`` (:class:`vibetracks.core.config.Config`), for ``tick`` and ``vt serve``:
+    its spaces with their writer, person, home, ``[repos]`` and ``tz``; the host from ``~/.folder-sync/host.json``;
+    ``local_dir`` the config's folder. Raises ConfigError when this machine has no id."""
+
+    from . import config as cfg  # noqa: PLC0415
+
+    host = cfg.load_host()
+    spaces = [Space(name, entry.path, entry.writer) for name, entry in sorted(config.spaces.items())]
+    tz, problem = _tz_of(config.data)
+    return Context(now=now, host=host["id"], host_name=host.get("name") or None, person=config.person,
+                   vt=_vt_version(), home=config.home, spaces=spaces, local_dir=config.path.parent,
+                   repos={repo: str(path) for repo, path in config.repos.items()}, tz=tz,
+                   problems=[{"where": "config.toml", "what": problem}] if problem else [])
+
+
+def tick(*, config: Any, now: datetime, out: Path | None = None) -> dict[str, Any]:
+    """The ``vt tick`` / ``vt service run`` / ``vt serve`` seam (core/service.py, PEP 0011 contract A): one pass of
+    ``vt state`` over this machine's config, written to ``out`` (default ``<config folder>/bundle``, the owner bundle
+    ``vt serve`` shows). A file is rewritten only when its bytes change. Raises ConfigError with no machine id."""
+
+    ctx = context_of(config, now)
+    result = compute(ctx)
+    written = write_bundle(result, Path(out) if out is not None else config.path.parent / "bundle")
+    return {"tracks": len(result["tracks"]), "written": written}
 
 
 # ---------------------------------------------------------------- small helpers
@@ -190,6 +293,9 @@ class Reader:
         self.lives: dict[str, dict] = {}            # host -> the newest live file seen for it
         self.problems: list[dict[str, str]] = []
         self._seen: dict[str, set[tuple[str, str]]] = {"vt-event/1": set(), "vt-record/1": set()}
+        #: an events/<host>/ folder in some space, or this host's pending.jsonl: agent events were ingested somewhere.
+        #: WHY (contract F, fix round C-07): with none, agent time was not observed, so it reads null, never 0
+        self.ingested = False
 
     def _old(self, line: dict) -> bool:
         when = _parse_or_none(line.get("ts"))
@@ -290,6 +396,8 @@ class Reader:
                 if not base.is_dir():
                     continue
                 for folder in sorted(p for p in base.iterdir() if p.is_dir() and HOST_ID.match(p.name)):
+                    if kind == "events":
+                        self.ingested = True
                     lines = self.day_files(folder, expect, name, space.name, folder.name)
                     (self.events if kind == "events" else self.records).extend(lines)
                     if kind == "events" and (folder / "live.json").is_file():
@@ -304,6 +412,7 @@ class Reader:
         if (local / "live.json").is_file():
             self.live_file(local / "live.json", None, host)
         if (local / "pending.jsonl").is_file() and self.ctx.home:
+            self.ingested = True
             row = self.input(self.ctx.home, host)
             self.events.extend(self.lines(local / "pending.jsonl", "vt-event/1", "vt-event-1", row))
 
@@ -448,6 +557,29 @@ def _jsonl(path: Path) -> list[dict]:
     return out
 
 
+def _features_without_tests(path: Path) -> int | None:
+    """From a spec folder's ``tree.json`` (``vt-spec-tree/1``): how many features no test links (the Spec tab's "No
+    tests"); None when the tree can't be read."""
+
+    try:
+        tree = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    counts = tree.get("counts") if isinstance(tree, dict) else None
+    if isinstance(counts, dict) and isinstance(counts.get("features"), int) \
+            and isinstance(counts.get("features_with_checks"), int):
+        return max(0, counts["features"] - counts["features_with_checks"])
+    found: dict[str, int] = {}
+    todo = [tree.get("root")] if isinstance(tree, dict) else []
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            if node.get("kind") == "feature" and isinstance(node.get("id"), str):
+                found[node["id"]] = int(node.get("total") or 0)
+            todo.extend(node.get("children") or [])
+    return sum(1 for total in found.values() if total == 0) if found else None
+
+
 def _times_ok(lines: Iterable[dict], key: str = "t") -> list[dict]:
     return [line for line in lines if _parse_or_none(line.get(key)) is not None]
 
@@ -475,10 +607,15 @@ class State:
         self.ctx = ctx
         self.now = ctx.now.astimezone(UTC)
         self.reader = Reader(ctx)
-        self.problems: list[dict[str, str]] = []
+        self.problems: list[dict[str, str]] = list(ctx.problems)
         self.tracks: dict[str, Track] = {}
         self.spaces = {space.name: space for space in ctx.spaces}
         self._points: dict[int, dict[str, list[dict]]] = {}
+        #: the host-local roots the notes declare, by key (contract B): {key: {path, kind, tracks}}
+        self.roots: dict[str, dict[str, Any]] = {}
+        #: worked_daily's calendar days (contract E): Context.tz, UTC when this host does not know the zone
+        self.zone = zone(ctx.tz) or UTC
+        self.tz = ctx.tz if zone(ctx.tz) is not None else "UTC"
 
     # -- inputs
     def read_notes(self) -> None:
@@ -577,38 +714,121 @@ class State:
 
         raw = track.data.get("vibe-kpi")
         refs = raw if isinstance(raw, list) else [raw] if raw is not None else []
-        space = self.spaces[track.space]
         out = []
         for entry in refs:
             if isinstance(entry, str):
-                holders = [("self", space.path / entry)] if (space.path / entry).is_dir() else []
-                hosts = space.path / "hosts"
-                for peer in sorted(hosts.glob("*")) if hosts.is_dir() else []:
-                    if (peer / entry).is_dir():
-                        holders.append((peer.name, peer / entry))
-                writer = space.writer if space.writer != self.ctx.host else "self"
-                holders.sort(key=lambda pair: pair[0] != writer)
+                holders = self.holders(track.space, entry)
                 if not holders:
                     track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-kpi {entry}: no such folder "
                                            "in the space yet"})
                 for owner, path in holders:
-                    out.append(read_folder(path, entry, self._refs(track.space, owner, entry, path), False))
-            elif isinstance(entry, dict) and isinstance(entry.get("local"), str):
-                path = Path(os.path.expanduser(entry["local"]))
-                if path.is_dir():
-                    out.append(read_folder(path, entry["local"], self._local_refs(path), True))
-                else:
-                    track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-kpi {{local}} "
-                                           f"{entry['local']} is not on this host"})
-            elif isinstance(entry, dict) and isinstance(entry.get("repo"), str):
-                checkout = self.ctx.repos.get(entry["repo"])
-                path = Path(checkout) / str(entry.get("path") or "") if checkout else None
-                if path is not None and path.is_dir():
-                    out.append(read_folder(path, f"{entry['repo']}/{entry.get('path')}", self._local_refs(path), True))
-                else:
-                    track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-kpi {entry['repo']} is not "
-                                           "checked out on this host ([repos] in config.toml)"})
+                    out.append({**read_folder(path, entry, self._refs(track.space, owner, entry, path), False),
+                                "owner": owner})
+            elif isinstance(entry, dict) and isinstance(entry.get("local") or entry.get("repo"), str):
+                path = self.local_root(track, entry, "dir", "vibe-kpi")
+                if path is not None:
+                    label = entry["local"] if isinstance(entry.get("local"), str) else f"{entry['repo']}/{entry.get('path')}"
+                    out.append(read_folder(path, label, self._local_refs(path), True))
         return out
+
+    def holders(self, space_name: str, rel: str) -> list[tuple[str, Path]]:
+        """Every machine's copy of the space folder ``rel``: (``self`` or the peer's id, path), the writer host's
+        copy first (PEP 0011 §2.2)."""
+
+        space = self.spaces[space_name]
+        holders = [("self", space.path / rel)] if (space.path / rel).is_dir() else []
+        hosts = space.path / "hosts"
+        for peer in sorted(hosts.glob("*")) if hosts.is_dir() else []:
+            if (peer / rel).is_dir():
+                holders.append((peer.name, peer / rel))
+        writer = space.writer if space.writer != self.ctx.host else "self"
+        holders.sort(key=lambda pair: pair[0] != writer)
+        return holders
+
+    def spec_folders_of(self, track: Track) -> list[dict]:
+        """``producers/spec-<slug>/`` for a note that declares vibe-spec (contract C): ``slug`` is ``vibe-spec.slug``
+        lowercased, else the track id. Each machine's copy, the writer's first; a folder the note also lists in
+        vibe-kpi is the one already read, never read twice."""
+
+        spec = track.data.get("vibe-spec")
+        if not isinstance(spec, dict):
+            return []
+        slug = spec.get("slug").lower() if isinstance(spec.get("slug"), str) and spec.get("slug") else track.id
+        rel = f"producers/spec-{slug}"
+        listed = [f for f in track.folders if f["ref"] == rel]
+        if listed:
+            return listed
+        return [{**read_folder(path, rel, self._refs(track.space, owner, rel, path), False), "owner": owner}
+                for owner, path in self.holders(track.space, rel)]
+
+    def spec_of(self, track: Track) -> dict | None:
+        """The spec block (PEP 0011 contract C). Counted numbers come only from each suite's latest RELEASE run (a
+        clean run on the declared branch, ``facets.channel == release``); with none they are null, "not measured",
+        never 0. Lane runs are shown apart and never counted. Null only when the note declares no vibe-spec."""
+
+        spec = track.data.get("vibe-spec")
+        if not isinstance(spec, dict):
+            return None
+        folders = self.spec_folders_of(track)
+        runs = [(folder, run) for folder in folders for run in folder["runs"]
+                if isinstance(run.get("facets"), dict) and isinstance(run.get("metrics"), dict)]
+
+        def latest_per_suite(pairs):
+            latest: dict[str, tuple[dict, dict]] = {}
+            for folder, run in sorted(pairs, key=lambda pair: parse(pair[1]["t"])):
+                latest[str(run["facets"].get("suite"))] = (folder, run)
+            return list(latest.values())
+
+        def summed(pairs) -> dict[str, Any]:
+            newest = max(pairs, key=lambda pair: parse(pair[1]["t"]))[1]
+            total = lambda key: sum(int(r["metrics"].get(key) or 0) for _f, r in pairs)  # noqa: E731
+            return {"pass": total("passed"), "fail": total("failed"), "notrun": total("skipped"),
+                    "sha": newest["facets"].get("sha"), "t": ts(parse(newest["t"]))}
+
+        release = [(f, r) for f, r in runs if r["facets"].get("channel") == "release"]
+        lane = [(f, r) for f, r in runs if r["facets"].get("channel") != "release"]
+        newest_release = max((parse(r["t"]) for _f, r in release), default=None)
+        out: dict[str, Any] = {"pass": None, "fail": None, "notrun": None, "notests": None, "sha": None,
+                               "branch": spec.get("branch") if isinstance(spec.get("branch"), str) else None, "t": None,
+                               "lane_runs": sum(1 for _f, r in lane if newest_release is None
+                                                or parse(r["t"]) > newest_release),
+                               "lane": summed(latest_per_suite(lane)) if lane else None}
+        if release:
+            latest = latest_per_suite(release)
+            out.update(summed(latest))
+            out["failing"] = self.failing_tests(latest)
+        tree = next(((f, f["path"] / "tree.json") for f in folders if (f["path"] / "tree.json").is_file()), None)
+        if tree is not None:
+            out["notests"] = _features_without_tests(tree[1])
+            out["tree"] = f"f/{track.space}/{tree[0].get('owner', 'self')}/{tree[0]['ref']}/tree.json"
+        return out
+
+    @staticmethod
+    def failing_tests(latest: list[tuple[dict, dict]]) -> list[dict]:
+        """The tests that failed in the latest release runs (``success: false`` in each run's item file), at most 20."""
+
+        out: list[dict] = []
+        for folder, run in latest:
+            rel = (run.get("items") or {}).get("path") if isinstance(run.get("items"), dict) else None
+            if not isinstance(rel, str) or rel.startswith(("/", "~")) or ".." in Path(rel).parts:
+                continue
+            for item in _jsonl(folder["path"] / rel):
+                if item.get("success") is False and isinstance(item.get("item_id"), str):
+                    purposes = item.get("purposes") if isinstance(item.get("purposes"), dict) else {}
+                    purpose = next((p for p in purposes.values() if isinstance(p, str) and p), None)
+                    out.append({"id": item["item_id"], "title": item.get("title") if isinstance(item.get("title"), str)
+                                else None, "purpose": purpose})
+                    if len(out) >= 20:
+                        return out
+        return out
+
+    def folders_of_local(self, track: Track) -> list[Path]:
+        """The note's host-local ``vibe-kpi`` folders (DIR roots), registered, without reading them."""
+
+        raw = track.data.get("vibe-kpi")
+        entries = raw if isinstance(raw, list) else [raw] if raw is not None else []
+        return [path for entry in entries if isinstance(entry, dict) and isinstance(entry.get("local") or entry.get("repo"), str)
+                for path in [self.local_root(track, entry, "dir", "vibe-kpi")] if path is not None]
 
     def _refs(self, space: str, owner: str, rel: str, path: Path) -> dict[str, str]:
         out = {}
@@ -618,25 +838,88 @@ class State:
                 out[key] = f"f/{space}/{owner}/{rel}/{name}"
         return out
 
+    # -- host-local roots (PEP 0011 contract B)
+    def local_root(self, track: Track, value: dict, kind: str, what: str) -> Path | None:
+        """A ``{local}`` or ``{repo, path}`` value the note declares as a root of ``kind`` ('dir' or 'file'): this
+        host's realpath, registered as servable, or None with a problem line when it isn't on this host. ``{repo,
+        path}`` resolves only through config.toml ``[repos]``, never from where the note sits."""
+
+        where = f"tracks/{track.id}.md"
+        if isinstance(value.get("local"), str):
+            raw, label = Path(os.path.expanduser(value["local"])), value["local"]
+        else:
+            checkout = self.ctx.repos.get(str(value.get("repo")))
+            label = f"{value.get('repo')}/{value.get('path') or ''}"
+            if checkout is None:
+                track.problems.append({"where": where, "what": f"{what} {value.get('repo')} is not checked out on this "
+                                       "host ([repos] in config.toml)"})
+                return None
+            raw = Path(checkout) / str(value.get("path") or "")
+        real = Path(os.path.realpath(raw))
+        if not (real.is_dir() if kind == "dir" else real.is_file()):
+            track.problems.append({"where": where, "what": f"{what} {label} is not on this host "
+                                   f"(no {'folder' if kind == 'dir' else 'file'} there)"})
+            return None
+        self._register(real, kind, track)
+        return real
+
+    def _register(self, real: Path, kind: str, track: Track) -> str:
+        key = local_key(real)
+        held = self.roots.setdefault(key, {"path": real, "kind": kind, "tracks": []})
+        if track.id not in held["tracks"]:
+            held["tracks"].append(track.id)
+        return key
+
     def _local_refs(self, path: Path) -> dict[str, str]:
-        # WHY f/local/<path>: a host-local folder is served by this host's vt serve only and never reaches an export
-        # (the export allowlist and its leak scan refuse absolute paths, PEP 0011 §4).
-        base = "f/local/" + path.resolve().as_posix().lstrip("/")
+        # WHY f/local/<key>/<name> (contract B): a host-local folder is served by this host's vt serve only, by a key
+        # of its realpath, so no ref ever holds an absolute path, a drive letter or '~', and an export drops them.
+        base = f"f/local/{local_key(path)}"
         return {key: f"{base}/{name}" for key, name in (("catalog", "kpi_catalog.json"), ("series", "kpi_series.jsonl"),
                                                         ("runs", "runs_table.jsonl"), ("needs", "needs.jsonl"))
                 if (path / name).is_file()}
 
     def ref(self, track: Track, path: Any) -> str | None:
-        """A bundle-relative ref (PEP 0011 §2.6): ``f/<space>/<self|writer>/<path>`` for a space path; a ``{local}`` or
-        ``{repo, path}`` ref resolves on this host only (``f/local/…``, never in an export)."""
+        """A bundle-relative ref to a space file (PEP 0011 §2.6): ``f/<space>/<self|writer>/<path>``. A ``{local}`` or
+        ``{repo, path}`` value is not a root the note declares here (a claim's file): no ref."""
 
         if isinstance(path, str):
             return f"f/{track.space}/{track.owner}/{path}"
-        if isinstance(path, dict) and isinstance(path.get("local"), str):
-            return "f/local/" + Path(os.path.expanduser(path["local"])).as_posix().lstrip("/")
-        if isinstance(path, dict) and isinstance(path.get("repo"), str) and path["repo"] in self.ctx.repos:
-            return "f/local/" + (Path(self.ctx.repos[path["repo"]]) / str(path.get("path") or "")).as_posix().lstrip("/")
         return None
+
+    def file_ref(self, track: Track, value: Any, what: str) -> str | None:
+        """vibe-readme or a vibe-tabs path: a space path, or a ``{local}`` / ``{repo, path}`` FILE root, ``f/local/<key>``
+        (contract B), on this host only."""
+
+        if isinstance(value, dict) and isinstance(value.get("local") or value.get("repo"), str):
+            real = self.local_root(track, value, "file", what)
+            return f"f/local/{local_key(real)}" if real is not None else None
+        return self.ref(track, value)
+
+    def report_refs(self, track: Track, pattern: Any) -> list[str]:
+        """One vibe-reports entry: a space glob; or a ``{local}`` / ``{repo, path}`` glob whose every matched file is a
+        FILE root (the glob itself is never served)."""
+
+        if isinstance(pattern, str):
+            root = self.spaces[track.space].path
+            root = root if track.owner == "self" else root / "hosts" / track.owner
+            return [self.ref(track, p.relative_to(root).as_posix()) for p in sorted(root.glob(pattern))]
+        if not isinstance(pattern, dict):
+            return []
+        if isinstance(pattern.get("local"), str):
+            hits = sorted(glob.glob(os.path.expanduser(pattern["local"])))
+        elif isinstance(pattern.get("repo"), str) and pattern["repo"] in self.ctx.repos:
+            hits = sorted(glob.glob(os.path.join(self.ctx.repos[pattern["repo"]], str(pattern.get("path") or ""))))
+        else:
+            if isinstance(pattern.get("repo"), str):
+                track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-reports {pattern['repo']} is "
+                                       "not checked out on this host ([repos] in config.toml)"})
+            return []
+        out = []
+        for hit in hits:
+            real = Path(os.path.realpath(hit))
+            if real.is_file():
+                out.append(f"f/local/{self._register(real, 'file', track)}")
+        return out
 
     # -- joins
     def join_sessions(self, sessions: dict[str, Session], shown: set[str]) -> int:
@@ -714,6 +997,14 @@ class State:
             return "working"
         return "idle"
 
+    @staticmethod
+    def parent_sid(session: Session) -> str | None:
+        """The session's parent (a subagent's orchestrator, or a run launched from another agent), when it names one
+        as a session id (contract F: the Agents tab folds subagents under it)."""
+
+        parent = session.parent
+        return parent if isinstance(parent, str) and len(parent) <= 200 and SID.match(parent) else None
+
     def worked(self, sessions: Iterable[Session], since: datetime, until: datetime | None = None) -> int:
         return rules.worked_seconds([t for s in sessions for t in s.activity], since, until or self.now)
 
@@ -740,7 +1031,7 @@ class State:
             newest = max(questions, key=lambda a: a.at)
             more = len(questions) - 1
             text = f"“{newest.text}”" if newest.text else f"({newest.label})"
-            reasons.append(f"unanswered question {text} ({fmt_duration((now - newest.at).total_seconds())} ago)"
+            reasons.append(f"unanswered question {text} (asked at {rules.fmt_at(newest.at)})"
                            + (f" and {more} more" if more else ""))
             names.append("open_question")
         counts = self.need_counts(track, needs)
@@ -757,28 +1048,66 @@ class State:
             session = max(errored, key=lambda s: s.error[0])
             when, kind, resets = session.error
             if last is None or last <= when:
-                why = f"last agent entry is an error, {fmt_duration((now - when).total_seconds())} ago · " \
+                why = f"last agent entry is an error at {rules.fmt_at(when)} · " \
                       f"{ERROR_WORDS.get(kind, kind.replace('_', ' '))}"
                 if resets is not None:
-                    why += (f" · resets in {fmt_duration((resets - now).total_seconds())}" if resets > now
+                    why += (f" · resets at {rules.fmt_at(resets)}" if resets > now
                             else " · its reset has passed; not resumed since")
                 return out("error", "error_entry", why)
         broken = self.not_reporting(track)
         if broken:
             return out("error", "not_reporting", broken)
-        writes = [parse(w) for w in (self.producer_write([f]) for f in track.folders) if w]
-        newest = max([t for t in [last, *writes] if t is not None], default=None)
+        own, source = self.newest_activity(track)
+        newest, where = own, source
+        if self.children(track.id):
+            # WHY (needs_zach #3's default, contract F): a project's own "stale" reads the newest activity anywhere in
+            # its subtree; a project whose child had a producer write 2 h ago read Stale while its subtree worked.
+            newest, where = self.subtree_activity(track)
+        # WHY data times and the declared parameters in these whys (PEP 0011 §2.6; fix round C-04, C-05): a why names
+        # the rule's inputs (when, what it was, vibe-stall-hours, the 15-min gap), never an age, so a pass a minute
+        # later writes the same bytes and a changed threshold shows beside the verdict it changed.
         if newest is None:
-            return out("stale", "stale", f"no activity observed (vibe-stall-hours {stall:g})")
+            unseen = "" if self.reader.ingested else "no agent events ingested on this machine yet; "
+            return out("stale", "stale", f"no activity observed ({unseen}vibe-stall-hours {stall:g})")
         if now - newest > timedelta(hours=stall):
-            return out("stale", "stale", f"no activity for {fmt_duration((now - newest).total_seconds())} "
-                                         f"(vibe-stall-hours {stall:g})")
+            return out("stale", "stale", f"no activity since {rules.fmt_at(newest)} ({where}; vibe-stall-hours "
+                                         f"{stall:g})")
         busy = sum(1 for s in track.sessions if self.busy(s))
         if busy:
             return out("working", "busy", f"{busy} live session{'s' if busy > 1 else ''} busy")
-        if now - newest <= timedelta(seconds=rules.GAP_S):
-            return out("working", "recent", f"last activity {fmt_duration((now - newest).total_seconds())} ago")
-        return out("idle", "idle", f"last activity {fmt_duration((now - newest).total_seconds())} ago · nothing open")
+        if own is not None and now - own <= timedelta(seconds=rules.GAP_S):
+            return out("working", "recent", f"last activity at {rules.fmt_at(own)} ({source}), inside the 15-min "
+                                             f"gap (vibe-stall-hours {stall:g})")
+        if own is None or newest > own:
+            mine = f"its own last activity at {rules.fmt_at(own)} ({source}), past the 15-min gap" if own is not None \
+                else "no activity of its own"
+            return out("idle", "idle", f"{mine} · newest in its subtree at {rules.fmt_at(newest)} ({where}) · nothing "
+                                       f"open · inside vibe-stall-hours {stall:g}")
+        return out("idle", "idle", f"last activity at {rules.fmt_at(own)} ({source}) · nothing open · past the "
+                                   f"15-min gap, inside vibe-stall-hours {stall:g}")
+
+    def subtree_activity(self, track: Track) -> tuple[datetime | None, str]:
+        """The newest activity in the track's subtree (itself included) and what it was, naming the member when it
+        is not the track itself: ``a producer write in tycoon-crm``."""
+
+        best: tuple[datetime | None, str] = self.newest_activity(track)
+        for member in self.descendants(track.id):
+            when, what = self.newest_activity(self.tracks[member])
+            if when is not None and (best[0] is None or when > best[0]):
+                best = (when, f"{what} in {member}")
+        return best
+
+    def newest_activity(self, track: Track) -> tuple[datetime | None, str]:
+        """The newest activity the stale, recent and idle rules read, and what it was (agent time, a producer write)."""
+
+        last = self.last_activity(track)
+        lpw = self.producer_write(track.folders)
+        write = parse(lpw) if lpw else None
+        if last is not None and (write is None or last >= write):
+            return last, "agent time"
+        if write is not None:
+            return write, "a producer write"
+        return None, ""
 
     def not_reporting(self, track: Track) -> str | None:
         """Error, "including not reporting" (PEP 0011 §2.6): every adapter that could see this track's sessions says
@@ -855,7 +1184,10 @@ class State:
         return {g["id"]: {**g, "t": ts(parse(g["t"])) if g["t"] else None}
                 for g in rules.gate_verdicts({"gates": gates}, series)}
 
-    def headline_of(self, track: Track, computed: dict[str, dict]) -> tuple[dict | None, list[dict]]:
+    def headline_of(self, track: Track, computed: dict[str, dict]) -> tuple[dict | None, list[dict], dict]:
+        """(headline, its headline points, {role, uncounted}): the KPI's headline_role and how many of its other points
+        that role leaves out, for the improving why (fix round C-05)."""
+
         name = track.data.get("vibe-headline")
         if isinstance(name, str) and " in " in name:
             kpi, _, other = name.partition(" in ")
@@ -863,14 +1195,14 @@ class State:
             if source is None or other not in self.descendants(track.id):
                 track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-headline reads {other!r}, "
                                        "which is not a track below this one"})
-                return None, []
+                return None, [], NO_ROLE
             if source["headline"] and source["headline"]["kpi"] == kpi:
-                return {**source["headline"], "track": other}, source["points"]
-            head, points = self.headline_for(self.tracks[other].folders, kpi, track)
-            return ({**head, "track": other} if head else None), points
+                return {**source["headline"], "track": other}, source["points"], source["role"]
+            head, points, role = self.headline_for(self.tracks[other].folders, kpi, track)
+            return ({**head, "track": other} if head else None), points, role
         return self.headline_for(track.folders, name if isinstance(name, str) else None, track)
 
-    def headline_for(self, folders: list[dict], name: str | None, track: Track) -> tuple[dict | None, list[dict]]:
+    def headline_for(self, folders: list[dict], name: str | None, track: Track) -> tuple[dict | None, list[dict], dict]:
         """The headline (PEP 0011 §2.1): ``vibe-headline``, else the first folder's level-0 KPI; none: null, never 0."""
 
         kpis, _gates, series = self.merged(folders)
@@ -879,16 +1211,19 @@ class State:
             if not entries:
                 continue
             entry = entries[0]
-            points = self.headline_points(folders, entry["id"], entry.get("headline_role"))
+            role = entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None
+            points = self.headline_points(folders, entry["id"], role)
+            every = self.headline_points(folders, entry["id"], None) if role else points
             latest = points[-1] if points else None
             change = rules.improving(points, self.now, entry.get("direction"))
             delta = latest["value"] - change["from"] if latest and change["from"] is not None else None
             head = {"kpi": entry["id"], "title": entry.get("title"), "value": latest["value"] if latest else None,
                     "unit": entry.get("unit"), "status": latest.get("status") if latest else None,
                     "t": ts(parse(latest["t"])) if latest else None, "delta_7d": delta,
-                    "direction": entry.get("direction"), "target": self.target(track, entry)}
-            return head, points
-        return None, []
+                    "direction": entry.get("direction"), "target": self.target(track, entry),
+                    "format": entry.get("format") if isinstance(entry.get("format"), str) else None}
+            return head, points, {"role": role, "uncounted": len(every) - len(points)}
+        return None, [], NO_ROLE
 
     @staticmethod
     def target(track: Track, entry: dict) -> Any:
@@ -910,9 +1245,10 @@ class State:
             row = {"id": entry["id"], "title": entry.get("title"), "level": entry["level"], "unit": entry.get("unit"),
                    "direction": entry.get("direction"), "folder": folder["ref"],
                    "latest": {"t": ts(parse(latest["t"])), "value": latest["value"], "status": latest.get("status"),
-                              "n": latest.get("n")} if latest else None,
+                              "n": latest.get("n"), "runs": run_count(latest)} if latest else None,
                    "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
-                   "trend": change["word"], "target": self.target(track, entry)}
+                   "trend": change["word"], "target": self.target(track, entry),
+                   "headline_role": entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None}
             slices, omitted = self.slices(entry, kpis, track.folders, latest)
             if slices:
                 row["slices"] = slices
@@ -1027,7 +1363,9 @@ class State:
             live = self.reader.lives.get(session.host)
             session.live = rules.liveness(session.sid, live, self.now) if live else None
         other_sessions = self.join_sessions(sessions, {sid for sid, s in sessions.items() if self.in_window(s)})
-        records = sorted(self.reader.records, key=lambda r: (r["ts"], r["id"]))
+        # WHY on the parsed ts alone, a stable sort (fix round C-12): vt writes second precision, so two answers in one
+        # second tied on ts and the random id decided which one stood; within a second, read order is the order said.
+        records = sorted(self.reader.records, key=lambda r: parse(r["ts"]))
         self.records = records
         self.answered = {(r["of"].get("track"), r["of"].get("id")) for r in records
                          if r["type"] == "answer" and "agent" not in r["by"]}
@@ -1057,8 +1395,8 @@ class State:
             track = self.tracks[tid]
             needs = rules.latest_needs([n for f in track.folders for n in f["needs"]])
             computed[tid] = {"track": track, "gates": self.gates_of(track.folders), "needs": needs}
-            head, points = self.headline_of(track, computed)
-            computed[tid].update({"headline": head, "points": points})
+            head, points, role = self.headline_of(track, computed)
+            computed[tid].update({"headline": head, "points": points, "role": role})
             conds = [c for c in track.data.get("vibe-done-when") or [] if isinstance(c, str)]
             computed[tid]["conds"] = [self.condition(c, track, computed) for c in conds]
             computed[tid]["due"] = self.due_of(track, conds, computed)
@@ -1066,6 +1404,7 @@ class State:
                 needs = needs + [self.destination_need(computed[tid]["conds"])]
                 computed[tid]["needs"] = needs
             computed[tid]["state"] = self.state_word(track, needs)
+            computed[tid]["waiting"] = self.waiting_of(track, needs)
 
         summaries, details = {}, {}
         for tid in sorted(self.tracks, key=lambda t: (self.space_rank(self.tracks[t].space), *self.priority_key(t))):
@@ -1075,7 +1414,7 @@ class State:
         problems = list(self.problems) + [{**p, "track": t.id} for t in self.tracks.values() for p in t.problems]
         state = {"schema": "vt-state/1",
                  "generated_on": {"host": ctx.host, **({"host_name": ctx.host_name} if ctx.host_name else {}),
-                                  "vt": ctx.vt},
+                                  "vt": ctx.vt, "tz": self.tz},
                  "inputs": self.inputs(), "tracks": list(summaries.values()), "other_sessions": other_sessions,
                  "problems": problems}
         bundle = {"schema": "vt-bundle/1", "generated_at": ts(self.now), "vt": ctx.vt, "audience": {"kind": "owner"},
@@ -1149,30 +1488,41 @@ class State:
     def summary(self, track: Track, computed: dict[str, dict]) -> dict:
         info = computed[track.id]
         data, now = track.data, self.now
-        folders, needs = track.folders, info["needs"]
+        folders = track.folders
+        ingested = self.reader.ingested
         observable = bool(data.get("vibe-sessions")) or bool(track.sessions) or bool(folders)
         last = self.last_activity(track)
         lpw = self.producer_write(folders)
         has_rules = bool(data.get("vibe-sessions") or track.sessions)
-        w24 = self.worked(track.sessions, now - DAY) if has_rules else None
-        w7 = self.worked(track.sessions, now - WEEK) if has_rules else None
+        # WHY null, never 0, when no agent events were ingested on this machine (contract F, fix round C-07): agent
+        # time was not observed, and 0 read like a join that matched nothing ("No agent matched this track").
+        w24 = self.worked(track.sessions, now - DAY) if has_rules and ingested else None
+        w7 = self.worked(track.sessions, now - WEEK) if has_rules and ingested else None
         activity_24 = last is not None and now - last <= DAY
         write_24 = lpw is not None and now - parse(lpw) <= DAY
         newest_any = max([t for t in [last, parse(lpw) if lpw else None] if t is not None], default=None)
         if not observable:
             moving = {"word": None, "why": "nothing to observe: no vibe-sessions rules and no producer"}
+        elif not ingested:
+            unseen = "no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+            if not folders:
+                moving = {"word": None, "why": f"{unseen}; no producer"}
+            elif write_24:
+                moving = {"word": "moving", "why": f"a producer write at {rules.fmt_at(parse(lpw))} · {unseen}"}
+            else:
+                since = f"last at {rules.fmt_at(parse(lpw))}" if lpw else "none observed"
+                moving = {"word": "still", "why": f"no producer write in 24 h ({since}) · {unseen}"}
         elif activity_24 or write_24:
             parts = []
             if w24:
                 parts.append(f"{fmt_duration(w24)} of agent time in 24 h")
             elif activity_24:
-                parts.append(f"agent activity {fmt_duration((now - last).total_seconds())} ago")
+                parts.append(f"agent activity at {rules.fmt_at(last)}")
             if write_24:
-                parts.append(f"a producer write {fmt_duration((now - parse(lpw)).total_seconds())} ago")
+                parts.append(f"a producer write at {rules.fmt_at(parse(lpw))}")
             moving = {"word": "moving", "why": " · ".join(parts)}
         else:
-            since = (f"last activity {fmt_duration((now - newest_any).total_seconds())} ago" if newest_any
-                     else "none observed")
+            since = f"last activity at {rules.fmt_at(newest_any)}" if newest_any else "none observed"
             moving = {"word": "still", "why": f"no agent time or producer write in 24 h ({since})"}
         moving.update({"worked_s_24h": w24, "worked_s_7d": w7, "last_activity": ts(newest_any) if newest_any else None})
         moving = {k: moving[k] for k in ("word", "worked_s_24h", "worked_s_7d", "last_activity", "why")}
@@ -1180,28 +1530,11 @@ class State:
         if head:
             change = rules.improving(points, now, head["direction"])
             improving = {"word": change["word"], "kpi": head["kpi"], "from": change["from"], "to": change["to"],
-                         "window_d": change["window_d"], "why": change["why"]}
+                         "window_d": change["window_d"], "why": role_why(change["why"], points, info["role"])}
         else:
             improving = {"word": None, "kpi": None, "from": None, "to": None, "window_d": rules.WINDOW_D,
                          "why": "no headline KPI"}
-        asks = [(s, a) for s in track.sessions for a in self.open_asks(s)]
-        counts = self.need_counts(track, needs)
-        waiting_needs = [n for n in needs if self.need_group(track, n) in rules.WAITING_GROUPS]
-        created = [parse(n["created"]) for n in waiting_needs if n.get("created")] + [a.at for _s, a in asks]
-        parts = []
-        live_asks = [a for s, a in asks if s.live is True]
-        if live_asks:
-            labels = ", ".join(sorted({a.label for a in live_asks}))
-            parts.append(f"{len(live_asks)} live session{'s' if len(live_asks) > 1 else ''} waiting ({labels})")
-        ended_q = [a for s, a in asks if s.live is not True]
-        if ended_q:
-            parts.append(f"{len(ended_q)} unanswered question{'s' if len(ended_q) > 1 else ''} (session ended)")
-        if counts["waiting_on_you"]:
-            parts.append(f"{counts['waiting_on_you']} need{'s' if counts['waiting_on_you'] > 1 else ''} "
-                         f"({counts['blocking']} blocking)")
-        waiting = {"count": counts["waiting_on_you"] + len(asks), "blocking": counts["blocking"],
-                   "live": len(live_asks), "oldest": ts(min(created)) if created else None,
-                   "why": " · ".join(parts) if parts else "nothing waiting on you"}
+        waiting = info["waiting"]
         conds = info["conds"]
         proposals = self.proposals(track)
         goal = data.get("vibe-goal")
@@ -1219,16 +1552,8 @@ class State:
         session_times = [t for s in track.sessions for t in s.times]
         record_times = [r["ts"] for r in self.records if r.get("track") == track.id]
         as_of = rules.newest(session_times + record_times + ([ts(parse(lpw))] if lpw else []))
-        rollup = None
         children = self.children(track.id)
-        if children:
-            tally: dict[str, int] = {}
-            for member in [track.id, *self.descendants(track.id)]:
-                word = computed[member]["state"]["word"]
-                tally[word] = tally.get(word, 0) + 1
-            worst = next((w for w in ROLLUP_ORDER if tally.get(w)), None)
-            rollup = {"word": worst or computed[track.id]["state"]["word"],
-                      "counts": {w: tally[w] for w in LABELS if w in tally}}
+        rollup = self.rollup(track, computed) if children else None
         state = info["state"]
         status_word = data.get("vibe-status") if data.get("vibe-status") in PERSON_VERDICTS else None
         priority = data.get("vibe-priority") if isinstance(data.get("vibe-priority"), int) else None
@@ -1239,8 +1564,55 @@ class State:
             "answer": {"moving": moving, "improving": improving, "waiting": waiting},
             "headline": head, "destination": destination,
             "sessions": {"live": sum(1 for s in track.sessions if s.live is True), "working": words.count("working"),
-                         "total_7d": sum(1 for s in track.sessions if s.last_activity and now - s.last_activity <= WEEK)},
+                         "total_7d": sum(1 for s in track.sessions if s.last_activity and now - s.last_activity <= WEEK)
+                         if ingested else None},
             "last_producer_write": ts(parse(lpw)) if lpw else None, "as_of": as_of, "detail": f"tracks/{track.id}.json"}
+
+    def waiting_of(self, track: Track, needs: list[dict]) -> dict:
+        """Waiting on you (PEP 0011 §2.6): the needs waiting on you plus the open asks of the last 7 days."""
+
+        asks = [(s, a) for s in track.sessions for a in self.open_asks(s)]
+        counts = self.need_counts(track, needs)
+        waiting_needs = [n for n in needs if self.need_group(track, n) in rules.WAITING_GROUPS]
+        created = [parse(n["created"]) for n in waiting_needs if n.get("created")] + [a.at for _s, a in asks]
+        parts = []
+        live_asks = [a for s, a in asks if s.live is True]
+        if live_asks:
+            labels = ", ".join(sorted({a.label for a in live_asks}))
+            parts.append(f"{len(live_asks)} live session{'s' if len(live_asks) > 1 else ''} waiting ({labels})")
+        ended_q = [a for s, a in asks if s.live is not True]
+        if ended_q:
+            parts.append(f"{len(ended_q)} unanswered question{'s' if len(ended_q) > 1 else ''} (session ended)")
+        if counts["waiting_on_you"]:
+            parts.append(f"{counts['waiting_on_you']} need{'s' if counts['waiting_on_you'] > 1 else ''} "
+                         f"({counts['blocking']} blocking)")
+        return {"count": counts["waiting_on_you"] + len(asks), "blocking": counts["blocking"],
+                "live": len(live_asks), "oldest": ts(min(created)) if created else None,
+                "why": " · ".join(parts) if parts else "nothing waiting on you"}
+
+    def rollup(self, track: Track, computed: dict[str, dict]) -> dict:
+        """Over this subtree only, the track itself included (contract F; PEP 0011 §2.6, "No totals across tracks"):
+        the worst state word and a count per word; waiting; worked time (the 15-min gap rule over the union of every
+        member's beats, so overlapping agents count once); live sessions; the newest activity."""
+
+        members = [track.id, *self.descendants(track.id)]
+        tally: dict[str, int] = {}
+        for member in members:
+            word = computed[member]["state"]["word"]
+            tally[word] = tally.get(word, 0) + 1
+        worst = next((w for w in ROLLUP_ORDER if tally.get(w)), None)
+        sessions = [s for m in members for s in self.tracks[m].sessions]
+        rules_ = any(self.tracks[m].data.get("vibe-sessions") for m in members) or bool(sessions)
+        counted = rules_ and self.reader.ingested
+        newest, _what = self.subtree_activity(track)
+        return {"word": worst or computed[track.id]["state"]["word"],
+                "counts": {w: tally[w] for w in LABELS if w in tally},
+                "waiting": {"count": sum(computed[m]["waiting"]["count"] for m in members),
+                            "blocking": sum(computed[m]["waiting"]["blocking"] for m in members)},
+                "worked_s_24h": self.worked(sessions, self.now - DAY) if counted else None,
+                "worked_s_7d": self.worked(sessions, self.now - WEEK) if counted else None,
+                "live": sum(1 for s in sessions if s.live is True),
+                "last_activity": ts(newest) if newest is not None else None}
 
     def proposals(self, track: Track) -> list[dict]:
         """Agent edits not yet accepted or rejected (PEP 0011 §2.5: every agent edit is a proposal)."""
@@ -1276,16 +1648,22 @@ class State:
                    "host_name": self.host_name(session.host), "kind": session.get("kind"), "title": session.get("title"),
                    "branch": session.get("branch"), "model": session.get("model"), "word": self.session_word(session),
                    "live": session.live, "as_of": rules.newest(session.times), "join": dict(session.join),
-                   "worked_s_24h": self.worked([session], now - DAY)}
+                   "worked_s_24h": self.worked([session], now - DAY), "parent": self.parent_sid(session),
+                   "worked_s_7d": self.worked([session], now - WEEK)}
             if session.get("open"):
                 row["open"] = session.get("open")          # the adapter's links, passed through (local only)
             session_rows.append(row)
         worked_daily = []
-        if data.get("vibe-sessions") or track.sessions:
+        if (data.get("vibe-sessions") or track.sessions) and self.reader.ingested:
+            # WHY calendar days in Context.tz (contract E, fix round C-06): UTC days labelled tonight's work in
+            # Vancouver as tomorrow ("Wed 21"). Each day runs from its local midnight to the next (23 or 25 h on a
+            # clock change); the page prints the date string as given.
+            today = now.astimezone(self.zone).date()
             for back in range(rules.WINDOW_D - 1, -1, -1):
-                day = (now - timedelta(days=back)).date()
-                start = datetime(day.year, day.month, day.day, tzinfo=UTC)
-                worked_daily.append({"date": day.isoformat(), "s": self.worked(track.sessions, start, min(start + DAY, now))})
+                day = today - timedelta(days=back)
+                start = datetime.combine(day, time(0), tzinfo=self.zone).astimezone(UTC)
+                end = datetime.combine(day + timedelta(days=1), time(0), tzinfo=self.zone).astimezone(UTC)
+                worked_daily.append({"date": day.isoformat(), "s": self.worked(track.sessions, start, min(end, now))})
         return {"schema": "vt-state-track/1", "id": track.id, "summary": summary,
                 "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"],
                                 "conditions": info["conds"], "proposals": self.proposals(track)},
@@ -1293,7 +1671,7 @@ class State:
                                                              key=lambda g: (g.get("order") is None, g.get("order") or 0)),
                 "needs": need_rows, "sessions": session_rows, "worked_daily": worked_daily,
                 "timeline": self.timeline(track, info), "memory": self.memory(track, info), "claims": self.claims(track, info),
-                "spec": None, "refs": self.refs(track), "problems": list(track.problems)}
+                "spec": self.spec_of(track), "refs": self.refs(track), "problems": list(track.problems)}
 
     def memory(self, track: Track, info: dict) -> list[dict]:
         """The project's memory first (its top-level track's), then the track's own, newest first. Superseded when a
@@ -1376,21 +1754,15 @@ class State:
         return check_spec_claim(track.folders, target)
 
     def refs(self, track: Track) -> dict:
-        data, space = track.data, self.spaces[track.space]
+        data = track.data
         kpi_refs = []
         for folder in track.folders:
             kpi_refs.append({"folder": folder["ref"], **folder["refs"], "local_only": folder["local_only"]})
-        root = space.path if track.owner == "self" else space.path / "hosts" / track.owner
-        reports = []
-        for pattern in data.get("vibe-reports") or []:
-            if isinstance(pattern, str):
-                reports += [self.ref(track, p.relative_to(root).as_posix()) for p in sorted(root.glob(pattern))]
-            elif isinstance(pattern, dict) and isinstance(pattern.get("local"), str):
-                # an absolute glob, on this host only
-                reports += [self.ref(track, {"local": hit}) for hit in sorted(glob.glob(os.path.expanduser(pattern["local"])))]
-        tabs = [{"title": t["title"], "ref": self.ref(track, t.get("path"))} for t in data.get("vibe-tabs") or []
-                if isinstance(t, dict) and isinstance(t.get("title"), str)]
-        return {"note": self.ref(track, f"tracks/{track.id}.md"), "readme": self.ref(track, data.get("vibe-readme")),
+        reports = [ref for pattern in data.get("vibe-reports") or [] for ref in self.report_refs(track, pattern)]
+        tabs = [{"title": t["title"], "ref": self.file_ref(track, t.get("path"), "vibe-tabs")}
+                for t in data.get("vibe-tabs") or [] if isinstance(t, dict) and isinstance(t.get("title"), str)]
+        return {"note": self.ref(track, f"tracks/{track.id}.md"),
+                "readme": self.file_ref(track, data.get("vibe-readme"), "vibe-readme"),
                 "kpi": kpi_refs, "tabs": [t for t in tabs if t["ref"]], "reports": reports}
 
     def timeline(self, track: Track, info: dict) -> list[dict]:
@@ -1412,10 +1784,7 @@ class State:
         head = info["headline"]
         for point in info["points"][-20:]:
             out.append({"ts": ts(parse(point["t"])), "kind": "kpi", "text": f"{head['kpi']} = {point['value']:g}"})
-        for gate in info["gates"].values():
-            if gate.get("t"):
-                out.append({"ts": gate["t"], "kind": "gate",
-                            "text": f"{gate['id']} {'pass' if gate['pass'] else 'fail' if gate['pass'] is False else 'not evaluated'}"})
+        out += self.gate_changes(track, info)
         for need in info["needs"]:
             if need.get("created"):
                 out.append({"ts": ts(parse(need["created"])), "kind": "need", "text": f"need: {need['ask'][:120]}"})
@@ -1428,6 +1797,63 @@ class State:
             out.append({"ts": r["ts"], "kind": kind, "text": str(text)[:200]})
         out.sort(key=lambda e: (parse(e["ts"]), e["kind"], e["text"]), reverse=True)
         return out[:TIMELINE_MAX]
+
+    def gate_changes(self, track: Track, info: dict) -> list[dict]:
+        """Timeline entries for gates: one when a gate's verdict changes, its first evaluation included; more than
+        GATE_FOLD changes at one time fold into one entry, "N gates evaluated: x pass, y fail".
+
+        WHY (fix round C-10): every gate's latest evaluation was an entry, so a bench with 197 per-check gates filled
+        the 200-entry timeline (fivebar: 199 gate entries, 1 of its 4 KPI moves left) and said nothing had changed."""
+
+        _kpis, _gates, series = self.merged(track.folders)
+        ids = set(info["gates"])
+        by_gate: dict[str, list[dict]] = {}
+        for point in series:
+            if point.get("kpi") in ids and "pass" in point:
+                by_gate.setdefault(point["kpi"], []).append(point)
+        at: dict[str, list[tuple[str, Any]]] = {}
+        for gate, points in sorted(by_gate.items()):
+            unset = previous = object()
+            for point in sorted(points, key=lambda p: parse(p["t"])):
+                verdict = point.get("pass")
+                if previous is unset or verdict != previous:
+                    at.setdefault(ts(parse(point["t"])), []).append((gate, verdict))
+                previous = verdict
+        word = lambda verdict: "pass" if verdict is True else "fail" if verdict is False else "not evaluated"  # noqa: E731
+        out = []
+        for when, changed in at.items():
+            if len(changed) > GATE_FOLD:
+                passed = sum(1 for _g, v in changed if v is True)
+                failed = sum(1 for _g, v in changed if v is False)
+                rest = len(changed) - passed - failed
+                out.append({"ts": when, "kind": "gate", "text": f"{len(changed)} gates evaluated: {passed} pass, "
+                                                                 f"{failed} fail" + (f", {rest} not evaluated" if rest else "")})
+            else:
+                out += [{"ts": when, "kind": "gate", "text": f"{gate} {word(verdict)}"} for gate, verdict in changed]
+        return out
+
+
+def role_why(why: str, points: list[dict], role: dict) -> str:
+    """The improving why, naming the KPI's declared headline_role when it has one (PEP 0011 §2.6: every why names
+    the declared parameter it used). WHY (fix round C-05): a lane-only series under headline_role release read "no
+    measurement yet", which hid that 30 points exist and that the role is what leaves them out."""
+
+    name, uncounted = role.get("role"), role.get("uncounted") or 0
+    if not name:
+        return why
+    others = f"; {_plural(uncounted, 'other point')} not counted" if uncounted else ""
+    if not points:
+        return f"no {name} measurement yet (headline_role {name}{others})"
+    return f"{why} (headline_role {name}{others})"
+
+
+def run_count(point: dict) -> int | None:
+    """How many runs a KPI point was computed from: its ``source.run_ids``, or None when it names none (contract D).
+    WHY apart from ``n``: n is the point's sample size (197 checks), never its run count (1 run); the tile said
+    "computed from 197 runs" (fix round C-09)."""
+
+    ids = (point.get("source") or {}).get("run_ids") if isinstance(point.get("source"), dict) else None
+    return len(ids) if isinstance(ids, list) and ids else None
 
 
 def _compare(value: Any, op: str, bound: float) -> bool | None:
@@ -1462,9 +1888,18 @@ def write_bundle(result: dict[str, Any], out: Path) -> list[str]:
         if path.is_file() and path.read_bytes() == data:
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
+        # WHY a unique temp name: vt serve's tick thread and vt service may both write ~/.vibetracks/bundle
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
         written.append(rel)
     tracks = out / "tracks"
     for path in sorted(tracks.glob("*.json")) if tracks.is_dir() else []:
@@ -1476,6 +1911,49 @@ def write_bundle(result: dict[str, Any], out: Path) -> list[str]:
 
 def compute(ctx: Context) -> dict[str, Any]:
     return State(ctx).compute()
+
+
+# ---------------------------------------------------------------- host-local roots (PEP 0011 contract B)
+
+
+def local_key(path: str | os.PathLike[str]) -> str:
+    """A host-local root's key: the first 16 hex of sha256 over its realpath as a POSIX string (UTF-8), lowercase."""
+
+    return hashlib.sha256(Path(os.path.realpath(path)).as_posix().encode("utf-8")).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class LocalRoot:
+    """A folder or file a note vt state reads declares on this host (vibe-kpi, vibe-readme, vibe-tabs, vibe-reports
+    as ``{local}`` or ``{repo, path}``), which ``vt serve`` may map ``f/local/<key>[/<rest>]`` to."""
+
+    key: str
+    path: Path               # its realpath on this host
+    kind: str                # "dir" (a vibe-kpi folder) or "file" (a readme, a tab, one report)
+    tracks: tuple[str, ...]  # the notes that declare it
+
+
+def local_roots(ctx: Context) -> dict[str, LocalRoot]:
+    """Every host-local root the notes declare, by key. Pure: it reads the notes exactly as :func:`compute` does (the
+    pinned writer's copy, in a configured space) and the declared paths' realpaths, nothing else. ``vibe-spec`` is
+    never a root, and a root missing on this host is no root. WHY recomputed, never cached, by vt serve: a note edit
+    that drops a root stops it being served on the next request."""
+
+    st = State(ctx)
+    st.read_notes()
+    st.check_tree()
+    for track in st.tracks.values():
+        st.folders_of_local(track)
+        data = track.data
+        st.file_ref(track, data.get("vibe-readme"), "vibe-readme")
+        for tab in data.get("vibe-tabs") or []:
+            if isinstance(tab, dict):
+                st.file_ref(track, tab.get("path"), "vibe-tabs")
+        for pattern in data.get("vibe-reports") or []:
+            if isinstance(pattern, dict):
+                st.report_refs(track, pattern)
+    return {key: LocalRoot(key, held["path"], held["kind"], tuple(sorted(held["tracks"])))
+            for key, held in sorted(st.roots.items())}
 
 
 # ---------------------------------------------------------------- the command

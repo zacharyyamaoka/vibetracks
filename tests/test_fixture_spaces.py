@@ -142,15 +142,21 @@ class AgainstTodayTest(unittest.TestCase):
         self.assertEqual(stale["worked_s_7d"] - 3360, theirs["t-stale"]["worked"]["d7_s"])
 
     def test_the_whys_keep_todays_facts(self) -> None:
+        # Today's whys give ages ("50 min ago"); the golden's give the data time those ages were measured from (UTC, to
+        # the minute), because a state file never holds an age (PEP 0011 §2.6, fix round C-04). The facts are the same:
+        # today's age is the context's now minus the golden's time.
         mine, theirs = tracks(), today()
         self.assertEqual(mine["t-waiting"]["state"]["why"], theirs["t-waiting"]["state"]["why"])
-        self.assertEqual(mine["t-openask"]["state"]["why"], theirs["t-openask"]["state"]["why"])
         self.assertEqual(mine["t-busy"]["state"]["why"], theirs["t-busy"]["state"]["why"])
+        self.assertTrue(theirs["t-openask"]["state"]["why"].endswith("(50 min ago)"))
+        self.assertEqual(mine["t-openask"]["state"]["why"],
+                         theirs["t-openask"]["state"]["why"].replace("(50 min ago)", "(asked at 2026-10-09 18:10Z)"))
         self.assertIn("32 h", theirs["t-claim"]["state"]["why"])
-        self.assertEqual(mine["t-claim"]["state"]["why"], "no activity for 32 h (vibe-stall-hours 24)")
+        self.assertEqual(mine["t-claim"]["state"]["why"],                     # 19:00Z minus 32 h
+                         "no activity since 2026-10-08 11:00Z (agent time; vibe-stall-hours 24)")
         self.assertTrue(theirs["t-ratelimit"]["state"]["why"].startswith("last agent entry is an error, 40 min ago · rate limit"))
-        self.assertEqual(mine["t-ratelimit"]["state"]["why"],
-                         "last agent entry is an error, 40 min ago · rate limit · resets in 5 h 20 min")
+        self.assertEqual(mine["t-ratelimit"]["state"]["why"],                 # 40 min before 19:00Z; 5 h 20 min after
+                         "last agent entry is an error at 2026-10-09 18:20Z · rate limit · resets at 2026-10-10 00:20Z")
 
     def test_live_sessions_are_todays(self) -> None:
         doc = load(TODAY)

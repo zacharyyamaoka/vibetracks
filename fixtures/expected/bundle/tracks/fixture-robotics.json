@@ -21,7 +21,7 @@
    "word": "working",
    "label": "Working",
    "rule": "recent",
-   "why": "last activity 15 min ago"
+   "why": "last activity at 2026-10-09 18:45Z (agent time), inside the 15-min gap (vibe-stall-hours 24)"
   },
   "health": "green",
   "rollup": {
@@ -33,7 +33,15 @@
     "working": 3,
     "idle": 1,
     "paused": 1
-   }
+   },
+   "waiting": {
+    "count": 5,
+    "blocking": 1
+   },
+   "worked_s_24h": 6480,
+   "worked_s_7d": 10080,
+   "live": 6,
+   "last_activity": "2026-10-09T18:58:00Z"
   },
   "answer": {
    "moving": {
@@ -41,7 +49,7 @@
     "worked_s_24h": 0,
     "worked_s_7d": 0,
     "last_activity": "2026-10-09T18:45:00Z",
-    "why": "agent activity 15 min ago"
+    "why": "agent activity at 2026-10-09 18:45Z"
    },
    "improving": {
     "word": "improving",
@@ -69,6 +77,7 @@
    "delta_7d": 2.1936502550949193,
    "direction": "higher",
    "target": null,
+   "format": null,
    "track": "t-claim"
   },
   "destination": {
@@ -121,6 +130,8 @@
     "rule": "/home/fix"
    },
    "worked_s_24h": 0,
+   "parent": null,
+   "worked_s_7d": 0,
    "open": [
     {
      "label": "Open in Claude",

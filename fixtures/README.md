@@ -63,15 +63,21 @@ Lane A may challenge any of these. Changing one is a reviewed diff to this golde
 3. **Subagents** have no process of their own. A live parent's subagent that wrote in the last 15 min is listed
    `unsure` (live null, word `unknown`); any other subagent is not listed (live false).
 4. **Rule order and whys.** The order is `derive.track_state`'s, with `paused` added first, and so is the wording,
-   with three changes:
-   - a why names the declared parameter it used: "(vibe-stall-hours 24)";
-   - the error why gives the error kind and "resets in 5 h 20 min", because events are metadata only and carry no card
-     text;
-   - the recent and idle whys say "last activity".
+   with these changes:
+   - a why names the declared parameter it used: "(vibe-stall-hours 24)", "the 15-min gap", and whether the newest
+     activity was agent time or a producer write (fix round C-05);
+   - a why never holds an age: it names the data time in UTC to the minute, "last activity at 2026-10-09 18:45Z", so
+     a pass a minute later writes the same bytes; the page renders ages from the structured times (C-04);
+   - the error why gives the error kind and "resets at 2026-10-10 00:20Z", because events are metadata only and carry
+     no card text;
+   - the recent and idle whys say "last activity";
+   - a track with children reads its stale rule from the newest activity anywhere in its subtree and says where
+     ("a producer write in t-needs"); its idle why names that newest activity when it is not its own (C-08).
 5. **Session word**, first match wins: `needs_you` (an open ask that isn't gone), `ended` (live false), `unknown`
    (live null), `error`, `working` (busy, or activity in the last 15 min), `idle`.
 6. **Moving** means any beat or producer write in the last 24 h. Worked time follows the 15-minute gap rule over every
-   beat's `t0` and `t1`. Worked is null when a track has no `vibe-sessions` rules and no sessions joined it.
+   beat's `t0` and `t1`. Worked is null when a track has no `vibe-sessions` rules and no sessions joined it, and
+   when no agent events were ingested on this machine at all (no `events/<host>/` folder, no `pending.jsonl`: C-07).
 7. **Waiting** counts the producer needs waiting on you plus the open session asks.
    - `blocking` counts blocking needs.
    - `live` counts asks on live sessions.
@@ -79,13 +85,16 @@ Lane A may challenge any of these. Changing one is a reviewed diff to this golde
 8. **Headline.** `delta_7d` is the latest value minus the base that "improving" used. `best` goes by the KPI's
    direction, over headline points only.
 9. **Rollup** is set only on tracks with children. Its word is the worst of `needs_you`, `error`, `stale`, `working`
-   and `idle` over the subtree, the track itself included, and it counts each word present.
+   and `idle` over the subtree, the track itself included, and it counts each word present. It also carries the
+   subtree's `waiting` {count, blocking}, `worked_s_24h` / `worked_s_7d` (the gap rule over the union of every member's
+   beats), `live` sessions and `last_activity` (contract F).
 10. **Order:**
     - `state.json`'s tracks: by space, then `vibe-priority`, then id;
     - children: by priority;
     - sessions: newest activity first;
     - needs: by group, then `created`.
-11. **Times.** Every computed time is UTC, written as `Z` with second precision. `worked_daily` uses UTC days.
+11. **Times.** Every computed time is UTC, written as `Z` with second precision. `worked_daily` uses the calendar days
+    of `Context.tz` (config.toml `tz`, else the host's zone), recorded as `generated_on.tz`; the fixtures pin `UTC`.
 12. **`as_of`** is the newest of the track's session event times, producer `t` values and record times.
 13. **Memory.** Every track's file shows its project's memory first (the top-level track's), then its own, newest
     first. A memory is `superseded` when a later one names it in `supersedes`.

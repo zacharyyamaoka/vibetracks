@@ -20,12 +20,14 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 from vibetracks.core import check, rules, schema, state
 
@@ -410,6 +412,221 @@ class DestinationTest(Scratch):
         self.assertEqual(result["t-claim"]["destination"]["due"], "2026-10-22")
         self.assertEqual(result["fixture-robotics"]["destination"]["due"], "2026-10-22",
                          "fixture-robotics's done-when reads gate:… in t-claim")
+
+
+class HostLocalRefsTest(Scratch):
+    """PEP 0011 contract B (fix round C-02): a host-local root is served by a key of its realpath, never by its path."""
+
+    ABS = re.compile(r"^f/local/(home|Users|[A-Za-z]:|~|/)")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.bench = self.root / "elsewhere" / "bench"
+        self.bench.mkdir(parents=True)
+        for name in ("kpi_catalog.json", "kpi_series.jsonl"):
+            shutil.copy(self.work / "producers" / "syn" / name, self.bench / name)
+        self.readme = self.root / "elsewhere" / "README.md"
+        self.readme.write_text("# a readme on this machine only\n", encoding="utf-8")
+        (self.root / "elsewhere" / "reports").mkdir()
+        for name in ("a.html", "b.html"):
+            (self.root / "elsewhere" / "reports" / name).write_text("<p>report</p>\n", encoding="utf-8")
+        DestinationTest.edit_note(self, "t-busy", **{
+            "vibe-kpi": [{"local": str(self.bench)}], "vibe-readme": {"local": str(self.readme)},
+            "vibe-tabs": [{"title": "Matrix", "path": {"local": str(self.readme)}},
+                          {"title": "Gone", "path": {"local": str(self.root / "elsewhere" / "missing.html")}}],
+            "vibe-reports": [{"local": str(self.root / "elsewhere" / "reports" / "*.html")}]})
+
+    def strings(self, value):
+        if isinstance(value, dict):
+            for item in value.values():
+                yield from self.strings(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from self.strings(item)
+        elif isinstance(value, str):
+            yield value
+
+    def test_refs_are_keys_never_paths(self) -> None:
+        result = self.compute()
+        refs = result["tracks"]["t-busy"]["refs"]
+        bench_key, readme_key = state.local_key(self.bench), state.local_key(self.readme)
+        self.assertRegex(bench_key, r"^[0-9a-f]{16}$")
+        self.assertEqual(refs["kpi"][0]["catalog"], f"f/local/{bench_key}/kpi_catalog.json")
+        self.assertEqual(refs["kpi"][0]["series"], f"f/local/{bench_key}/kpi_series.jsonl")
+        self.assertTrue(refs["kpi"][0]["local_only"])
+        self.assertEqual(refs["readme"], f"f/local/{readme_key}")
+        self.assertEqual(refs["tabs"], [{"title": "Matrix", "ref": f"f/local/{readme_key}"}], "a missing tab: no ref")
+        self.assertEqual(len(refs["reports"]), 2)
+        problems = [p["what"] for p in result["tracks"]["t-busy"]["problems"]]
+        self.assertTrue(any("missing.html" in p and "not on this host" in p for p in problems), problems)
+        for rel, text in state.bundle_files(result).items():
+            for value in self.strings(json.loads(text)):
+                with self.subTest(rel=rel, value=value[:60]):
+                    self.assertIsNone(self.ABS.match(value))
+        for doc in [result["state"], *result["tracks"].values()]:
+            self.assertEqual(schema.validator("vt-state-track-1" if doc["schema"] == "vt-state-track/1"
+                                              else "vt-state-1").errors(doc), [])
+
+    def test_local_roots_maps_each_key_to_its_realpath(self) -> None:
+        roots = state.local_roots(context(self.root, local=self.local))
+        bench, readme = roots[state.local_key(self.bench)], roots[state.local_key(self.readme)]
+        self.assertEqual((bench.path, bench.kind, bench.tracks), (Path(os.path.realpath(self.bench)), "dir", ("t-busy",)))
+        self.assertEqual((readme.path, readme.kind), (Path(os.path.realpath(self.readme)), "file"))
+        reports = sorted(r.path.name for r in roots.values() if r.path.suffix == ".html")
+        self.assertEqual(reports, ["a.html", "b.html"], "each matched report is a FILE root; the glob never is")
+        self.assertEqual(len(roots), 4)
+        self.assertEqual({r.key for r in roots.values()}, set(roots))
+
+    def test_an_export_carries_no_host_local_ref(self) -> None:
+        from vibetracks.core import export  # noqa: PLC0415
+
+        ctx = context(self.root, local=self.local)
+        built = export.build(ctx, export.find_share(export.load_shares(ctx)[0], "me"))
+        self.assertEqual(built.findings, [])
+        self.assertIn("tracks/t-busy.json", built.files)
+        for path, data in built.files.items():
+            with self.subTest(path):
+                self.assertNotIn(b"f/local/", data)
+        doc = json.loads(built.files["tracks/t-busy.json"])
+        self.assertNotIn("readme", doc["refs"])
+        self.assertTrue(doc["kpis"])
+        self.assertFalse([k for k in doc["kpis"] if "folder" in k], "a host-local folder's label is its path: it goes")
+        self.assertIn("5 host-local refs left out (on ws only)", built.notes)
+
+    def test_the_leak_scan_refuses_a_host_local_ref(self) -> None:
+        from vibetracks.core import export  # noqa: PLC0415
+
+        ctx = context(self.root, local=self.local)
+        built = export.build(ctx, export.find_share(export.load_shares(ctx)[0], "me"))
+        built.files["tracks/t-busy.json"] = built.files["tracks/t-busy.json"].replace(
+            b'"timeline": [', b'"timeline": [{"ts": "2026-10-09T18:00:00Z", "kind": "kpi", "text": "f/local/0123"},', 1)
+        kinds = {f["kind"] for f in export.scan(built, export.Secrets())}
+        self.assertIn("host-local ref", kinds)
+
+    def test_a_space_named_local_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as name, mock.patch.dict(os.environ, {"VT_HOME": name}):
+            Path(name, "config.toml").write_text(f'[spaces.local]\npath = "{self.work.as_posix()}"\n', encoding="utf-8")
+            with redirect_stdout(io.StringIO()):
+                code, report, _ = check.run([str(self.work), "--now", CONTEXT["now"]])
+            self.assertEqual(code, 1)
+            self.assertTrue(any(p.where == "config.toml [spaces.local]" for p in report.problems))
+        from vibetracks.core import config as cfg  # noqa: PLC0415
+
+        with self.assertRaises(cfg.ConfigError):
+            cfg.Config(Path("x"), {}, [], False).set_space("local", self.work, None)
+
+
+class KpiRowTest(Scratch):
+    """PEP 0011 contract D, core side (fix round C-09): a row says how many runs its latest point was computed from,
+    apart from n (its sample size), which role counts, and the headline its format."""
+
+    def test_runs_is_the_run_ids_never_n(self) -> None:
+        sppm = next(k for k in state.compute(context())["tracks"]["t-claim"]["kpis"] if k["id"] == "sppm")
+        self.assertEqual((sppm["latest"]["n"], sppm["latest"]["runs"]), (30, 3))
+        self.assertIn("headline_role", sppm)
+
+    def test_a_point_naming_no_runs_reads_null_and_the_format_and_role_travel(self) -> None:
+        path = self.work / "producers" / "syn" / "kpi_catalog.json"
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        catalog["kpis"][0].update(format="percent", headline_role="champion")
+        path.write_text(json.dumps(catalog), encoding="utf-8")
+        series = self.work / "producers" / "syn" / "kpi_series.jsonl"
+        self.append(series, {"schema": "vt-kpi-point/1", "kpi": catalog["kpis"][0]["id"], "t": "2026-10-09T18:00:00Z",
+                             "value": 15.0, "n": 12, "status": "measured", "labels": {"role": "champion"}})
+        result = self.compute()
+        row = next(k for k in result["tracks"]["t-claim"]["kpis"] if k["id"] == catalog["kpis"][0]["id"])
+        self.assertEqual((row["latest"]["n"], row["latest"]["runs"], row["headline_role"]), (12, None, "champion"))
+        self.assertEqual(tracks(result)["t-claim"]["headline"]["format"], "percent")
+        self.assertEqual(tracks(result)["fixture-robotics"]["headline"]["format"], "percent", "read ` in t-claim`")
+        self.assertEqual(schema.validator("vt-state-track-1").errors(result["tracks"]["t-claim"]), [])
+
+
+class SpecBlockTest(Scratch):
+    """PEP 0011 contract C (fix round C-03): test results reach the page. Counted numbers come only from each suite's
+    latest release run; lane runs are shown apart, never counted; no release run reads null, never 0."""
+
+    def run_line(self, run_id: str, t: str, suite: str, channel: str, sha: str, passed: int, failed: int,
+                 skipped: int = 0, items: str | None = None) -> dict:
+        line = {"schema": "vt-run/1", "run_id": run_id, "t": t,
+                "facets": {"suite": suite, "channel": channel, "sha": sha, "dirty": channel != "release",
+                           "branch": "main" if channel == "release" else "vt/t-claim-x"},
+                "metrics": {"run": passed + failed, "passed": passed, "failed": failed, "skipped": skipped}}
+        if items:
+            line["items"] = {"path": items, "schema": "vt-spec-check/1", "n": passed + failed}
+        return line
+
+    def declare(self, **spec) -> Path:
+        DestinationTest.edit_note(self, "t-claim", **{"vibe-spec": {"repo": "github.com/example/robot", "branch": "main",
+                                                                   "suites": {"unit": {"runner": "pytest", "start": "t"}},
+                                                                   **spec}})
+        folder = self.work / "producers" / f"spec-{spec.get('slug', 't-claim').lower()}"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def test_release_runs_count_lane_runs_show_apart(self) -> None:
+        folder = self.declare()
+        self.append(folder / "runs_table.jsonl",
+                    self.run_line("r-old", "2026-10-08T09:00:00Z", "unit", "release", "aaa0000", 5, 5),
+                    self.run_line("r-unit", "2026-10-08T10:00:00-07:00", "unit", "release", "aaa1111", 10, 1, 2,
+                                  items="items/r-unit.jsonl"),
+                    self.run_line("l-e2e-old", "2026-10-08T12:00:00Z", "e2e", "lane", "ddd", 1, 0),
+                    self.run_line("r-e2e", "2026-10-08T18:00:00Z", "e2e", "release", "bbb2222", 3, 0),
+                    self.run_line("l-unit", "2026-10-09T10:00:00Z", "unit", "lane", "ccc3333", 12, 0))
+        self.append(folder / "items" / "r-unit.jsonl",
+                    {"schema": "vt-spec-check/1", "item_id": "unit:t/test_a.py::test_ok", "title": "test_ok",
+                     "success": True, "purposes": {}},
+                    {"schema": "vt-spec-check/1", "item_id": "unit:t/test_a.py::test_gate", "title": "test_gate",
+                     "success": False, "purposes": {"F-1": "the gate holds at 1.0"}})
+        doc = self.compute()["tracks"]["t-claim"]
+        spec = doc["spec"]
+        self.assertEqual({k: spec[k] for k in ("pass", "fail", "notrun", "sha", "branch", "t", "lane_runs")},
+                         {"pass": 13, "fail": 1, "notrun": 2, "sha": "bbb2222", "branch": "main",
+                          "t": "2026-10-08T18:00:00Z", "lane_runs": 1})
+        self.assertEqual(spec["lane"], {"pass": 13, "fail": 0, "notrun": 0, "sha": "ccc3333", "t": "2026-10-09T10:00:00Z"})
+        self.assertEqual(spec["failing"], [{"id": "unit:t/test_a.py::test_gate", "title": "test_gate",
+                                            "purpose": "the gate holds at 1.0"}])
+        self.assertIsNone(spec["notests"], "no tree.json: not measured")
+        self.assertNotIn("tree", spec)
+        self.assertEqual(schema.validator("vt-state-track-1").errors(doc), [])
+        if Oracle is not None:
+            self.assertEqual([e.message for e in Oracle(schema.load("vt-state-track-1")).iter_errors(doc)], [])
+        text, _ = brief_render(doc)
+        self.assertIn("tests: 13 pass · 1 fail · 2 not run · at bbb2222", text)
+        self.assertIn("unit:t/test_a.py::test_gate", text)
+
+    def test_no_release_run_reads_not_measured_never_zero(self) -> None:
+        folder = self.declare(slug="Claim")
+        self.append(folder / "runs_table.jsonl",
+                    self.run_line("l-1", "2026-10-09T10:00:00Z", "unit", "lane", "ccc", 4, 1),
+                    self.run_line("l-2", "2026-10-09T11:00:00Z", "unit", "lane", "ddd", 5, 0))
+        (folder / "tree.json").write_text(json.dumps({"schema": "vt-spec-tree/1", "counts": {
+            "features": 7, "features_with_checks": 4}}), encoding="utf-8")
+        doc = self.compute()["tracks"]["t-claim"]
+        spec = doc["spec"]
+        self.assertEqual([spec[k] for k in ("pass", "fail", "notrun", "sha", "t")], [None] * 5)
+        self.assertNotIn("failing", spec)
+        self.assertEqual((spec["lane_runs"], spec["lane"]["pass"], spec["lane"]["sha"]), (2, 5, "ddd"))
+        self.assertEqual(spec["tree"], "f/work/self/producers/spec-claim/tree.json")
+        self.assertEqual(spec["notests"], 3)
+        self.assertEqual(schema.validator("vt-state-track-1").errors(doc), [])
+        text, _ = brief_render(doc)
+        self.assertIn("tests: not measured (no release run on main yet", text)
+
+    def test_a_peers_copy_counts_and_no_vibe_spec_is_null(self) -> None:
+        self.declare()
+        peer = self.work / "hosts" / H2 / "producers" / "spec-t-claim"
+        self.append(peer / "runs_table.jsonl", self.run_line("r-laptop", "2026-10-09T08:00:00Z", "gui", "release",
+                                                             "eee", 2, 0))
+        result = self.compute()
+        self.assertEqual((result["tracks"]["t-claim"]["spec"]["pass"], result["tracks"]["t-claim"]["spec"]["sha"]),
+                         (2, "eee"))
+        self.assertIsNone(result["tracks"]["t-busy"]["spec"], "spec is null only when the note declares no vibe-spec")
+
+
+def brief_render(doc: dict) -> tuple[str, dict]:
+    from vibetracks.core import brief  # noqa: PLC0415
+
+    return brief.render(doc, computed={"at": CONTEXT["now"], "on": "ws", "source": "test"}, note={}, owner="o")
 
 
 class CommandTest(unittest.TestCase):

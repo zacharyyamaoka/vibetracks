@@ -142,10 +142,33 @@ class CanaryTest(Scratch):
         (self.root / "spaces/work/tracks/orphan.md").write_text(
             "---\nvibe-track: 1\nvibe-id: orphan\nvibe-title: Orphan\nvibe-parent: canary-missing-parent\n---\n",
             encoding="utf-8")
+        # contract C: a spec block whose failing tests and tree ref stay home (v1); contract B: host-local refs
+        spec = self.root / "spaces/work/producers/spec-canary-slug"
+        (spec / "items").mkdir(parents=True)
+        (spec / "runs_table.jsonl").write_text(json.dumps({
+            "schema": "vt-run/1", "run_id": "r1", "t": "2026-10-09T10:00:00Z", "items": {"path": "items/r1.jsonl"},
+            "facets": {"suite": "unit", "channel": "release", "sha": "abc1234", "branch": "main", "dirty": False},
+            "metrics": {"run": 2, "passed": 1, "failed": 1, "skipped": 0}}) + "\n", encoding="utf-8")
+        (spec / "items" / "r1.jsonl").write_text(json.dumps({
+            "schema": "vt-spec-check/1", "item_id": "unit:canary-failing-test", "title": "canary-failing-title",
+            "success": False, "purposes": {"F-1": "canary-failing-purpose"}}) + "\n", encoding="utf-8")
+        (spec / "tree.json").write_text('{"schema": "vt-spec-tree/1"}\n', encoding="utf-8")
+        local = self.root / "canary-local"
+        local.mkdir()
+        (local / "README.md").write_text("# canary-local-readme\n", encoding="utf-8")
+        busy = self.root / "spaces/work/tracks/t-busy.md"
+        busy.write_text(busy.read_text(encoding="utf-8").replace("vibe-track: 1\n", "vibe-track: 1\n"
+                        f"vibe-readme: {{local: {json.dumps(str(local / 'README.md'))}}}\n"
+                        f"vibe-tabs: [{{title: Local, path: {{local: {json.dumps(str(local / 'README.md'))}}}}}]\n", 1),
+                        encoding="utf-8")
+        note.write_text(note.read_text(encoding="utf-8").replace("vibe-track: 1\n", "vibe-track: 1\nvibe-spec: {repo: "
+                        "github.com/example/robot, slug: canary-slug, suites: {unit: {runner: pytest, start: t}}}\n", 1),
+                        encoding="utf-8")
 
     #: Never in an export, at any include level: what the canary planted, and what the fixture already holds there.
     NEVER = ["canary", "owner@example.com", H1, H2, "/home/", "claude://", "--resume", "example.invalid", "audits/",
-             "fixa", "11111111-0000-4000-8000", "22222222-0000-4000-8000", "toolu_fix0005", "Which gripper should"]
+             "fixa", "11111111-0000-4000-8000", "22222222-0000-4000-8000", "toolu_fix0005", "Which gripper should",
+             "f/local/"]
 
     def test_no_dropped_field_reaches_either_share(self) -> None:
         self.plant()
@@ -154,8 +177,11 @@ class CanaryTest(Scratch):
         owner_bytes = every_byte({k: v.encode() for k, v in state.bundle_files(owner).items()})
         # the canary is planted where the owner bundle shows it (or in a file the export copies): never vacuous
         for planted in ("canary-account", "canary-ask-text", "canary-open-command", "canary-adapter-problem",
-                        "canary-laptop-name", "canary-by-account", "canary-proposal-value", "canary-missing-parent", "owner@example.com", "/home/fix", "claude --resume"):
+                        "canary-laptop-name", "canary-by-account", "canary-proposal-value", "canary-missing-parent", "owner@example.com", "/home/fix", "claude --resume",
+                        "canary-failing-test", "canary-failing-title", "canary-failing-purpose",
+                        "producers/spec-canary-slug/tree.json", "f/local/"):
             self.assertIn(planted, owner_bytes, f"{planted} never reached the owner bundle: the canary is vacuous")
+        self.assertEqual(owner["tracks"]["t-claim"]["spec"]["pass"], 1, "the spec counts themselves do travel")
         for rel, planted in (("producers/syn/kpi_catalog.json", "canary-catalog-link"),
                              ("producers/syn/kpi_catalog.json", "canary-media-root"),
                              ("producers/syn/runs_table.jsonl", "canary-run-source"),
@@ -175,6 +201,9 @@ class CanaryTest(Scratch):
         self.assertIn("evidence/work/producers/syn/runs_table.jsonl", me)
         self.assertIn("evidence/work/producers/syn/kpi_catalog.json", me)
         self.assertNotIn("links", json.loads(me["evidence/work/producers/syn/kpi_catalog.json"]))
+        spec = json.loads(me["tracks/t-claim.json"])["spec"]
+        self.assertEqual((spec["pass"], spec["fail"], spec["sha"]), (1, 1, "abc1234"), "contract C: the counts travel")
+        self.assertEqual(set(spec) & {"failing", "tree"}, set(), "contract C: failing tests and the tree stay home")
 
     def test_session_rows_are_hashed_and_stable(self) -> None:
         ctx = self.ctx()

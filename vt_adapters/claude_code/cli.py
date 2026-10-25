@@ -25,7 +25,9 @@ from .fold import parse_ts
 from .poll import NAME, SESSION_ENV, Cursor, cursor_dir, host_id, poll, state_dir
 
 #: The env vars that mark a shell as inside a Claude Code session; ``vt serve`` clears them at start (PEP 0011 §2.5).
-SESSION_VARS = (SESSION_ENV, "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PID", "CLAUDE_CODE_HOST_SESSION_ID")
+#: set (to 1) in a subagent's env, whose CLAUDE_CODE_SESSION_ID is its parent's
+CHILD_ENV = "CLAUDE_CODE_CHILD_SESSION"
+SESSION_VARS = (SESSION_ENV,"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PID", "CLAUDE_CODE_HOST_SESSION_ID")
 
 
 def _now(value: str | None) -> float:
@@ -112,8 +114,13 @@ def session_env(environ: dict | None = None, homes: list[Path] | None = None) ->
     if native and home:
         transcript = reader.find_transcript(home, native)
         model = _last_model(transcript)
-    return {"agent": NAME, "env": SESSION_ENV, "clear": list(SESSION_VARS),
+    info = {"agent": NAME, "env": SESSION_ENV, "clear": list(SESSION_VARS),
             "sid": f"{NAME}:{native}" if native else None, "account": account, "model": model}
+    if environ.get(CHILD_ENV):
+        # WHY (fix round C-13): inside a workflow subagent, the session id in the env is the PARENT's; vt brief and
+        # vt bind read "child" and never bind it, or the orchestrator would follow whichever lane briefed last
+        info["child"] = True
+    return info
 
 
 def _last_model(transcript: str | None, tail: int = 256 * 1024) -> str | None:

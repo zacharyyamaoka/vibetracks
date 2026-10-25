@@ -11,7 +11,7 @@ open proposals (1; a person accepts or rejects them):
 
 ## 2. Position (computed from what was observed and measured)
 state: Needs you — 3 needs waiting on you (1 blocking) in producers/needs-loop
-moving: moving — a producer write 3 h 30 min ago
+moving: moving — a producer write at 2026-10-09 15:30Z
 improving: unknown — no headline KPI
 waiting on the person: 3 — 3 needs (1 blocking)
 sessions: 0 live · 0 working · 0 in 7 d

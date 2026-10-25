@@ -247,8 +247,9 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
            + (f"{improving['kpi']} " if improving.get("kpi") else "") + f"{improving.get('why') or ''}")
     s2.add(f"waiting on the person: {waiting.get('count', 0)} — {waiting.get('why') or ''}")
     sessions = summary.get("sessions") or {}
+    total = sessions.get("total_7d", 0)
     s2.add(f"sessions: {sessions.get('live', 0)} live · {sessions.get('working', 0)} working · "
-           f"{sessions.get('total_7d', 0)} in 7 d")
+           + (f"{total} in 7 d" if total is not None else "not ingested on this machine yet (null, never 0)"))
     headline = summary.get("headline")
     if isinstance(headline, dict) and headline.get("kpi"):
         unit = f" {headline['unit']}" if headline.get("unit") else ""
@@ -284,10 +285,18 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
     spec = doc.get("spec")
     failing = failing_tests_of(spec)
     if isinstance(spec, dict):
-        s2.add(f"tests: {spec.get('pass', 0)} pass · {spec.get('fail', 0)} fail"
-               + (f" · {spec['notrun']} not run" if spec.get("notrun") else "")
-               + (f" · at {spec['sha']}" if spec.get("sha") else "")
-               + (f" · {spec['lane_runs']} lane runs shown, never counted" if spec.get("lane_runs") else ""))
+        lane = spec.get("lane") if isinstance(spec.get("lane"), dict) else None
+        lane_text = (f" · newest lane runs {lane.get('pass')} pass · {lane.get('fail')} fail"
+                     + (f" at {lane['sha']}" if lane.get("sha") else "") + " (shown, never counted)") if lane else ""
+        if spec.get("pass") is None:
+            # WHY null, not 0 (contract C): with no release run the tests are not measured, whatever lanes ran
+            s2.add(f"tests: not measured (no release run on {spec.get('branch') or 'the declared branch'} yet; "
+                   f"vt spec run {track} on it counts)" + lane_text)
+        else:
+            s2.add(f"tests: {spec['pass']} pass · {spec.get('fail') or 0} fail"
+                   + (f" · {spec['notrun']} not run" if spec.get("notrun") else "")
+                   + (f" · at {spec['sha']}" if spec.get("sha") else "")
+                   + (f" · {spec['lane_runs']} newer lane runs shown, never counted" if spec.get("lane_runs") else ""))
         s2.cap([f"  fail {t['id']}" + (f" — {_clip(t.get('purpose') or t.get('title'), 100)}"
                                         if t.get("purpose") or t.get("title") else "") for t in failing],
                keep or 5, "failing tests", full)
@@ -576,6 +585,11 @@ def _bind(track: str, session: rec.AgentSession | None) -> str | None:
 
     if session is None:
         return None
+    if session.child:
+        # WHY (fix round C-13): a subagent's env names its parent's session, so this bind would rebind the
+        # orchestrator (bind:agent outranks branch, PEP 0011 §2.4); parallel lanes then moved it to whichever ran last
+        return (f"vt brief: this is a subagent session (its env names the parent session {session.sid}); no bind "
+                "spooled, so the parent stays on its own track. The brief is unchanged.")
     try:
         rec.say_event({"sid": session.sid, "type": "bind", "track": track, "by": "agent"})
     except (rec.VerbError, cfg.ConfigError, OSError) as exc:

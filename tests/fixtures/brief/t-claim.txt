@@ -11,8 +11,8 @@ due: not set
 open proposals: none
 
 ## 2. Position (computed from what was observed and measured)
-state: Stale — no activity for 32 h (vibe-stall-hours 24)
-moving: still — no agent time or producer write in 24 h (last activity 32 h ago)
+state: Stale — no activity since 2026-10-08 11:00Z (agent time; vibe-stall-hours 24)
+moving: still — no agent time or producer write in 24 h (last activity at 2026-10-08 11:00Z)
 improving: improving — sppm 12.0781 → 14.2718 over 7 d
 waiting on the person: 0 — nothing waiting on you
 sessions: 0 live · 0 working · 1 in 7 d

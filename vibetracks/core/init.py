@@ -76,8 +76,9 @@ def init(person: str | None = None, home: str | None = None, home_path: str | No
         out["notes"].append("no person yet: run `vt init --person you@example.com` (records are stamped with it)")
     # the home space
     name = home or config.home or "home"
-    if not cfg.SPACE_NAME.match(name):
-        raise cfg.ConfigError(f"--home {name!r}: lowercase letters, digits and '-' (it is a folder-sync project)")
+    problem = cfg.space_name_problem(name)
+    if problem:
+        raise cfg.ConfigError(f"--home: {problem}")
     entry = config.spaces.get(name)
     if entry is None:
         path = Path(home_path).expanduser().resolve() if home_path else Path.home() / "vt" / name
@@ -134,6 +135,49 @@ def init(person: str | None = None, home: str | None = None, home_path: str | No
 
 
 # ------------------------------------------------------------------------------------------------ vt doctor
+
+
+def _login_path() -> str:
+    """The PATH a new login starts from before its profile runs: ``/etc/environment``'s (pam_env), else os.defpath."""
+
+    try:
+        for line in Path("/etc/environment").read_text(encoding="utf-8").splitlines():
+            found = re.match(r'^\s*PATH\s*=\s*"?([^"]*)"?\s*$', line)
+            if found:
+                return found.group(1)
+    except OSError:
+        pass
+    return os.defpath
+
+
+def fresh_vt(timeout: float = 20.0) -> tuple[str | None, str]:
+    """Where ``vt`` resolves from a fresh login process, and what it said: ``(path or None, detail)``.
+
+    WHY a fresh login shell, not ``shutil.which`` (fix round C-17): this process's PATH is the terminal's (or an agent's,
+    or a venv's), so it found a ``vt`` that a hook, a new terminal or the service never would. The shell starts from
+    the login PATH and the person's own profile, with nothing of this process's environment but HOME and the user.
+    On Windows (no login shell) it is this process's lookup, said so: hooks and the task call the shim's absolute path.
+    """
+
+    if os.name == "nt":
+        found = shutil.which("vt")
+        return found, "this process's PATH (Windows: no login shell to ask)"
+    shell = os.environ.get("SHELL") or ""
+    if not (os.path.isabs(shell) and os.access(shell, os.X_OK)):
+        shell = "/bin/sh"
+    env = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "LANG") if key in os.environ}
+    env.update(PATH=_login_path(), SHELL=shell)
+    try:
+        done = subprocess.run([shell, "-l", "-c", "command -v vt && vt --version 2>&1"], env=env, capture_output=True,
+                              text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, f"no fresh login shell to ask: {exc}"
+    lines = [line.strip() for line in done.stdout.splitlines() if line.strip()]
+    path = next((line for line in lines if line.startswith("/") and line.rstrip("/").endswith("/vt")), None)
+    if path is None:
+        return None, f"{shell} -l finds none"
+    said = next((line for line in lines[lines.index(path) + 1:]), "")
+    return path, said[:120] or "no --version output"
 
 
 def _check(rows: list[dict], level: str, what: str, text: str) -> None:
@@ -220,8 +264,8 @@ def doctor() -> list[dict[str, str]]:
         _check(rows, "warn", "adapters", "no vt-adapter-* on PATH: sessions on this machine read unknown, never idle")
     for name, exe in adapters.items():
         try:
-            done = subprocess.run([str(exe), "doctor"], capture_output=True, text=True, timeout=30,
-                                  stdin=subprocess.DEVNULL)
+            done = subprocess.run(ingest.adapter_command(exe, "doctor"), capture_output=True, text=True, timeout=30,
+                                  stdin=subprocess.DEVNULL, env=ingest.adapter_env(exe, dict(os.environ)))
             first = (done.stdout.strip().splitlines() or [f"exit {done.returncode}"])[0][:160]
             level = "ok" if done.returncode == 0 else "warn"
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -231,9 +275,12 @@ def doctor() -> list[dict[str, str]]:
     fsync = shutil.which("folder-sync")
     _check(rows, "ok" if fsync else "warn", "folder-sync", fsync or "not on PATH: spaces stay on this machine until it is "
            "installed (its own repo; vt never imports it)")
-    vt = shutil.which("vt")
-    _check(rows, "ok" if vt else "warn", "vt", vt or "`vt` does not resolve from a fresh process: hooks and the service "
-           "call the absolute path of the vt shim")
+    vt, seen = fresh_vt()
+    here = shutil.which("vt")
+    _check(rows, "ok" if vt else "warn", "vt", f"{vt} from a fresh login ({seen})" if vt else
+           "`vt` does not resolve from a fresh login process"
+           + (f" (only this process's PATH has {here})" if here else "") + f" ({seen}): hooks and the service call "
+           "the absolute path of the vt shim")
     repos = config.repos
     missing = [repo for repo, path in repos.items() if not path.is_dir()]
     _check(rows, "warn" if missing else "ok", "repos", f"{len(repos)} mapped in [repos]"

@@ -35,6 +35,16 @@ def fmt_ts(when: datetime) -> str:
     return when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def fmt_at(when: datetime) -> str:
+    """A data time as a why names it: UTC, to the minute, ``2026-10-21 03:22Z``.
+
+    WHY never an age ("2 h 25 min ago") in a state file (PEP 0011 §2.6, fix round C-04): an age changes with the
+    compute time, so every pass rewrote the files (and an export re-uploaded them) with nothing new to say; and it
+    floored differently from the age the page shows. The page renders ages from the structured time fields."""
+
+    return when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%MZ")
+
+
 def newest(times: Iterable[str | None]) -> str | None:
     """The latest of some RFC 3339 times (each kept as written), or None."""
 
@@ -84,7 +94,15 @@ def improving(points: list[dict], now: datetime, direction: str | None = "higher
         return {**out, "why": "one point only"}
     out["from"] = base["value"]
     if not base["value"]:
-        return {**out, "why": f"{base['value']} → {last['value']}: no relative change from 0"}
+        # WHY the sign of the absolute change from a base of 0 (needs_zach #10's default, fix round C-11): no relative
+        # change exists, and null read "not measured" beside a chart that showed +13.2 pts. Flat only when equal.
+        diff = last["value"] - base["value"]
+        better = -diff if direction == "lower" else diff
+        word = "improving" if better > 0 else "worse" if better < 0 else "flat"
+        if direction not in ("higher", "lower"):
+            word = None
+        return {**out, "word": word, "why": f"{base['value']:g} → {last['value']:g} over {window_d} d (from 0: the "
+                                            "sign of the change, no relative change)"}
     change = (last["value"] - base["value"]) / abs(base["value"])
     better = -change if direction == "lower" else change
     word = "improving" if better > FLAT_BAND else "worse" if better < -FLAT_BAND else "flat"

@@ -15,7 +15,7 @@
    "word": "idle",
    "label": "Idle",
    "rule": "idle",
-   "why": "last activity 1 h 50 min ago · nothing open"
+   "why": "its own last activity at 2026-10-09 17:10Z (agent time), past the 15-min gap · newest in its subtree at 2026-10-09 18:57Z (agent time in t-waiting) · nothing open · inside vibe-stall-hours 24"
   },
   "health": "green",
   "rollup": {
@@ -23,7 +23,15 @@
    "counts": {
     "needs_you": 1,
     "idle": 1
-   }
+   },
+   "waiting": {
+    "count": 1,
+    "blocking": 0
+   },
+   "worked_s_24h": 2760,
+   "worked_s_7d": 2760,
+   "live": 2,
+   "last_activity": "2026-10-09T18:57:00Z"
   },
   "answer": {
    "moving": {
@@ -93,7 +101,9 @@
     "by": "parent",
     "rule": "claude-code:11111111-0000-4000-8000-000000000007"
    },
-   "worked_s_24h": 600
+   "worked_s_24h": 600,
+   "parent": "claude-code:11111111-0000-4000-8000-000000000007",
+   "worked_s_7d": 600
   },
   {
    "sid": "claude-code:11111111-0000-4000-8000-000000000007",
@@ -113,6 +123,8 @@
     "rule": "claude/t-subagent-*"
    },
    "worked_s_24h": 600,
+   "parent": null,
+   "worked_s_7d": 600,
    "open": [
     {
      "label": "Open in Claude",

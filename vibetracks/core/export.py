@@ -78,6 +78,8 @@ TEXT_TYPES = {".json", ".jsonl", ".md", ".txt", ".log", ".csv", ".yaml", ".yml",
 #: One evidence file larger than this is left out and said so (a share is a page, not a mirror of a bench's media).
 COPY_MAX = 64 * 1024 * 1024
 NEUTRAL_NAME = "a machine"
+#: The owner bundle's host-local refs (PEP 0011 contract B): never copied, never written into an export.
+HOST_LOCAL = "f/local/"
 
 
 class ExportError(Exception):
@@ -272,17 +274,20 @@ def _summary_spec(share: Share) -> dict:
     spec = {
         "id": LEAF, "space": LEAF, "title": LEAF, "parent": LEAF, "children": [LEAF], "status": LEAF, "priority": LEAF,
         "state": {"word": LEAF, "label": LEAF, "rule": LEAF, "why": LEAF}, "health": LEAF,
-        "rollup": {"word": LEAF, "counts": {"*": LEAF}},
+        "rollup": {"word": LEAF, "counts": {"*": LEAF}, "last_activity": LEAF},
         "answer": {"moving": moving,
                    "improving": {"word": LEAF, "kpi": LEAF, "from": LEAF, "to": LEAF, "window_d": LEAF, "why": LEAF},
                    "waiting": {"count": LEAF, "blocking": LEAF, "live": LEAF, "oldest": LEAF, "why": LEAF}},
         "headline": {"kpi": LEAF, "track": LEAF, "title": LEAF, "value": LEAF, "unit": LEAF, "status": LEAF, "t": LEAF,
-                     "delta_7d": LEAF, "direction": LEAF, "target": LEAF},
+                     "delta_7d": LEAF, "direction": LEAF, "target": LEAF, "format": LEAF},
         "destination": {"status": LEAF, "goal": LEAF, "due": LEAF, "met": LEAF, "of": LEAF},
         "last_producer_write": LEAF, "as_of": LEAF, "detail": LEAF,
     }
     if sessions != "none":
         spec["sessions"] = {"live": LEAF, "working": LEAF, "total_7d": LEAF}
+        spec["rollup"].update({"worked_s_24h": LEAF, "worked_s_7d": LEAF, "live": LEAF})
+    if share.include("needs") != "none":
+        spec["rollup"]["waiting"] = {"count": LEAF, "blocking": LEAF}
     return spec
 
 
@@ -292,13 +297,14 @@ def _track_spec(share: Share) -> dict:
         "schema": LEAF, "id": LEAF, "summary": _summary_spec(share),
         "destination": {"goal": LEAF, "due": LEAF, "conditions": [{"cond": LEAF, "met": LEAF, "why": LEAF}]},
         "kpis": [{"id": LEAF, "title": LEAF, "level": LEAF, "unit": LEAF, "direction": LEAF, "folder": LEAF,
-                  "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF}, "best": LEAF, "change": LEAF,
-                  "trend": LEAF, "target": LEAF, "slices": {"*": [{"value": ANY, "kpi_value": LEAF, "n_runs": LEAF}]},
-                  "omitted": LEAF}],
+                  "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF, "runs": LEAF}, "best": LEAF,
+                  "change": LEAF, "trend": LEAF, "target": LEAF, "headline_role": LEAF,
+                  "slices": {"*": [{"value": ANY, "kpi_value": LEAF, "n_runs": LEAF}]}, "omitted": LEAF}],
         "gates": [{"id": LEAF, "title": LEAF, "pass": LEAF, "t": LEAF, "order": LEAF, "due": LEAF, "milestone": LEAF}],
         "timeline": [{"ts": LEAF, "kind": LEAF, "text": LEAF, "ref": LEAF}],
         "spec": {"pass": LEAF, "fail": LEAF, "notrun": LEAF, "notests": LEAF, "sha": LEAF, "branch": LEAF,
-                 "lane_runs": LEAF},
+                 "t": LEAF, "lane_runs": LEAF,
+                 "lane": {"pass": LEAF, "fail": LEAF, "notrun": LEAF, "sha": LEAF, "t": LEAF}},
         "refs": {"kpi": [{"folder": LEAF, "catalog": LEAF, "series": LEAF}]},
     }
     if share.include("needs") == "items":
@@ -310,7 +316,7 @@ def _track_spec(share: Share) -> dict:
     if share.include("sessions") == "rows":
         spec["sessions"] = [{"sid": LEAF, "agent": LEAF, "kind": LEAF, "title": LEAF, "branch": LEAF, "model": LEAF,
                              "word": LEAF, "live": LEAF, "as_of": LEAF, "join": {"by": LEAF, "rule": LEAF},
-                             "worked_s_24h": LEAF}]
+                             "worked_s_24h": LEAF, "worked_s_7d": LEAF, "parent": LEAF}]
     if share.include("sessions") != "none":
         spec["worked_daily"] = [{"date": LEAF, "s": LEAF}]
     if share.include("memory"):
@@ -411,6 +417,7 @@ class Projector:
         self.holders: dict[tuple[str, str], int] = {}
         self.notes: list[str] = list(st.share_problems)
         self.sids: dict[str, str] = {}
+        self.host_local = 0
 
     # -- refs
     def copied(self, ref: Any) -> str | None:
@@ -505,6 +512,13 @@ class Projector:
         if share.include("needs") == "none":
             out["answer"]["waiting"] = {"count": None, "blocking": None, "live": None, "oldest": None,
                                         "why": "needs are not in this share"}
+        if isinstance(out.get("rollup"), dict):
+            # contract F's subtree fields follow the same include levels as the track's own (sessions, needs)
+            if share.include("sessions") == "none":
+                for key in ("worked_s_24h", "worked_s_7d", "live"):
+                    out["rollup"].pop(key, None)
+            if share.include("needs") == "none":
+                out["rollup"].pop("waiting", None)
         return out
 
     def track(self, doc: dict, summary: dict) -> dict:
@@ -518,12 +532,14 @@ class Projector:
         kpis = []
         for kpi in doc.get("kpis") or []:
             row = {k: copy.deepcopy(kpi[k]) for k in ("id", "title", "level", "unit", "direction", "folder", "latest",
-                                                       "best", "change", "trend", "target", "slices", "omitted")
+                                                       "best", "change", "trend", "target", "headline_role", "slices",
+                                                       "omitted")
                    if k in kpi}
             if row.get("folder") in local:
                 row.pop("folder")       # a {local} or {repo} folder's label is this host's path
             if isinstance(row.get("latest"), dict):
-                row["latest"] = {k: row["latest"][k] for k in ("t", "value", "status", "n") if k in row["latest"]}
+                row["latest"] = {k: row["latest"][k] for k in ("t", "value", "status", "n", "runs")
+                                 if k in row["latest"]}
             kpis.append(row)
         out["kpis"] = kpis
         out["gates"] = [{k: g[k] for k in ("id", "title", "pass", "t", "order", "due", "milestone") if k in g}
@@ -547,8 +563,10 @@ class Projector:
         if share.include("claims"):
             out["claims"] = [self.claim(c) for c in doc.get("claims") or []]
         spec = doc.get("spec")
-        out["spec"] = ({k: spec[k] for k in ("pass", "fail", "notrun", "notests", "sha", "branch", "lane_runs")
-                        if k in spec} if isinstance(spec, dict) else None)
+        # contract C: the counts and the lane summary travel; the failing tests' names and the tree ref don't (v1)
+        out["spec"] = ({k: copy.deepcopy(spec[k]) for k in ("pass", "fail", "notrun", "notests", "sha", "branch", "t",
+                                                           "lane_runs", "lane") if k in spec}
+                       if isinstance(spec, dict) else None)
         out["refs"] = refs
         return out
 
@@ -564,8 +582,12 @@ class Projector:
             if key in row:
                 out[key] = row[key]
         out["join"] = {"by": join.get("by"), "rule": rule}
-        if "worked_s_24h" in row:
-            out["worked_s_24h"] = row["worked_s_24h"]
+        for key in ("worked_s_24h", "worked_s_7d"):
+            if key in row:
+                out[key] = row[key]
+        if "parent" in row:
+            # contract F: the parent sid, hashed like every sid an export carries (never the native id)
+            out["parent"] = self.sid(row["parent"]) if isinstance(row["parent"], str) else None
         return out
 
     def need(self, n: dict) -> dict:
@@ -626,6 +648,11 @@ class Projector:
     def refs(self, refs: dict) -> dict:
         share = self.share
         out: dict[str, Any] = {"kpi": []}
+        # WHY counted and said (contract B): a host-local folder, readme, tab or report exists on its machine only and
+        # never reaches an export, but the person preparing the share should know what the viewer won't see
+        self.host_local += sum(1 for f in refs.get("kpi") or [] if f.get("local_only"))
+        self.host_local += sum(1 for r in [refs.get("readme"), *[t.get("ref") for t in refs.get("tabs") or []],
+                                            *(refs.get("reports") or [])] if _host_local(r))
         for folder in refs.get("kpi") or []:
             if folder.get("local_only"):
                 continue
@@ -721,6 +748,10 @@ class Projector:
             data = self.copy_bytes(path, item)
             if data is not None:
                 built.files[path] = data
+        if self.host_local:
+            machine = self.ctx.host_name or (self.ctx.host or "this machine")[:8]
+            self.notes.append(f"{self.host_local} host-local ref{'s' if self.host_local != 1 else ''} left out "
+                              f"(on {machine} only)")
         built.notes = self.notes
         return built
 
@@ -761,6 +792,10 @@ class Projector:
                 lines.append(json.dumps(line, ensure_ascii=False))
             return ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
         return data
+
+
+def _host_local(ref: Any) -> bool:
+    return isinstance(ref, str) and ref.startswith(HOST_LOCAL)
 
 
 def _inside(root: Path, parts: list[str]) -> Path | None:
@@ -896,6 +931,10 @@ def scan(built: Built, secrets: Secrets) -> list[dict[str, str]]:
         text = data.decode("utf-8", errors="replace")
         for match in ABSOLUTE.finditer(text):
             add(path, "absolute path", _excerpt(text, match.start(), match.end()))
+        found = text.find(HOST_LOCAL)
+        if found >= 0:
+            # a host-local ref names a folder on one machine; an export never carries one (contract B)
+            add(path, "host-local ref", _excerpt(text, found, found + len(HOST_LOCAL) + 16))
         for match in EMAIL.finditer(text):
             if match.group(0).rsplit(".", 1)[-1].lower() in FILE_TLDS:
                 continue
