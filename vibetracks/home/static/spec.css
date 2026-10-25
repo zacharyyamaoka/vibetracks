@@ -5,6 +5,22 @@
 
 .vst-tab { min-width: 0; }
 
+/* ------------------------------------------------------------------ what vt state counted (V-09)
+   The release counts (each suite's latest clean run on the declared branch) lead; the lane runs sit in their own box,
+   dashed like what was claimed, because they are shown and never counted (PEP 0011 §2.1). */
+.vst-state { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 8px; min-width: 0; font-size: var(--fs-body); }
+.vst-rel { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.vst-rel b { font-weight: 600; }
+.vst-lane { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; padding: 6px 10px; border: 1px dashed var(--alpha-3);
+  border-radius: 8px; color: var(--ink-2); font-size: var(--fs-footnote); }
+.vst-lane b { font-weight: 500; font-style: italic; color: var(--ink-2); }
+.pg-tag.vst-lane-tag { background: none; box-shadow: inset 0 0 0 1px var(--alpha-3); color: var(--ink-2); font-style: italic; }
+.vst-failing { font-size: var(--fs-footnote); min-width: 0; }
+.vst-failing > summary { cursor: pointer; color: var(--danger-ink); }
+.vst-failing ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vst-failing li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vst-failing li .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ------------------------------------------------------------------ the head */
 .vst-head { margin: 6px 0 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
 .vst-sum { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: var(--fs-body); }

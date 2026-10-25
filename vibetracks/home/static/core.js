@@ -22,7 +22,7 @@
   // waiting first; the due date and health are one Display click away.
   VT.DEFAULTS = { v: 3, view: 'rows', group: 'project', order: 'attention', tabset: 'active', subs: false, ended: false,
     props: { moving: 1, improving: 1, waiting: 1, state: 1, agents: 1, target: 0, health: 0 }, collapsed: {},
-    theme: 'system', side: {}, sideW: null, kpiView: 'cards', trackTab: 'overview' };
+    theme: 'system', side: {}, sideW: null, kpiView: 'cards', trackTab: 'overview', agOpen: {} };
   /** The sidebar's width: Claude's default (tokens.css --side-w), dragged between these bounds, remembered per viewer. */
   VT.SIDE = { def: 288, min: 220, max: 480 };
 
@@ -111,6 +111,24 @@
    *  an integer as it is. Formatting only: never a rounding the data then carries. */
   VT.num = (v) => (typeof v === 'number' && isFinite(v) && !Number.isInteger(v) ? String(+v.toPrecision(6)) : String(v));
   VT.short = (s) => (s == null ? '' : s < 3600 ? `${Math.max(1, Math.floor(s / 60))}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`);
+  /** A KPI value as the tiles print it (kpi-chart.js uses this one): a percent KPI (`format: 'percent'`, the catalog's,
+   *  carried as headline.format) as "62.5 %", else to a precision by size (0.412734 -> "0.413", 120 -> "120"). null is
+   *  "not measured". Formatting only: the bundle keeps the full value.
+   *  WHY one function for every view (V-12): the Home printed a headline's raw six-digit float beside its tile's
+   *  three-digit value. */
+  VT.fmtKpi = (v, kpi) => {
+    if (typeof v !== 'number' || !isFinite(v)) return 'not measured';
+    if (kpi && kpi.format === 'percent') return (v * 100).toFixed(Math.abs(v) >= 0.995 ? 0 : 1) + ' %';
+    const a = Math.abs(v);
+    const d = a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : a >= 0.01 ? 3 : 4;
+    return v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: d });
+  };
+  /** A change as the tiles print it: "+1.2", "−0.03", a percent KPI's in points ("+1.2 pts"); '' when not a number. */
+  VT.signedKpi = (v, kpi) => {
+    if (typeof v !== 'number' || !isFinite(v)) return '';
+    if (kpi && kpi.format === 'percent') return (v >= 0 ? '+' : '−') + (Math.abs(v) * 100).toFixed(1) + ' pts';
+    return (v >= 0 ? '+' : '−') + VT.fmtKpi(Math.abs(v), kpi);
+  };
   VT.fmtDate = (value) => {
     if (!value) return '';
     const d = new Date(String(value).length <= 10 ? value + 'T12:00:00' : value);
@@ -279,13 +297,15 @@
    * @property {string|null} [waitTitle] the age badge's hover text
    * @property {string} [href]           where "Needs you" links (Review, filtered to the track)
    * @property {boolean} [plain]         no link (where a link would be wrong)
+   * @property {boolean} [noCount]       "Needs you" with no count after it (the bundle gives none for this word)
    */
   /** A track's derived state in one word, its dot first; "Needs you" links to Review and says how many and how long.
    *  VT.stateProps(track) derives the props from a home-document track.
    *  @param {StateWordProps} props */
-  VT.ui.stateWord = ({ word, why, dot, needCount, waitingSeconds, waitTitle, href, plain } = {}) => {
+  VT.ui.stateWord = ({ word, why, dot, needCount, waitingSeconds, waitTitle, href, plain, noCount } = {}) => {
     if (word === 'needs_you') {
-      const inner = `${VT.ui.statusDot({ kind: 'awaiting' })}${VT.WORD[word]} · ${needCount == null ? 'unknown' : needCount}`;
+      // noCount: the bundle carries no count for this word (a subtree's roll-up written before contract F): no number
+      const inner = `${VT.ui.statusDot({ kind: 'awaiting' })}${VT.WORD[word]}${noCount ? '' : ` · ${needCount == null ? 'unknown' : needCount}`}`;
       const shown = plain || !href ? `<span class="stw needs_you">${inner}</span>`
         : `<a class="stw needs_you needs" href="${esc(href)}" title="${esc(why)} · open Review">${inner}</a>`;
       return shown + ' ' + VT.ui.ageBadge({ seconds: waitingSeconds, title: waitTitle || null });
@@ -356,6 +376,12 @@
     return e;
   };
   VT.invalidate = (prefix) => { for (const k of Object.keys(cache)) if (k.startsWith(prefix)) cache[k].at = 0; };
+
+  // ------------------------------------------------------------------ open <details> across the whole-page re-render
+  /** The keys of the <details data-keep="key"> open under root (read before a re-render replaces them). */
+  VT.keptOpen = (root) => new Set(root ? [...root.querySelectorAll('details[data-keep][open]')].map((d) => d.dataset.keep) : []);
+  /** Re-opens the <details data-keep> whose key was open before the re-render. */
+  VT.reopen = (root, kept) => { if (root && kept && kept.size) for (const d of root.querySelectorAll('details[data-keep]')) if (kept.has(d.dataset.keep)) d.open = true; };
 
   // ------------------------------------------------------------------ routing + areas
   VT.pages = {};

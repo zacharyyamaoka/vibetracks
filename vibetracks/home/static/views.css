@@ -156,6 +156,10 @@ button.zopt:hover { background: var(--hover); box-shadow: 0 0 0 1px var(--alpha-
 .pg-rung.gl-p-unknown { background: none; }
 .gl-row.next { background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 6px; }
 .pg-tag.gl-next { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-ink); }
+/* the unordered, passing gates: folded behind "N more gates" (calm: one click deeper) */
+.gl-more { margin: 4px 0 0; }
+.gl-more > summary { cursor: pointer; padding: 6px 10px; font-size: var(--fs-footnote); color: var(--ink-2); }
+.gl-more > summary:hover { color: var(--ink); }
 /* a project's Lead/Lag Ledger */
 .lg-verdict { font-size: 13px; color: var(--ink-2); margin: 0 0 6px; padding: 6px 12px; border-left: 2px solid var(--alpha-3); overflow-wrap: anywhere; }
 .pg-ledger { --cols: minmax(0, 1fr) minmax(0, 170px) 96px 92px 84px 150px; }

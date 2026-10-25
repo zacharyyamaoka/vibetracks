@@ -3,8 +3,8 @@
    everything" · "I would like the option to drill down if I click the KPI chart ... see what runs, items etc are
    associated with the different points" · "It really gives you this feeling like you are iteratively improving".
 
-   One renderer for every track whose note says `vibe-kpi` (GET ../kpi/doc?track=; 404 = none, and the track page keeps
-   its adapter tiles). Three parts:
+   One renderer for every track whose note says `vibe-kpi` (its document assembled from the bundle, below; a track file
+   that names no producer catalog has none, and the Overview says "not measured"). Three parts:
 
    - VT.kpi.section(track): the track Overview's KPI head, a string part (it survives the 10 s re-render): the L0 tile,
      larger, with a small progress chart (plain SVG, the ruckig pattern), and the L1 tiles beside it. A click opens the
@@ -53,19 +53,28 @@
   // ================================================================== numbers, times, words
   const ms = (t) => { const v = Date.parse(t); return isNaN(v) ? null : v; };
   const num = (v) => typeof v === 'number' && isFinite(v);
-  function fmt(v, kpi) {
-    if (!num(v)) return 'not measured';
-    if (kpi && kpi.format === 'percent') return (v * 100).toFixed(Math.abs(v) >= 0.995 ? 0 : 1) + ' %';
-    const a = Math.abs(v);
-    const d = a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : a >= 0.01 ? 3 : 4;
-    return v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: d });
-  }
-  const withUnit = (v, kpi) => (num(v) && kpi && kpi.unit && kpi.format !== 'percent' ? `${fmt(v, kpi)} ${kpi.unit}` : fmt(v, kpi));
-  function signed(v, kpi) {
+  // WHY core.js's: the Home's headline and a project's ledger print the same numbers as the tiles, one way (V-12)
+  const fmt = VT.fmtKpi;
+  K.fmt = fmt;
+  /** The fewest decimals (0–8) that write x exactly: 0.25 -> 2, 0.5 -> 1, 2 -> 0. */
+  const decimalsOf = (x) => { for (let d = 0; d <= 8; d++) { const s = x * 10 ** d; if (Math.abs(s - Math.round(s)) < 1e-6 * Math.max(1, Math.abs(s))) return d; } return 8; };
+  /** An axis tick's label, its decimals taken from the axis's tick step (V-05): a step of 0.5 writes 120.0, 120.5, 121.0,
+   *  never fmt's "120, 121, 121" (0 decimals at 100 and above); a percent axis steps in points of the percent.
+   *  Without the step (not laid out yet), the value's own decimals, at most 4. A value off the step's grid is the axis's
+   *  own min or max (the panel's padding, never a tick ECharts labels: showMinLabel / showMaxLabel are off): ''. */
+  K.tick = function tick(v, interval, kpi) {
     if (!num(v)) return '';
-    if (kpi && kpi.format === 'percent') return (v >= 0 ? '+' : '−') + (Math.abs(v) * 100).toFixed(1) + ' pts';
-    return (v >= 0 ? '+' : '−') + fmt(Math.abs(v), kpi);
-  }
+    const pct = !!(kpi && kpi.format === 'percent');
+    const scale = pct ? 100 : 1;
+    const step = num(interval) && interval > 0 ? interval : null;
+    if (step != null) { const k = v / step; if (Math.abs(k - Math.round(k)) > 1e-6 * Math.max(1, Math.abs(k))) return ''; }
+    const d = Math.min(6, step != null ? decimalsOf(step * scale) : Math.min(4, decimalsOf(v * scale)));
+    const text = (v * scale).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+    return pct ? `${text} %` : text;
+  };
+  const withUnit = (v, kpi) => (num(v) && kpi && kpi.unit && kpi.format !== 'percent' ? `${fmt(v, kpi)} ${kpi.unit}` : fmt(v, kpi));
+  const signed = VT.signedKpi;
+  K.signed = signed;
   const when = (t) => { const d = new Date(t); return isNaN(d) ? String(t || '') : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
   const day = (t) => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
   const better = (kpi) => (kpi && (kpi.direction === 'lower' || kpi.direction === 'min') ? 'lower' : 'higher');
@@ -107,14 +116,23 @@
     const kpis = (f.kpis || []).map((k) => {
       const own = ((byFolder[k.folder] || {}).catalog || {}).kpis || [];
       const entry = own.find((c) => c && c.id === k.id) || findIn('kpis', k.id) || {};
+      // headline_role: the track file's row carries the catalog's (PEP 0011 contract D); an older bundle's row does
+      // not, and then the catalog entry's own field stands (the same value, read, never worked out here)
+      const role = Object.prototype.hasOwnProperty.call(k, 'headline_role') ? k.headline_role : entry.headline_role;
       return Object.assign({}, entry, { id: k.id, title: k.title || entry.title || k.id, level: k.level, unit: k.unit != null ? k.unit : entry.unit,
-        direction: k.direction || entry.direction, target: k.target != null ? k.target : entry.target, folder: k.folder });
+        direction: k.direction || entry.direction, target: k.target != null ? k.target : entry.target, folder: k.folder, headline_role: role == null ? null : role });
     });
+    // each gate with its bound from the catalog and vt state's verdict (pass, t) from the track file
     const gates = (f.gates || []).map((g) => Object.assign({}, findIn('gates', g.id) || {}, { id: g.id, title: g.title || g.id, order: g.order, due: g.due,
-      milestone: g.milestone }));
+      milestone: g.milestone, pass: g.pass === true ? true : g.pass === false ? false : null, t: g.t || null }));
     const summary = {};
     for (const k of f.kpis || []) {
-      summary[k.id] = { latest: k.latest ? { t: k.latest.t, value: k.latest.value, status: k.latest.status, n_runs: k.latest.n } : null,
+      // WHY n and runs apart (V-01): n is the latest point's sample size (attempts, checks), runs is how many runs it was
+      // computed from (vt state's latest.runs = its source.run_ids); a regression's tile said "computed from N runs"
+      // with N its number of checks, all from one run. A bundle with no latest.runs shows no run count at all (null),
+      // never n in its place.
+      summary[k.id] = { latest: k.latest ? { t: k.latest.t, value: k.latest.value, status: k.latest.status, n: k.latest.n == null ? null : k.latest.n,
+        runs: typeof k.latest.runs === 'number' ? k.latest.runs : null } : null,
         best: k.best == null ? null : { value: k.best }, change: k.change, trend: k.trend, slices: k.slices || null, omitted: k.omitted || 0 };
     }
     const series = read.flatMap((x) => x.series.filter((p) => p && p.kpi));
@@ -182,8 +200,26 @@
     const list = K.kpisOf(doc);
     const l0 = list.filter((k) => k.level === 0);
     const l1 = list.filter((k) => k.level === 1);
-    return { l0, l1, panels: l0.concat(l1).map((k) => k.id) };
+    // level 2 and deeper: the track file's own rows (contract D 4), listed in the drill-down, never on the headline
+    const l2 = list.filter((k) => typeof k.level === 'number' && k.level >= 2);
+    return { l0, l1, l2, panels: l0.concat(l1).map((k) => k.id) };
   };
+
+  /** A point's slice in words: {deployment: "can12"} -> "deployment can12" (keys sorted). */
+  const sliceName = (s) => Object.keys(s || {}).sort().map((k) => `${k} ${s[k]}`).join(', ');
+  K.sliceName = sliceName;
+  /** The points a KPI's panel draws, from the series rows it was given: its whole (unsliced) points; a KPI that has none
+   *  (a level-2 KPI vt state reports by slice only, latest null) draws every slice's points instead, one lane per slice
+   *  value (contract D 4). Reference points are never marks. Nothing is aggregated: each mark is a producer's point. */
+  K.pointsOf = function pointsOf(doc, id) {
+    const mine = (doc.series || []).filter((p) => p && p.kpi === id && !isRef(p));
+    const wholes = mine.filter(whole);
+    return wholes.length || !mine.length ? { sliced: false, points: wholes } : { sliced: true, points: mine };
+  };
+  /** vt state's latest for a KPI ({t, value, …}, the track file's kpis[].latest), or null: "not measured". */
+  K.latestOf = (doc, id) => { const s = (doc && doc.summary && doc.summary[id]) || {}; return s.latest && s.latest.t ? s.latest : null; };
+  /** Whether a point counts toward the headline: no headline_role declared, or the point's labels.role is it. */
+  const countsFor = (kpi, p) => !(kpi && kpi.headline_role) || (p.labels || {}).role === kpi.headline_role;
 
   /** Everything a panel draws, from the doc: one shared x (builds), per-panel points, references, gates, events. */
   K.model = function model(doc, panelIds, opts) {
@@ -193,12 +229,17 @@
     const shapeBy = marks.shape_by || 'lane';
     const hollowBy = marks.hollow_by || null;
     const gates = (doc.catalog.gates || []).filter((g) => g && g.bound && num(g.bound.value));
-    const series = (doc.series || []).filter((p) => whole(p) && panelIds.includes(p.kpi)).slice()
-      .sort((a, b) => (ms(a.t) || 0) - (ms(b.t) || 0));
-    const marked = series.filter((p) => !isRef(p));
+    const byTime = (a, b) => (ms(a.t) || 0) - (ms(b.t) || 0);
+    // whole points only (marks and references): what the oracle line and its history read
+    const series = (doc.series || []).filter((p) => whole(p) && panelIds.includes(p.kpi)).slice().sort(byTime);
+    const drawnOf = {};
+    for (const id of panelIds) drawnOf[id] = K.pointsOf(doc, id);
+    const marked = panelIds.flatMap((id) => drawnOf[id].points).sort(byTime);
+    // a whole point's lane is its labels[shape_by]; a sliced-only KPI's lane is its slice (one lane per slice value)
+    const laneOf = (p) => (!whole(p) ? sliceName(p.slice) : String((p.labels || {})[shapeBy] == null ? 'all' : p.labels[shapeBy]));
     const lanes = [];
     for (const p of marked) {
-      const lane = String((p.labels || {})[shapeBy] == null ? 'all' : p.labels[shapeBy]);
+      const lane = laneOf(p);
       if (!lanes.includes(lane)) lanes.push(lane);
     }
     const shapeOf = (lane) => SHAPES[Math.max(0, lanes.indexOf(lane)) % SHAPES.length];
@@ -213,16 +254,27 @@
     const hollow = (p) => HOLLOW_STATUS.has(p.status) || !!(hollowBy && (hollowBy.values || []).includes((p.labels || {})[hollowBy.label]));
     const panels = panelIds.map((id) => {
       const kpi = kpis[id] || { id, title: id };
-      const all = marked.filter((p) => p.kpi === id);
-      const last = all[all.length - 1] || null;
+      const all = drawnOf[id].points;
+      // WHY vt state's latest, never the last point drawn (contract D 3): state's latest is the newest HEADLINE point
+      // (whole, measured, of the KPI's headline_role); the last drawn point may be a candidate, a lane run or a null.
+      // Times are compared parsed: state writes UTC "Z" while a series keeps its own offset.
+      const lt = K.latestOf(doc, id);
+      const ltMs = lt ? ms(lt.t) : null;
+      const at = ltMs == null ? [] : all.filter((p) => ms(p.t) === ltMs && countsFor(kpi, p));
+      const last = at.find((p) => p.value === lt.value) || at[0] || null;
       const pts = all.filter(inWin).map((p) => {
-        const lane = String((p.labels || {})[shapeBy] == null ? 'all' : p.labels[shapeBy]);
-        return { p, t: p.t, x: xOf(p.t), b: index[p.t], v: num(p.value) ? p.value : null, lane, shape: shapeOf(lane), hollow: hollow(p), latest: p === last };
+        const lane = laneOf(p);
+        // a point of another role than the KPI's headline_role: drawn hollow grey, never counted, never "latest"
+        const off = !countsFor(kpi, p);
+        return { p, t: p.t, x: xOf(p.t), b: index[p.t], v: num(p.value) ? p.value : null, lane, shape: shapeOf(lane), hollow: hollow(p) || off,
+          uncounted: off ? String((p.labels || {}).role == null ? 'no role' : p.labels.role) : null, latest: p === last };
       });
       const refAll = series.filter((p) => p.kpi === id && isRef(p) && num(p.value));
       const reference = kpi.reference || {};
       return {
-        id, kpi, pts, refs: K.refLine(kpi, refAll), refAll, last,
+        id, kpi, pts, refs: K.refLine(kpi, refAll), refAll, last, sliced: drawnOf[id].sliced,
+        // the roles drawn but not counted (the legend's "not counted (<role>)")
+        uncounted: [...new Set(pts.filter((q) => q.uncounted).map((q) => q.uncounted))],
         bound: reference.is_bound === true,
         // WHY "oracle" unless the catalog says it bounds: grasping's oracle is slow, so on SPPM it is no ceiling (Zach's
         // producer, Oct 14: "this line is NOT an upper bound here").
@@ -245,7 +297,7 @@
       if (ev) events.push({ t, x: xOf(t), b: i, label: String(ev.labels.event), latest: i === builds.length - 1 });
       // WHY whole-bench points only (marked is whole(p) && !isRef(p)): a {bench_version: …} slice (grasping's sealed
       // header reading) is a slice value, and the oracle is no build; neither may draw a bench separator (lane K2).
-      const bench = (here.find((p) => (p.source || {}).bench_version) || {}).source;
+      const bench = (here.find((p) => whole(p) && (p.source || {}).bench_version) || {}).source;
       const v = bench ? bench.bench_version : null;
       if (v && prevBench && v !== prevBench) benches.push({ t, b: i, x: opts.x === 'time' ? xOf(t) : i - 0.5, label: `bench ${v}` });
       if (v) prevBench = v;
@@ -310,7 +362,27 @@
    *  where it changed) and the static lines inside the range, and an edge label for each one outside it. */
   K.frameLines = function frameLines(p, ymin, ymax) {
     const inside = (v) => v >= ymin - 1e-12 && v <= ymax + 1e-12;
-    const out = { ref: null, lines: [], edges: [] };
+    const out = { ref: null, lines: [], edges: [], marks: [] };
+    // Gates and the target (V-06): inside the drawn range one dashed line per VALUE, its label naming every line there
+    // ("gate ≥ 90.0 % · target 90.0 %" where a gate and a target coincide, which drew two overprinted labels); outside it an
+    // edge label, so a target off the data's axis is never invisible (a calibration's target below every point it has).
+    const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+    const groups = [];
+    const add = (value, kind, text, edgeText) => {
+      const g = groups.find((x) => same(x.value, value));
+      if (!g) { groups.push({ value, kind, texts: [text], edgeTexts: [edgeText] }); return; }
+      if (kind === 'gate') g.kind = 'gate';
+      if (!g.texts.includes(text)) { g.texts.push(text); g.edgeTexts.push(edgeText); }
+    };
+    for (const g of p.gates || []) {
+      const op = OPS[g.bound.op] || g.bound.op;
+      add(g.bound.value, 'gate', `gate ${op} ${fmt(g.bound.value, p.kpi)}`, `gate ${op} ${withUnit(g.bound.value, p.kpi)}`);
+    }
+    if (p.target != null) add(p.target, 'target', `target ${fmt(p.target, p.kpi)}`, `target ${withUnit(p.target, p.kpi)}`);
+    for (const g of groups) {
+      if (inside(g.value)) out.marks.push({ value: g.value, kind: g.kind, text: g.texts.join(' · ') });
+      else out.edges.push({ kind: g.kind, top: g.value > ymax, text: `${g.value > ymax ? '↑' : '↓'} ${g.edgeTexts.join(' · ')}` });
+    }
     const ref = p.refs[p.refs.length - 1];
     if (ref) {
       const text = `${p.refWord} ${withUnit(ref.value, p.kpi)}`;
@@ -327,11 +399,17 @@
 
   /** Which end of a panel an edge label hangs at: the end with fewer marks under where the label would sit, the right
    *  on a tie (the gate and target labels sit at the left). Marks are {fx, fy}, fractions of the plot's width and
-   *  height (fy 1 = the top); wide is the label's width as a fraction of the plot's. */
-  function edgeSide(marks, top, wide) {
+   *  height (fy 1 = the top); wide is the label's width as a fraction of the plot's. `avoid` is the latest point's
+   *  label ({fx0, fx1, fy}): an end whose band it reaches loses outright (V-06: grasping's latest value overprinted the
+   *  "oracle" edge label). */
+  function edgeSide(marks, top, wide, avoid) {
     const near = (q) => (top ? q.fy > 0.8 : q.fy < 0.2);
     const reach = Math.min(0.5, (wide || 0.2) + 0.05);
-    const left = marks.filter((q) => near(q) && q.fx < reach).length, right = marks.filter((q) => near(q) && q.fx > 1 - reach).length;
+    let left = marks.filter((q) => near(q) && q.fx < reach).length, right = marks.filter((q) => near(q) && q.fx > 1 - reach).length;
+    if (avoid && near(avoid)) {
+      if (avoid.fx0 < reach) left += 1000;
+      if (avoid.fx1 > 1 - reach) right += 1000;
+    }
     return left < right ? 'left' : 'right';
   }
 
@@ -372,14 +450,19 @@
     const unL = (u) => (panel.log ? Math.exp(u) : u);
     const fl = K.frameLines(panel, unL(a), unL(b));
     let out = '';
-    for (const g of panel.gates) out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(g.bound.value).toFixed(1)}" y2="${Y(g.bound.value).toFixed(1)}" class="vtk-gate"/>`;
+    for (const g of fl.marks) out += `<g><title>${esc(g.text)}</title><line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(g.value).toFixed(1)}" y2="${Y(g.value).toFixed(1)}" class="vtk-gate" data-line="${g.kind}"/></g>`;
     for (const l of fl.lines) out += `<g><title>${esc(l.text)}</title><line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(l.value).toFixed(1)}" y2="${Y(l.value).toFixed(1)}" class="vtk-refline"/><text x="${pad.l + 2}" y="${(Y(l.value) - 3).toFixed(1)}" class="vtk-t3">${esc(l.text)}</text></g>`;
     if (fl.ref) out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(fl.ref.value).toFixed(1)}" y2="${Y(fl.ref.value).toFixed(1)}" class="vtk-ref"/><text x="${w - pad.r + 4}" y="${(Y(fl.ref.value) + 3).toFixed(1)}" class="vtk-t3"><title>${esc(fl.ref.text)}</title>${esc(panel.refWord.replace(' (oracle)', ''))}</text>`;
     // a line outside the domain: an edge label hanging from the top (↑) or standing on the bottom (↓), like "↑ 1.56"
-    const marks = pts.map((q) => ({ fx: (X(q.b) - pad.l) / (w - pad.l - pad.r), fy: 1 - (Y(q.v) - pad.t) / (h - pad.t - pad.b) }));
+    const plotW = w - pad.l - pad.r, plotH = h - pad.t - pad.b;
+    const marks = pts.map((q) => ({ fx: (X(q.b) - pad.l) / plotW, fy: 1 - (Y(q.v) - pad.t) / plotH }));
+    const last = pts.find((q) => q.latest);
+    const lastText = last ? fmt(last.v, panel.kpi) : '';
+    // the latest value's label, which an edge label must never sit on (V-06)
+    const avoid = last ? { fx0: (X(last.b) - pad.l) / plotW, fx1: (X(last.b) + 7 + lastText.length * 7 - pad.l) / plotW, fy: 1 - (Y(last.v) - pad.t) / plotH } : null;
     const stack = {};
     for (const e of fl.edges) {
-      const side = edgeSide(marks, e.top, (e.text.length * 5.6) / Math.max(1, w - pad.l - pad.r));
+      const side = edgeSide(marks, e.top, (e.text.length * 5.6) / Math.max(1, plotW), avoid);
       const k = (stack[`${side}${e.top}`] = (stack[`${side}${e.top}`] || 0) + 1) - 1;
       const y = e.top ? pad.t + 9 + 12 * k : h - pad.b - 3 - 12 * k;
       out += `<text x="${side === 'left' ? pad.l + 2 : w - pad.r - 2}" y="${y.toFixed(1)}" text-anchor="${side === 'left' ? 'start' : 'end'}" class="vtk-t3 vtk-edge" data-edge="${e.kind}">${esc(e.text)}</text>`;
@@ -388,17 +471,24 @@
       const line = pts.filter((q) => q.lane === lane).map((q) => `${X(q.b).toFixed(1)},${Y(q.v).toFixed(1)}`);
       if (line.length > 1) out += `<polyline points="${line.join(' ')}" class="vtk-lane"/>`;
     }
-    for (const q of pts) out += markerSvg(q.shape, X(q.b), Y(q.v), `vtk-mk${q.hollow ? ' hollow' : ''}${q.latest ? ' latest' : ''}`);
-    const last = pts.find((q) => q.latest);
-    if (last) out += `<text x="${(X(last.b) + 7).toFixed(1)}" y="${(Y(last.v) + 4).toFixed(1)}" class="vtk-t1">${esc(fmt(last.v, panel.kpi))}</text>`;
-    return `<svg class="vtk-mini-svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(panel.kpi.title || kpiId)}: ${pts.length} points, latest ${esc(fmt(last ? last.v : null, panel.kpi))}">${out}</svg>`;
+    for (const q of pts) out += markerSvg(q.shape, X(q.b), Y(q.v), `vtk-mk${q.hollow ? ' hollow' : ''}${q.uncounted ? ' uncounted' : ''}${q.latest ? ' latest' : ''}`);
+    if (last) out += `<text x="${(X(last.b) + 7).toFixed(1)}" y="${(Y(last.v) + 4).toFixed(1)}" class="vtk-t1" data-testid="vtk-mini-latest">${esc(lastText)}</text>`;
+    // WHY "latest not measured" when vt state has no latest: the tile beside it says "not measured", and a chart that
+    // still named its last drawn point "latest" contradicted it (V-03: a track whose every point was an uncounted lane run)
+    const counted = pts.filter((q) => !q.uncounted).length;
+    const label = `${panel.kpi.title || kpiId}: ${pts.length} points${counted < pts.length ? `, ${pts.length - counted} not counted (${panel.uncounted.join(', ')})` : ''}, latest ${last ? lastText : 'not measured'}`;
+    return `<svg class="vtk-mini-svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(label)}">${out}</svg>`;
   };
 
-  function deltaHtml(s, kpi) {
+  /** vt state's change, said as what it is (V-07): kpis[].change is the 7-day change of the KPI's headline points
+   *  (rules.improving), never "since the previous build". `from` is the value at the window's base when state gives
+   *  one (the headline's answer.improving.from); without it the label says only "7 d". */
+  function deltaHtml(s, kpi, from) {
     if (!s || !num(s.change)) return '';
-    if (s.change === 0) return '<span class="vtk-delta" title="the same as the previous build">no change</span>';
-    const good = s.change === 0 ? '' : (s.change > 0) === (better(kpi) === 'higher') ? ' up' : ' down';
-    return `<span class="vtk-delta${good}" title="change since the previous build">${esc(signed(s.change, kpi))}</span>`;
+    const base = num(from) ? ` (from ${fmt(from, kpi)})` : '';
+    if (s.change === 0) return `<span class="vtk-delta" title="${esc(`no change over 7 d${base}`)}">no change <small>· 7 d</small></span>`;
+    const good = (s.change > 0) === (better(kpi) === 'higher') ? ' up' : ' down';
+    return `<span class="vtk-delta${good}" title="${esc(`change over 7 d${base}`)}">${esc(signed(s.change, kpi))} <small>· 7 d</small></span>`;
   }
   function tileValue(s, kpi) {
     const v = s && s.latest ? s.latest.value : null;
@@ -407,11 +497,22 @@
     const hollow = s.latest && HOLLOW_STATUS.has(s.latest.status) ? ` <span class="vtk-status" title="${esc(s.latest.status)}: a hollow mark">${esc(s.latest.status)}</span>` : '';
     return `<b>${esc(fmt(v, kpi))}</b>${unit}${hollow}`;
   }
+  /** A level-2 KPI as one button that opens its drill-down: its latest value, or how vt state slices it (contract D 4:
+   *  a sliced-only KPI's latest is null and its rows carry slices). */
+  function l2Button(doc, k, inPeek) {
+    const s = (doc.summary || {})[k.id] || {};
+    const by = s.slices ? Object.keys(s.slices) : [];
+    const what = s.latest && num(s.latest.value) ? `${fmt(s.latest.value, k)}${k.unit && k.format !== 'percent' ? ' ' + k.unit : ''}`
+      : by.length ? `by ${by.map((f) => `${f} (${(s.slices[f] || []).length})`).join(', ')}` : 'not measured';
+    return `<button class="vtk-l2" ${inPeek ? 'data-vtk="focus"' : 'data-act="kpiopen"'} data-id="${esc(k.id)}" data-kpi-id="${esc(k.id)}" data-testid="vtk-l2" title="${esc((k.title || k.id) + (k.description ? '\n' + k.description : '') + '\nClick: open its drill-down')}">`
+      + `<span class="ell">${esc(k.title || k.id)}</span><span class="faint num">${esc(what)}</span></button>`;
+  }
   /** The KPI head of the track Overview, or null when the track has no vibe-kpi (404) or it is still being read. */
   K.section = function section(t, width) {
     const e = K.load(t.id);
     if (!e.data) {
-      if (e.error && e.status !== 404) return { html: `<p class="pg-note" data-testid="vtk-error">The track's KPI producer could not be read: ${esc(e.error)}. The adapter's tiles follow.</p>`, ok: false };
+      // (V-12) no "the adapter's tiles follow": under PEP 0011 nothing follows; the reason stands alone
+      if (e.error && e.status !== 404) return { html: `<p class="pg-note" data-testid="vtk-error">The track's KPI producer could not be read: ${esc(e.error)}.</p>`, ok: false };
       return null;
     }
     const doc = e.data, h = K.headline(doc), sum = doc.summary || {};
@@ -419,32 +520,43 @@
     const lead = h.l0[0] || h.l1[0];
     const rest = (h.l0.length ? h.l0.slice(1) : h.l1.slice(1)).concat(h.l0.length ? h.l1 : []);
     const ls = sum[lead.id] || {};
-    const runs = ls.latest && ls.latest.n_runs ? ` · computed from ${ls.latest.n_runs} run${ls.latest.n_runs === 1 ? '' : 's'}` : '';
+    // WHY latest.runs and never latest.n (V-01, contract D 1): n is the point's sample size (its checks), runs the
+    // runs it was computed from (1); a bundle that does not carry runs shows no run count rather than a wrong one
+    const lt = ls.latest || {};
+    const runs = num(lt.runs) ? ` · computed from ${lt.runs} run${lt.runs === 1 ? '' : 's'}` : '';
+    const sample = num(lt.n) ? ` · n = ${lt.n}` : '';
     const best = ls.best ? `best ${esc(fmt(ls.best.value, lead))}` : 'no best yet';
+    // the 7-day base vt state gives for the headline KPI (answer.improving.from), for the L0 tile's change label
+    const im = (t.answer && t.answer.improving) || {};
+    const leadFrom = t.headline && t.headline.kpi === lead.id && !t.headline.track ? im.from : null;
     const w = Math.max(220, Math.min(560, Math.round(width || 420)));
-    const l0 = `<button class="vtk-tile vtk-l0" data-act="kpiopen" data-id="${esc(lead.id)}" data-testid="vtk-l0" data-kpi-id="${esc(lead.id)}" title="${esc((lead.title || lead.id) + '\n' + (lead.description || '') + '\nClick: open the drill-down')}">
+    const l0 = `<button class="vtk-tile vtk-l0${num(lt.value) ? '' : ' empty'}" data-act="kpiopen" data-id="${esc(lead.id)}" data-testid="vtk-l0" data-kpi-id="${esc(lead.id)}" title="${esc((lead.title || lead.id) + '\n' + (lead.description || '') + '\nClick: open the drill-down')}">
       <span class="vtk-tl"><span class="ell">${esc(lead.title || lead.id)}</span><span class="pg-tag" title="the track's headline KPI">L0</span></span>
-      <span class="vtk-tv">${tileValue(ls, lead)} ${deltaHtml(ls, lead)}</span>
+      <span class="vtk-tv">${tileValue(ls, lead)} ${deltaHtml(ls, lead, leadFrom)}</span>
       <span class="vtk-mini" data-testid="vtk-mini" data-pgw="vtkmini">${K.miniSvg(doc, lead.id, w, 150)}</span>
-      <span class="vtk-tf"><span>${best}${runs}${ls.latest && ls.latest.t ? ' · ' + esc(day(ls.latest.t)) : ''}</span><span class="vtk-formula" title="${esc(lead.formula || '')}">${esc(lead.formula || '')}</span></span></button>`;
+      <span class="vtk-tf"><span>${best}${runs}${sample}${lt.t ? ' · ' + esc(day(lt.t)) : ''}</span><span class="vtk-formula" title="${esc(lead.formula || '')}">${esc(lead.formula || '')}</span></span></button>`;
     const l1 = rest.map((k) => {
       const s = sum[k.id] || {};
-      const pts = (doc.series || []).filter((p) => p.kpi === k.id && whole(p) && !isRef(p));
+      // the counted points only (a declared headline_role): a candidate or a lane run never draws the trend
+      const pts = K.pointsOf(doc, k.id).points.filter((p) => whole(p) && countsFor(k, p));
       const spark = VT.ui && VT.ui.sparkline ? VT.ui.sparkline({ values: pts.map((p) => (num(p.value) ? p.value : null)), width: 120, height: 26 }) : '';
       return `<button class="vtk-tile vtk-l1" data-act="kpiopen" data-id="${esc(k.id)}" data-testid="vtk-l1" data-kpi-id="${esc(k.id)}" title="${esc((k.title || k.id) + '\n' + (k.description || ''))}">
         <span class="vtk-tl"><span class="ell">${esc(k.title || k.id)}</span></span>
         <span class="vtk-tv sm">${tileValue(s, k)} ${deltaHtml(s, k)}</span>
         <span class="vtk-spark">${spark}</span></button>`;
     }).join('');
-    // Gates: the latest evaluation of each, pass / fail, never averaged in.
-    const gates = (doc.catalog.gates || []).map((g) => {
-      const evs = (doc.series || []).filter((p) => p.kpi === g.id && whole(p));
-      const lastEv = evs[evs.length - 1];
-      const pass = lastEv ? lastEv.pass : undefined;
-      const mark = pass === true ? '✓' : pass === false ? '✗' : '○';
-      return evs.length ? `<span class="vtk-gatechip p-${pass === true ? 'true' : pass === false ? 'false' : 'unknown'}" title="${esc((g.description || '') + (lastEv ? '\nlatest ' + when(lastEv.t) : ''))}">${mark} ${esc(g.title || g.id)}</span>` : '';
-    }).join('');
-    const html = `<div class="vtk-head" data-testid="vtk-head">${l0}<div class="vtk-l1s">${l1}</div></div>${gates ? `<div class="vtk-gates" data-testid="vtk-gates">${gates}</div>` : ''}
+    // Level 2 (V-04): the track file's own rows, one click away (calm: folded), each opening its drill-down
+    const l2 = h.l2.length ? `<details class="vtk-l2s" data-testid="vtk-l2s" data-keep="l2:${esc(t.id)}"><summary>${h.l2.length} level-2 KPI${h.l2.length === 1 ? '' : 's'}</summary><div class="vtk-l2list">${h.l2.map((k) => l2Button(doc, k)).join('')}</div></details>` : '';
+    // Gates (V-08): vt state's verdicts. Only the FAILING ones are chips here; the rung ladder below lists them in
+    // order and folds the rest. WHY: a regression's per-check gates (one per check) made its Overview many screens tall.
+    const allGates = doc.catalog.gates || [];
+    const failing = allGates.filter((g) => g.pass === false);
+    const chips = failing.map((g) => `<span class="vtk-gatechip p-false" data-testid="vtk-gatechip" title="${esc((g.description || '') + (g.t ? '\nevaluated ' + when(g.t) : ''))}">✗ ${esc(g.title || g.id)}</span>`).join('');
+    const others = allGates.length - failing.length;
+    const gword = (n) => `${n} gate${n === 1 ? '' : 's'}`;
+    const more = failing.length ? (others ? `${others} more in the ladder below` : '') : `${gword(allGates.length)}, none failing: the ladder below lists them`;
+    const gates = allGates.length ? `${chips}${more ? `<span class="vtk-gatemore faint" data-testid="vtk-gates-more">${esc(more)}</span>` : ''}` : '';
+    const html = `<div class="vtk-head" data-testid="vtk-head">${l0}<div class="vtk-l1s">${l1}${l2}</div></div>${gates ? `<div class="vtk-gates" data-testid="vtk-gates">${gates}</div>` : ''}
       <p class="pg-note">Computed from the producer's runs, never entered (${esc((doc.sources || []).map((s) => s.kind).join(', ') || 'vt-kpi/1')}). Filled marks are measured, hollow ones ${esc(doc.catalog.marks && doc.catalog.marks.legend ? doc.catalog.marks.legend.hollow : 'estimates or stand-ins')}; blue is the latest. Click a chart to drill down.</p>`;
     return { html, ok: true, doc };
   };
@@ -538,6 +650,19 @@
       return Object.keys(s).map((k) => `${k}:${s[k].latest ? s[k].latest.t + '=' + s[k].latest.value : ''}`).join('|') + `#${(this._doc.catalog.kpis || []).length}`
         + `#${act.length}@${(act[act.length - 1] || {}).t}`;
     }
+    /** The y axis i's tick step as ECharts laid it out (read while it formats the labels), or null.
+     *  WHY getConfig first: the vendored ECharts 6.1's interval scale has no getInterval() (5's API); its step is
+     *  getConfig().interval. The WIP read only getInterval, got null every time, and fell back to each value's own
+     *  decimals (one decimal beside none, and the padded ends with three or four). */
+    _interval(i) {
+      try {
+        const ax = this.chart && this.chart.getModel().getComponent('yAxis', i);
+        const sc = ax && ax.axis && ax.axis.scale;
+        const iv = !sc ? null : typeof sc.getConfig === 'function' ? (sc.getConfig() || {}).interval
+          : typeof sc.getInterval === 'function' ? sc.getInterval() : null;
+        return num(iv) && iv > 0 ? iv : null;
+      } catch (e) { return null; }
+    }
     _render(th, width) {
       const o = Object.assign({ window: 'all', x: 'run' }, this._opts);
       const ids = (o.panels && o.panels.length ? o.panels : K.headline(this._doc).panels);
@@ -582,9 +707,12 @@
         if (p.log) return { type: 'log', gridIndex: i, logBase: 10, min: lo > 0 ? lo / 1.3 : undefined, max: hi * 1.3, axisLine: { show: false }, axisTick: { show: false },
           splitLine: { lineStyle: { color: th.line } }, axisLabel: { color: th.ink3, fontFamily: th.font, fontSize: 11, showMinLabel: false, showMaxLabel: false, formatter: (v) => fmt(v, p.kpi) } };
         const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.1 || 1;
+        // WHY a count axis steps by whole units: a count of checks drew ticks at half a check (V-05)
+        const counts = p.kpi.format !== 'percent' && p.pts.length > 0 && p.pts.every((q) => q.v == null || Number.isInteger(q.v));
         return { type: 'value', gridIndex: i, scale: true, min: p.clip ? lo - pad * 0.3 : lo - pad, max: p.clip ? p.clip[1] : hi + pad,
-          axisLine: { show: false }, axisTick: { show: false }, splitNumber: i === 0 ? 5 : 3,
-          splitLine: { lineStyle: { color: th.line } }, axisLabel: { color: th.ink3, fontFamily: th.font, fontSize: 11, showMinLabel: false, showMaxLabel: false, formatter: (v) => fmt(v, p.kpi) } };
+          axisLine: { show: false }, axisTick: { show: false }, splitNumber: i === 0 ? 5 : 3, minInterval: counts ? 1 : undefined,
+          splitLine: { lineStyle: { color: th.line } }, axisLabel: { color: th.ink3, fontFamily: th.font, fontSize: 11, showMinLabel: false, showMaxLabel: false,
+            formatter: (v) => K.tick(v, this._interval(i), p.kpi) } };
       });
       if (m.strip) m.panels.forEach((p, i) => yAxis.push({ type: 'value', gridIndex: P + i, min: 0, max: 1, show: false }));
       // What each panel draws beside its points (K.frameLines), against the drawn y range; then the right margin is
@@ -622,14 +750,24 @@
           return p.log ? (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) : (v - lo) / (hi - lo);
         };
         const where = (v) => (frac(v) > 0.82 ? 'insideStartBottom' : 'insideStartTop');
-        for (const g of p.gates) lines.push({ yAxis: g.bound.value, lineStyle: { type: [4, 3], color: th.ink2, width: 1 },
-          label: { show: true, position: where(g.bound.value), formatter: `gate ${OPS[g.bound.op] || g.bound.op} ${fmt(g.bound.value, p.kpi)}`, color: th.ink2, fontSize: 11, fontFamily: th.font } });
-        if (p.target != null) lines.push({ yAxis: p.target, lineStyle: { type: [2, 3], color: th.ink3, width: 1 },
-          label: { show: true, position: where(p.target), formatter: `target ${fmt(p.target, p.kpi)}`, color: th.ink3, fontSize: 11, fontFamily: th.font } });
-        // a static reference line (catalog reference_lines): dash-dot, labelled at its right end so it never meets the
-        // gate and target labels at the left
-        for (const l of fl.lines) lines.push({ name: 'reference-line', yAxis: l.value, lineStyle: { type: [6, 3, 1, 3], color: th.ink3, width: 1 },
-          label: { show: true, position: frac(l.value) > 0.82 ? 'insideEndBottom' : 'insideEndTop', formatter: narrow ? fmt(l.value, p.kpi) : l.text, color: th.ink3, fontSize: 11, fontFamily: th.font } });
+        // gates and the target: one line per value, its label naming every line there (K.frameLines, V-06)
+        for (const g of fl.marks) {
+          const gate = g.kind === 'gate';
+          lines.push({ name: g.kind, yAxis: g.value, lineStyle: { type: gate ? [4, 3] : [2, 3], color: gate ? th.ink2 : th.ink3, width: 1 },
+            label: { show: true, position: where(g.value), formatter: g.text, color: gate ? th.ink2 : th.ink3, fontSize: 11, fontFamily: th.font } });
+        }
+        // a static reference line (catalog reference_lines): dash-dot, labelled at the end with fewer marks near it
+        // (V-06: a reference line's label sat on three marks at the right), and never at the left when a gate or target
+        // label sits within reach of it there
+        const near = (f, fromLeft) => p.pts.filter((q) => q.v != null && Math.abs(frac(q.v) - f) < 0.12
+          && (fromLeft ? (q.x - firstX) / ((lastX - firstX) || 1) < 0.35 : (q.x - firstX) / ((lastX - firstX) || 1) > 0.65)).length;
+        for (const l of fl.lines) {
+          const f = frac(l.value);
+          const blocked = fl.marks.some((g) => Math.abs(frac(g.value) - f) < 0.1);
+          const end = blocked || near(f, false) <= near(f, true);
+          lines.push({ name: 'reference-line', yAxis: l.value, lineStyle: { type: [6, 3, 1, 3], color: th.ink3, width: 1 },
+            label: { show: true, position: `${end ? 'insideEnd' : 'insideStart'}${f > 0.82 ? 'Bottom' : 'Top'}`, formatter: narrow ? fmt(l.value, p.kpi) : l.text, color: th.ink3, fontSize: 11, fontFamily: th.font } });
+        }
         // a bench_version change: a plain separator; its words ride the event row ("bench v2: harder clutter")
         for (const s of m.benches) lines.push({ xAxis: s.x, lineStyle: { type: 'solid', color: th.ink3, opacity: 0.45, width: 1 }, label: { show: false } });
         series.push({ id: `frame-${p.id}`, type: 'line', xAxisIndex: i, yAxisIndex: i, data: [], silent: true, symbol: 'none',
@@ -663,9 +801,14 @@
         // top or "↓ oracle 1.4" standing on the bottom, the convention of the clipped points' "↑ value"
         if (fl.edges.length) {
           const marks = p.pts.filter((q) => q.v != null && (!p.log || q.v > 0)).map((q) => ({ fx: (q.x - firstX) / ((lastX - firstX) || 1), fy: frac(q.v) }));
+          // the latest value's label (12 px, 8 px right of its mark): an edge label never sits on it (V-06)
+          const lq = p.pts.find((q) => q.latest && q.v != null);
+          const plotW = Math.max(1, width - left - right);
+          const avoid = lq ? (() => { const fx0 = (lq.x - firstX) / ((lastX - firstX) || 1); ctx.font = `600 12px ${th.font}`; const wl = ctx.measureText(fmt(lq.v, p.kpi)).width; ctx.font = `11px ${th.font}`;
+            return { fx0, fx1: fx0 + (8 + wl) / plotW, fy: frac(lq.v) }; })() : null;
           const stack = {};
           const data = fl.edges.map((e) => {
-            const side = edgeSide(marks, e.top, ctx.measureText(e.text).width / Math.max(1, width - left - right));
+            const side = edgeSide(marks, e.top, ctx.measureText(e.text).width / plotW, avoid);
             const k = (stack[`${side}${e.top}`] = (stack[`${side}${e.top}`] || 0) + 1) - 1;
             return { value: [side === 'left' ? firstX : lastX, e.top ? ya.max : (num(ya.min) ? ya.min : ya.max)], edge: e.kind, side,
               label: { formatter: e.text, position: side === 'left' ? 'right' : 'left', align: side === 'left' ? 'left' : 'right',
@@ -682,15 +825,19 @@
           const data = pts.map((q) => {
             drawn++;
             const off = clipHi != null && q.v > clipHi;
-            const color = q.latest ? th.accent : th.ink2;
-            const item = { value: [q.x, off ? clipHi : q.v], ref: { kpi: p.id, t: q.t }, symbol: off ? 'triangle' : EC_SYMBOL[q.shape], symbolSize: off ? 7 : (q.shape === 'circle' ? 8 : 8.5),
-              symbolRotate: 0, itemStyle: q.hollow ? { color: th.surface, borderColor: color, borderWidth: 1.6 } : { color, borderColor: th.surface, borderWidth: 1 } };
+            // the latest is the accent; a point of another role than headline_role is hollow grey (never counted)
+            const color = q.latest ? th.accent : q.uncounted ? th.ink3 : th.ink2;
+            const item = { value: [q.x, off ? clipHi : q.v], ref: Object.assign({ kpi: p.id, t: q.t }, whole(q.p) ? {} : { slice: sliceName(q.p.slice) }), symbol: off ? 'triangle' : EC_SYMBOL[q.shape], symbolSize: off ? 7 : (q.shape === 'circle' ? 8 : 8.5),
+              symbolRotate: 0, itemStyle: q.hollow ? { color: th.surface, borderColor: color, borderWidth: q.uncounted ? 1.2 : 1.6 } : { color, borderColor: th.surface, borderWidth: 1 } };
+            if (q.uncounted) item.uncounted = q.uncounted;
             if (off) item.itemStyle = { color: th.ink3, borderWidth: 0 };
             if (q.latest && !off) item.label = { show: true, position: 'right', distance: 8, formatter: fmt(q.v, p.kpi), color: th.ink, fontWeight: 600, fontSize: 12, fontFamily: th.font };
             return item;
           });
+          // a sliced-only KPI (V-04): each slice is its own lane, labelled with its slice at its last point
           series.push({ id: `lane-${p.id}-${lane}`, name: lane, type: 'line', xAxisIndex: i, yAxisIndex: i, data, connectNulls: true, showAllSymbol: true,
-            lineStyle: { width: 1.25, color: th.ink3, opacity: 0.6 }, emphasis: { scale: 1.5, focus: 'none' }, z: 3, animation: false });
+            lineStyle: { width: 1.25, color: th.ink3, opacity: 0.6 }, emphasis: { scale: 1.5, focus: 'none' }, z: 3, animation: false,
+            endLabel: p.sliced ? { show: true, formatter: Object.keys(pts[0].p.slice).sort().map((k) => pts[0].p.slice[k]).join(' · '), color: th.ink2, fontSize: 11, fontFamily: th.font, distance: 6 } : undefined });
         }
         counts[p.id] = drawn;
         // the run strip: one small mark per run, shape by lane, hollow when the producer did not count it
@@ -744,7 +891,7 @@
         ],
       };
       this._titles = m.panels.map((p, i) => ({ id: `title-${i}`, type: 'text', left: narrow ? 0 : left, top: tops[i] - titleH + 2, silent: true,
-        style: { text: (p.kpi.title || p.id) + (p.log ? ' (log)' : '') + (p.kpi.unit && p.kpi.format !== 'percent' && !String(p.kpi.title || '').includes(String(p.kpi.unit).replace(/^×\s*/, '')) ? ` · ${p.kpi.unit}` : '') + ` · ${better(p.kpi)} is better` + (counts[p.id] ? '' : ' · not measured in this window'),
+        style: { text: (p.kpi.title || p.id) + (p.log ? ' (log)' : '') + (p.kpi.unit && p.kpi.format !== 'percent' && !String(p.kpi.title || '').includes(String(p.kpi.unit).replace(/^×\s*/, '')) ? ` · ${p.kpi.unit}` : '') + ` · ${better(p.kpi)} is better` + (p.sliced ? ' · one lane per slice' : '') + (counts[p.id] ? '' : ' · not measured in this window'),
           fill: i === 0 ? th.ink : th.ink2, font: `600 ${i === 0 ? 13 : 12}px ${th.font}` } }));
       this.chart.setOption(option, { notMerge: true });
       // WHY drag-to-zoom on by default: Zach asked to "change the time window"; a drag across the chart is the
@@ -900,7 +1047,9 @@
     }
     _click(p) {
       if (!p || !p.data || !p.data.ref) return;
-      this.dispatchEvent(new CustomEvent('vtk-point', { bubbles: true, detail: Object.assign({ id: `${p.data.ref.kpi}@${p.data.ref.t}` }, p.data.ref) }));
+      // a sliced point names its slice too ("kpi@t|deployment can12"): several slices share one time
+      const r = p.data.ref;
+      this.dispatchEvent(new CustomEvent('vtk-point', { bubbles: true, detail: Object.assign({ id: `${r.kpi}@${r.t}${r.slice ? '|' + r.slice : ''}` }, r) }));
     }
   }
   if (!customElements.get('vt-kpi-progress')) customElements.define('vt-kpi-progress', VtKpiProgress);
@@ -997,7 +1146,7 @@
       if (this._built) return;
       this._built = true;
       this.innerHTML = `<div class="vtk-dd-kpi" data-level="kpi"><div class="vtk-dd-head"></div><div class="vtk-controls"></div><div class="vtk-moving" data-testid="vtk-moving"></div>
-        <vt-kpi-progress data-testid="vtk-progress"></vt-kpi-progress><div class="vtk-legend"></div><div class="vtk-break"></div><div class="vtk-table"></div></div>
+        <vt-kpi-progress data-testid="vtk-progress"></vt-kpi-progress><div class="vtk-legend"></div><div class="vtk-break"></div><div class="vtk-table"></div><div class="vtk-dd-l2" data-testid="vtk-dd-l2"></div></div>
         <div class="vtk-dd-deep" data-level="deep" hidden></div>`;
       this.progress = this.querySelector('vt-kpi-progress');
       this.addEventListener('vtk-point', (ev) => VT.peek.push({ type: 'point', id: ev.detail.id }));
@@ -1035,7 +1184,7 @@
       const panels = h.panels.includes(kpiId) ? h.panels : [kpiId].concat(h.panels);
       this.progress.update(doc, { panels, focus: kpiId, window: this.state.window, x: this.state.x });
       this._legend();
-      if (!deep) { this._break(); this._table(); }
+      if (!deep) { this._break(); this._table(); this._level2(); }
       else this._deep();
     }
     /** The KPI's window cut, as the chart computes it (K.model): 7 / 30 days before its latest point, or none. */
@@ -1078,7 +1227,8 @@
       host.innerHTML = `<span class="faint">Moving slices</span>${moved.slice(0, 5).map(item).join('')}${more.length ? `<details class="vtk-mv-more"><summary>${more.length} more</summary>${more.map(item).join('')}</details>` : ''}`;
     }
     kpi() { return K.byId(this.doc)[this.stack[0].id]; }
-    points() { const id = this.stack[0].id; return (this.doc.series || []).filter((p) => p.kpi === id && whole(p) && !isRef(p)); }
+    /** The focused KPI's drawn points: its whole points, or every slice's for a sliced-only KPI (K.pointsOf). */
+    points() { return K.pointsOf(this.doc, this.stack[0].id).points; }
     _q(path, params) {
       // a question to the bundle (getJson above), never a URL: the computing /kpi routes are retired (PEP 0011 §6)
       return `bundle:${path}:${encodeURIComponent(this.track)}?${new URLSearchParams(params || {}).toString()}`;
@@ -1086,9 +1236,13 @@
     _later(entry) { if (entry.inflight && entry.promise && !entry._wired) { entry._wired = true; entry.promise.then(() => this.isConnected && this._refresh()); } return entry; }
     _refresh() { if (this.stack.length > 1) this._deep(); else { this._head(); this._break(); } }
     _redraw() { this._key = ''; this.show(this.track, this.stack, this.doc); }
-    _formula(kpi, ids) {
-      if (!ids || !ids.length) return `<span class="faint">${esc(kpi.formula || '')}</span>`;
-      const n = `computed from ${ids.length} run${ids.length === 1 ? '' : 's'}`;
+    _formula(kpi, ids, latest) {
+      // the latest point's run count is vt state's (latest.runs) when the bundle carries it; a point opened by hand
+      // names its own source.run_ids, which are listed right under it
+      const count = latest && num(latest.runs) ? latest.runs : ids ? ids.length : 0;
+      if (!count) return `<span class="faint">${esc(kpi.formula || '')}</span>`;
+      const n = `computed from ${count} run${count === 1 ? '' : 's'}`;
+      if (!ids || !ids.length) return `${n} <span class="faint">· ${esc(kpi.formula || '')}</span>`;
       if (!K.hasAggregate(this.doc, kpi.id)) return `${n} <span class="faint">· ${esc(kpi.formula || '')} (as the producer emitted it: no aggregate to recompute)</span>`;
       const e = this._later(getJson(this._q('slice', { kpi: kpi.id, ids: ids.join(',') })));
       if (e.status === 422) return `${n} <span class="faint">· ${esc(kpi.formula || '')} (shown as the producer emitted it: no aggregate)</span>`;
@@ -1105,14 +1259,26 @@
       } else if (parts.op === 'ratio') expr = `${fmt(parts.num)} / ${fmt(parts.den)}${parts.times !== 1 ? ' × ' + fmt(parts.times) : ''}`;
       return `${n}: ${esc(expr)} = <b>${esc(withUnit(w.kpi_value, kpi))}</b> <span class="faint">· ${esc(kpi.formula || '')}</span>`;
     }
+    /** The series point vt state's latest names (parsed times, the KPI's headline_role), or null when latest is null. */
+    _latestPoint() {
+      const kpi = this.kpi(), lt = K.latestOf(this.doc, kpi.id);
+      if (!lt) return null;
+      const at = this.points().filter((p) => ms(p.t) === ms(lt.t) && countsFor(kpi, p));
+      return at.find((p) => p.value === lt.value) || at[0] || null;
+    }
     _head() {
       const kpi = this.kpi(), s = (this.doc.summary || {})[kpi.id] || {};
-      const pts = this.points(), last = pts[pts.length - 1];
+      // WHY state's latest (contract D 3): "latest <time>" is vt state's latest point, never the last point drawn, which
+      // may be a null (a drill-down read "not measured · latest <that null's date>") or a point of another role
+      const lt = K.latestOf(this.doc, kpi.id), last = this._latestPoint();
+      const sliced = K.pointsOf(this.doc, kpi.id).sliced;
       const ref = s.reference;
       const refWord = kpi.reference && kpi.reference.is_bound === true ? 'ceiling (oracle)' : 'oracle';
+      const by = s.slices ? Object.keys(s.slices) : [];
+      const value = !lt && sliced ? `<span class="unk-big">not measured as a whole</span> <span class="faint">· drawn by ${esc(by.length ? by.join(', ') : 'slice')}, one lane per value</span>` : `${tileValue(s, kpi)} ${deltaHtml(s, kpi)}`;
       this.querySelector('.vtk-dd-head').innerHTML = `<div class="vtk-dd-title"><h2>${esc(kpi.title || kpi.id)}</h2><span class="pg-tag">L${esc(kpi.level)}</span><span class="faint">${esc(better(kpi))} is better</span></div>
-        <div class="vtk-dd-value"><span class="vtk-tv">${tileValue(s, kpi)} ${deltaHtml(s, kpi)}</span><span class="faint">${s.best ? 'best ' + esc(withUnit(s.best.value, kpi)) : ''}${ref ? ` · ${refWord} ` + esc(withUnit(ref.value, kpi)) : ''}${last ? ' · latest ' + esc(when(last.t)) : ''}</span></div>
-        <p class="vtk-formula-line" data-testid="vtk-formula">${this._formula(kpi, last && last.source ? last.source.run_ids : null)}</p>
+        <div class="vtk-dd-value"><span class="vtk-tv">${value}</span><span class="faint">${s.best ? 'best ' + esc(withUnit(s.best.value, kpi)) : ''}${ref ? ` · ${refWord} ` + esc(withUnit(ref.value, kpi)) : ''}${lt ? ' · latest ' + esc(when(lt.t)) : ''}</span></div>
+        <p class="vtk-formula-line" data-testid="vtk-formula">${this._formula(kpi, last && last.source ? last.source.run_ids : null, lt)}</p>
         ${kpi.description ? `<p class="faint vtk-desc">${esc(kpi.description)}</p>` : ''}`;
     }
     _controls() {
@@ -1139,8 +1305,11 @@
       const line = (cls) => `<svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true"><line x1="0" x2="18" y1="7" y2="7" class="${cls}"/></svg>`;
       const focus = m.panels[0];
       const refWord = focus && focus.refAll.length ? focus.refWord : m.panels.some((p) => p.refAll.length) ? 'oracle' : null;
+      // the roles drawn but never counted toward the headline (contract D 3): hollow grey, said in the legend
+      const off = [...new Set(m.panels.flatMap((p) => p.uncounted))];
       this.querySelector('.vtk-legend').innerHTML = lanes.map((l, i) => `<span>${sw(SHAPES[i % 4], 'vtk-mk')}${esc(l)}</span>`).join('')
         + `<span>${sw('circle', 'vtk-mk')}${esc(leg.filled || 'measured')}</span><span>${sw('circle', 'vtk-mk hollow')}${esc(leg.hollow || 'estimate / stand-in')}</span><span>${sw('circle', 'vtk-mk latest')}latest</span>`
+        + off.map((r) => `<span data-testid="vtk-legend-uncounted">${sw('circle', 'vtk-mk hollow uncounted')}not counted (${esc(r)})</span>`).join('')
         + `<span>${line('vtk-gate')}gate / target</span>`
         + (m.panels.some((p) => p.lines.length) ? `<span data-testid="vtk-legend-refline">${line('vtk-refline')}reference line</span>` : '')
         + (refWord ? `<span data-testid="vtk-legend-oracle">${line('vtk-ref')}${esc(refWord)}</span>` : '')
@@ -1191,15 +1360,30 @@
         <div class="vtk-scroll"><table class="vtk-tbl" data-testid="vtk-breakdown"><thead><tr><th>${esc(by)}</th><th class="r">${esc(kpi.title)}</th>${hasRef ? '<th class="r">oracle</th>' : ''}<th class="r">runs</th></tr></thead>
         <tbody>${rows.map((r) => `<tr data-testid="vtk-breakdown-row" data-value="${esc(r.value)}" data-kpi-value="${esc(r.kpi_value)}"${chosen === String(r.value) ? ' class="vtk-sel" data-selected="true"' : ''}><td>${facetValue(by, r.value)}</td><td class="r num">${esc(withUnit(r.kpi_value, kpi))}</td>${hasRef ? `<td class="r num">${refs[r.value] != null ? esc(withUnit(refs[r.value], kpi)) : '<span class="faint">—</span>'}</td>` : ''}<td class="r num">${esc(r.n_runs)}</td></tr>`).join('')}</tbody></table></div>${series}`;
     }
+    /** The track file's level-2 KPIs (contract D 4), listed under the focused chart: one click focuses one. */
+    _level2() {
+      const host = this.querySelector('.vtk-dd-l2');
+      const h = K.headline(this.doc);
+      host.innerHTML = h.l2.length ? `<h3 class="vtk-h3">Level 2 <span class="faint">· ${h.l2.length} KPI${h.l2.length === 1 ? '' : 's'} the producer reports below the headline; click one to chart it</span></h3><div class="vtk-l2list">${h.l2.map((k) => l2Button(this.doc, k, true)).join('')}</div>` : '';
+    }
     _table() {
       const host = this.querySelector('.vtk-table');
       const m = this.progress.model;
       const h = K.headline(this.doc), byId = K.byId(this.doc);
+      const open = host.querySelector('details') && host.querySelector('details').open;
+      const focus = this.kpi();
+      const drawnPts = K.pointsOf(this.doc, focus.id);
+      if (drawnPts.sliced) {
+        // a sliced-only KPI: one row per producer point, its slice beside it (nothing summed)
+        const rows = drawnPts.points.slice().sort((a, b) => (ms(b.t) || 0) - (ms(a.t) || 0));
+        host.innerHTML = `<details class="pg-detail"${open ? ' open' : ''}><summary>Table view: every point (${rows.length})</summary><div class="vtk-scroll"><table class="vtk-tbl"><thead><tr><th>when</th><th>slice</th><th>status</th><th class="r">${esc(focus.title || focus.id)}</th><th class="r">runs</th></tr></thead><tbody>
+          ${rows.map((p) => `<tr><td class="num">${esc(when(p.t))}</td><td>${esc(sliceName(p.slice))}</td><td>${esc(p.status || '')}</td><td class="r num">${esc(withUnit(p.value, focus))}</td><td class="r num">${esc(((p.source || {}).run_ids || []).length)}</td></tr>`).join('')}</tbody></table></div></details>`;
+        return;
+      }
       const ids = [this.stack[0].id].concat(h.panels.filter((id) => id !== this.stack[0].id));
       const builds = [...new Set(this.points().map((p) => p.t))];
       const at = {};
       (this.doc.series || []).forEach((p) => { if (whole(p) && !isRef(p) && ids.includes(p.kpi)) (at[p.t] = at[p.t] || {})[p.kpi] = p; });
-      const open = host.querySelector('details') && host.querySelector('details').open;
       host.innerHTML = `<details class="pg-detail"${open ? ' open' : ''}><summary>Table view: every point (${builds.length})</summary><div class="vtk-scroll"><table class="vtk-tbl"><thead><tr><th>when</th><th>lane</th><th>status</th>${ids.map((id) => `<th class="r">${esc((byId[id] || {}).title || id)}</th>`).join('')}<th class="r">runs</th><th>event</th></tr></thead><tbody>
         ${builds.slice().reverse().map((t) => { const row = at[t] || {}, p = row[this.stack[0].id] || Object.values(row)[0] || {}; const lab = p.labels || {};
           return `<tr><td class="num">${esc(when(t))}</td><td>${esc(lab.lane || '')}</td><td>${esc(p.status || '')}${lab.tier ? ' · ' + esc(lab.tier) : ''}</td>${ids.map((id) => `<td class="r num">${row[id] ? esc(fmt(row[id].value, byId[id])) : '<span class="faint">—</span>'}</td>`).join('')}<td class="r num">${esc(((p.source || {}).run_ids || []).length)}</td><td>${esc(lab.event || '')}</td></tr>`; }).join('')}</tbody></table></div></details>`;
@@ -1218,8 +1402,12 @@
     }
     _pointOf(id) {
       const at = String(id).indexOf('@');
-      const kpi = at < 0 ? this.stack[0].id : id.slice(0, at), t = at < 0 ? id : id.slice(at + 1);
-      return (this.doc.series || []).find((p) => p.kpi === kpi && p.t === t && whole(p) && !isRef(p)) || null;
+      const kpi = at < 0 ? this.stack[0].id : id.slice(0, at);
+      let t = at < 0 ? id : id.slice(at + 1), slice = null;
+      const bar = t.indexOf('|');
+      if (bar >= 0) { slice = t.slice(bar + 1); t = t.slice(0, bar); }
+      // "kpi@t|<slice>": a sliced point (a sliced-only KPI's lanes share their times)
+      return (this.doc.series || []).find((p) => p.kpi === kpi && p.t === t && !isRef(p) && (slice == null ? whole(p) : !whole(p) && sliceName(p.slice) === slice)) || null;
     }
     _pointView(id) {
       const p = this._pointOf(id);
@@ -1233,7 +1421,9 @@
         ['when', esc(when(p.t))], ['commit', src.code_sha ? `<code>${esc(src.code_sha)}</code>${src.branch ? ' · ' + esc(src.branch) : ''}` : '<span class="faint">unknown</span>'],
         ['model', lab.model ? entity('model', lab.model) + (lab.role ? ` <span class="faint">· ${esc(lab.role)}</span>` : '') : '<span class="faint">none</span>'],
         ['lane', esc(lab.lane || 'none')], ['tier', esc(lab.tier || 'none')], ['bench', esc(src.bench_version || 'none')], ['event', lab.event ? esc(lab.event) : '<span class="faint">none</span>'],
-      ].map(([k, v]) => `<span class="faint">${k}</span><span>${v}</span>`).join('');
+      ].concat(whole(p) ? [] : [['slice', esc(sliceName(p.slice))]])
+        .concat(countsFor(kpi, p) ? [] : [['counted', `<span class="faint">no: its role is ${esc(lab.role || 'none')}, the headline counts ${esc(kpi.headline_role)} only</span>`]])
+        .map(([k, v]) => `<span class="faint">${k}</span><span>${v}</span>`).join('');
       const runs = ids.length ? this._later(getJson(this._q('runs', { ids: ids.join(',') }))) : null;
       const table = ids.length ? this._runTable(runs, 'Reading its runs…') : '<p class="faint">This point names no runs.</p>';
       return `<div class="vtk-card" data-testid="vtk-point"><div class="vtk-dd-title"><h2>${esc(kpi.title || kpi.id)} · ${esc(when(p.t))}</h2></div>
@@ -1313,6 +1503,10 @@
         const same = this.state.by === b.dataset.facet && String(this.state.byValue) === b.dataset.value;
         this.state.by = b.dataset.facet; this.state.byValue = same ? '' : b.dataset.value;
         this._redraw();
+      } else if (kind === 'focus') {
+        // another KPI of this track (a level-2 row): the peek opens at it, as a click on its tile would
+        ev.stopPropagation();
+        if (VT.peek) VT.peek.open([{ type: 'kpi', id: b.dataset.id }]);
       } else if (kind === 'reset') this.progress.resetZoom();
       else if (kind === 'run' || kind === 'item') {
         if (ev.target.closest('a[href]')) return;      // a thumbnail opens its file (or lane M's lightbox)
@@ -1335,7 +1529,10 @@
         const byId = e.data ? K.byId(e.data) : {};
         return [(t && t.title) || trackId].concat(stack.map((s) => {
           if (s.type === 'kpi') return (byId[s.id] && byId[s.id].title) || s.id;
-          if (s.type === 'point') { const at = s.id.indexOf('@'); return when(at < 0 ? s.id : s.id.slice(at + 1)); }
+          if (s.type === 'point') {
+            const at = s.id.indexOf('@'), rest = at < 0 ? s.id : s.id.slice(at + 1), bar = rest.indexOf('|');
+            return bar < 0 ? when(rest) : `${when(rest.slice(0, bar))} · ${rest.slice(bar + 1)}`;
+          }
           if (s.type === 'runs') {
             const range = s.id.split('~');
             if (range.length === 2) return `runs ${when(range[0])} – ${when(range[1])}`;

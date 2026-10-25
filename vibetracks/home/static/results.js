@@ -112,7 +112,10 @@
       p.notes = mapped.notes; p.skipped = mapped.skipped; p.total = body.total != null ? body.total : runs.length; p.shown = runs.length;
       p.error = null; p.stamp = stamp;
       // WHY "Tier": an environment catalog's roll-up is its tier (docs/peps/0006, decision 5: environment -> tier)
-      p.pending = { runs, facets: facets || {}, kpis: mapped.kpis.length ? mapped.kpis : undefined, labels: { 'env.group': 'Tier' } };
+      // WHY the catalog's KPIs even when none can be pivoted (V-02): an empty list makes the pivot count runs, from
+      // rows; leaving it out made the pivot fall back to grasp-bench's KPIs, which no other track's runs carry
+      p.countOnly = !mapped.kpis.length;
+      p.pending = { runs, facets: facets || {}, kpis: mapped.kpis, labels: { 'env.group': 'Tier' } };
     }).catch((err) => { p.error = err && err.message ? err.message : String(err); })
       .finally(() => { p.loading = false; if (VT.render) VT.render(); });
   }
@@ -152,8 +155,9 @@
     if (!e.data && e.error) return `<div class="banner" data-testid="vt-results-error">The track's KPI producer could not be read: ${esc(e.error)}</div>`;
     const counted = p.total != null && p.shown != null && p.total > p.shown ? `<p class="pg-note">Showing the newest ${p.shown.toLocaleString('en-US')} of ${p.total.toLocaleString('en-US')} runs (the runs route's cap).</p>` : '';
     // WHY folded: the caveats are true and worth one click, not a paragraph under every glance (calm, progressive)
-    const items = p.notes.map((n) => `<li>${esc(n)}</li>`).concat(p.skipped.map((k) => `<li>Not in the pivot: ${esc(k.title)} (${esc(k.why)}).</li>`));
-    const summary = [p.notes.length ? 'How a cell is computed' : '', p.skipped.length ? `${p.skipped.length} KPI${p.skipped.length === 1 ? '' : 's'} not in the pivot` : ''].filter(Boolean).join(' · ');
+    const why = p.countOnly ? [`<li data-testid="vt-results-count-only">No KPI of this track declares an aggregate (a ratio of run sums), so no KPI is pivoted: each cell counts its runs, from rows. The KPIs themselves are on the Overview, computed by vt state.</li>`] : [];
+    const items = why.concat(p.notes.map((n) => `<li>${esc(n)}</li>`), p.skipped.map((k) => `<li>Not in the pivot: ${esc(k.title)} (${esc(k.why)}).</li>`));
+    const summary = [p.countOnly ? 'Why the cells count runs' : '', p.notes.length ? 'How a cell is computed' : '', p.skipped.length ? `${p.skipped.length} KPI${p.skipped.length === 1 ? '' : 's'} not in the pivot` : ''].filter(Boolean).join(' · ');
     const foot = items.length ? `<details class="pg-note vt-results-foot" data-testid="vt-results-foot"><summary>${summary}</summary><ul>${items.join('')}</ul></details>` : '';
     const msg = p.error ? `<div class="banner">The runs could not be read: ${esc(p.error)}</div>` : '';
     return `<p class="pg-p faint vt-results-lede">Every run of the track, pivoted <b data-testid="vt-results-from-rows">from rows</b>: rows roll up to model families, columns to tiers, both in rung order. A cell is computed here from the runs it holds; the headline KPIs come from vt state, never from this table. Click a group to open it, a column header to sort by it; ⤢ or <kbd>f</kbd> fills the window.</p>${msg}

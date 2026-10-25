@@ -81,11 +81,14 @@ export const ImprovingAndWaiting = {
     for (const t of VT.doc.tracks) {
       const im = row(canvasElement, t.id).querySelector('[data-testid="vt-home-improving"]');
       await expect(box(im).width, t.id).toBeGreaterThan(0);
-      if (t.headline) await expect(im.textContent, t.id).toContain(VT.num(t.headline.value));
+      // V-12: printed as the tiles print it (the headline's format), never the raw float
+      if (t.headline) await expect(im.textContent, t.id).toContain(VT.fmtKpi(t.headline.value, { format: t.headline.format || null }));
       else await expect(im.textContent, t.id).toContain(t.answer.improving.why);
       await expect(im.dataset.word, t.id).toBe(t.answer.improving.word || 'none');
       const w = row(canvasElement, t.id).querySelector('[data-testid="vt-home-waiting"]');
-      await expect(+w.dataset.count, t.id).toBe(t.answer.waiting.count);
+      // V-11: a row with sub-tracks says its subtree's waiting (state.json's rollup.waiting) when the bundle carries it
+      const sub = (t.children || []).length && t.rollup && t.rollup.waiting ? t.rollup.waiting : null;
+      await expect(+w.dataset.count, t.id).toBe(sub ? sub.count : t.answer.waiting.count);
     }
     // a waiting count opens that track's Review
     await expect(row(canvasElement, 't-needs').querySelector('[data-testid="vt-home-waiting"]').getAttribute('href')).toBe('#/review?track=t-needs');

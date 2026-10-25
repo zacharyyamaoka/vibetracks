@@ -5,9 +5,17 @@
    declares `vibe-spec` gets this tab: its features (features/VT-*.md, grouped by area) with the tests that prove each,
    every state computed from each suite's latest run, and a Re-run on any node.
 
-   DATA (the bundle, PEP 0011 §6)
-     the track file's spec        vt state's counts: whether the tab exists, and its note (passed / total)
-     the track file's spec.tree   a bundle ref to the vt-spec-tree/1 file the spec results hold; no ref, no tree
+   DATA (the bundle, PEP 0011 §6; contract C of the 0011 fix round)
+     the track file's spec        vt state's block (non-null whenever the note declares vibe-spec): whether the tab
+                                  exists; the COUNTED numbers, {pass, fail, notrun} summed over each suite's latest
+                                  RELEASE run (clean, on the declared branch), null with none ("not measured"); sha, t,
+                                  branch; lane_runs and lane {pass, fail, notrun, sha, t}: the lane runs, shown apart,
+                                  never counted; failing (the release run's failing tests, at most 20); notests
+     the track file's spec.tree   a bundle ref to the vt-spec-tree/1 file the spec results hold (VT.B.ref); no ref, no
+                                  tree. A tree file carries no run status (contract C 3)
+     GET processes                vt serve's process registry (vt-process/1), read by the run panel (panel.js): whether
+                                  a run of this track is going, and the last one that finished. Local only (capability
+                                  processes); without it the tab shows no run status at all
      POST act/rerun               {track, suite: [ids], target: 'lane', mode}: ids only, checked by vt serve against
                                   the note's vibe-spec (views/act.py); 202, or 409 while one runs. Only where the
                                   bundle grants `rerun`: the Re-run controls are absent otherwise
@@ -171,6 +179,36 @@
     walk(top, 0);
     return `<div class="vst" role="tree" aria-label="${view === 'suite' ? 'Tests by suite and file' : 'Feature tree'}" data-testid="vt-spec-tree" data-view="${esc(view)}">${rows.join('')}</div>`;
   };
+  /**
+   * @typedef {Object} SpecStateProps
+   * @property {Object|null} spec the track file's spec block (vt state's; contract C 2), or null
+   */
+  /** What vt state counted for the track's tests, as the track file gives it (V-09): the release counts (each suite's
+   *  latest clean run on the declared branch), "not measured" when there is none; the lane runs in their own box,
+   *  styled apart and said "shown, never counted"; the release run's failing tests, folded. Nothing is summed here.
+   *  @param {SpecStateProps} props */
+  VT.ui.specState = ({ spec = null } = {}) => {
+    if (!spec) return '';
+    const s = spec, n = (v) => (typeof v === 'number' ? v : null);
+    const when = (t) => (t ? ` · ${esc(ago(t))}` : '');
+    // WHY null reads "not measured", never 0 (docs/VIEWS.md, "Rules every part follows"): no release run is no number
+    const measured = n(s.pass) != null;
+    const counts = (x) => `${x.pass} pass · ${x.fail || 0} fail${x.notrun ? ` · ${x.notrun} not run` : ''}`;
+    const branch = s.branch ? `on ${esc(s.branch)}` : 'on the declared branch';
+    const release = measured
+      ? `<b data-testid="vt-spec-release-counts">${esc(counts(s))}</b><span class="faint">${s.sha ? ` · ${esc(short(s.sha))}` : ''}${when(s.t)}</span>`
+      : `<span class="unk" data-testid="vt-spec-release-counts">not measured</span><span class="faint"> · no clean run ${branch} yet</span>`;
+    const notests = n(s.notests) ? `<span class="faint" data-testid="vt-spec-notests"> · ${s.notests} feature${s.notests === 1 ? '' : 's'} with no test</span>` : '';
+    // WHY its own box, dashed like "claimed", and the words "shown, never counted" (PEP 0011 §2.1): a lane run is off
+    // the declared branch or on a dirty tree; the headline counts only clean runs on the branch
+    const laneRuns = n(s.lane_runs) || 0;
+    const lane = s.lane || laneRuns ? `<div class="vst-lane" data-testid="vt-spec-lane"><span class="pg-tag vst-lane-tag">lane runs</span>`
+      + `<b>shown, never counted</b><span class="faint"> · ${laneRuns} lane run${laneRuns === 1 ? '' : 's'} since the last release run</span>`
+      + `${s.lane ? `<span data-testid="vt-spec-lane-counts"> · latest per suite: ${esc(counts(s.lane))}<span class="faint">${s.lane.sha ? ` · ${esc(short(s.lane.sha))}` : ''}${when(s.lane.t)}</span></span>` : ''}</div>` : '';
+    const failing = Array.isArray(s.failing) && s.failing.length
+      ? `<details class="vst-failing" data-testid="vt-spec-failing"><summary>${s.failing.length} failing in the release run${s.failing.length >= 20 ? ' (the first 20)' : ''}</summary><ul>${s.failing.map((f) => `<li><span class="vst-dot fail" aria-hidden="true"></span><span class="ell" title="${esc(f.id)}">${esc(f.purpose || f.title || f.id)}</span>${f.purpose && f.title ? ` <small class="faint">${esc(f.title)}</small>` : ''}</li>`).join('')}</ul></details>` : '';
+    return `<section class="vst-state" data-testid="vt-spec-state"><div class="vst-rel" data-testid="vt-spec-release"><span class="pg-tag">release</span><span class="faint">counted · clean runs ${branch}:</span> ${release}${notests}</div>${lane}${failing}</section>`;
+  };
   /** The segmented control over the tree: the four views, the current one pressed. */
   VT.ui.specViews = (view = 'feature') => `<div class="seg vst-views" role="group" aria-label="View the tests" data-testid="vt-spec-views">${VIEWS.map(([id, name]) =>
     `<button type="button" class="${id === view ? 'on' : ''}" data-act="specview" data-view="${id}" data-testid="vt-spec-view" aria-pressed="${id === view}">${esc(name)}</button>`).join('')}</div>`;
@@ -293,25 +331,39 @@
     return `<span class="vst-chip" data-testid="vt-spec-suite" data-suite="${esc(s.id)}" data-sha="${esc(short(r.sha))}" data-run="${esc(r.run_id)}" title="${esc(`${r.head_line || ''} · run ${r.run_id} · target ${r.target} · the suite reported ${r.reported == null ? 'no count' : r.reported}`)}">${stateDot(s.state)}<b>${esc(s.title)}</b>`
       + `<span class="vst-n${m.failed ? ' fail' : ''}">${m.passed || 0}/${r.items}</span><span class="faint">${esc(ago(r.t))} ${esc(where)}${r.mode === 'debug' ? ' · debug' : ''}${esc(stale)}</span>${problem}</span>`;
   }
+  // ------------------------------------------------------------------ run status, from vt serve's processes
+  // WHY the process registry and never the tree file (contract C 3): tree.json is written ahead of time and carries no
+  // run block, so "is a run going" is live state only vt serve knows (GET processes, read by the run panel). Local
+  // only: a bundle without the processes capability (an export) shows no run status, never a stale one.
+  const LIVE_PROC = (p) => p && (p.state === 'running' || p.state === 'queued');
+  /** This track's processes as the run panel last read them (newest first), or null when the bundle shows none. */
+  function procsOf(track) {
+    if (!(VT.B && VT.B.can('processes')) || !VT.panel || typeof VT.panel.state !== 'function') return null;
+    return (VT.panel.state().list || []).filter((p) => p && p.track === track && (!p.kind || p.kind === 'spec'));
+  }
+  const procSecs = (p) => { const a = Date.parse(p.started_at || ''), b = p.ended_at ? Date.parse(p.ended_at) : Date.now(); return isNaN(a) || isNaN(b) ? null : Math.max(0, (b - a) / 1000); };
   function head(t, doc, busy) {
     const c = doc.counts || {};
     const root = doc.root || {};
     const h = doc.head || {};
-    const run = doc.run || {};
-    const cur = run.current;
-    const last = run.last;
+    const procs = procsOf(t.id) || [];
+    const cur = procs.find(LIVE_PROC);
+    const last = procs.find((p) => !LIVE_PROC(p) && p.ended_at);
     let status = '';
     if (busy) {
-      const mode = cur ? cur.mode : posted[t.id] && posted[t.id].mode;
-      const what = (cur ? `${cur.suites.join(', ')} on ${cur.target}` : (posted[t.id] ? posted[t.id].suites.join(', ') : 'a run'))
-        + (mode === 'debug' ? ' with debug' : '');
-      status = `<span class="vst-busy" data-testid="vt-spec-busy" role="status"><i></i>Running ${esc(what)}${cur && cur.elapsed_s != null ? ` · ${Math.round(cur.elapsed_s)} s` : ''}${run.elsewhere ? ` · ${esc(run.elsewhere)}` : ''}</span>`;
+      const mode = posted[t.id] && posted[t.id].mode;
+      const what = cur ? (cur.label || 'a run') : (posted[t.id] ? posted[t.id].suites.join(', ') : 'a run');
+      const secs = cur ? procSecs(cur) : null;
+      status = `<span class="vst-busy" data-testid="vt-spec-busy" role="status"><i></i>Running ${esc(what)}${mode === 'debug' ? ' with debug' : ''}${secs != null ? ` · ${Math.round(secs)} s` : ''}</span>`;
     } else if (last) {
-      status = `<span class="faint" data-testid="vt-spec-last">Last re-run from here: ${esc((last.suites || []).join(', '))}${last.mode === 'debug' ? ' with debug' : ''}, ${last.exit_code === 0 ? 'finished' : `exit ${esc(last.exit_code)}`} in ${esc(last.duration_s)} s</span>`;
+      const secs = procSecs(last);
+      status = `<span class="faint" data-testid="vt-spec-last">Last run from here: ${esc(last.label || last.id)}, ${esc(last.state)}${secs != null ? ` in ${Math.round(secs)} s` : ''} · ${esc(ago(last.ended_at))}</span>`;
     }
     const writable = canRerun();
+    // WHY "latest run of each suite": the tree's states are each suite's newest run, release or lane; the counted
+    // numbers are vt state's release counts above it (VT.ui.specState), never these
     return `<section class="vst-head" data-testid="vt-spec-head">
-      <div class="vst-sum">${stateDot(root.state, WORD[root.state])}<b data-testid="vt-spec-total">${c.passed || 0} of ${c.checks || 0} tests pass</b>
+      <div class="vst-sum">${stateDot(root.state, WORD[root.state])}<span class="faint">Tree · latest run of each suite, release or lane:</span><b data-testid="vt-spec-total">${c.passed || 0} of ${c.checks || 0} tests pass</b>
         <span class="faint">${c.failed ? `${c.failed} failing · ` : ''}${c.features_with_checks || 0} of ${c.features || 0} features have tests · ${c.unlinked || 0} unlinked${c.bugs ? ` · ${c.bugs} ${c.bugs === 1 ? 'bug' : 'bugs'} guarded, ${c.bugs_failing || 0} still failing` : ''}${c.bug_tests_never_red ? ` · <span data-testid="vt-spec-never-red-count" title="Bug tests no run has seen fail: nothing shows they catch their bug yet">${c.bug_tests_never_red} bug ${c.bug_tests_never_red === 1 ? 'test' : 'tests'} never seen red</span>` : ''}${c.bug_tests_changed_with_fix ? ` · ${c.bug_tests_changed_with_fix} changed with the fix` : ''}</span>
         <span class="vst-sp"></span>
         <span class="vst-headsha faint" data-testid="vt-spec-headsha" title="${esc(h.sha || '')}">HEAD ${esc(short(h.sha))}${h.dirty ? ' + dirty' : ''}${h.branch ? ` · ${esc(h.branch)}` : ''}</span>
@@ -323,54 +375,56 @@
     </section>`;
   }
 
-  /** A run is going: the tree says so, or this page posted one the tree has not shown yet (until it shows it ending). */
-  function busyOf(t, doc) {
+  /** A run is going: vt serve's processes say so, or this page posted one they have not shown yet (until they show it
+   *  ending). */
+  function busyOf(t) {
     const p = posted[t.id];
-    const run = (doc && doc.run) || {};
-    if (run.busy) { if (p) p.seen = true; return true; }
+    const procs = procsOf(t.id) || [];
+    if (procs.some(LIVE_PROC)) { if (p) p.seen = true; return true; }
     if (!p) return false;
-    const last = run.last;
-    const ended = last && Date.parse(last.finished_at) >= p.at - 2000;
+    const last = procs.find((x) => !LIVE_PROC(x) && x.ended_at);
+    const ended = last && Date.parse(last.ended_at) >= p.at - 2000;
     // WHY 20 s: a post that never shows up as a run (refused, or a read lost in between) must not spin forever
     if (p.seen || ended || Date.now() - p.at > 20000) { delete posted[t.id]; return false; }
     return true;
   }
 
   VT.spec = {
-    /** Whether this track has the tab: its file carries spec counts (vt state's, from its vibe-spec suites' results). */
+    /** Whether this track has the tab: its file's spec block is non-null (vt state writes one whenever the note
+     *  declares vibe-spec, contract C 2; null only when it declares none). */
     declares(trackId) {
       const d = VT.B ? VT.B.track(trackId).data : null;
       return !!(d && d.spec);
     },
-    /** The tab's note in the tab list: vt state's passed / total (the track file's spec counts). */
+    /** The tab's note in the tab list: vt state's release passed / total, or "not measured" with no release run. */
     note(trackId) {
       const d = VT.B ? VT.B.track(trackId).data : null;
       const s = d && d.spec;
-      return s ? `${s.pass}/${(s.pass || 0) + (s.fail || 0) + (s.notrun || 0)}` : null;
+      if (!s) return null;
+      return typeof s.pass === 'number' ? `${s.pass}/${s.pass + (s.fail || 0) + (s.notrun || 0)}` : 'not measured';
     },
     tab(t) {
+      const spec = (VT.B.track(t.id).data || {}).spec || null;
+      const state = VT.ui.specState({ spec });
       if (!treeRef(t.id)) {
-        const s = (VT.B.track(t.id).data || {}).spec || {};
-        return `<div class="vst-tab" data-testid="vt-spec-tab"><p class="pg-p">${esc(`${s.pass || 0} passing · ${s.fail || 0} failing${s.notrun ? ` · ${s.notrun} not run` : ''}${s.lane_runs ? ` · ${s.lane_runs} lane run${s.lane_runs === 1 ? '' : 's'} (shown, never counted)` : ''}`)}</p><p class="faint pg-p">This bundle names no feature tree for the track yet (the spec results' tree file).</p></div>`;
+        return `<div class="vst-tab" data-testid="vt-spec-tab">${state}<p class="faint pg-p" data-testid="vt-spec-notree">This bundle names no feature tree for the track yet (the spec results' tree.json).</p></div>`;
       }
       const e = VT.load(docUrl(t.id), 10000);
       const doc = e.data;
-      const busy = busyOf(t, doc);
+      const busy = busyOf(t);
       const open = openByTrack[t.id] || {};
       const peek = VT.peek ? VT.peek.state().stack : [];
       const selected = peek.length ? (peek[peek.length - 1].type === 'feature' ? `feature:${peek[peek.length - 1].id}` : peek[peek.length - 1].id) : null;
-      if (!doc) return VT.ui.specTree({ error: e.error || '' });
+      if (!doc) return `<div class="vst-tab" data-testid="vt-spec-tab">${state}${VT.ui.specTree({ error: e.error || '' })}</div>`;
       const writable = canRerun();
-      return `<div class="vst-tab" data-testid="vt-spec-tab" data-busy="${busy ? 1 : 0}" data-head="${esc(short((doc.head || {}).sha))}" data-view="${esc(look.view)}">${head(t, doc, busy)}
+      return `<div class="vst-tab" data-testid="vt-spec-tab" data-busy="${busy ? 1 : 0}" data-head="${esc(short((doc.head || {}).sha))}" data-view="${esc(look.view)}">${state}${head(t, doc, busy)}
         ${VT.ui.specViews(look.view)}
         ${VT.ui.specTree({ root: doc.root, view: look.view, suites: doc.suites, filter: filterText, sort: look.sort, open, busy, canRun: writable, selected })}
         <p class="pg-note">Derived, never typed: features are the track's feature notes, tests link to them by a marker beside the test with its purpose (<code>@proves</code>, a story's <code>parameters.proves</code>, a harness's <code>PROVES</code>), and every state is the suite's latest run · results <span title="${esc(doc.results)}">${esc(String(doc.results).split('/').slice(-2).join('/'))}</span> · tree read ${esc(ago(doc.generated_at))}</p></div>`;
     },
     after(main, t) {
-      const e = VT.load(docUrl(t.id), 10000);
-      const doc = e.data;
       clearTimeout(pollTimer);
-      if (busyOf(t, doc)) {
+      if (busyOf(t)) {
         // WHY a 2 s re-read while busy: "re-run, see it turn red or green" should land within a poll of the run's end
         pollTimer = setTimeout(() => { VT.invalidate(docUrl(t.id)); VT.render(); }, 2000);
       }

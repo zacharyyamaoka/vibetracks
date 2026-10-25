@@ -420,3 +420,60 @@ export const FromHash = {
     } finally { leaveMaximized(el); }
   },
 };
+
+// ------------------------------------------------------------------ V-02: a catalog with no aggregate KPI
+// WHY these two: a rig-like track whose catalog declares no KPI with an aggregate (results.js passes kpis: []) threw
+// "Cannot read properties of undefined (reading 'id')" in _toolbar, so a real track's runs could not be viewed. The pivot
+// still pivots the rows it was given, by a count of runs labelled "from rows"; never a grasp-bench KPI it was not given.
+const RIG_RUNS = Array.from({ length: 30 }, (_, i) => ({
+  schema: 'vt-run/1', run_id: `syn-${i}`, t: new Date(Date.parse('2026-07-28T10:00:00Z') + i * 3600000).toISOString(),
+  facets: { deployment: ['bench-a', 'bench-b', 'arm-c'][i % 3], backend: i % 4 ? 'sim' : 'hardware' },
+  metrics: { real_runs: i % 4 ? 0 : 2, sim_runs: 5 },
+}));
+const renderNoAggregate = (runsIn) => (args) => {
+  const frame = document.createElement('div');
+  frame.className = 'sb-pad';
+  frame.style.maxWidth = `${args.width}px`;
+  const el = document.createElement('vt-pivot');
+  // the Results tab's own attributes (results.js makePivot): rows and columns this run table does not carry
+  el.setAttribute('rows', 'model.group,model');
+  el.setAttribute('columns', 'env.group,env');
+  el.data = { runs: runsIn, facets: {}, kpis: [] };
+  frame.appendChild(el);
+  frame.insertAdjacentHTML('beforeend', `<div class="sb-fixture">fixture: synthetic (${runsIn.length} runs, no aggregate KPI)</div>`);
+  return frame;
+};
+/** No KPI declares an aggregate: the pivot counts runs per cell, from rows; no error element is drawn. */
+export const NoAggregate = {
+  name: 'No aggregate KPI · counts runs',
+  render: renderNoAggregate(RIG_RUNS),
+  play: async ({ canvasElement }) => {
+    const el = canvasElement.querySelector('vt-pivot');
+    await waitFor(() => expect(['ready', 'error']).toContain(el.dataset.state), { timeout: 20000 });
+    // measured, not DOM presence: no error box takes any room
+    const err = canvasElement.querySelector('.vtp-err');
+    await expect(err ? err.getBoundingClientRect().height : 0).toBe(0);
+    await expect(el.dataset.state).toBe('ready');
+    await waitFor(() => expect(grid(el).querySelector('tbody td[data-col]')).not.toBeNull(), { timeout: 5000 });
+    await quiet(el);
+    await expect(canvasElement.querySelector('[data-ctl="meta"]').textContent).toBe('30 runs');
+    await expect(canvasElement.querySelector('[data-ctl="formula"]').textContent).toMatch(/count of runs.*from rows/i);
+    // the all-runs row: each column's count equals the runs counted here by hand from the fixture
+    const td = grid(el).querySelector('tbody tr.vtp-total td[data-col="sim"]');
+    await expect(td).not.toBeNull();
+    await expect(td.textContent).toBe(String(RIG_RUNS.filter((r) => r.facets.backend === 'sim').length));
+  },
+};
+/** No facets at all (a one-run producer): the pivot still draws, one row per run, and says "1 run". */
+export const NoFacets = {
+  name: 'No aggregate KPI · no facets',
+  render: renderNoAggregate([{ schema: 'vt-run/1', run_id: 'only-run', t: '2026-10-08T20:15:25Z', facets: {}, metrics: { rows: 348 } }]),
+  play: async ({ canvasElement }) => {
+    const el = canvasElement.querySelector('vt-pivot');
+    await waitFor(() => expect(['ready', 'error']).toContain(el.dataset.state), { timeout: 20000 });
+    const err = canvasElement.querySelector('.vtp-err');
+    await expect(err ? err.getBoundingClientRect().height : 0).toBe(0);
+    await expect(el.dataset.state).toBe('ready');
+    await expect(canvasElement.querySelector('[data-ctl="meta"]').textContent).toBe('1 run');
+  },
+};
