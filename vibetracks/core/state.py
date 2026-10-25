@@ -1178,11 +1178,18 @@ class State:
         return rules.headline_points(index.get(kpi, []), kpi, role)
 
     def gates_of(self, folders: list[dict]) -> dict[str, dict]:
-        _kpis, gates, series = self.merged(folders)
+        kpis, gates, series = self.merged(folders)
         if not gates:
             return {}
-        return {g["id"]: {**g, "t": ts(parse(g["t"])) if g["t"] else None}
-                for g in rules.gate_verdicts({"gates": gates}, series)}
+        # the merged KPIs ride along for one thing only: a gate on a lines KPI is read per line (VT-076)
+        verdicts = rules.gate_verdicts({"gates": gates, "kpis": [e for e, _f in kpis]}, series)
+        out = {}
+        for g in verdicts:
+            row = {**g, "t": ts(parse(g["t"])) if g["t"] else None}
+            if "lines" in g:
+                row["lines"] = [{**line, "t": ts(parse(line["t"])) if line["t"] else None} for line in g["lines"]]
+            out[g["id"]] = row
+        return out
 
     def headline_of(self, track: Track, computed: dict[str, dict]) -> tuple[dict | None, list[dict], dict]:
         """(headline, its headline points, {role, uncounted}): the KPI's headline_role and how many of its other points
@@ -1254,8 +1261,45 @@ class State:
                 row["slices"] = slices
             if omitted:
                 row["omitted"] = omitted
+            if rules.lines_facet(entry):
+                row["lines_by"] = rules.lines_facet(entry)
+                row["lines"], more = self.lines_of(entry, track.folders)
+                if more:
+                    row["lines_omitted"] = more
             out.append(row)
         return out
+
+    def lines_of(self, entry: dict, folders: list[dict]) -> tuple[list[dict], int]:
+        """VT-076, Zach (Oct 23): "we should support multiple lines in a KPI tracker... putting these 3 lines in one
+        chart... so more compact than 3". One entry per line of a ``lines_by`` KPI, in legend order
+        (:func:`rules.line_values`), each with what a whole KPI's row holds (latest, best, the 7-day change and trend
+        by the KPI's direction) computed from that line's points alone, plus the points themselves (the newest
+        LINE_POINTS_CAP). WHY here and never in the page (P6): the browser only draws what vt state wrote. Lines past
+        LINES_CAP are counted, not drawn. The row's own latest keeps the headline rule: null when every point is
+        sliced (PEP 0011 §2.2), so a lines KPI never invents a whole value."""
+
+        facet = rules.lines_facet(entry)
+        mine = self._points.get(id(folders), {}).get(entry["id"], [])
+        role = entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None
+        values = rules.line_values(entry, mine)
+        out = []
+        for value in values[:rules.LINES_CAP]:
+            points = rules.line_points(mine, entry["id"], facet, value, role)
+            latest = points[-1] if points else None
+            change = rules.improving(points, self.now, entry.get("direction"))
+            numbers = [p["value"] for p in points]
+            kept = points[-rules.LINE_POINTS_CAP:]
+            line = {"value": value,
+                    "latest": {"t": ts(parse(latest["t"])), "value": latest["value"], "status": latest.get("status"),
+                               "n": latest.get("n"), "runs": run_count(latest)} if latest else None,
+                    "best": (min(numbers) if entry.get("direction") == "lower" else max(numbers)) if numbers else None,
+                    "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
+                    "trend": change["word"], "why": change["why"],
+                    "points": [{"t": ts(parse(p["t"])), "value": p["value"], "status": p.get("status")} for p in kept]}
+            if len(points) > len(kept):
+                line["points_omitted"] = len(points) - len(kept)
+            out.append(line)
+        return out, max(0, len(values) - rules.LINES_CAP)
 
     def slices(self, entry: dict, kpis: list[tuple[dict, dict]], folders: list[dict],
                latest: dict | None) -> tuple[dict[str, list[dict]], int]:
@@ -1308,9 +1352,13 @@ class State:
         if kind == "gate":
             gate = source["gates"].get(name)
             if gate is None or gate["pass"] is None:
-                return {"cond": cond, "met": None, "why": "not evaluated yet"}
+                waiting = [str(line["value"]) for line in (gate or {}).get("lines") or [] if line["pass"] is None]
+                return {"cond": cond, "met": None, "why": "not evaluated yet" + (f" on {', '.join(waiting)}" if waiting else "")}
             verdict = "pass" if gate["pass"] else "fail"
-            return {"cond": cond, "met": gate["pass"], "why": f"{name}{where} last evaluated {verdict} ({gate['t']})"}
+            # VT-076: a gate read per line says which lines fail (it reads as its worst line)
+            failing = [str(line["value"]) for line in gate.get("lines") or [] if line["pass"] is False]
+            on = f" on {', '.join(failing)}" if failing else ""
+            return {"cond": cond, "met": gate["pass"], "why": f"{name}{where} last evaluated {verdict}{on} ({gate['t']})"}
         if kind == "kpi":
             kpi, op, value = (name.split(" ") + ["", ""])[:3]
             latest = self.latest_value(source["track"], kpi)
@@ -1807,10 +1855,22 @@ class State:
 
         _kpis, _gates, series = self.merged(track.folders)
         ids = set(info["gates"])
+        # WHY a gate read per line changes per line (VT-076): its lines' evaluations interleave, so one series per
+        # gate would log "fail, pass, fail" each time two platforms disagree; each line is its own series, named
+        # "<gate> (<facet> <value>)", and a gate's unsliced evaluations stay the gate's
+        facet_of: dict[str, str] = {}
+        for gid, gate in info["gates"].items():
+            facet = self.gate_facet(track, gid) if gate.get("lines") is not None else None
+            if facet:
+                facet_of[gid] = facet
         by_gate: dict[str, list[dict]] = {}
         for point in series:
             if point.get("kpi") in ids and "pass" in point:
-                by_gate.setdefault(point["kpi"], []).append(point)
+                name = point["kpi"]
+                ok, value = rules.on_line(point, facet_of[name]) if name in facet_of else (False, None)
+                if ok:
+                    name = f"{name} ({facet_of[point['kpi']]} {value})"
+                by_gate.setdefault(name, []).append(point)
         at: dict[str, list[tuple[str, Any]]] = {}
         for gate, points in sorted(by_gate.items()):
             unset = previous = object()
@@ -1831,6 +1891,14 @@ class State:
             else:
                 out += [{"ts": when, "kind": "gate", "text": f"{gate} {word(verdict)}"} for gate, verdict in changed]
         return out
+
+    def gate_facet(self, track: Track, gate_id: str) -> str | None:
+        """The lines_by facet of the KPI a gate applies to, when it has one (VT-076)."""
+
+        kpis, gates, _series = self.merged(track.folders)
+        gate = next((g for g in gates if g.get("id") == gate_id), {})
+        entry = next((e for e, _f in kpis if e.get("id") == gate.get("applies_to")), None)
+        return rules.lines_facet(entry)
 
 
 def role_why(why: str, points: list[dict], role: dict) -> str:

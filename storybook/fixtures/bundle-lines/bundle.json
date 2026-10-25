@@ -1,0 +1,19 @@
+{
+ "schema": "vt-bundle/1",
+ "generated_at": "2026-10-09T19:00:00Z",
+ "vt": "0.4.0",
+ "audience": {
+  "kind": "owner"
+ },
+ "capabilities": {
+  "rerun": true,
+  "stop": true,
+  "rename": true,
+  "answer": true,
+  "edit": true,
+  "open_links": true,
+  "processes": true
+ },
+ "state": "state.json",
+ "as_of": []
+}

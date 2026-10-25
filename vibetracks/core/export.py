@@ -299,8 +299,14 @@ def _track_spec(share: Share) -> dict:
         "kpis": [{"id": LEAF, "title": LEAF, "level": LEAF, "unit": LEAF, "direction": LEAF, "folder": LEAF,
                   "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF, "runs": LEAF}, "best": LEAF,
                   "change": LEAF, "trend": LEAF, "target": LEAF, "headline_role": LEAF,
-                  "slices": {"*": [{"value": ANY, "kpi_value": LEAF, "n_runs": LEAF}]}, "omitted": LEAF}],
-        "gates": [{"id": LEAF, "title": LEAF, "pass": LEAF, "t": LEAF, "order": LEAF, "due": LEAF, "milestone": LEAF}],
+                  "slices": {"*": [{"value": ANY, "kpi_value": LEAF, "n_runs": LEAF}]}, "omitted": LEAF,
+                  # VT-076: a lines KPI's lines travel at every evidence level, as its slices do (the chart is them)
+                  "lines_by": LEAF, "lines_omitted": LEAF,
+                  "lines": [{"value": LEAF, "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF, "runs": LEAF},
+                             "best": LEAF, "change": LEAF, "trend": LEAF, "why": LEAF, "points_omitted": LEAF,
+                             "points": [{"t": LEAF, "value": LEAF, "status": LEAF}]}]}],
+        "gates": [{"id": LEAF, "title": LEAF, "pass": LEAF, "t": LEAF, "order": LEAF, "due": LEAF, "milestone": LEAF,
+                   "lines": [{"value": LEAF, "pass": LEAF, "t": LEAF}]}],
         "timeline": [{"ts": LEAF, "kind": LEAF, "text": LEAF, "ref": LEAF}],
         "spec": {"pass": LEAF, "fail": LEAF, "notrun": LEAF, "notests": LEAF, "sha": LEAF, "branch": LEAF,
                  "t": LEAF, "lane_runs": LEAF,
@@ -533,17 +539,19 @@ class Projector:
         for kpi in doc.get("kpis") or []:
             row = {k: copy.deepcopy(kpi[k]) for k in ("id", "title", "level", "unit", "direction", "folder", "latest",
                                                        "best", "change", "trend", "target", "headline_role", "slices",
-                                                       "omitted")
+                                                       "omitted", "lines_by", "lines", "lines_omitted")
                    if k in kpi}
             if row.get("folder") in local:
                 row.pop("folder")       # a {local} or {repo} folder's label is this host's path
             if isinstance(row.get("latest"), dict):
                 row["latest"] = {k: row["latest"][k] for k in ("t", "value", "status", "n", "runs")
                                  if k in row["latest"]}
+            if isinstance(row.get("lines"), list):
+                row["lines"] = [self.line(line) for line in row["lines"] if isinstance(line, dict)]
             kpis.append(row)
         out["kpis"] = kpis
-        out["gates"] = [{k: g[k] for k in ("id", "title", "pass", "t", "order", "due", "milestone") if k in g}
-                        for g in doc.get("gates") or []]
+        out["gates"] = [{k: copy.deepcopy(g[k]) for k in ("id", "title", "pass", "t", "order", "due", "milestone", "lines")
+                         if k in g} for g in doc.get("gates") or []]
         sessions = share.include("sessions")
         if sessions == "rows":
             for row in doc.get("sessions") or []:
@@ -568,6 +576,19 @@ class Projector:
                                                            "lane_runs", "lane") if k in spec}
                        if isinstance(spec, dict) else None)
         out["refs"] = refs
+        return out
+
+    @staticmethod
+    def line(line: dict) -> dict:
+        """One line of a lines KPI (VT-076), by allowlist: its value, what was computed from its points, the points."""
+
+        out = {k: copy.deepcopy(line[k]) for k in ("value", "latest", "best", "change", "trend", "why", "points",
+                                                   "points_omitted") if k in line}
+        if isinstance(out.get("latest"), dict):
+            out["latest"] = {k: out["latest"][k] for k in ("t", "value", "status", "n", "runs") if k in out["latest"]}
+        if isinstance(out.get("points"), list):
+            out["points"] = [{k: p[k] for k in ("t", "value", "status") if k in p} for p in out["points"]
+                             if isinstance(p, dict)]
         return out
 
     def session(self, row: dict) -> dict:

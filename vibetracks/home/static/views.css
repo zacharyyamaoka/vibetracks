@@ -156,6 +156,12 @@ button.zopt:hover { background: var(--hover); box-shadow: 0 0 0 1px var(--alpha-
 .pg-rung.gl-p-unknown { background: none; }
 .gl-row.next { background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 6px; }
 .pg-tag.gl-next { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-ink); }
+/* VT-076: a gate on a lines KPI, each line's verdict under its title */
+.gl-lines { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; }
+.gl-line { white-space: nowrap; }
+.gl-line.p-true { color: var(--success-ink); }
+.gl-line.p-false { color: var(--danger-ink); }
+.gl-line.p-unknown { color: var(--ink-3); }
 /* the unordered, passing gates: folded behind "N more gates" (calm: one click deeper) */
 .gl-more { margin: 4px 0 0; }
 .gl-more > summary { cursor: pointer; padding: 6px 10px; font-size: var(--fs-footnote); color: var(--ink-2); }

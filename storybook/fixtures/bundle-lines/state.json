@@ -1,0 +1,82 @@
+{
+ "schema": "vt-state/1",
+ "generated_on": {
+  "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+  "host_name": "ws",
+  "vt": "0.4.0",
+  "tz": "UTC"
+ },
+ "inputs": [],
+ "tracks": [
+  {
+   "id": "t-parity",
+   "space": "demo",
+   "title": "Parity on three platforms",
+   "parent": null,
+   "children": [],
+   "status": null,
+   "priority": 1,
+   "state": {
+    "word": "idle",
+    "label": "Idle",
+    "rule": "idle",
+    "why": "last activity at 2026-10-09 12:00Z (a producer write) · nothing open · past the 15-min gap, inside vibe-stall-hours 24"
+   },
+   "health": "green",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": null,
+     "worked_s_7d": null,
+     "last_activity": "2026-10-09T12:00:00Z",
+     "why": "a producer write at 2026-10-09 12:00Z · no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+    },
+    "improving": {
+     "word": null,
+     "kpi": "parity",
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no measurement yet"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": {
+    "kpi": "parity",
+    "title": "Parity",
+    "value": null,
+    "unit": "%",
+    "status": null,
+    "t": null,
+    "delta_7d": null,
+    "direction": "higher",
+    "target": 95,
+    "format": null
+   },
+   "destination": {
+    "status": "set",
+    "goal": "Look the same on every platform",
+    "due": null,
+    "met": 0,
+    "of": 1
+   },
+   "sessions": {
+    "live": 0,
+    "working": 0,
+    "total_7d": null
+   },
+   "last_producer_write": "2026-10-09T12:00:00Z",
+   "as_of": "2026-10-09T12:00:00Z",
+   "detail": "tracks/t-parity.json"
+  }
+ ],
+ "other_sessions": 0,
+ "problems": []
+}

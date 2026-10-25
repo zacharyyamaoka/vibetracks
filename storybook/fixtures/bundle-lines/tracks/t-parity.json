@@ -1,0 +1,383 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-parity",
+ "summary": {
+  "id": "t-parity",
+  "space": "demo",
+  "title": "Parity on three platforms",
+  "parent": null,
+  "children": [],
+  "status": null,
+  "priority": 1,
+  "state": {
+   "word": "idle",
+   "label": "Idle",
+   "rule": "idle",
+   "why": "last activity at 2026-10-09 12:00Z (a producer write) · nothing open · past the 15-min gap, inside vibe-stall-hours 24"
+  },
+  "health": "green",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "moving",
+    "worked_s_24h": null,
+    "worked_s_7d": null,
+    "last_activity": "2026-10-09T12:00:00Z",
+    "why": "a producer write at 2026-10-09 12:00Z · no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+   },
+   "improving": {
+    "word": null,
+    "kpi": "parity",
+    "from": null,
+    "to": null,
+    "window_d": 7,
+    "why": "no measurement yet"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": {
+   "kpi": "parity",
+   "title": "Parity",
+   "value": null,
+   "unit": "%",
+   "status": null,
+   "t": null,
+   "delta_7d": null,
+   "direction": "higher",
+   "target": 95,
+   "format": null
+  },
+  "destination": {
+   "status": "set",
+   "goal": "Look the same on every platform",
+   "due": null,
+   "met": 0,
+   "of": 1
+  },
+  "sessions": {
+   "live": 0,
+   "working": 0,
+   "total_7d": null
+  },
+  "last_producer_write": "2026-10-09T12:00:00Z",
+  "as_of": "2026-10-09T12:00:00Z",
+  "detail": "tracks/t-parity.json"
+ },
+ "destination": {
+  "goal": "Look the same on every platform",
+  "due": null,
+  "conditions": [
+   {
+    "cond": "gate:gate.parity_floor",
+    "met": false,
+    "why": "gate.parity_floor last evaluated fail on macos (2026-10-08T15:00:00Z)"
+   }
+  ],
+  "proposals": []
+ },
+ "kpis": [
+  {
+   "id": "parity",
+   "title": "Parity",
+   "level": 0,
+   "unit": "%",
+   "direction": "higher",
+   "folder": "producers/parity",
+   "latest": null,
+   "best": null,
+   "change": null,
+   "trend": null,
+   "target": 95,
+   "headline_role": null,
+   "slices": {
+    "platform": [
+     {
+      "value": "linux",
+      "kpi_value": 88.4,
+      "n_runs": 1
+     },
+     {
+      "value": "macos",
+      "kpi_value": 79.6,
+      "n_runs": 1
+     },
+     {
+      "value": "windows",
+      "kpi_value": null,
+      "n_runs": 1
+     }
+    ]
+   },
+   "lines_by": "platform",
+   "lines": [
+    {
+     "value": "linux",
+     "latest": {
+      "t": "2026-10-09T12:00:00Z",
+      "value": 88.4,
+      "status": "measured",
+      "n": 1,
+      "runs": 1
+     },
+     "best": 88.4,
+     "change": 16.400000000000006,
+     "trend": "improving",
+     "why": "72 → 88.4 over 7 d",
+     "points": [
+      {
+       "t": "2026-10-01T10:00:00Z",
+       "value": 72.0,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-03T10:00:00Z",
+       "value": 78.5,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-05T10:00:00Z",
+       "value": 83.0,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-07T10:00:00Z",
+       "value": 86.2,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-09T12:00:00Z",
+       "value": 88.4,
+       "status": "measured"
+      }
+     ]
+    },
+    {
+     "value": "macos",
+     "latest": {
+      "t": "2026-10-08T15:00:00Z",
+      "value": 79.6,
+      "status": "measured",
+      "n": 1,
+      "runs": 1
+     },
+     "best": 81.0,
+     "change": -1.4000000000000057,
+     "trend": "worse",
+     "why": "81 → 79.6 over 7 d",
+     "points": [
+      {
+       "t": "2026-10-04T15:00:00Z",
+       "value": 81.0,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-06T15:00:00Z",
+       "value": 80.4,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-08T15:00:00Z",
+       "value": 79.6,
+       "status": "measured"
+      }
+     ]
+    },
+    {
+     "value": "windows",
+     "latest": null,
+     "best": null,
+     "change": null,
+     "trend": null,
+     "why": "no measurement yet",
+     "points": []
+    }
+   ]
+  },
+  {
+   "id": "build_s",
+   "title": "Build time",
+   "level": 1,
+   "unit": "s",
+   "direction": "lower",
+   "folder": "producers/parity",
+   "latest": null,
+   "best": null,
+   "change": null,
+   "trend": null,
+   "target": null,
+   "headline_role": null,
+   "slices": {
+    "platform": [
+     {
+      "value": "linux",
+      "kpi_value": 355.0,
+      "n_runs": 1
+     },
+     {
+      "value": "macos",
+      "kpi_value": 515.0,
+      "n_runs": 1
+     }
+    ]
+   },
+   "lines_by": "platform",
+   "lines": [
+    {
+     "value": "linux",
+     "latest": {
+      "t": "2026-10-09T12:00:00Z",
+      "value": 355.0,
+      "status": "measured",
+      "n": 1,
+      "runs": null
+     },
+     "best": 355.0,
+     "change": -57.0,
+     "trend": "improving",
+     "why": "412 → 355 over 7 d",
+     "points": [
+      {
+       "t": "2026-10-03T10:00:00Z",
+       "value": 412.0,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-06T10:00:00Z",
+       "value": 380.0,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-09T12:00:00Z",
+       "value": 355.0,
+       "status": "measured"
+      }
+     ]
+    },
+    {
+     "value": "macos",
+     "latest": {
+      "t": "2026-10-08T15:00:00Z",
+      "value": 515.0,
+      "status": "measured",
+      "n": 1,
+      "runs": null
+     },
+     "best": 515.0,
+     "change": -5.0,
+     "trend": "flat",
+     "why": "520 → 515 over 7 d",
+     "points": [
+      {
+       "t": "2026-10-05T15:00:00Z",
+       "value": 520.0,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-08T15:00:00Z",
+       "value": 515.0,
+       "status": "measured"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tests_passed",
+   "title": "Tests passing",
+   "level": 1,
+   "unit": null,
+   "direction": "higher",
+   "folder": "producers/parity",
+   "latest": {
+    "t": "2026-10-09T12:00:00Z",
+    "value": 190,
+    "status": "measured",
+    "n": 1,
+    "runs": null
+   },
+   "best": 190,
+   "change": 10,
+   "trend": "improving",
+   "target": null,
+   "headline_role": null
+  }
+ ],
+ "gates": [
+  {
+   "id": "gate.parity_floor",
+   "title": "Parity at least 80 % on every platform",
+   "pass": false,
+   "t": "2026-10-08T15:00:00Z",
+   "order": 1,
+   "due": null,
+   "milestone": null,
+   "lines": [
+    {
+     "value": "linux",
+     "pass": true,
+     "t": "2026-10-09T12:00:00Z"
+    },
+    {
+     "value": "macos",
+     "pass": false,
+     "t": "2026-10-08T15:00:00Z"
+    },
+    {
+     "value": "windows",
+     "pass": null,
+     "t": null
+    }
+   ]
+  }
+ ],
+ "needs": [],
+ "sessions": [],
+ "worked_daily": [],
+ "timeline": [
+  {
+   "ts": "2026-10-08T15:00:00Z",
+   "kind": "gate",
+   "text": "gate.parity_floor (platform macos) fail"
+  },
+  {
+   "ts": "2026-10-05T10:00:00Z",
+   "kind": "gate",
+   "text": "gate.parity_floor (platform linux) pass"
+  },
+  {
+   "ts": "2026-10-04T15:00:00Z",
+   "kind": "gate",
+   "text": "gate.parity_floor (platform macos) pass"
+  },
+  {
+   "ts": "2026-10-01T10:00:00Z",
+   "kind": "gate",
+   "text": "gate.parity_floor (platform linux) fail"
+  }
+ ],
+ "memory": [],
+ "claims": [],
+ "spec": null,
+ "refs": {
+  "note": "f/demo/self/tracks/t-parity.md",
+  "readme": null,
+  "kpi": [
+   {
+    "folder": "producers/parity",
+    "catalog": "f/demo/self/producers/parity/kpi_catalog.json",
+    "series": "f/demo/self/producers/parity/kpi_series.jsonl",
+    "runs": "f/demo/self/producers/parity/runs_table.jsonl",
+    "local_only": false
+   }
+  ],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

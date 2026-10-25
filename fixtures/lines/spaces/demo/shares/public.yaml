@@ -1,0 +1,10 @@
+schema: vt-share/1
+id: public
+title: Parity
+audience:
+  public: true
+tracks: [t-parity]
+include:
+  sessions: none
+  needs: counts
+  evidence: summary

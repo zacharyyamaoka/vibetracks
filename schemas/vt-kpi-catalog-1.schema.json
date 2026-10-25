@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vibetracks.dev/schemas/vt-kpi-catalog-1.schema.json",
   "title": "vt-kpi-catalog/1 — <producer>/kpi_catalog.json (PEP 0005, addenda K and K2)",
-  "description": "Unchanged except five additive, optional fields: generated_at; headline_role on a KPI; order, due and milestone on a gate. Readers that ignore them stay correct. Other keys are the producer's own and are kept. generated_at is display only: it never counts as activity.",
+  "description": "Unchanged except seven additive, optional fields: generated_at; headline_role, lines_by and line_values on a KPI; order, due and milestone on a gate. Readers that ignore them stay correct. Other keys are the producer's own and are kept. generated_at is display only: it never counts as activity.",
   "type": "object",
   "required": [
     "schema",
@@ -79,6 +79,25 @@
             "type": "string",
             "pattern": "^[a-z0-9_-]{1,40}$",
             "description": "Only points whose labels.role equals this count as headline points."
+          },
+          "lines_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "VT-076: one chart line per value of this facet. A line is the KPI's points whose slice is exactly {<lines_by>: value}, read with the headline-point rule; vt state writes each line's latest, best, 7-day change, trend and points into the track file. A gate that applies_to this KPI and is evaluated per line (gate points sliced the same way) reads as its worst line."
+          },
+          "line_values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "maxItems": 64,
+            "uniqueItems": true,
+            "description": "VT-076, optional with lines_by: the values the producer expects, in legend order, so a value that has not been measured yet still reads 'not measured' (never 0, never hidden). Values its points carry beyond these follow, by their first point's time."
           }
         }
       }

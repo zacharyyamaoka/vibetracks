@@ -197,11 +197,16 @@
     const shown = gates.map((g, i) => ({ g, i })).filter(({ g }) => g.order != null || g.pass === false);
     const folded = gates.map((g, i) => ({ g, i })).filter(({ g }) => !(g.order != null || g.pass === false));
     const rungs = shown.map(({ g, i }) => { const [w, cls] = word(g); return `<i class="pg-rung gl-${cls}${i === next ? ' front' : ''}" data-testid="vt-gate-rung" data-gate-id="${esc(g.id)}" data-pass="${esc(w)}" title="${esc(`${g.title || g.id}: ${w}${i === next ? ' · the next leg' : ''}`)}"></i>`; }).join('<span class="gl-step" aria-hidden="true"></span>');
+    // VT-076: a gate on a lines KPI, read per line by vt state: each line's verdict under its title (its own is the worst)
+    const lines = (g) => (Array.isArray(g.lines) && g.lines.length ? `<small class="gl-lines" data-testid="vt-gate-lines">${g.lines.map((l) => {
+      const [lw, lcls, lmark] = word(l);
+      return `<span class="gl-line ${lcls}" data-testid="vt-gate-line" data-value="${esc(l.value)}" data-pass="${esc(lw)}" title="${esc(`${l.value}: ${lw}${l.t ? ` · evaluated ${VT.ago(l.t)}` : ''}`)}">${lmark} ${esc(l.value)}</span>`;
+    }).join('')}<span class="faint">· the gate reads as its worst line</span></small>` : '');
     const row = ({ g, i }) => {
       const [w, cls, mark] = word(g);
       return `<div class="pg-gate gl-row${i === next ? ' next' : ''}" data-testid="vt-gate" data-gate-id="${esc(g.id)}" data-pass="${esc(w)}"${i === next ? ' data-next="1"' : ''}>
         <span class="pg-gp ${cls}">${mark} ${esc(w)}</span>
-        <span class="pg-gl"><span class="t">${g.order != null ? `<span class="faint num">${esc(g.order)} · </span>` : ''}${esc(g.title || g.id)}${i === next ? ' <span class="pg-tag gl-next" data-testid="vt-next-leg">next leg</span>' : ''}</span><small class="faint">${esc(g.id)}${g.milestone ? ` · milestone ${esc(g.milestone)}` : ''}</small></span>
+        <span class="pg-gl"><span class="t">${g.order != null ? `<span class="faint num">${esc(g.order)} · </span>` : ''}${esc(g.title || g.id)}${i === next ? ' <span class="pg-tag gl-next" data-testid="vt-next-leg">next leg</span>' : ''}</span><small class="faint">${esc(g.id)}${g.milestone ? ` · milestone ${esc(g.milestone)}` : ''}</small>${lines(g)}</span>
         <span class="pg-gw"><span>${g.due ? `due ${esc(VT.fmtDate(g.due))}` : '<span class="faint">no due date</span>'}</span><small class="faint">${g.t ? `evaluated ${esc(VT.ago(g.t))}` : 'never evaluated'}</small></span></div>`;
     };
     const pass = folded.filter(({ g }) => g.pass === true).length;

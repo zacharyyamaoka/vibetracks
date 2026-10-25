@@ -233,6 +233,128 @@
               "null"
             ],
             "description": "The catalog's headline_role: only points with labels.role equal to it count; views draw the others hollow, 'not counted (<role>)'."
+          },
+          "lines_by": {
+            "type": "string",
+            "description": "VT-076: the catalog's lines_by, present only when it declares one."
+          },
+          "lines": {
+            "type": "array",
+            "maxItems": 8,
+            "description": "VT-076: one entry per line in legend order (the catalog's line_values, then the values the points carry, by first point). Each holds what the row holds for a whole KPI, computed from that line's points alone; latest null reads 'not measured'. The browser draws these, never recomputes them.",
+            "items": {
+              "type": "object",
+              "required": [
+                "value",
+                "latest",
+                "points"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "latest": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "t",
+                        "value"
+                      ],
+                      "properties": {
+                        "t": {
+                          "$ref": "#/$defs/ts"
+                        },
+                        "value": {
+                          "$ref": "#/$defs/number_or_null"
+                        },
+                        "status": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "n": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "runs": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "description": "How many runs the latest point was computed from (its source.run_ids); null when the point names none. n is its sample size."
+                        }
+                      }
+                    }
+                  ]
+                },
+                "best": {
+                  "$ref": "#/$defs/number_or_null"
+                },
+                "change": {
+                  "$ref": "#/$defs/number_or_null"
+                },
+                "trend": {
+                  "enum": [
+                    "improving",
+                    "flat",
+                    "worse",
+                    null
+                  ]
+                },
+                "why": {
+                  "type": "string"
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "t",
+                      "value"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "t": {
+                        "$ref": "#/$defs/ts"
+                      },
+                      "value": {
+                        "type": "number"
+                      },
+                      "status": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  },
+                  "description": "The line's counted points, oldest first, the newest 500 at most."
+                },
+                "points_omitted": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Older points past the 500 kept."
+                }
+              }
+            }
+          },
+          "lines_omitted": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "VT-076: lines past the eighth (the palette's slots); the page says 'N more'."
           }
         }
       }
@@ -293,6 +415,44 @@
               "string",
               "null"
             ]
+          },
+          "lines": {
+            "type": "array",
+            "description": "VT-076: a gate on a lines KPI evaluated per line: each line's latest evaluation (pass null: not evaluated). The gate's own pass is the worst of them: false if any line fails, else null if any is not evaluated, else true; its t is the newest evaluation.",
+            "items": {
+              "type": "object",
+              "required": [
+                "value",
+                "pass",
+                "t"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "pass": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "t": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ts"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
           }
         }
       }
