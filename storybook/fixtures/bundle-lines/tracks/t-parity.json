@@ -61,9 +61,10 @@
    "of": 1
   },
   "sessions": {
-   "live": 0,
-   "working": 0,
-   "total_7d": null
+   "live": null,
+   "working": null,
+   "total_7d": null,
+   "why": "no agent events ingested on this machine yet (vt serve or vt tick ingests)"
   },
   "last_producer_write": "2026-10-09T12:00:00Z",
   "as_of": "2026-10-09T12:00:00Z",
@@ -333,7 +334,8 @@
      "pass": null,
      "t": null
     }
-   ]
+   ],
+   "folder": "producers/parity"
   }
  ],
  "needs": [],

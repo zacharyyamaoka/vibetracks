@@ -512,6 +512,30 @@ def worked(sessions: list[Session], since: datetime, until: datetime = NOW) -> i
     return rules.worked_seconds(times, since, until)
 
 
+def days() -> list[tuple[str, datetime, datetime]]:
+    """The 7 calendar days (the fixtures pin UTC), today included: (date, start, end clipped at NOW)."""
+
+    out = []
+    for back in range(6, -1, -1):
+        day = (NOW - timedelta(days=back)).date()
+        start = datetime(day.year, day.month, day.day, tzinfo=UTC)
+        out.append((day.isoformat(), start, min(start + DAY, NOW)))
+    return out
+
+
+def week(sessions: list[Session]) -> int:
+    """worked_s_7d: the sum of the 7 days worked_daily lists (polish round K-11), never a rolling 168 h."""
+
+    return sum(worked(sessions, start, end) for _day, start, end in days())
+
+
+def live_unknown(sessions: list[Session]) -> list[str]:
+    """K-07: a machine whose live file is past its ttl says nothing about what runs; the fixtures' laptop."""
+
+    stale = {s.host for s in sessions if s.host == H2}
+    return [f"the live file of {H2_NAME} is from {rules.fmt_at(LAPTOP_SEEN)}, past its ttl 600 s"] if stale else []
+
+
 def last_activity(sessions: list[Session]) -> datetime | None:
     times = [t for s in sessions for t in s.activity]
     return max(times) if times else None
@@ -637,26 +661,29 @@ def state_of(track: Track, folders: list[dict], needs: list[dict], answered: set
                 why += (f" · resets at {rules.fmt_at(resets)}" if resets > NOW
                         else " · its reset has passed; not resumed since")
             return out("error", "error_entry", why)
+    unknown = live_unknown(track.sessions)
+    note = f" · live unknown ({'; '.join(unknown)})" if unknown else ""          # K-07
     own, source = newest_of(track, folders)
     # a track with children: its stale rule reads the newest activity anywhere in its subtree (contract F)
     newest, where = subtree if subtree is not None else (own, source)
     if newest is None:
-        return out("stale", "stale", f"no activity observed (vibe-stall-hours {stall:g})")
+        return out("stale", "stale", f"no activity observed (vibe-stall-hours {stall:g})" + note)
     if NOW - newest > timedelta(hours=stall):
-        return out("stale", "stale", f"no activity since {rules.fmt_at(newest)} ({where}; vibe-stall-hours {stall:g})")
+        return out("stale", "stale", f"no activity since {rules.fmt_at(newest)} ({where}; vibe-stall-hours {stall:g})"
+                   + note)
     busy_n = sum(1 for s in track.sessions if busy(s))
     if busy_n:
-        return out("working", "busy", f"{busy_n} live session{'s' if busy_n > 1 else ''} busy")
+        return out("working", "busy", f"{busy_n} live session{'s' if busy_n > 1 else ''} busy" + note)
     if own is not None and NOW - own <= timedelta(seconds=rules.GAP_S):
         return out("working", "recent", f"last activity at {rules.fmt_at(own)} ({source}), inside the 15-min gap "
-                                         f"(vibe-stall-hours {stall:g})")
+                                         f"(vibe-stall-hours {stall:g})" + note)
     if own is None or newest > own:
         mine = f"its own last activity at {rules.fmt_at(own)} ({source}), past the 15-min gap" if own is not None \
             else "no activity of its own"
         return out("idle", "idle", f"{mine} · newest in its subtree at {rules.fmt_at(newest)} ({where}) · nothing open "
-                                   f"· inside vibe-stall-hours {stall:g}")
+                                   f"· inside vibe-stall-hours {stall:g}" + note)
     return out("idle", "idle", f"last activity at {rules.fmt_at(own)} ({source}) · nothing open · past the 15-min "
-                               f"gap, inside vibe-stall-hours {stall:g}")
+                               f"gap, inside vibe-stall-hours {stall:g}" + note)
 
 
 def headline_of(track: Track, folders: list[dict], computed: dict[str, dict]) -> tuple[dict | None, list[dict], dict | None]:
@@ -680,7 +707,7 @@ def headline_of(track: Track, folders: list[dict], computed: dict[str, dict]) ->
             delta = latest["value"] - change["from"] if latest and change["from"] is not None else None
             head = {"kpi": entry["id"], "title": entry.get("title"), "value": latest["value"] if latest else None,
                     "unit": entry.get("unit"), "status": latest.get("status") if latest else None,
-                    "t": ts(parse(latest["t"])) if latest else None, "delta_7d": delta,
+                    "t": rules.as_written(latest["t"]) if latest else None, "delta_7d": delta,
                     "direction": entry.get("direction"), "target": entry.get("target"), "format": entry.get("format")}
             return head, points, entry
     return None, [], None
@@ -701,11 +728,15 @@ def kpis_of(folders: list[dict]) -> list[dict]:
             best = (min(values) if entry.get("direction") == "lower" else max(values)) if values else None
             out.append({"id": entry["id"], "title": entry.get("title"), "level": entry["level"], "unit": entry.get("unit"),
                         "direction": entry.get("direction"), "folder": folder["ref"],
-                        "latest": {"t": ts(parse(latest["t"])), "value": latest["value"], "status": latest.get("status"),
+                        "latest": {"t": rules.as_written(latest["t"]), "value": latest["value"],
+                                   "status": latest.get("status"),
                                    "n": latest.get("n"), "runs": len((latest.get("source") or {}).get("run_ids") or [])
                                    or None} if latest else None,
                         "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
                         "trend": change["word"], "target": entry.get("target"), "headline_role": entry.get("headline_role")})
+            cuts = rules.slice_points(series, entry["id"], entry.get("headline_role")) if not entry.get("lines_by") else []
+            if cuts:
+                out[-1]["moving"] = rules.moving_slices(cuts, NOW, entry.get("direction"))      # K-08
     return out
 
 
@@ -756,8 +787,12 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
         track = tracks[tid]
         folders = [kpi_folder(spaces[track.space], ref) for ref in (track.data.get("vibe-kpi") or [])]
         needs = rules.latest_needs([n for f in folders for n in f["needs"]])
-        gates = {g["id"]: {**g, "t": ts(parse(g["t"])) if g["t"] else None}
-                 for f in folders if f["catalog"] for g in rules.gate_verdicts(f["catalog"], f["series"])}
+        # K-02..04: per folder (vibe-kpi order, each by its own order) over the union series, the folder named
+        union = [p for f in folders for p in f["series"]]
+        known = [k for f in folders for k in (f["catalog"] or {}).get("kpis", [])]
+        gates = {g["id"]: {**g, "t": rules.as_written(g["t"]) if g["t"] else None, "folder": f["ref"]}
+                 for f in folders if f["catalog"]
+                 for g in rules.gate_verdicts({"gates": f["catalog"].get("gates", []), "kpis": known}, union)}
         head, points, entry = headline_of(track, folders, computed)
         own = newest_of(track, folders)
         subtree = None
@@ -781,7 +816,7 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
         lpw = rules.last_producer_write([p for f in folders for p in f["series"]], [r for f in folders for r in f["runs"]],
                                         [n for f in folders for n in f["needs"]])
         w24 = worked(track.sessions, NOW - DAY) if (data.get("vibe-sessions") or track.sessions) else None
-        w7 = worked(track.sessions, NOW - WEEK) if (data.get("vibe-sessions") or track.sessions) else None
+        w7 = week(track.sessions) if (data.get("vibe-sessions") or track.sessions) else None
         activity_24 = last is not None and NOW - last <= DAY
         write_24 = lpw is not None and NOW - parse(lpw) <= DAY
         newest_any = max([t for t in [last, parse(lpw) if lpw else None] if t is not None], default=None)
@@ -828,7 +863,7 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
         words = [session_word(s) for s in track.sessions]
         session_times = [e["ts"] for s in track.sessions for e in events_of(s)]
         record_times = [r["ts"] for r in recs if r["track"] == tid]
-        as_of = rules.newest(session_times + record_times + ([ts(parse(lpw))] if lpw else []))
+        as_of = rules.newest(session_times + record_times + ([rules.as_written(lpw)] if lpw else []))
         subtree = [tid, *descendants(tid, children)]
         rollup = None
         if children.get(tid):
@@ -845,7 +880,7 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
                       "waiting": {"count": sum(computed[m]["waiting"]["count"] for m in subtree),
                                   "blocking": sum(computed[m]["waiting"]["blocking"] for m in subtree)},
                       "worked_s_24h": worked(members, NOW - DAY) if counted else None,
-                      "worked_s_7d": worked(members, NOW - WEEK) if counted else None,
+                      "worked_s_7d": week(members) if counted else None,
                       "live": sum(1 for s in members if s.pid_live is True),
                       "last_activity": ts(newest) if newest is not None else None}
         state = info["state"]
@@ -855,15 +890,25 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
             "priority": data.get("vibe-priority"), "state": state, "health": HEALTH[state["word"]], "rollup": rollup,
             "answer": {"moving": moving, "improving": improving, "waiting": waiting},
             "headline": head, "destination": destination,
-            "sessions": {"live": sum(1 for s in track.sessions if s.pid_live is True),
-                         "working": words.count("working"),
-                         "total_7d": sum(1 for s in track.sessions if s.activity and NOW - max(s.activity) <= WEEK)},
-            "last_producer_write": ts(parse(lpw)) if lpw else None, "as_of": as_of, "detail": f"tracks/{tid}.json"}
+            "sessions": sessions_summary(track, words),
+            "last_producer_write": rules.as_written(lpw) if lpw else None, "as_of": as_of, "detail": f"tracks/{tid}.json"}
         details[tid] = detail_of(track, info, summaries[tid], conds, proposals, needs, answered, answers, recs, spaces)
     state_doc = {"schema": "vt-state/1", "generated_on": {"host": H1, "host_name": H1_NAME, "vt": VT, "tz": "UTC"},
                  "inputs": inputs_of(sessions, recs), "tracks": list(summaries.values()),
                  "other_sessions": other_sessions, "problems": []}
     return {"state": state_doc, "details": details, "tracks": tracks}
+
+
+def sessions_summary(track: Track, words: list[str]) -> dict:
+    """K-07: live and working are null, with a why, when a machine of the track's sessions has a stale live file."""
+
+    unknown = live_unknown(track.sessions)
+    out = {"live": None if unknown else sum(1 for s in track.sessions if s.pid_live is True),
+           "working": None if unknown else words.count("working"),
+           "total_7d": sum(1 for s in track.sessions if s.activity and NOW - max(s.activity) <= WEEK)}
+    if unknown:
+        out["why"] = "live unknown: " + "; ".join(unknown)
+    return out
 
 
 def ancestors(tid: str, tracks: dict[str, Track]) -> list[str]:
@@ -915,7 +960,7 @@ def detail_of(track: Track, info: dict, summary: dict, conds: list, proposals: l
                "branch": session.branch, "model": session.model, "word": session_word(session), "live": session.pid_live,
                "as_of": events_of(session)[-1]["ts"], "join": {"by": by, "rule": rule},
                "worked_s_24h": worked([session], NOW - DAY), "parent": session.parent,
-               "worked_s_7d": worked([session], NOW - WEEK)}
+               "worked_s_7d": week([session])}
         if session.open:
             row["open"] = session.open
         session_rows.append(row)
@@ -964,7 +1009,7 @@ def detail_of(track: Track, info: dict, summary: dict, conds: list, proposals: l
     reports = []
     for pattern in data.get("vibe-reports") or []:
         reports += [ref(space, p.relative_to(spaces[space]).as_posix()) for p in sorted(spaces[space].glob(pattern))]
-    gates = sorted(info["gates"].values(), key=lambda g: (g.get("order") is None, g.get("order") or 0))
+    gates = list(info["gates"].values())             # each folder's by order, the folders in vibe-kpi order (K-04)
     return {"schema": "vt-state-track/1", "id": track.id, "summary": summary,
             "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"], "conditions": conds,
                             "proposals": proposals},
@@ -1110,12 +1155,24 @@ def main() -> None:
         if got != hand:
             raise SystemExit(f"{summary['id']}: computed {got} but the hand table says {hand}; nothing written")
     bundle = EXPECTED / "bundle"
+    # K-12: the newest data time among the lines read (events, records, producer lines; never a live file)
+    known = {"session.start", "session.update", "session.end", "turn.start", "turn.end", "beat", "ask.open", "ask.close",
+             "bind"}
+    found = [(parse(e["ts"]), f"an event from {H1_NAME if s.host == H1 else H2_NAME} in home", e["ts"])
+             for s in sessions for e in events_of(s) if e["type"] in known]
+    found += [(parse(r["ts"]), f"a record from {H1_NAME} in work", r["ts"]) for r in recs]
+    for name in ("syn", "needs-loop"):
+        folder = kpi_folder(work, f"producers/{name}")
+        newest = rules.last_producer_write(folder["series"], folder["runs"], folder["needs"])
+        found.append((parse(newest), f"a producer write in work/producers/{name}", newest))
+    when, what, newest = max(found, key=lambda item: (item[0], item[1]))
     write(bundle / "bundle.json", dumps_doc({
         "schema": "vt-bundle/1", "generated_at": ts(NOW), "vt": VT, "audience": {"kind": "owner"},
         "capabilities": {"rerun": True, "stop": True, "rename": True, "answer": True, "edit": True, "open_links": True,
                          "processes": True},
         "state": "state.json",
-        "as_of": [{"name": H1_NAME, "as_of": ts(NOW - timedelta(seconds=30))}, {"name": H2_NAME, "as_of": ts(LAPTOP_SEEN)}]}))
+        "as_of": [{"name": H1_NAME, "as_of": ts(NOW - timedelta(seconds=30))}, {"name": H2_NAME, "as_of": ts(LAPTOP_SEEN)}],
+        "newest_input": {"t": rules.as_written(newest), "what": what}}))
     write(bundle / "state.json", dumps_doc(expected["state"]))
     for tid, detail in expected["details"].items():
         write(bundle / "tracks" / f"{tid}.json", dumps_doc(detail))

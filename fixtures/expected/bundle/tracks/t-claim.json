@@ -47,7 +47,7 @@
    "value": 14.271764440772177,
    "unit": "picks/min",
    "status": "measured",
-   "t": "2026-10-07T16:33:06Z",
+   "t": "2026-10-07T09:33:06-07:00",
    "delta_7d": 2.1936502550949193,
    "direction": "higher",
    "target": null,
@@ -65,7 +65,7 @@
    "working": 0,
    "total_7d": 1
   },
-  "last_producer_write": "2026-10-07T16:33:06Z",
+  "last_producer_write": "2026-10-07T09:33:06-07:00",
   "as_of": "2026-10-09T16:00:00Z",
   "detail": "tracks/t-claim.json"
  },
@@ -76,7 +76,7 @@
    {
     "cond": "gate:gate.success_floor",
     "met": false,
-    "why": "gate.success_floor last evaluated fail (2026-10-07T16:33:06Z)"
+    "why": "gate.success_floor last evaluated fail (2026-10-07T09:33:06-07:00)"
    }
   ],
   "proposals": []
@@ -90,7 +90,7 @@
    "direction": "higher",
    "folder": "producers/syn",
    "latest": {
-    "t": "2026-10-07T16:33:06Z",
+    "t": "2026-10-07T09:33:06-07:00",
     "value": 14.271764440772177,
     "status": "measured",
     "n": 30,
@@ -100,7 +100,54 @@
    "change": 2.1936502550949193,
    "trend": "improving",
    "target": null,
-   "headline_role": null
+   "headline_role": null,
+   "moving": {
+    "window_d": 7,
+    "slices": [
+     {
+      "slice": {
+       "env": "graspnet1b/novel"
+      },
+      "facet": "env",
+      "value": "graspnet1b/novel",
+      "from": 12.350126074203674,
+      "to": 14.862521674510777,
+      "change": 2.5123956003071033,
+      "from_t": "2026-10-02T03:27:10-07:00",
+      "to_t": "2026-10-07T09:33:06-07:00",
+      "points": 9,
+      "model": "M3.dense"
+     },
+     {
+      "slice": {
+       "env": "clutter6d/hard"
+      },
+      "facet": "env",
+      "value": "clutter6d/hard",
+      "from": 10.002500625156289,
+      "to": 11.982625193469469,
+      "change": 1.9801245683131796,
+      "from_t": "2026-10-02T03:27:10-07:00",
+      "to_t": "2026-10-07T09:33:06-07:00",
+      "points": 9,
+      "model": "M3.dense"
+     },
+     {
+      "slice": {
+       "env": "graspnet1b/seen"
+      },
+      "facet": "env",
+      "value": "graspnet1b/seen",
+      "from": 13.879709187045604,
+      "to": 15.938674054115593,
+      "change": 2.0589648670699887,
+      "from_t": "2026-10-02T03:27:10-07:00",
+      "to_t": "2026-10-07T09:33:06-07:00",
+      "points": 9,
+      "model": "M3.dense"
+     }
+    ]
+   }
   },
   {
    "id": "success_rate",
@@ -110,7 +157,7 @@
    "direction": "higher",
    "folder": "producers/syn",
    "latest": {
-    "t": "2026-10-07T16:33:06Z",
+    "t": "2026-10-07T09:33:06-07:00",
     "value": 0.5277777777777778,
     "status": "measured",
     "n": 30,
@@ -130,7 +177,7 @@
    "direction": "lower",
    "folder": "producers/syn",
    "latest": {
-    "t": "2026-10-07T16:33:06Z",
+    "t": "2026-10-07T09:33:06-07:00",
     "value": 2.2188333333333334,
     "status": "measured",
     "n": 30,
@@ -150,7 +197,7 @@
    "direction": "lower",
    "folder": "producers/syn",
    "latest": {
-    "t": "2026-10-07T16:33:06Z",
+    "t": "2026-10-07T09:33:06-07:00",
     "value": 2.519,
     "status": "measured",
     "n": 30,
@@ -168,10 +215,11 @@
    "id": "gate.success_floor",
    "title": "Success rate ≥ 55 %",
    "pass": false,
-   "t": "2026-10-07T16:33:06Z",
+   "t": "2026-10-07T09:33:06-07:00",
    "order": null,
    "due": null,
-   "milestone": null
+   "milestone": null,
+   "folder": "producers/syn"
   }
  ],
  "needs": [],
@@ -334,7 +382,7 @@
    },
    "ts": "2026-10-08T11:00:30Z",
    "check": "disagrees",
-   "why": "gate gate.success_floor last evaluated fail (2026-10-07T16:33:06Z)"
+   "why": "gate gate.success_floor last evaluated fail (2026-10-07T09:33:06-07:00)"
   }
  ],
  "spec": null,

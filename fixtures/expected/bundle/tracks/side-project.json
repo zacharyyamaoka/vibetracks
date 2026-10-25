@@ -13,7 +13,7 @@
    "word": "idle",
    "label": "Idle",
    "rule": "idle",
-   "why": "last activity at 2026-10-09 00:39Z (agent time) · nothing open · past the 15-min gap, inside vibe-stall-hours 48"
+   "why": "last activity at 2026-10-09 00:39Z (agent time) · nothing open · past the 15-min gap, inside vibe-stall-hours 48 · live unknown (the live file of laptop is from 2026-10-09 01:02Z, past its ttl 600 s)"
   },
   "health": "green",
   "rollup": null,
@@ -50,9 +50,10 @@
    "of": 0
   },
   "sessions": {
-   "live": 0,
-   "working": 0,
-   "total_7d": 1
+   "live": null,
+   "working": null,
+   "total_7d": 1,
+   "why": "live unknown: the live file of laptop is from 2026-10-09 01:02Z, past its ttl 600 s"
   },
   "last_producer_write": null,
   "as_of": "2026-10-09T00:40:00Z",
