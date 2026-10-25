@@ -5,8 +5,8 @@ vibe-title: ClaudeParty
 vibe-status: running
 vibe-priority: 5
 vibe-project: ClaudeParty
-vibe-kpi: [/home/bam/claude-hub/docs/parity/linux, /home/bam/claude-hub/docs/parity/macos, /home/bam/claude-hub/docs/parity/windows]
-vibe-loop-files: [/home/bam/claude-hub/docs/parity/linux/kpi_series.jsonl, /home/bam/claude-hub/docs/parity/macos/kpi_series.jsonl, /home/bam/claude-hub/docs/parity/windows/kpi_series.jsonl]
+vibe-kpi: [/home/bam/claude-hub/docs/parity/linux, /home/bam/claude-hub/docs/parity/macos, /home/bam/claude-hub/docs/parity/windows, /home/bam/claude-hub/docs/kpi/palette-speed]
+vibe-loop-files: [/home/bam/claude-hub/docs/parity/linux/kpi_series.jsonl, /home/bam/claude-hub/docs/parity/macos/kpi_series.jsonl, /home/bam/claude-hub/docs/parity/windows/kpi_series.jsonl, /home/bam/claude-hub/docs/kpi/palette-speed/kpi_series.jsonl]
 vibe-sessions:
   branches: [claudeparty/*, polish/*]
   cwds: [/home/bam/claude-hub]
@@ -32,6 +32,18 @@ The producer is claude-hub's `npm run parity` (`test/sidebar/native_parity.js`).
 `docs/parity/<platform>/` (vt-kpi/1, docs/peps/0005), committed from the machine that ran it; the paths here are
 the main checkout's, so a lane's points show once they are merged. macOS and Windows have no point until their
 agents run it.
+
+`command_ms` (level 0, lower is better, ms) is how long a ⋯ command takes on a running Desktop. Zach, Oct 25: "Can
+you make the ctrl K commands even faster? ideally they are like instant... Please set up a KPI for like time for
+command to run". It is the p50 over every run of Archive, Unarchive, Archive 2, Unarchive 2 and Rename, with the chat on
+screen and not on screen, measured from the click in the sidebar's menu to the command proven done (the store, or the
+Desktop's own log line) and the card back. `command_ms_p90` is the same runs' p90. The level-1 `command_ms_<command>_<case>`
+KPIs share `family: command_ms` and a `command` and `case` dimension, the closed-Desktop case (a store edit) included;
+a point's labels carry its p90 and how many runs were proven done.
+
+The producer is claude-hub's `npm run kpi:palette` (`test/sidebar/kpi_palette.js`, 10 runs per command and case), in
+the sandbox with fake Desktops that save and switch with the real Desktop's measured lags. It writes
+`docs/kpi/palette-speed/` (vt-kpi/1); as with parity, the path is the main checkout's.
 
 A home-only note (`vibe-track: activity`): a work track needs an adapter, and these KPIs come straight from the
 producer directories.
