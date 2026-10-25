@@ -960,7 +960,9 @@ def _format_summary(summary: dict) -> str:
              f"  newest t   {summary['newest_t'] or 'none'}  (series, runs and needs; never generated_at)"]
     for kpi in summary["kpis"]:
         latest = kpi["latest"]
-        value = "no headline point yet" if latest is None else f"{latest['value']:g}{(' ' + kpi['unit']) if kpi['unit'] else ''} at {latest['t']}"
+        value = (f"one line per {kpi['lines_by']}, no whole point" if latest is None and kpi.get("lines_by")
+                 else "no headline point yet" if latest is None
+                 else f"{latest['value']:g}{(' ' + kpi['unit']) if kpi['unit'] else ''} at {latest['t']}")
         role = f" (role {kpi['headline_role']})" if kpi["headline_role"] else ""
         lines.append(f"  L{kpi['level']} {kpi['id']:<18} {value} · {kpi['points']} points, {kpi['points_7d']} in the last "
                      f"{rules.WINDOW_D} d{role}")
