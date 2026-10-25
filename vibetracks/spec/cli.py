@@ -3,7 +3,7 @@
     python3 -m vibetracks spec run  [--suite python|clank|storybook|browser|all ...] [--target lane|preview|<url>]
                                     [--mode headless|debug]
     python3 -m vibetracks spec gaps [-v] [--json]
-    python3 -m vibetracks spec tree
+    python3 -m vibetracks spec tree [--write]       (--write: <results>/tree.json, the file the bundle refs)
     python3 -m vibetracks spec brief VT-012
     vt spec run bernini3d [--checkout <path>] [--space <name|path>]
 
@@ -31,7 +31,7 @@ from .artifacts import MODES
 from .brief import brief
 from .config import SpecConfig, SpecError, find_note, read_spec, select
 from .run import BUSY_EXIT, CANCEL_EXIT, CONTROL, Busy, check_url, run_spec
-from .tree import build_tree, format_gaps, gaps
+from .tree import build_tree, format_gaps, gaps, write_tree
 
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
@@ -56,12 +56,17 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         if name == "run":
             verb.add_argument("--suite", nargs="+", default=["all"], help="Suite ids from the note's vibe-spec, or all")
             verb.add_argument("--target", default="lane",
-                              help="lane (an ephemeral backend from this checkout), preview, or a loopback URL")
+                              help="lane (vt serve from this checkout over the fixture bundle, for the .py browser "
+                                   "harnesses), preview, or a loopback URL")
             verb.add_argument("--mode", default="headless", choices=MODES,
                               help="headless (the results), or debug: also screenshots, video and traces per test")
         if name == "gaps":
             verb.add_argument("-v", "--verbose", action="store_true", help="List every unlinked check")
             verb.add_argument("--json", action="store_true")
+        if name == "tree":
+            verb.add_argument("--write", action="store_true",
+                              help="Write <results>/tree.json (what the bundle refs; only when its bytes change) "
+                                   "instead of printing the tree")
 
 
 def _workspace(value: str | None) -> Path:
@@ -197,6 +202,10 @@ def run(args: argparse.Namespace) -> None:
             finish("cancelled", CANCEL_EXIT, None)
             raise SystemExit(CANCEL_EXIT)
         finish("failed" if failed or problems else "passed", 0, None)
+        return
+    if args.spec_command == "tree" and args.write:
+        path, written = write_tree(config)
+        print(f"{path}: {'written' if written else 'unchanged'}")
         return
     tree = build_tree(config)
     if args.spec_command == "brief":

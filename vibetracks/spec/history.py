@@ -25,10 +25,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import tempfile
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+
+from .files import write_atomic
 
 SCHEMA = "vt-spec-history/1"
 FILE = "history.json"
@@ -54,10 +54,8 @@ def load(out: Path) -> dict[str, Any]:
 
 
 def _save(out: Path, held: Mapping[str, Any]) -> None:
-    fd, tmp = tempfile.mkstemp(dir=str(out), prefix=f".{FILE}.")
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(held, handle, ensure_ascii=False, indent=1)
-    os.replace(tmp, out / FILE)
+    # WHY not mkstemp: its 0600 made history.json unreadable to anyone but its writer (P-03); the umask decides
+    write_atomic(out / FILE, json.dumps(held, ensure_ascii=False, indent=1))
 
 
 def _stamp(run: Mapping[str, Any], digest: str | None) -> dict[str, Any]:

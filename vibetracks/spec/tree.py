@@ -1,6 +1,7 @@
 """The feature tree, derived: track -> area -> feature -> check, every state computed from the latest runs.
 
     build_tree(config) -> vt-spec-tree/1     (GET /spec/doc; ``python3 -m vibetracks spec tree``)
+    write_tree(config) -> <results>/tree.json  (every ``spec run``; ``vt spec tree --write``; the bundle's spec.tree)
     gaps(tree)         -> what is unproven     (``python3 -m vibetracks spec gaps``)
 
 Intent beside tests, joined by computed results (docs/peps/0007). Intent is the feature notes the track's
@@ -35,6 +36,7 @@ checks fails). No new state, no tracker: the test is the record.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import threading
@@ -240,8 +242,12 @@ def run_items(out: Path, run: Mapping[str, Any]) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------------------------------------ git
 
 def _git(root: Path, *args: str) -> str | None:
+    # WHY GIT_OPTIONAL_LOCKS=0: `git status` otherwise refreshes the index under index.lock; the tree is now written
+    # after every run and by `vt spec tree --write`, and reading a checkout must never make a person's own git command
+    # (or a peer's) fail on "index.lock exists"
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
     try:
-        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30)
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout if done.returncode == 0 else None
@@ -413,6 +419,9 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
             "run_id": run.get("run_id"), "t": run.get("t"), "sha": facets.get("sha"), "dirty": facets.get("dirty"),
             "target": facets.get("target"), "branch": facets.get("branch"), "head_line": run.get("head_line"),
             "mode": facets.get("mode") or "headless",
+            # WHY: the tree shows each suite's latest run, lane runs too; its channel lets a view style a lane run
+            # (shown, never counted) apart from a release run (PEP 0011 §2.1, Zach's P8; P6: claimed vs proposed)
+            "channel": run_channel(run, config.branch),
             "exit_code": run.get("exit_code"), "problem": run.get("problem"), "reported": run.get("reported"),
             "items": len(items), "metrics": metrics, "log": run.get("log"), "at_head": same_head,
             "stale": sum(1 for c in checks.values() if c["suite"] == suite_id and c["stale"]),
@@ -507,6 +516,120 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------------------------------------ the tree file
+
+TREE_FILE = "tree.json"
+KINDS = ("track", "area", "feature", "check", "unlinked")
+
+
+def results_ref(config: SpecConfig) -> str:
+    """The results folder as the space names it: ``producers/spec-<slug>`` (a pre-0011 one: its own name)."""
+
+    out = config.out
+    return f"{out.parent.name}/{out.name}" if out.parent.name == "producers" else out.name
+
+
+def tree_document(config: SpecConfig, tree: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """vt-spec-tree/1 as ``<results>/tree.json`` holds it (PEP 0011 contract C(3)): ``build_tree`` exactly, except
+
+    - ``results`` is ``producers/spec-<slug>``, and no string holds the checkout's or any other absolute path (a
+      path inside the checkout is relative, any other its basename "(outside the repo)": vibetracks/spec/paths.py);
+    - there is no ``run`` block: whether a run is going is vt serve's ``/processes``, never a file;
+    - ``generated_at`` is the newest suite run's time, the data's own time. WHY: a compute time would change the bytes
+      on every write, and the file is rewritten only when its content changes (PEP 0011 §2.6, "No compute time in
+      state files"), so folder-sync uploads, and trashes, only real changes."""
+
+    from .paths import portable  # noqa: PLC0415
+
+    tree = build_tree(config) if tree is None else tree
+    doc = portable({key: value for key, value in tree.items() if key != "run"}, config.root)
+    doc["results"] = results_ref(config)
+    times = [(stamp, run["t"]) for run in (s.get("run") for s in doc.get("suites") or []) if run
+             for stamp in [_epoch(run.get("t"))] if stamp is not None]
+    doc["generated_at"] = max(times)[1] if times else None
+    return doc
+
+
+def write_tree(config: SpecConfig, tree: Mapping[str, Any] | None = None) -> tuple[Path, bool]:
+    """Write ``<results>/tree.json`` atomically, only when its bytes change; ``(path, written)``. The mode is the
+    umask's (vibetracks/spec/files.py)."""
+
+    from .files import write_atomic  # noqa: PLC0415
+
+    doc = tree_document(config, tree)
+    config.out.mkdir(parents=True, exist_ok=True)
+    path = config.out / TREE_FILE
+    text = json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n"
+    return path, write_atomic(path, text, if_changed=True)
+
+
+def check_tree(doc: Any) -> list[str]:
+    """What is wrong with ``doc`` as a ``tree.json`` (vt-spec-tree/1, contract C(3)); [] when nothing is.
+
+    vt-spec-tree/1 is a contract kept as it is (PEP 0011 §2, "Versioning"), checked by its own code: this."""
+
+    from .paths import TOKEN, is_host_path  # noqa: PLC0415
+
+    found: list[str] = []
+    if not isinstance(doc, dict):
+        return ["not a JSON object"]
+    if doc.get("schema") != SCHEMA:
+        found.append(f"schema is {doc.get('schema')!r}, not {SCHEMA!r}")
+    for key, kind in (("track", str), ("head", dict), ("root", dict), ("suites", list), ("problems", list),
+                      ("words", dict), ("counts", dict), ("results", str)):
+        if not isinstance(doc.get(key), kind):
+            found.append(f"{key} is missing or not a {kind.__name__}")
+    if doc.get("generated_at") is not None and _epoch(doc.get("generated_at")) is None:
+        found.append("generated_at is not a time")
+    if "run" in doc:
+        found.append("a run block: live run status comes from vt serve /processes, never the file")
+    results = doc.get("results")
+    if isinstance(results, str) and (results.startswith(("/", "~")) or re.match(r"^[A-Za-z]:", results)
+                                     or ".." in results.split("/")):
+        found.append(f"results {results!r} is not relative to the space")
+    head = doc.get("head") if isinstance(doc.get("head"), dict) else {}
+    if head and not {"sha", "short", "dirty", "branch"} <= set(head):
+        found.append("head lacks sha, short, dirty or branch")
+    for key, value in (doc.get("counts") or {}).items() if isinstance(doc.get("counts"), dict) else ():
+        if not isinstance(value, int) or isinstance(value, bool):
+            found.append(f"counts.{key} is not a whole number")
+
+    def node(item: Any, where: str) -> None:
+        if not isinstance(item, dict):
+            found.append(f"{where}: not an object")
+            return
+        if not isinstance(item.get("id"), str) or item.get("kind") not in KINDS or not isinstance(item.get("title"), str):
+            found.append(f"{where}: needs an id, a kind ({', '.join(KINDS)}) and a title")
+        if item.get("state") not in RANK:
+            found.append(f"{where}: state {item.get('state')!r} is not one of {', '.join(RANK)}")
+        if item.get("kind") == "check":
+            return
+        passed, total = item.get("passed"), item.get("total")
+        if not (isinstance(passed, int) and isinstance(total, int) and 0 <= passed <= total):
+            found.append(f"{where}: passed / total are not counts")
+        if not isinstance(item.get("children"), list):
+            found.append(f"{where}: children is not a list")
+            return
+        for nth, child in enumerate(item["children"]):
+            node(child, f"{where}.children[{nth}]")
+
+    if isinstance(doc.get("root"), dict):
+        node(doc["root"], "root")
+    for nth, suite in enumerate(doc.get("suites") or [] if isinstance(doc.get("suites"), list) else []):
+        if not isinstance(suite, dict) or not isinstance(suite.get("id"), str) or suite.get("state") not in RANK \
+                or not (suite.get("run") is None or isinstance(suite.get("run"), dict)):
+            found.append(f"suites[{nth}]: needs an id, a state and a run (or null)")
+        elif isinstance(suite.get("run"), dict) and suite["run"].get("channel", "lane") not in ("release", "lane"):
+            # optional (a tree written before runs said it has none), and then release or lane only
+            found.append(f"suites[{nth}]: channel {suite['run'].get('channel')!r} is neither release nor lane")
+    text = json.dumps(doc, ensure_ascii=False)
+    for match in TOKEN.finditer(text.replace("\\n", "\n").replace('\\"', '"')):
+        if match.group("scheme") or is_host_path(match.group("path")):
+            found.append(f"an absolute path: {match.group(0)[:80]}")
+            break
+    return found
+
+
 def walk(node: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
     yield node
     for child in node.get("children") or []:
@@ -583,5 +706,6 @@ def format_gaps(tree: Mapping[str, Any], verbose: bool = False) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["RANK", "SCHEMA", "STATE_WORDS", "bug_key", "bug_reports", "build_tree", "changed_since", "feature_index", "format_gaps", "gaps",
-           "head_of", "latest_runs", "read_jsonl", "run_items", "walk", "worst"]
+__all__ = ["RANK", "SCHEMA", "STATE_WORDS", "TREE_FILE", "bug_key", "bug_reports", "build_tree", "changed_since",
+           "check_tree", "feature_index", "format_gaps", "gaps", "head_of", "latest_runs", "read_jsonl", "results_ref",
+           "run_items", "tree_document", "walk", "worst", "write_tree"]
