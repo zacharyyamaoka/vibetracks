@@ -19,9 +19,11 @@ its ``schema`` naming the contract; written to a temp name and renamed, so a rea
 ``.json`` here would sit in the spool forever.
 
 WHO SAID IT. vt stamps ``by``, never the caller (PEP 0011 §2.5): ``person`` from the host's config; ``agent`` and ``sid``
-only when the process runs inside an agent session, which the adapters name (``vt-adapter-<agent> session-env``).
+only when the process runs inside an agent session, which the adapters name (``vt-adapter-<agent> session-env``; the
+adapters are found the way ``vt ingest`` finds them, PATH first, then the ones bundled with this checkout).
 ``vt serve`` clears those variables when it starts (``clear_session_env``), so a page started from an agent session
-still stamps a click as the person, ``via: page``. Honest-actor, not authentication.
+still stamps a click as the person, ``via: page``, and a suite it starts never runs as the agent. Honest-actor, not
+authentication.
 """
 
 from __future__ import annotations
@@ -100,37 +102,91 @@ def _adapters_on_path(environ: Mapping[str, str]) -> list[tuple[str, str]]:
     return sorted(found.items())
 
 
-def _parse_session_env(stdout: str) -> str | None:
-    """The env var an adapter names: its last line, either a ``vt-adapter/1`` status with ``session_env`` or the bare
-    name. WHY both: lane B owns the adapter's output; the status line carries ``session_env`` (vt-adapter-1 schema)."""
+def _parse_session_env(stdout: str) -> list[str]:
+    """The env vars an adapter's ``session-env`` names, its own variable first: its last line, one of
+    - the line the adapters print, ``{agent, env, sid, ...}``, where Claude Code's adds ``clear`` (every variable that
+      marks its session, PEP 0011 §2.5's "vt serve clears the adapters' session env vars");
+    - a ``vt-adapter/1`` status line, whose ``session_env`` names it (vt-adapter-1 schema);
+    - the bare name.
+    WHY all three: the adapters own their output, and core/records.py reads ``env`` from the same line."""
 
     lines = [line.strip() for line in stdout.splitlines() if line.strip()]
     if not lines:
-        return None
+        return []
     last = lines[-1]
-    if last.startswith("{"):
-        try:
-            value = json.loads(last).get("session_env")
-        except (ValueError, AttributeError):
-            return None
-        return value if isinstance(value, str) and ENV_NAME.match(value) else None
-    return last if ENV_NAME.match(last) else None
+    if not last.startswith("{"):
+        return [last] if ENV_NAME.match(last) else []
+    try:
+        info = json.loads(last)
+    except ValueError:
+        return []
+    if not isinstance(info, dict):
+        return []
+    clear = info.get("clear") if isinstance(info.get("clear"), list) else []
+    names = [info.get("env"), info.get("session_env"), *clear]
+    return list(dict.fromkeys(n for n in names if isinstance(n, str) and ENV_NAME.match(n)))
+
+
+def _adapters(environ: Mapping[str, str]) -> list[tuple[str, Path]]:
+    """(agent, executable) for every adapter: those on ``environ``'s PATH, then every one ``ingest.find_adapters`` finds
+    that they lack (its PATH, then the adapters bundled beside this package), each run by ``ingest.adapter_command``.
+
+    WHY ingest's own lookup (X-01, round 2): from a checkout no ``vt-adapter-*`` is on PATH, so vt serve asked nobody,
+    reported ``cleared_env: []`` with CLAUDE_CODE_SESSION_ID set, and a suite the page started ran as the agent.
+    C-14 gave ingest the checkout fallback; calling it here keeps one copy of that rule. ``environ``'s PATH is scanned
+    too because find_adapters reads only this process's PATH."""
+
+    from ..core import ingest  # noqa: PLC0415 - only at vt serve's start
+
+    found = {agent: Path(exe) for agent, exe in _adapters_on_path(environ)}
+    try:
+        for agent, exe in ingest.find_adapters().items():
+            found.setdefault(agent, exe)
+    except Exception:  # noqa: BLE001 - a broken config.toml never stops vt serve clearing what PATH named
+        pass
+    return list(found.items())
+
+
+def _recorded_adapters() -> list[tuple[str, str]]:
+    """(agent, env var) from ``<vt home>/adapters.json``, which ``vt ingest`` writes from each adapter's status line:
+    the variable is cleared even when its adapter could not be run just now (core/records.py reads it the same way)."""
+
+    from ..core import config as core_config  # noqa: PLC0415
+
+    try:
+        data = json.loads((core_config.local_dir() / "adapters.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    return [(str(agent), entry["session_env"]) for agent, entry in data.items()
+            if isinstance(entry, dict) and isinstance(entry.get("session_env"), str)
+            and ENV_NAME.match(entry["session_env"])]
 
 
 def session_env_names(environ: Mapping[str, str] = os.environ, timeout: float = 5.0) -> list[tuple[str, str]]:
-    """(agent, env var) for every adapter on PATH that names its session variable (``vt-adapter-<agent> session-env``)."""
+    """(agent, env var) for every session variable set in ``environ`` that an adapter names: each adapter's own
+    variable first (the one :func:`stamp` reads), then the rest of its ``clear``, then any ``vt ingest`` recorded.
 
-    out = []
-    for agent, exe in _adapters_on_path(environ):
+    WHY whatever the exit code: ``session-env`` exits 1 when the shell is in no session, which says nothing about
+    what its variable is called. WHY only the set ones: a variable that is not set is nothing to clear or stamp."""
+
+    from ..core import ingest  # noqa: PLC0415
+
+    out: list[tuple[str, str]] = []
+    for agent, exe in _adapters(environ):
         try:
-            done = subprocess.run([exe, "session-env"], capture_output=True, text=True, timeout=timeout,
-                                  stdin=subprocess.DEVNULL, env=dict(environ))
+            done = subprocess.run(ingest.adapter_command(exe, "session-env"), capture_output=True, text=True,
+                                  timeout=timeout, stdin=subprocess.DEVNULL, env=ingest.adapter_env(exe, dict(environ)))
         except (OSError, subprocess.SubprocessError):
             continue
-        name = _parse_session_env(done.stdout) if done.returncode == 0 else None
-        if name:
-            out.append((agent, name))
-    return out
+        out += [(agent, name) for name in _parse_session_env(done.stdout)]
+    out += _recorded_adapters()
+    named: dict[str, str] = {}
+    for agent, name in out:
+        if name in environ:
+            named.setdefault(name, agent)
+    return [(agent, name) for name, agent in named.items()]
 
 
 def clear_session_env(names: list[tuple[str, str]], environ: os._Environ | dict = os.environ) -> list[str]:

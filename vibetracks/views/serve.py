@@ -635,7 +635,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--home-space", help="the home space (default: config.toml's home): its shares may name any "
                                              "space's tracks")
     parser.add_argument("--clear-env", action="append", default=[], metavar="NAME",
-                        help="another session variable to clear at start (the adapters' own are found on PATH)")
+                        help="another session variable to clear at start (the adapters' own are found as vt ingest "
+                             "finds them: on PATH, then the ones bundled with this checkout)")
     parser.add_argument("--as", dest="as_share", metavar="SHARE",
                         help="serve this share's export (<id> or <space>/<id>), built locally and never synced")
     parser.add_argument("--now", help=argparse.SUPPRESS)       # with --as: compute as of this time (tests, replays)
