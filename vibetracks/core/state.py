@@ -46,7 +46,7 @@ import sys
 import tempfile
 import tomllib
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -70,6 +70,10 @@ TIMELINE_MAX = 200
 SLICE_CAP = 12
 DESTINATION_NEED = "destination-reached"
 NO_ROLE: dict[str, Any] = {"role": None, "uncounted": 0}
+#: vt-state-track-1's $defs/sid: <agent>:<native id>
+SID = re.compile(r"^[a-z0-9][a-z0-9-]*:.+$")
+#: More gate verdict changes than this at one time fold into one timeline entry (fix round C-10)
+GATE_FOLD = 8
 
 
 # ---------------------------------------------------------------- context: where the spaces are, who this host is
@@ -289,6 +293,9 @@ class Reader:
         self.lives: dict[str, dict] = {}            # host -> the newest live file seen for it
         self.problems: list[dict[str, str]] = []
         self._seen: dict[str, set[tuple[str, str]]] = {"vt-event/1": set(), "vt-record/1": set()}
+        #: an events/<host>/ folder in some space, or this host's pending.jsonl: agent events were ingested somewhere.
+        #: WHY (contract F, fix round C-07): with none, agent time was not observed, so it reads null, never 0
+        self.ingested = False
 
     def _old(self, line: dict) -> bool:
         when = _parse_or_none(line.get("ts"))
@@ -389,6 +396,8 @@ class Reader:
                 if not base.is_dir():
                     continue
                 for folder in sorted(p for p in base.iterdir() if p.is_dir() and HOST_ID.match(p.name)):
+                    if kind == "events":
+                        self.ingested = True
                     lines = self.day_files(folder, expect, name, space.name, folder.name)
                     (self.events if kind == "events" else self.records).extend(lines)
                     if kind == "events" and (folder / "live.json").is_file():
@@ -403,6 +412,7 @@ class Reader:
         if (local / "live.json").is_file():
             self.live_file(local / "live.json", None, host)
         if (local / "pending.jsonl").is_file() and self.ctx.home:
+            self.ingested = True
             row = self.input(self.ctx.home, host)
             self.events.extend(self.lines(local / "pending.jsonl", "vt-event/1", "vt-event-1", row))
 
@@ -603,6 +613,9 @@ class State:
         self._points: dict[int, dict[str, list[dict]]] = {}
         #: the host-local roots the notes declare, by key (contract B): {key: {path, kind, tracks}}
         self.roots: dict[str, dict[str, Any]] = {}
+        #: worked_daily's calendar days (contract E): Context.tz, UTC when this host does not know the zone
+        self.zone = zone(ctx.tz) or UTC
+        self.tz = ctx.tz if zone(ctx.tz) is not None else "UTC"
 
     # -- inputs
     def read_notes(self) -> None:
@@ -984,6 +997,14 @@ class State:
             return "working"
         return "idle"
 
+    @staticmethod
+    def parent_sid(session: Session) -> str | None:
+        """The session's parent (a subagent's orchestrator, or a run launched from another agent), when it names one
+        as a session id (contract F: the Agents tab folds subagents under it)."""
+
+        parent = session.parent
+        return parent if isinstance(parent, str) and len(parent) <= 200 and SID.match(parent) else None
+
     def worked(self, sessions: Iterable[Session], since: datetime, until: datetime | None = None) -> int:
         return rules.worked_seconds([t for s in sessions for t in s.activity], since, until or self.now)
 
@@ -1036,23 +1057,45 @@ class State:
         broken = self.not_reporting(track)
         if broken:
             return out("error", "not_reporting", broken)
-        newest, source = self.newest_activity(track)
+        own, source = self.newest_activity(track)
+        newest, where = own, source
+        if self.children(track.id):
+            # WHY (needs_zach #3's default, contract F): a project's own "stale" reads the newest activity anywhere in
+            # its subtree; a project whose child had a producer write 2 h ago read Stale while its subtree worked.
+            newest, where = self.subtree_activity(track)
         # WHY data times and the declared parameters in these whys (PEP 0011 §2.6; fix round C-04, C-05): a why names
         # the rule's inputs (when, what it was, vibe-stall-hours, the 15-min gap), never an age, so a pass a minute
         # later writes the same bytes and a changed threshold shows beside the verdict it changed.
         if newest is None:
-            return out("stale", "stale", f"no activity observed (vibe-stall-hours {stall:g})")
+            unseen = "" if self.reader.ingested else "no agent events ingested on this machine yet; "
+            return out("stale", "stale", f"no activity observed ({unseen}vibe-stall-hours {stall:g})")
         if now - newest > timedelta(hours=stall):
-            return out("stale", "stale", f"no activity since {rules.fmt_at(newest)} ({source}; vibe-stall-hours "
+            return out("stale", "stale", f"no activity since {rules.fmt_at(newest)} ({where}; vibe-stall-hours "
                                          f"{stall:g})")
         busy = sum(1 for s in track.sessions if self.busy(s))
         if busy:
             return out("working", "busy", f"{busy} live session{'s' if busy > 1 else ''} busy")
-        if now - newest <= timedelta(seconds=rules.GAP_S):
-            return out("working", "recent", f"last activity at {rules.fmt_at(newest)} ({source}), inside the 15-min "
+        if own is not None and now - own <= timedelta(seconds=rules.GAP_S):
+            return out("working", "recent", f"last activity at {rules.fmt_at(own)} ({source}), inside the 15-min "
                                              f"gap (vibe-stall-hours {stall:g})")
-        return out("idle", "idle", f"last activity at {rules.fmt_at(newest)} ({source}) · nothing open · past the "
+        if own is None or newest > own:
+            mine = f"its own last activity at {rules.fmt_at(own)} ({source}), past the 15-min gap" if own is not None \
+                else "no activity of its own"
+            return out("idle", "idle", f"{mine} · newest in its subtree at {rules.fmt_at(newest)} ({where}) · nothing "
+                                       f"open · inside vibe-stall-hours {stall:g}")
+        return out("idle", "idle", f"last activity at {rules.fmt_at(own)} ({source}) · nothing open · past the "
                                    f"15-min gap, inside vibe-stall-hours {stall:g}")
+
+    def subtree_activity(self, track: Track) -> tuple[datetime | None, str]:
+        """The newest activity in the track's subtree (itself included) and what it was, naming the member when it
+        is not the track itself: ``a producer write in tycoon-crm``."""
+
+        best: tuple[datetime | None, str] = self.newest_activity(track)
+        for member in self.descendants(track.id):
+            when, what = self.newest_activity(self.tracks[member])
+            if when is not None and (best[0] is None or when > best[0]):
+                best = (when, f"{what} in {member}")
+        return best
 
     def newest_activity(self, track: Track) -> tuple[datetime | None, str]:
         """The newest activity the stale, recent and idle rules read, and what it was (agent time, a producer write)."""
@@ -1320,7 +1363,9 @@ class State:
             live = self.reader.lives.get(session.host)
             session.live = rules.liveness(session.sid, live, self.now) if live else None
         other_sessions = self.join_sessions(sessions, {sid for sid, s in sessions.items() if self.in_window(s)})
-        records = sorted(self.reader.records, key=lambda r: (r["ts"], r["id"]))
+        # WHY on the parsed ts alone, a stable sort (fix round C-12): vt writes second precision, so two answers in one
+        # second tied on ts and the random id decided which one stood; within a second, read order is the order said.
+        records = sorted(self.reader.records, key=lambda r: parse(r["ts"]))
         self.records = records
         self.answered = {(r["of"].get("track"), r["of"].get("id")) for r in records
                          if r["type"] == "answer" and "agent" not in r["by"]}
@@ -1359,6 +1404,7 @@ class State:
                 needs = needs + [self.destination_need(computed[tid]["conds"])]
                 computed[tid]["needs"] = needs
             computed[tid]["state"] = self.state_word(track, needs)
+            computed[tid]["waiting"] = self.waiting_of(track, needs)
 
         summaries, details = {}, {}
         for tid in sorted(self.tracks, key=lambda t: (self.space_rank(self.tracks[t].space), *self.priority_key(t))):
@@ -1368,7 +1414,7 @@ class State:
         problems = list(self.problems) + [{**p, "track": t.id} for t in self.tracks.values() for p in t.problems]
         state = {"schema": "vt-state/1",
                  "generated_on": {"host": ctx.host, **({"host_name": ctx.host_name} if ctx.host_name else {}),
-                                  "vt": ctx.vt},
+                                  "vt": ctx.vt, "tz": self.tz},
                  "inputs": self.inputs(), "tracks": list(summaries.values()), "other_sessions": other_sessions,
                  "problems": problems}
         bundle = {"schema": "vt-bundle/1", "generated_at": ts(self.now), "vt": ctx.vt, "audience": {"kind": "owner"},
@@ -1442,18 +1488,30 @@ class State:
     def summary(self, track: Track, computed: dict[str, dict]) -> dict:
         info = computed[track.id]
         data, now = track.data, self.now
-        folders, needs = track.folders, info["needs"]
+        folders = track.folders
+        ingested = self.reader.ingested
         observable = bool(data.get("vibe-sessions")) or bool(track.sessions) or bool(folders)
         last = self.last_activity(track)
         lpw = self.producer_write(folders)
         has_rules = bool(data.get("vibe-sessions") or track.sessions)
-        w24 = self.worked(track.sessions, now - DAY) if has_rules else None
-        w7 = self.worked(track.sessions, now - WEEK) if has_rules else None
+        # WHY null, never 0, when no agent events were ingested on this machine (contract F, fix round C-07): agent
+        # time was not observed, and 0 read like a join that matched nothing ("No agent matched this track").
+        w24 = self.worked(track.sessions, now - DAY) if has_rules and ingested else None
+        w7 = self.worked(track.sessions, now - WEEK) if has_rules and ingested else None
         activity_24 = last is not None and now - last <= DAY
         write_24 = lpw is not None and now - parse(lpw) <= DAY
         newest_any = max([t for t in [last, parse(lpw) if lpw else None] if t is not None], default=None)
         if not observable:
             moving = {"word": None, "why": "nothing to observe: no vibe-sessions rules and no producer"}
+        elif not ingested:
+            unseen = "no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+            if not folders:
+                moving = {"word": None, "why": f"{unseen}; no producer"}
+            elif write_24:
+                moving = {"word": "moving", "why": f"a producer write at {rules.fmt_at(parse(lpw))} · {unseen}"}
+            else:
+                since = f"last at {rules.fmt_at(parse(lpw))}" if lpw else "none observed"
+                moving = {"word": "still", "why": f"no producer write in 24 h ({since}) · {unseen}"}
         elif activity_24 or write_24:
             parts = []
             if w24:
@@ -1476,24 +1534,7 @@ class State:
         else:
             improving = {"word": None, "kpi": None, "from": None, "to": None, "window_d": rules.WINDOW_D,
                          "why": "no headline KPI"}
-        asks = [(s, a) for s in track.sessions for a in self.open_asks(s)]
-        counts = self.need_counts(track, needs)
-        waiting_needs = [n for n in needs if self.need_group(track, n) in rules.WAITING_GROUPS]
-        created = [parse(n["created"]) for n in waiting_needs if n.get("created")] + [a.at for _s, a in asks]
-        parts = []
-        live_asks = [a for s, a in asks if s.live is True]
-        if live_asks:
-            labels = ", ".join(sorted({a.label for a in live_asks}))
-            parts.append(f"{len(live_asks)} live session{'s' if len(live_asks) > 1 else ''} waiting ({labels})")
-        ended_q = [a for s, a in asks if s.live is not True]
-        if ended_q:
-            parts.append(f"{len(ended_q)} unanswered question{'s' if len(ended_q) > 1 else ''} (session ended)")
-        if counts["waiting_on_you"]:
-            parts.append(f"{counts['waiting_on_you']} need{'s' if counts['waiting_on_you'] > 1 else ''} "
-                         f"({counts['blocking']} blocking)")
-        waiting = {"count": counts["waiting_on_you"] + len(asks), "blocking": counts["blocking"],
-                   "live": len(live_asks), "oldest": ts(min(created)) if created else None,
-                   "why": " · ".join(parts) if parts else "nothing waiting on you"}
+        waiting = info["waiting"]
         conds = info["conds"]
         proposals = self.proposals(track)
         goal = data.get("vibe-goal")
@@ -1511,16 +1552,8 @@ class State:
         session_times = [t for s in track.sessions for t in s.times]
         record_times = [r["ts"] for r in self.records if r.get("track") == track.id]
         as_of = rules.newest(session_times + record_times + ([ts(parse(lpw))] if lpw else []))
-        rollup = None
         children = self.children(track.id)
-        if children:
-            tally: dict[str, int] = {}
-            for member in [track.id, *self.descendants(track.id)]:
-                word = computed[member]["state"]["word"]
-                tally[word] = tally.get(word, 0) + 1
-            worst = next((w for w in ROLLUP_ORDER if tally.get(w)), None)
-            rollup = {"word": worst or computed[track.id]["state"]["word"],
-                      "counts": {w: tally[w] for w in LABELS if w in tally}}
+        rollup = self.rollup(track, computed) if children else None
         state = info["state"]
         status_word = data.get("vibe-status") if data.get("vibe-status") in PERSON_VERDICTS else None
         priority = data.get("vibe-priority") if isinstance(data.get("vibe-priority"), int) else None
@@ -1531,8 +1564,55 @@ class State:
             "answer": {"moving": moving, "improving": improving, "waiting": waiting},
             "headline": head, "destination": destination,
             "sessions": {"live": sum(1 for s in track.sessions if s.live is True), "working": words.count("working"),
-                         "total_7d": sum(1 for s in track.sessions if s.last_activity and now - s.last_activity <= WEEK)},
+                         "total_7d": sum(1 for s in track.sessions if s.last_activity and now - s.last_activity <= WEEK)
+                         if ingested else None},
             "last_producer_write": ts(parse(lpw)) if lpw else None, "as_of": as_of, "detail": f"tracks/{track.id}.json"}
+
+    def waiting_of(self, track: Track, needs: list[dict]) -> dict:
+        """Waiting on you (PEP 0011 §2.6): the needs waiting on you plus the open asks of the last 7 days."""
+
+        asks = [(s, a) for s in track.sessions for a in self.open_asks(s)]
+        counts = self.need_counts(track, needs)
+        waiting_needs = [n for n in needs if self.need_group(track, n) in rules.WAITING_GROUPS]
+        created = [parse(n["created"]) for n in waiting_needs if n.get("created")] + [a.at for _s, a in asks]
+        parts = []
+        live_asks = [a for s, a in asks if s.live is True]
+        if live_asks:
+            labels = ", ".join(sorted({a.label for a in live_asks}))
+            parts.append(f"{len(live_asks)} live session{'s' if len(live_asks) > 1 else ''} waiting ({labels})")
+        ended_q = [a for s, a in asks if s.live is not True]
+        if ended_q:
+            parts.append(f"{len(ended_q)} unanswered question{'s' if len(ended_q) > 1 else ''} (session ended)")
+        if counts["waiting_on_you"]:
+            parts.append(f"{counts['waiting_on_you']} need{'s' if counts['waiting_on_you'] > 1 else ''} "
+                         f"({counts['blocking']} blocking)")
+        return {"count": counts["waiting_on_you"] + len(asks), "blocking": counts["blocking"],
+                "live": len(live_asks), "oldest": ts(min(created)) if created else None,
+                "why": " · ".join(parts) if parts else "nothing waiting on you"}
+
+    def rollup(self, track: Track, computed: dict[str, dict]) -> dict:
+        """Over this subtree only, the track itself included (contract F; PEP 0011 §2.6, "No totals across tracks"):
+        the worst state word and a count per word; waiting; worked time (the 15-min gap rule over the union of every
+        member's beats, so overlapping agents count once); live sessions; the newest activity."""
+
+        members = [track.id, *self.descendants(track.id)]
+        tally: dict[str, int] = {}
+        for member in members:
+            word = computed[member]["state"]["word"]
+            tally[word] = tally.get(word, 0) + 1
+        worst = next((w for w in ROLLUP_ORDER if tally.get(w)), None)
+        sessions = [s for m in members for s in self.tracks[m].sessions]
+        rules_ = any(self.tracks[m].data.get("vibe-sessions") for m in members) or bool(sessions)
+        counted = rules_ and self.reader.ingested
+        newest, _what = self.subtree_activity(track)
+        return {"word": worst or computed[track.id]["state"]["word"],
+                "counts": {w: tally[w] for w in LABELS if w in tally},
+                "waiting": {"count": sum(computed[m]["waiting"]["count"] for m in members),
+                            "blocking": sum(computed[m]["waiting"]["blocking"] for m in members)},
+                "worked_s_24h": self.worked(sessions, self.now - DAY) if counted else None,
+                "worked_s_7d": self.worked(sessions, self.now - WEEK) if counted else None,
+                "live": sum(1 for s in sessions if s.live is True),
+                "last_activity": ts(newest) if newest is not None else None}
 
     def proposals(self, track: Track) -> list[dict]:
         """Agent edits not yet accepted or rejected (PEP 0011 §2.5: every agent edit is a proposal)."""
@@ -1568,16 +1648,22 @@ class State:
                    "host_name": self.host_name(session.host), "kind": session.get("kind"), "title": session.get("title"),
                    "branch": session.get("branch"), "model": session.get("model"), "word": self.session_word(session),
                    "live": session.live, "as_of": rules.newest(session.times), "join": dict(session.join),
-                   "worked_s_24h": self.worked([session], now - DAY)}
+                   "worked_s_24h": self.worked([session], now - DAY), "parent": self.parent_sid(session),
+                   "worked_s_7d": self.worked([session], now - WEEK)}
             if session.get("open"):
                 row["open"] = session.get("open")          # the adapter's links, passed through (local only)
             session_rows.append(row)
         worked_daily = []
-        if data.get("vibe-sessions") or track.sessions:
+        if (data.get("vibe-sessions") or track.sessions) and self.reader.ingested:
+            # WHY calendar days in Context.tz (contract E, fix round C-06): UTC days labelled tonight's work in
+            # Vancouver as tomorrow ("Wed 21"). Each day runs from its local midnight to the next (23 or 25 h on a
+            # clock change); the page prints the date string as given.
+            today = now.astimezone(self.zone).date()
             for back in range(rules.WINDOW_D - 1, -1, -1):
-                day = (now - timedelta(days=back)).date()
-                start = datetime(day.year, day.month, day.day, tzinfo=UTC)
-                worked_daily.append({"date": day.isoformat(), "s": self.worked(track.sessions, start, min(start + DAY, now))})
+                day = today - timedelta(days=back)
+                start = datetime.combine(day, time(0), tzinfo=self.zone).astimezone(UTC)
+                end = datetime.combine(day + timedelta(days=1), time(0), tzinfo=self.zone).astimezone(UTC)
+                worked_daily.append({"date": day.isoformat(), "s": self.worked(track.sessions, start, min(end, now))})
         return {"schema": "vt-state-track/1", "id": track.id, "summary": summary,
                 "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"],
                                 "conditions": info["conds"], "proposals": self.proposals(track)},
@@ -1698,10 +1784,7 @@ class State:
         head = info["headline"]
         for point in info["points"][-20:]:
             out.append({"ts": ts(parse(point["t"])), "kind": "kpi", "text": f"{head['kpi']} = {point['value']:g}"})
-        for gate in info["gates"].values():
-            if gate.get("t"):
-                out.append({"ts": gate["t"], "kind": "gate",
-                            "text": f"{gate['id']} {'pass' if gate['pass'] else 'fail' if gate['pass'] is False else 'not evaluated'}"})
+        out += self.gate_changes(track, info)
         for need in info["needs"]:
             if need.get("created"):
                 out.append({"ts": ts(parse(need["created"])), "kind": "need", "text": f"need: {need['ask'][:120]}"})
@@ -1714,6 +1797,40 @@ class State:
             out.append({"ts": r["ts"], "kind": kind, "text": str(text)[:200]})
         out.sort(key=lambda e: (parse(e["ts"]), e["kind"], e["text"]), reverse=True)
         return out[:TIMELINE_MAX]
+
+    def gate_changes(self, track: Track, info: dict) -> list[dict]:
+        """Timeline entries for gates: one when a gate's verdict changes, its first evaluation included; more than
+        GATE_FOLD changes at one time fold into one entry, "N gates evaluated: x pass, y fail".
+
+        WHY (fix round C-10): every gate's latest evaluation was an entry, so a bench with 197 per-check gates filled
+        the 200-entry timeline (fivebar: 199 gate entries, 1 of its 4 KPI moves left) and said nothing had changed."""
+
+        _kpis, _gates, series = self.merged(track.folders)
+        ids = set(info["gates"])
+        by_gate: dict[str, list[dict]] = {}
+        for point in series:
+            if point.get("kpi") in ids and "pass" in point:
+                by_gate.setdefault(point["kpi"], []).append(point)
+        at: dict[str, list[tuple[str, Any]]] = {}
+        for gate, points in sorted(by_gate.items()):
+            unset = previous = object()
+            for point in sorted(points, key=lambda p: parse(p["t"])):
+                verdict = point.get("pass")
+                if previous is unset or verdict != previous:
+                    at.setdefault(ts(parse(point["t"])), []).append((gate, verdict))
+                previous = verdict
+        word = lambda verdict: "pass" if verdict is True else "fail" if verdict is False else "not evaluated"  # noqa: E731
+        out = []
+        for when, changed in at.items():
+            if len(changed) > GATE_FOLD:
+                passed = sum(1 for _g, v in changed if v is True)
+                failed = sum(1 for _g, v in changed if v is False)
+                rest = len(changed) - passed - failed
+                out.append({"ts": when, "kind": "gate", "text": f"{len(changed)} gates evaluated: {passed} pass, "
+                                                                 f"{failed} fail" + (f", {rest} not evaluated" if rest else "")})
+            else:
+                out += [{"ts": when, "kind": "gate", "text": f"{gate} {word(verdict)}"} for gate, verdict in changed]
+        return out
 
 
 def role_why(why: str, points: list[dict], role: dict) -> str:

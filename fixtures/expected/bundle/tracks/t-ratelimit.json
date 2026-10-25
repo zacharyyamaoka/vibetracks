@@ -86,6 +86,8 @@
     "rule": "claude/t-ratelimit-*"
    },
    "worked_s_24h": 3000,
+   "parent": null,
+   "worked_s_7d": 3000,
    "open": [
     {
      "label": "Open in Claude",

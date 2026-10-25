@@ -24,7 +24,15 @@
     "needs_you": 1,
     "working": 1,
     "idle": 1
-   }
+   },
+   "waiting": {
+    "count": 1,
+    "blocking": 0
+   },
+   "worked_s_24h": 4620,
+   "worked_s_7d": 4620,
+   "live": 3,
+   "last_activity": "2026-10-09T18:57:00Z"
   },
   "answer": {
    "moving": {
@@ -95,6 +103,8 @@
     "rule": "claude/t-busy-*"
    },
    "worked_s_24h": 2400,
+   "parent": null,
+   "worked_s_7d": 2400,
    "open": [
     {
      "label": "Open in Claude",

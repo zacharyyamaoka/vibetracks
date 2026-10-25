@@ -101,6 +101,8 @@
     "rule": "claude/t-openask-*"
    },
    "worked_s_24h": 480,
+   "parent": null,
+   "worked_s_7d": 480,
    "open": [
     {
      "label": "Open in Claude",
@@ -130,6 +132,8 @@
     "rule": "claude/t-openask-*"
    },
    "worked_s_24h": 300,
+   "parent": null,
+   "worked_s_7d": 300,
    "open": [
     {
      "label": "Resume",

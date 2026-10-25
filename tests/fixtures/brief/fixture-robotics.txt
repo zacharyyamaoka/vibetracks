@@ -10,8 +10,8 @@ due: not set
 open proposals: none
 
 ## 2. Position (computed from what was observed and measured)
-state: Working — last activity 15 min ago
-moving: moving — agent activity 15 min ago
+state: Working — last activity at 2026-10-09 18:45Z (agent time), inside the 15-min gap (vibe-stall-hours 24)
+moving: moving — agent activity at 2026-10-09 18:45Z
 improving: improving — sppm 12.0781 → 14.2718 over 7 d
 waiting on the person: 0 — nothing waiting on you
 sessions: 1 live · 1 working · 1 in 7 d

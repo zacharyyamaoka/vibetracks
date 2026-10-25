@@ -272,6 +272,8 @@
     "rule": "claude/t-claim-*"
    },
    "worked_s_24h": 0,
+   "parent": null,
+   "worked_s_7d": 0,
    "open": [
     {
      "label": "Resume",
@@ -352,11 +354,6 @@
    "text": "sppm = 14.2718"
   },
   {
-   "ts": "2026-10-07T16:33:06Z",
-   "kind": "gate",
-   "text": "gate.success_floor fail"
-  },
-  {
    "ts": "2026-10-07T03:39:23Z",
    "kind": "kpi",
    "text": "sppm = 14.7487"
@@ -417,9 +414,19 @@
    "text": "sppm = 10.4647"
   },
   {
+   "ts": "2026-09-30T16:51:52Z",
+   "kind": "gate",
+   "text": "gate.success_floor fail"
+  },
+  {
    "ts": "2026-09-30T03:50:07Z",
    "kind": "kpi",
    "text": "sppm = 14.3024"
+  },
+  {
+   "ts": "2026-09-30T03:50:07Z",
+   "kind": "gate",
+   "text": "gate.success_floor pass"
   },
   {
    "ts": "2026-09-29T14:20:09Z",
@@ -450,6 +457,11 @@
    "ts": "2026-09-26T19:14:08Z",
    "kind": "kpi",
    "text": "sppm = 10.7268"
+  },
+  {
+   "ts": "2026-09-23T16:00:00Z",
+   "kind": "gate",
+   "text": "gate.success_floor fail"
   }
  ],
  "memory": [

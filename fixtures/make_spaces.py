@@ -563,7 +563,40 @@ def kpi_folder(space: Path, ref: str) -> dict:
             "needs": lines("needs.jsonl")}
 
 
-def state_of(track: Track, folders: list[dict], needs: list[dict], answered: set[str]) -> dict:
+def waiting_of(track: Track, needs: list[dict], answered: set[str]) -> dict:
+    asks = [(s, a) for s in track.sessions for a in open_asks(s)]
+    counts = rules.need_counts(needs, NOW, answered)
+    waiting_needs = [n for n in needs if rules.need_group(n, NOW, n["id"] in answered) in rules.WAITING_GROUPS]
+    created = [parse(n["created"]) for n in waiting_needs if n.get("created")] + [a["at"] for _s, a in asks]
+    parts = []
+    live_asks = [a for s, a in asks if s.pid_live]
+    if live_asks:
+        labels = ", ".join(sorted({a["label"] for a in live_asks}))
+        parts.append(f"{len(live_asks)} live session{'s' if len(live_asks) > 1 else ''} waiting ({labels})")
+    ended_q = [a for s, a in asks if not s.pid_live]
+    if ended_q:
+        parts.append(f"{len(ended_q)} unanswered question{'s' if len(ended_q) > 1 else ''} (session ended)")
+    if counts["waiting_on_you"]:
+        parts.append(f"{counts['waiting_on_you']} need{'s' if counts['waiting_on_you'] > 1 else ''} "
+                     f"({counts['blocking']} blocking)")
+    return {"count": counts["waiting_on_you"] + len(asks), "blocking": counts["blocking"],
+            "live": len(live_asks), "oldest": ts(min(created)) if created else None,
+            "why": " · ".join(parts) if parts else "nothing waiting on you"}
+
+
+def newest_of(track: Track, folders: list[dict]) -> tuple[datetime | None, str]:
+    """The newest activity of the track itself and what it was: agent time (a beat) or a producer write."""
+
+    last = last_activity(track.sessions)
+    writes = [parse(w) for w in (rules.last_producer_write(f["series"], f["runs"], f["needs"]) for f in folders) if w]
+    write = max(writes, default=None)
+    if last is not None and (write is None or last >= write):
+        return last, "agent time"
+    return (write, "a producer write") if write is not None else (None, "")
+
+
+def state_of(track: Track, folders: list[dict], needs: list[dict], answered: set[str],
+             subtree: tuple[datetime | None, str] | None = None) -> dict:
     data = track.data
     status = data.get("vibe-status")
     stall = data.get("vibe-stall-hours", 24)
@@ -604,21 +637,25 @@ def state_of(track: Track, folders: list[dict], needs: list[dict], answered: set
                 why += (f" · resets at {rules.fmt_at(resets)}" if resets > NOW
                         else " · its reset has passed; not resumed since")
             return out("error", "error_entry", why)
-    writes = [parse(w) for w in (rules.last_producer_write(f["series"], f["runs"], f["needs"]) for f in folders) if w]
-    write = max(writes, default=None)
-    newest, source = (last, "agent time") if last is not None and (write is None or last >= write) else \
-        (write, "a producer write")
+    own, source = newest_of(track, folders)
+    # a track with children: its stale rule reads the newest activity anywhere in its subtree (contract F)
+    newest, where = subtree if subtree is not None else (own, source)
     if newest is None:
         return out("stale", "stale", f"no activity observed (vibe-stall-hours {stall:g})")
     if NOW - newest > timedelta(hours=stall):
-        return out("stale", "stale", f"no activity since {rules.fmt_at(newest)} ({source}; vibe-stall-hours {stall:g})")
+        return out("stale", "stale", f"no activity since {rules.fmt_at(newest)} ({where}; vibe-stall-hours {stall:g})")
     busy_n = sum(1 for s in track.sessions if busy(s))
     if busy_n:
         return out("working", "busy", f"{busy_n} live session{'s' if busy_n > 1 else ''} busy")
-    if NOW - newest <= timedelta(seconds=rules.GAP_S):
-        return out("working", "recent", f"last activity at {rules.fmt_at(newest)} ({source}), inside the 15-min gap "
+    if own is not None and NOW - own <= timedelta(seconds=rules.GAP_S):
+        return out("working", "recent", f"last activity at {rules.fmt_at(own)} ({source}), inside the 15-min gap "
                                          f"(vibe-stall-hours {stall:g})")
-    return out("idle", "idle", f"last activity at {rules.fmt_at(newest)} ({source}) · nothing open · past the 15-min "
+    if own is None or newest > own:
+        mine = f"its own last activity at {rules.fmt_at(own)} ({source}), past the 15-min gap" if own is not None \
+            else "no activity of its own"
+        return out("idle", "idle", f"{mine} · newest in its subtree at {rules.fmt_at(newest)} ({where}) · nothing open "
+                                   f"· inside vibe-stall-hours {stall:g}")
+    return out("idle", "idle", f"last activity at {rules.fmt_at(own)} ({source}) · nothing open · past the 15-min "
                                f"gap, inside vibe-stall-hours {stall:g}")
 
 
@@ -722,8 +759,18 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
         gates = {g["id"]: {**g, "t": ts(parse(g["t"])) if g["t"] else None}
                  for f in folders if f["catalog"] for g in rules.gate_verdicts(f["catalog"], f["series"])}
         head, points, entry = headline_of(track, folders, computed)
+        own = newest_of(track, folders)
+        subtree = None
+        if children.get(tid):
+            subtree = own
+            for member in descendants(tid, children):
+                when, what = computed[member]["newest"]
+                if when is not None and (subtree[0] is None or when > subtree[0]):
+                    subtree = (when, f"{what} in {member}")
         computed[tid] = {"headline": head, "points": points, "entry": entry, "gates": gates, "folders": folders,
-                         "needs": needs, "state": state_of(track, folders, needs, answered)}
+                         "needs": needs, "newest": own, "subtree": subtree,
+                         "state": state_of(track, folders, needs, answered, subtree)}
+        computed[tid]["waiting"] = waiting_of(track, needs, answered)
 
     summaries, details = {}, {}
     for tid in sorted(tracks, key=lambda t: (tracks[t].space, *priority(t))):
@@ -762,25 +809,8 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
         else:
             improving = {"word": None, "kpi": None, "from": None, "to": None, "window_d": rules.WINDOW_D,
                          "why": "no headline KPI"}
-        asks = [(s, a) for s in track.sessions for a in open_asks(s)]
-        counts = rules.need_counts(needs, NOW, answered)
-        waiting_needs = [n for n in needs if rules.need_group(n, NOW, n["id"] in answered) in rules.WAITING_GROUPS]
-        created = [parse(n["created"]) for n in waiting_needs if n.get("created")] + [a["at"] for _s, a in asks]
-        parts = []
-        live_asks = [a for s, a in asks if s.pid_live]
-        if live_asks:
-            labels = ", ".join(sorted({a["label"] for a in live_asks}))
-            parts.append(f"{len(live_asks)} live session{'s' if len(live_asks) > 1 else ''} waiting ({labels})")
-        ended_q = [a for s, a in asks if not s.pid_live]
-        if ended_q:
-            parts.append(f"{len(ended_q)} unanswered question{'s' if len(ended_q) > 1 else ''} (session ended)")
-        if counts["waiting_on_you"]:
-            parts.append(f"{counts['waiting_on_you']} need{'s' if counts['waiting_on_you'] > 1 else ''} "
-                         f"({counts['blocking']} blocking)")
-        waiting = {"count": counts["waiting_on_you"] + len(asks), "blocking": counts["blocking"],
-                   "live": len(live_asks), "oldest": ts(min(created)) if created else None,
-                   "why": " · ".join(parts) if parts else "nothing waiting on you"}
-        conds = [condition(c, track, info["gates"], computed) for c in data.get("vibe-done-when") or []]
+        waiting = info["waiting"]
+        conds =[condition(c, track, info["gates"], computed) for c in data.get("vibe-done-when") or []]
         proposals = [{"record": r["id"], "key": r["key"], "value": r["value"], "by": r["by"], "ts": r["ts"]}
                      for r in recs if r["type"] == "edit" and r["track"] == tid and "agent" in r["by"]]
         goal = data.get("vibe-goal")
@@ -807,7 +837,17 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
                 word = computed[member]["state"]["word"]
                 tally[word] = tally.get(word, 0) + 1
             worst = next(w for w in ROLLUP_ORDER if tally.get(w))
-            rollup = {"word": worst, "counts": {w: tally[w] for w in LABELS if w in tally}}
+            # contract F: over the subtree only, the track itself included; worked is the gap rule over the union
+            members = [s for m in subtree for s in tracks[m].sessions]
+            counted = any(tracks[m].data.get("vibe-sessions") for m in subtree) or bool(members)
+            newest = info["subtree"][0]
+            rollup = {"word": worst, "counts": {w: tally[w] for w in LABELS if w in tally},
+                      "waiting": {"count": sum(computed[m]["waiting"]["count"] for m in subtree),
+                                  "blocking": sum(computed[m]["waiting"]["blocking"] for m in subtree)},
+                      "worked_s_24h": worked(members, NOW - DAY) if counted else None,
+                      "worked_s_7d": worked(members, NOW - WEEK) if counted else None,
+                      "live": sum(1 for s in members if s.pid_live is True),
+                      "last_activity": ts(newest) if newest is not None else None}
         state = info["state"]
         summaries[tid] = {
             "id": tid, "space": track.space, "title": data["vibe-title"], "parent": data.get("vibe-parent"),
@@ -820,7 +860,7 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
                          "total_7d": sum(1 for s in track.sessions if s.activity and NOW - max(s.activity) <= WEEK)},
             "last_producer_write": ts(parse(lpw)) if lpw else None, "as_of": as_of, "detail": f"tracks/{tid}.json"}
         details[tid] = detail_of(track, info, summaries[tid], conds, proposals, needs, answered, answers, recs, spaces)
-    state_doc = {"schema": "vt-state/1", "generated_on": {"host": H1, "host_name": H1_NAME, "vt": VT},
+    state_doc = {"schema": "vt-state/1", "generated_on": {"host": H1, "host_name": H1_NAME, "vt": VT, "tz": "UTC"},
                  "inputs": inputs_of(sessions, recs), "tracks": list(summaries.values()),
                  "other_sessions": other_sessions, "problems": []}
     return {"state": state_doc, "details": details, "tracks": tracks}
@@ -874,7 +914,8 @@ def detail_of(track: Track, info: dict, summary: dict, conds: list, proposals: l
                "host_name": H1_NAME if session.host == H1 else H2_NAME, "kind": session.kind, "title": session.title,
                "branch": session.branch, "model": session.model, "word": session_word(session), "live": session.pid_live,
                "as_of": events_of(session)[-1]["ts"], "join": {"by": by, "rule": rule},
-               "worked_s_24h": worked([session], NOW - DAY)}
+               "worked_s_24h": worked([session], NOW - DAY), "parent": session.parent,
+               "worked_s_7d": worked([session], NOW - WEEK)}
         if session.open:
             row["open"] = session.open
         session_rows.append(row)

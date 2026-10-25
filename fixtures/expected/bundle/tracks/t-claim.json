@@ -194,6 +194,8 @@
     "rule": "claude/t-claim-*"
    },
    "worked_s_24h": 0,
+   "parent": null,
+   "worked_s_7d": 0,
    "open": [
     {
      "label": "Resume",

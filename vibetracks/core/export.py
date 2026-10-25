@@ -274,7 +274,7 @@ def _summary_spec(share: Share) -> dict:
     spec = {
         "id": LEAF, "space": LEAF, "title": LEAF, "parent": LEAF, "children": [LEAF], "status": LEAF, "priority": LEAF,
         "state": {"word": LEAF, "label": LEAF, "rule": LEAF, "why": LEAF}, "health": LEAF,
-        "rollup": {"word": LEAF, "counts": {"*": LEAF}},
+        "rollup": {"word": LEAF, "counts": {"*": LEAF}, "last_activity": LEAF},
         "answer": {"moving": moving,
                    "improving": {"word": LEAF, "kpi": LEAF, "from": LEAF, "to": LEAF, "window_d": LEAF, "why": LEAF},
                    "waiting": {"count": LEAF, "blocking": LEAF, "live": LEAF, "oldest": LEAF, "why": LEAF}},
@@ -285,6 +285,9 @@ def _summary_spec(share: Share) -> dict:
     }
     if sessions != "none":
         spec["sessions"] = {"live": LEAF, "working": LEAF, "total_7d": LEAF}
+        spec["rollup"].update({"worked_s_24h": LEAF, "worked_s_7d": LEAF, "live": LEAF})
+    if share.include("needs") != "none":
+        spec["rollup"]["waiting"] = {"count": LEAF, "blocking": LEAF}
     return spec
 
 
@@ -313,7 +316,7 @@ def _track_spec(share: Share) -> dict:
     if share.include("sessions") == "rows":
         spec["sessions"] = [{"sid": LEAF, "agent": LEAF, "kind": LEAF, "title": LEAF, "branch": LEAF, "model": LEAF,
                              "word": LEAF, "live": LEAF, "as_of": LEAF, "join": {"by": LEAF, "rule": LEAF},
-                             "worked_s_24h": LEAF}]
+                             "worked_s_24h": LEAF, "worked_s_7d": LEAF, "parent": LEAF}]
     if share.include("sessions") != "none":
         spec["worked_daily"] = [{"date": LEAF, "s": LEAF}]
     if share.include("memory"):
@@ -509,6 +512,13 @@ class Projector:
         if share.include("needs") == "none":
             out["answer"]["waiting"] = {"count": None, "blocking": None, "live": None, "oldest": None,
                                         "why": "needs are not in this share"}
+        if isinstance(out.get("rollup"), dict):
+            # contract F's subtree fields follow the same include levels as the track's own (sessions, needs)
+            if share.include("sessions") == "none":
+                for key in ("worked_s_24h", "worked_s_7d", "live"):
+                    out["rollup"].pop(key, None)
+            if share.include("needs") == "none":
+                out["rollup"].pop("waiting", None)
         return out
 
     def track(self, doc: dict, summary: dict) -> dict:
@@ -572,8 +582,12 @@ class Projector:
             if key in row:
                 out[key] = row[key]
         out["join"] = {"by": join.get("by"), "rule": rule}
-        if "worked_s_24h" in row:
-            out["worked_s_24h"] = row["worked_s_24h"]
+        for key in ("worked_s_24h", "worked_s_7d"):
+            if key in row:
+                out[key] = row[key]
+        if "parent" in row:
+            # contract F: the parent sid, hashed like every sid an export carries (never the native id)
+            out["parent"] = self.sid(row["parent"]) if isinstance(row["parent"], str) else None
         return out
 
     def need(self, n: dict) -> dict:

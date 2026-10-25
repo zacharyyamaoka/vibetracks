@@ -85,7 +85,9 @@
     "by": "branch",
     "rule": "claude/t-stale-*"
    },
-   "worked_s_24h": 3360
+   "worked_s_24h": 3360,
+   "parent": "claude-code:11111111-0000-4000-8000-000000000007",
+   "worked_s_7d": 3360
   },
   {
    "sid": "claude-code:11111111-0000-4000-8000-000000000003",
@@ -105,6 +107,8 @@
     "rule": "claude/t-stale-*"
    },
    "worked_s_24h": 0,
+   "parent": null,
+   "worked_s_7d": 3600,
    "open": [
     {
      "label": "Resume",

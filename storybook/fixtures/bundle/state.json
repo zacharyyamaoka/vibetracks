@@ -3,7 +3,8 @@
  "generated_on": {
   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
   "host_name": "ws",
-  "vt": "0.4.0"
+  "vt": "0.4.0",
+  "tz": "UTC"
  },
  "inputs": [
   {
@@ -158,7 +159,15 @@
      "working": 3,
      "idle": 1,
      "paused": 1
-    }
+    },
+    "waiting": {
+     "count": 5,
+     "blocking": 1
+    },
+    "worked_s_24h": 6480,
+    "worked_s_7d": 10080,
+    "live": 6,
+    "last_activity": "2026-10-09T18:58:00Z"
    },
    "answer": {
     "moving": {
@@ -407,7 +416,15 @@
      "needs_you": 1,
      "working": 1,
      "idle": 1
-    }
+    },
+    "waiting": {
+     "count": 1,
+     "blocking": 0
+    },
+    "worked_s_24h": 4620,
+    "worked_s_7d": 4620,
+    "live": 3,
+    "last_activity": "2026-10-09T18:57:00Z"
    },
    "answer": {
     "moving": {
@@ -521,7 +538,7 @@
     "word": "idle",
     "label": "Idle",
     "rule": "idle",
-    "why": "last activity at 2026-10-09 17:10Z (agent time) · nothing open · past the 15-min gap, inside vibe-stall-hours 24"
+    "why": "its own last activity at 2026-10-09 17:10Z (agent time), past the 15-min gap · newest in its subtree at 2026-10-09 18:57Z (agent time in t-waiting) · nothing open · inside vibe-stall-hours 24"
    },
    "health": "green",
    "rollup": {
@@ -529,7 +546,15 @@
     "counts": {
      "needs_you": 1,
      "idle": 1
-    }
+    },
+    "waiting": {
+     "count": 1,
+     "blocking": 0
+    },
+    "worked_s_24h": 2760,
+    "worked_s_7d": 2760,
+    "live": 2,
+    "last_activity": "2026-10-09T18:57:00Z"
    },
    "answer": {
     "moving": {

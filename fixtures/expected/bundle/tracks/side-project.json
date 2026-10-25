@@ -86,6 +86,8 @@
     "rule": "claude/side-*"
    },
    "worked_s_24h": 2280,
+   "parent": null,
+   "worked_s_7d": 2280,
    "open": [
     {
      "label": "Resume",

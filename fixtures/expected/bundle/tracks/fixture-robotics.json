@@ -33,7 +33,15 @@
     "working": 3,
     "idle": 1,
     "paused": 1
-   }
+   },
+   "waiting": {
+    "count": 5,
+    "blocking": 1
+   },
+   "worked_s_24h": 6480,
+   "worked_s_7d": 10080,
+   "live": 6,
+   "last_activity": "2026-10-09T18:58:00Z"
   },
   "answer": {
    "moving": {
@@ -122,6 +130,8 @@
     "rule": "/home/fix"
    },
    "worked_s_24h": 0,
+   "parent": null,
+   "worked_s_7d": 0,
    "open": [
     {
      "label": "Open in Claude",
