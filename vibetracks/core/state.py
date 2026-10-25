@@ -783,7 +783,7 @@ class State:
             newest = max(pairs, key=lambda pair: parse(pair[1]["t"]))[1]
             total = lambda key: sum(int(r["metrics"].get(key) or 0) for _f, r in pairs)  # noqa: E731
             return {"pass": total("passed"), "fail": total("failed"), "notrun": total("skipped"),
-                    "sha": newest["facets"].get("sha"), "t": ts(parse(newest["t"]))}
+                    "sha": newest["facets"].get("sha"), "t": rules.as_written(newest["t"])}
 
         release = [(f, r) for f, r in runs if r["facets"].get("channel") == "release"]
         lane = [(f, r) for f, r in runs if r["facets"].get("channel") != "release"]
@@ -1226,7 +1226,7 @@ class State:
             delta = latest["value"] - change["from"] if latest and change["from"] is not None else None
             head = {"kpi": entry["id"], "title": entry.get("title"), "value": latest["value"] if latest else None,
                     "unit": entry.get("unit"), "status": latest.get("status") if latest else None,
-                    "t": ts(parse(latest["t"])) if latest else None, "delta_7d": delta,
+                    "t": rules.as_written(latest["t"]) if latest else None, "delta_7d": delta,
                     "direction": entry.get("direction"), "target": self.target(track, entry),
                     "format": entry.get("format") if isinstance(entry.get("format"), str) else None}
             return head, points, {"role": role, "uncounted": len(every) - len(points)}
@@ -1251,7 +1251,7 @@ class State:
             best = (min(values) if entry.get("direction") == "lower" else max(values)) if values else None
             row = {"id": entry["id"], "title": entry.get("title"), "level": entry["level"], "unit": entry.get("unit"),
                    "direction": entry.get("direction"), "folder": folder["ref"],
-                   "latest": {"t": ts(parse(latest["t"])), "value": latest["value"], "status": latest.get("status"),
+                   "latest": {"t": rules.as_written(latest["t"]), "value": latest["value"], "status": latest.get("status"),
                               "n": latest.get("n"), "runs": run_count(latest)} if latest else None,
                    "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
                    "trend": change["word"], "target": self.target(track, entry),
@@ -1290,12 +1290,12 @@ class State:
             numbers = [p["value"] for p in points]
             kept = points[-rules.LINE_POINTS_CAP:]
             line = {"value": value,
-                    "latest": {"t": ts(parse(latest["t"])), "value": latest["value"], "status": latest.get("status"),
+                    "latest": {"t": rules.as_written(latest["t"]), "value": latest["value"], "status": latest.get("status"),
                                "n": latest.get("n"), "runs": run_count(latest)} if latest else None,
                     "best": (min(numbers) if entry.get("direction") == "lower" else max(numbers)) if numbers else None,
                     "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
                     "trend": change["word"], "why": change["why"],
-                    "points": [{"t": ts(parse(p["t"])), "value": p["value"], "status": p.get("status")} for p in kept]}
+                    "points": [{"t": rules.as_written(p["t"]), "value": p["value"], "status": p.get("status")} for p in kept]}
             if len(points) > len(kept):
                 line["points_omitted"] = len(points) - len(kept)
             out.append(line)
@@ -1365,7 +1365,7 @@ class State:
             if latest is None:
                 return {"cond": cond, "met": None, "why": f"{kpi}{where} not measured yet"}
             met = _compare(latest["value"], op, float(value))
-            return {"cond": cond, "met": met, "why": f"{kpi}{where} is {latest['value']:g} ({ts(parse(latest['t']))})"}
+            return {"cond": cond, "met": met, "why": f"{kpi}{where} is {latest['value']:g} ({rules.as_written(latest['t'])})"}
         return {"cond": cond, "met": None, "why": f"{kind} conditions are read from spec results, not read yet"}
 
     def latest_value(self, track: Track, kpi: str) -> dict | None:
@@ -1599,7 +1599,7 @@ class State:
         words = [self.session_word(s) for s in track.sessions]
         session_times = [t for s in track.sessions for t in s.times]
         record_times = [r["ts"] for r in self.records if r.get("track") == track.id]
-        as_of = rules.newest(session_times + record_times + ([ts(parse(lpw))] if lpw else []))
+        as_of = rules.newest(session_times + record_times + ([rules.as_written(lpw)] if lpw else []))
         children = self.children(track.id)
         rollup = self.rollup(track, computed) if children else None
         state = info["state"]
@@ -1789,7 +1789,7 @@ class State:
             if latest is None or target.get("op") in (None, "passes") or target.get("value") is None:
                 return "unchecked", "its target has no evaluation yet"
             met = _compare(latest["value"], target["op"], float(target["value"]))
-            return ("agrees" if met else "disagrees", f"kpi {name} is {latest['value']:g} ({ts(parse(latest['t']))})")
+            return ("agrees" if met else "disagrees", f"kpi {name} is {latest['value']:g} ({rules.as_written(latest['t'])})")
         if kind == "need":
             need = next((n for n in info["needs"] if n["id"] == name), None)
             if need is None:

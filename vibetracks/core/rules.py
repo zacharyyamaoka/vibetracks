@@ -7,6 +7,7 @@ Each one is the rule as the PEP words it, with its WHY beside it.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
@@ -36,9 +37,25 @@ def parse_ts(value: str) -> datetime:
 
 
 def fmt_ts(when: datetime) -> str:
-    """UTC, second precision, ``Z``: the one form vt writes."""
+    """UTC, second precision, ``Z``: the one form vt writes for a time it computes."""
 
     return when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+#: The state schemas' ``$defs/ts``: RFC 3339 with an offset, a fraction of 1 to 9 digits allowed.
+RFC3339 = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$")
+
+
+def as_written(value: str) -> str:
+    """A producer's own time (a point's, a run's, a need's ``t``) exactly as it wrote it, when the state schemas' form
+    holds it; else (a space for the ``T``, ten fraction digits) the same instant in vt's form.
+
+    WHY verbatim (truthful rendering; polish round K-01): vt state wrote ``kpis[].latest.t`` at whole seconds while a
+    producer's points carried microseconds, so the chart found no point at the latest's time and marked none, beside a
+    tile that showed the value. A time state names a producer's point by is that point's own string, so a reader can
+    find it."""
+
+    return value if RFC3339.match(value) else fmt_ts(parse_ts(value))
 
 
 def fmt_at(when: datetime) -> str:

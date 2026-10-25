@@ -217,7 +217,8 @@ class CatalogRewriteTest(Scratch):
         self.assertEqual(verdicts(after), verdicts(before))
         claim = tracks(after)["t-claim"]
         self.assertEqual(claim["state"]["word"], "stale")
-        self.assertEqual(claim["last_producer_write"], "2026-10-07T16:33:06Z")
+        # the newest series point's own string, as the producer wrote it (polish round K-01; it is 16:33:06Z)
+        self.assertEqual(claim["last_producer_write"], "2026-10-07T09:33:06-07:00")
         self.assertEqual(claim["answer"]["moving"]["word"], "still")
 
 
