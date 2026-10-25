@@ -1,0 +1,34 @@
+{
+ "shares": [
+  {
+   "space": "demo",
+   "id": "public",
+   "title": "Parity",
+   "audience": {
+    "public": true
+   },
+   "tracks": [
+    "t-parity"
+   ],
+   "subtree": false,
+   "include": {
+    "sessions": "none",
+    "needs": "counts",
+    "memory": false,
+    "claims": false,
+    "evidence": "summary",
+    "readme": true,
+    "tabs": false,
+    "reports": false
+   },
+   "expires": null,
+   "ref": "f/demo/self/shares/public.yaml",
+   "export": null,
+   "covers": [
+    "t-parity"
+   ],
+   "command": "vt serve --as public"
+  }
+ ],
+ "problems": []
+}

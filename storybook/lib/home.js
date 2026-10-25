@@ -40,6 +40,13 @@ const SETS = {
     import.meta.glob('../../fixtures/spaces/**/*.{md,json,jsonl,html,yaml,yml,txt,csv}', { eager: true, query: '?raw', import: 'default' }),
     import.meta.glob('../../fixtures/spaces/**/*.{png,jpg,jpeg,webp,gif,svg,mp4,webm}', { eager: true, query: '?url', import: 'default' }),
     '/fixtures/bundle/', '/fixtures/spaces/'),
+  // VT-076: vt state over fixtures/lines (one track whose KPIs draw several lines in one chart), committed like the
+  // synthetic set; a story pins it with parameters.data 'lines'
+  lines: makeSet('lines',
+    import.meta.glob('../fixtures/bundle-lines/**/*.json', { eager: true, import: 'default' }),
+    import.meta.glob('../../fixtures/lines/spaces/**/*.{md,json,jsonl,html,yaml,yml,txt,csv}', { eager: true, query: '?raw', import: 'default' }),
+    import.meta.glob('../../fixtures/lines/spaces/**/*.{png,jpg,jpeg,webp,gif,svg,mp4,webm}', { eager: true, query: '?url', import: 'default' }),
+    '/fixtures/bundle-lines/', '/fixtures/lines/spaces/'),
   // a real owner bundle (~/.vibetracks/bundle) and its spaces, copied by hand into the gitignored fixtures/real/
   real: makeSet('real',
     import.meta.glob('../fixtures/real/bundle/**/*.json', { eager: true, import: 'default' }),
@@ -52,13 +59,15 @@ const SETS = {
 export function fixtureSet(globals) {
   // VITE_VT_SB_DATA=synthetic runs everything on the committed set, as a fresh clone would (no real capture).
   const forced = import.meta.env && import.meta.env.VITE_VT_SB_DATA;
-  const want = forced || (globals && globals.data) || 'real';
-  const base = want === 'real' && SETS.real ? SETS.real : SETS.synthetic;
+  // WHY 'lines' wins over the forced set: it is committed synthetic data too, and a story that pins it has no other
+  const want = globals && globals.data === 'lines' ? 'lines' : forced || (globals && globals.data) || 'real';
+  const base = want === 'lines' && SETS.lines ? SETS.lines : want === 'real' && SETS.real ? SETS.real : SETS.synthetic;
   return withGet(Object.assign({}, base, {
     wanted: want,
     label: base.name === 'real'
       ? `real owner bundle · ${base.files['bundle.json'].generated_at}`
-      : `synthetic bundle (vt state over fixtures/spaces: storybook/fixtures/bundle)${want === 'real' ? ' · no real bundle in fixtures/real' : ''}`,
+      : base.name === 'lines' ? 'synthetic lines bundle (vt state over fixtures/lines: storybook/fixtures/bundle-lines)'
+        : `synthetic bundle (vt state over fixtures/spaces: storybook/fixtures/bundle)${want === 'real' ? ' · no real bundle in fixtures/real' : ''}`,
   }));
 }
 export const hasReal = () => !!SETS.real;
