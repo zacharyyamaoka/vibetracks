@@ -145,6 +145,17 @@
     return !!(owner && b.capabilities && b.capabilities[name] === true);
   };
   B.owner = () => !!(B.bundle && B.bundle.audience && B.bundle.audience.kind === 'owner');
+  /** A vt-state problem as words: "where: what" (vt-state-1 and vt-state-track-1 problems are {where, what}); a plain
+   *  string as written. WHY (polish W-07): the track page printed the object with JSON.stringify, so a reader saw
+   *  {"where":…,"what":…}; the page shows words, never a data structure. */
+  B.problemText = (p) => {
+    if (p == null) return '';
+    if (typeof p !== 'object') return String(p);
+    const where = typeof p.where === 'string' && p.where ? p.where : null;
+    const what = typeof p.what === 'string' && p.what ? p.what : null;
+    if (where || what) return [where, what].filter(Boolean).join(': ');
+    return Object.entries(p).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k} ${v}`).join(', ');
+  };
   /** Whether this machine has ingested any agent event (V-10, contract F): false when state.json's inputs is [] (no
    *  events folder in any space and no pending.jsonl), true when it lists one, null when the bundle does not say (an
    *  export drops inputs). WHY: an empty inputs list is "not observed", never "no agent worked" (null, never 0). */

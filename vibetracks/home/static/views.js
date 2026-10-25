@@ -391,7 +391,7 @@
         <div class="bar">${[['active', 'Active'], ['done', 'Done'], ['all', 'All tracks']].map(([k, l]) => `<button class="pill ${S.tabset === k ? 'on' : ''}" data-act="tabset" data-id="${k}">${l}</button>`).join('')}
           <span class="spacer"></span>${fresh}<button class="btn icon" data-act="refresh" title="Refresh now" aria-label="Refresh">${VT.ui.icon({ name: 'refresh' })}</button><button class="btn ${VT.pop === 'display' ? 'on' : ''}" data-act="pop" data-id="display" data-testid="vt-home-display-button">${VT.ui.icon({ name: 'display' })}Display</button></div>
         ${body}
-        <div class="foot" data-testid="vt-home-foot">Computed by vt state from the spaces' files, never from what an agent says; this page only shows it · bundle generated ${esc(b.generated_at || 'unknown')}${b.vt ? ` by vt ${esc(b.vt)}` : ''}${problems.length ? ` · ${problems.length} problem${problems.length > 1 ? 's' : ''}: ${esc(problems.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join('; '))}` : ''}</div></div>`;
+        <div class="foot" data-testid="vt-home-foot">Computed by vt state from the spaces' files, never from what an agent says; this page only shows it · bundle generated ${esc(b.generated_at || 'unknown')}${b.vt ? ` by vt ${esc(b.vt)}` : ''}${problems.length ? ` · ${problems.length} problem${problems.length > 1 ? 's' : ''}: ${esc(problems.map(VT.B.problemText).join('; '))}` : ''}</div></div>`;
     },
     popover(pop) { return pop === 'display' ? displayPop() : ''; },
     key(ev) {

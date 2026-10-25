@@ -321,6 +321,19 @@ export const W07ProblemWords = {
   },
 };
 
+/** The sibling path: state.json's own problems in the Home's footer read as words too. */
+export const W07HomeProblemWords = {
+  name: 'W-07 · a state problem reads as words on the Home',
+  render: at({ name: 'home' })('a state.json problem object', ({ state }) => {
+    state.problems = [{ where: 'space.yaml', what: 'writer host not pinned on this machine' }];
+  }),
+  play: async ({ canvasElement }) => {
+    const foot = await until(() => canvasElement.querySelector('[data-testid="vt-home-foot"]'), 'the footer');
+    await expect(text(foot)).toContain('1 problem: space.yaml: writer host not pinned on this machine');
+    await expect(text(foot)).not.toMatch(/[{}"]/);
+  },
+};
+
 // ------------------------------------------------------------------ W-08: host-local refs by name
 const KEY = { readme: 'f/local/0123456789abcdef', report: 'f/local/fedcba9876543210', tab: 'f/local/00112233aabbccdd' };
 const localRefs = (names) => ({ file, text: extra }) => {

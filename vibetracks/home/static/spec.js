@@ -371,7 +371,7 @@
           + `<button class="btn vst-runall" data-act="specrun" data-mode="debug" data-suites="all" data-testid="vt-spec-rerun-all-debug" ${busy ? 'disabled' : ''} title="Re-run every suite with debug: a screenshot per check, video and a trace">${DEBUG}With debug</button>` : ''}</div>
       <div class="vst-suites">${(doc.suites || []).map((s) => suiteChip(s, h)).join('')}</div>
       ${status ? `<div class="vst-status">${status}</div>` : ''}
-      ${(doc.problems || []).length ? `<ul class="vst-problems" data-testid="vt-spec-problems">${doc.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+      ${(doc.problems || []).length ? `<ul class="vst-problems" data-testid="vt-spec-problems">${doc.problems.map((p) => `<li>${esc(VT.B.problemText(p))}</li>`).join('')}</ul>` : ''}
     </section>`;
   }
 
