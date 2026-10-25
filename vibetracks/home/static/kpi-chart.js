@@ -482,6 +482,32 @@
     return Object.keys(byModel).map((model) => ({ model, steps: byModel[model] }));
   };
 
+  /** The drill-down's "Table view: every point": ONE ROW PER POINT of the first KPI (ids[0], the focused one), newest
+   *  first; each other KPI's point shares a row at the same instant (the one with the same labels first: one producer
+   *  run writes them together), else it is a row of its own. WHY (polish W-04): rows keyed by time alone dropped every
+   *  point that shared a time with another (grasping: a champion and a candidate at one t; fewer rows than points).
+   *  Nothing is computed: the rows are the producer's points, grouped for reading. */
+  K.tableRows = function tableRows(doc, ids) {
+    const sortedLabels = (l) => JSON.stringify(Object.keys(l || {}).sort().map((k) => [k, l[k]]));
+    const of = (id) => (doc.series || []).filter((p) => p && p.kpi === id && whole(p) && !isRef(p));
+    const rows = of(ids[0]).map((p) => ({ [ids[0]]: p }));
+    const atInstant = {};
+    const file = (r, p) => { (atInstant[ms(p.t)] = atInstant[ms(p.t)] || []).push(r); };
+    rows.forEach((r) => file(r, r[ids[0]]));
+    for (const id of ids.slice(1)) {
+      for (const p of of(id)) {
+        const here = atInstant[ms(p.t)] || [];
+        const lab = sortedLabels(p.labels);
+        const free = here.find((r) => !r[id] && ids.some((k) => r[k] && sortedLabels(r[k].labels) === lab)) || here.find((r) => !r[id]);
+        if (free) free[id] = p;
+        else { const r = { [id]: p }; rows.push(r); file(r, p); }
+      }
+    }
+    const t = (r) => ms((r[ids.find((id) => r[id])] || {}).t) || 0;
+    // newest first; a tie keeps the producer's own order (a stable sort)
+    return rows.map((r, i) => [r, i]).sort((a, b) => t(b[0]) - t(a[0]) || a[1] - b[1]).map(([r]) => r);
+  };
+
   // ================================================================== the Overview's KPI head (a string part)
   function markerSvg(shape, x, y, cls) {
     if (shape === 'square') return `<rect x="${(x - 3.2).toFixed(1)}" y="${(y - 3.2).toFixed(1)}" width="6.4" height="6.4" class="${cls}"/>`;
@@ -1583,12 +1609,11 @@
         return;
       }
       const ids = [this.stack[0].id].concat(h.panels.filter((id) => id !== this.stack[0].id));
-      const builds = [...new Set(this.points().map((p) => p.t))];
-      const at = {};
-      (this.doc.series || []).forEach((p) => { if (whole(p) && !isRef(p) && ids.includes(p.kpi)) (at[p.t] = at[p.t] || {})[p.kpi] = p; });
-      host.innerHTML = `<details class="pg-detail"${open ? ' open' : ''}><summary>Table view: every point (${builds.length})</summary><div class="vtk-scroll"><table class="vtk-tbl"><thead><tr><th>when</th><th>lane</th><th>status</th>${ids.map((id) => `<th class="r">${esc((byId[id] || {}).title || id)}</th>`).join('')}<th class="r">runs</th><th>event</th></tr></thead><tbody>
-        ${builds.slice().reverse().map((t) => { const row = at[t] || {}, p = row[this.stack[0].id] || Object.values(row)[0] || {}; const lab = p.labels || {};
-          return `<tr><td class="num">${esc(when(t))}</td><td>${esc(lab.lane || '')}</td><td>${esc(p.status || '')}${lab.tier ? ' · ' + esc(lab.tier) : ''}</td>${ids.map((id) => `<td class="r num">${row[id] ? esc(fmt(row[id].value, byId[id])) : '<span class="faint">—</span>'}</td>`).join('')}<td class="r num">${esc(((p.source || {}).run_ids || []).length)}</td><td>${esc(lab.event || '')}</td></tr>`; }).join('')}</tbody></table></div></details>`;
+      const rows = K.tableRows(this.doc, ids);
+      const cell = (p, id) => (!p ? '<span class="faint">—</span>' : num(p.value) ? esc(fmt(p.value, byId[id])) : '<span class="unk">not measured</span>');
+      host.innerHTML = `<details class="pg-detail"${open ? ' open' : ''}><summary>Table view: every point (${rows.length})</summary><div class="vtk-scroll"><table class="vtk-tbl"><thead><tr><th>when</th><th>lane</th><th>status</th>${ids.map((id) => `<th class="r">${esc((byId[id] || {}).title || id)}</th>`).join('')}<th class="r">runs</th><th>event</th></tr></thead><tbody>
+        ${rows.map((row) => { const p = row[ids[0]] || ids.map((id) => row[id]).find(Boolean) || {}; const lab = p.labels || {};
+          return `<tr><td class="num">${esc(when(p.t))}</td><td>${esc(lab.lane || '')}</td><td>${esc(p.status || '')}${lab.tier ? ' · ' + esc(lab.tier) : ''}${lab.role ? ' · ' + esc(lab.role) : ''}</td>${ids.map((id) => `<td class="r num">${cell(row[id], id)}</td>`).join('')}<td class="r num">${esc(((p.source || {}).run_ids || []).length)}</td><td>${esc(lab.event || '')}</td></tr>`; }).join('')}</tbody></table></div></details>`;
       void m;
     }
     // ---------------------------------------------------------------- the deeper levels

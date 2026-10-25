@@ -231,7 +231,7 @@ export const W04EveryPoint = {
     const col = [...table.querySelectorAll('thead th')].findIndex((th) => text(th) === 'Successful picks per minute');
     const cells = rowsDrawn.map((r) => text(r.children[col])).filter((s) => s && s !== '—');
     await expect(cells.length).toBe(mine.length);
-    await expect(cells).toContain('13.0');
+    await expect(cells).toContain(window.VT.kpi.fmt(13.01, { unit: 'picks/min' }));
   },
 };
 
