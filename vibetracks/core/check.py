@@ -278,6 +278,7 @@ class Checker:
         for path in loose:
             self._check_loose(path, display.get(path, str(path)))
         self._check_tree()
+        self._check_shadowed_rules()
         self._check_refs()
         self._check_shares()
         for (root, name), holders in sorted(self.producers.items()):
@@ -825,6 +826,48 @@ class Checker:
                                     "subtree (a project reads a number from one of its own tracks)")
         self._children = children
 
+    def _check_shadowed_rules(self) -> None:
+        """A ``vibe-sessions`` rule another track declares identically at the same depth can never join a session:
+        the join's tie-break (the deepest track, then the longest pattern, then the track id; PEP 0011 §2.4) always
+        gives it to the first id. Each losing note gets a warning naming the winner.
+
+        WHY (polish round K-13): a top-level track added the repo and cwd another top-level track already declared;
+        every session of that repo joined the other one, and the added rules joined none, with nothing said."""
+
+        from ..activity.join import RULE_KINDS, parse_rules  # noqa: PLC0415
+
+        everything = self.notes + self.context
+        index = {(n.space, n.data.get("vibe-id")): n for n in everything}
+
+        def depth(note: Note) -> int:
+            n, cursor, seen = 0, note.data.get("vibe-parent"), {note.data.get("vibe-id")}
+            while cursor is not None and (note.space, cursor) in index and cursor not in seen:
+                seen.add(cursor)
+                n, cursor = n + 1, index[(note.space, cursor)].data.get("vibe-parent")
+            return n
+
+        claims: dict[tuple[str, str, int], list[Note]] = {}
+        for note in everything:
+            tid = note.data.get("vibe-id")
+            if not isinstance(tid, str):
+                continue
+            rules_ = parse_rules(tid, note.data.get("vibe-sessions"), depth(note))
+            for _by, key in RULE_KINDS:
+                for value in sorted(set(getattr(rules_, key))):
+                    same = value.casefold() if key == "titles" else value
+                    claims.setdefault((key, same, rules_.depth), []).append(note)
+        for (key, value, level), notes in sorted(claims.items(), key=lambda pair: pair[0][:2]):
+            ids = sorted({n.data["vibe-id"] for n in notes})
+            if len(ids) < 2:
+                continue
+            winner = ids[0]
+            for note in notes:
+                if note in self.notes and note.data["vibe-id"] != winner:
+                    self.report.add("warning", note.where, f"vibe-sessions {key} {value!r} is also declared by {winner} "
+                                    f"at the same depth ({level}): the join's tie-break (depth, then pattern length, then "
+                                    f"track id) always picks {winner}, so this rule never joins a session to "
+                                    f"{note.data['vibe-id']}; drop it here, or move one track (PEP 0011 §2.4)")
+
     def _check_refs(self) -> None:
         """A plain ref in a note is relative to the space root; one that isn't there is shown, so a typo never
         silently draws nothing."""
@@ -976,7 +1019,11 @@ def _format_summary(summary: dict) -> str:
         lines.append(f"  gate {gate['id']:<16} {verdict}" + (f" ({gate['t']})" if gate["t"] else "")
                      + (" · the worst of its lines: " + ", ".join(
                          f"{line['value']} {({True: 'pass', False: 'fail', None: 'not evaluated'})[line['pass']]}"
-                         for line in gate["lines"]) if gate.get("lines") else ""))
+                         for line in gate["lines"]) if gate.get("lines") else "")
+                     # K-03: the worst of one instant's sliced evaluations, the failing slices named
+                     + (f" · {len(gate['slices']['fail'])} of {gate['slices']['of']} slices fail: "
+                        + ", ".join(rules.slice_name(cut) for cut in gate["slices"]["fail"])
+                        if gate.get("slices") and gate["slices"]["fail"] else ""))
     needs = summary["needs"]
     lines.append(f"  needs      waiting on you {needs['waiting_on_you']} (blocking {needs['blocking']}, no default "
                  f"{needs['no_default']}, waiting {needs['waiting']}) · defaulted {needs['defaulted']} · answered "

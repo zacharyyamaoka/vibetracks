@@ -5,7 +5,7 @@ You are the engine, Vibe Tracks is the driver, and the person sets the destinati
 ## 1. Destination (the person's; an agent changes it only with `vt set`, which proposes)
 goal: Every rule case reads as designed
 done when (0 of 1 met):
-  [ ] gate:gate.success_floor in t-claim — gate.success_floor in t-claim last evaluated fail (2026-10-07T16:33:06Z)
+  [ ] gate:gate.success_floor in t-claim — gate.success_floor in t-claim last evaluated fail (2026-10-07T09:33:06-07:00)
 due: not set
 open proposals: none
 
@@ -15,11 +15,11 @@ moving: moving — agent activity at 2026-10-09 18:45Z
 improving: improving — sppm 12.0781 → 14.2718 over 7 d
 waiting on the person: 0 — nothing waiting on you
 sessions: 1 live · 1 working · 1 in 7 d
-headline: sppm 14.2718 picks/min (2026-10-07T16:33:06Z), read in t-claim
+headline: sppm 14.2718 picks/min (2026-10-07T09:33:06-07:00), read in t-claim
 KPIs: none (no producer folder in vibe-kpi)
 
 ## 3. Next leg
-gate:gate.success_floor in t-claim: unmet (gate.success_floor in t-claim last evaluated fail (2026-10-07T16:33:06Z)); the first done-when condition not yet met.
+gate:gate.success_floor in t-claim: unmet (gate.success_floor in t-claim last evaluated fail (2026-10-07T09:33:06-07:00)); the first done-when condition not yet met.
 
 ## 4. Rules of the road (the project's memory first, then this track's; newest first)
   [project · convention] Fixture tracks never point at real loop data — the repo is public

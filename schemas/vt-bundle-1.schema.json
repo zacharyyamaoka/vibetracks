@@ -17,7 +17,8 @@
       "const": "vt-bundle/1"
     },
     "generated_at": {
-      "$ref": "#/$defs/ts"
+      "$ref": "#/$defs/ts",
+      "description": "When this bundle was computed: the one compute time, kept out of state.json and tracks/*.json (they change bytes only with their content). The owner bundle rewrites bundle.json every pass; an export only when more than this changed."
     },
     "vt": {
       "type": "string"
@@ -102,6 +103,22 @@
               }
             ]
           }
+        }
+      }
+    },
+    "newest_input": {
+      "type": "object",
+      "required": [
+        "t"
+      ],
+      "additionalProperties": false,
+      "description": "The newest data time among the lines this state was computed from (events, records, producer folders, spec runs; never a live file, which as_of carries), as written. It moves only when an input does. An export keeps t only.",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/ts"
+        },
+        "what": {
+          "type": "string"
         }
       }
     }

@@ -355,6 +355,76 @@
             "type": "integer",
             "minimum": 1,
             "description": "VT-076: lines past the eighth (the palette's slots); the page says 'N more'."
+          },
+          "moving": {
+            "type": "object",
+            "required": [
+              "window_d",
+              "slices"
+            ],
+            "additionalProperties": false,
+            "description": "Moving slices, ranked by vt state (never the browser): each slice series of the KPI's counted slice points (the headline-point rule with a slice) whose value changed by the 7-day change 'improving' uses, largest relative change first. Present when the KPI has counted slice points and no lines_by.",
+            "properties": {
+              "window_d": {
+                "type": "integer"
+              },
+              "slices": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "slice",
+                    "facet",
+                    "value",
+                    "from",
+                    "to",
+                    "change",
+                    "from_t",
+                    "to_t",
+                    "points"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "slice": {
+                      "type": "object"
+                    },
+                    "facet": {
+                      "type": "string"
+                    },
+                    "value": {},
+                    "from": {
+                      "type": "number"
+                    },
+                    "to": {
+                      "type": "number"
+                    },
+                    "change": {
+                      "type": "number"
+                    },
+                    "from_t": {
+                      "$ref": "#/$defs/ts"
+                    },
+                    "to_t": {
+                      "$ref": "#/$defs/ts"
+                    },
+                    "points": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The slice's counted points inside the window."
+                    },
+                    "model": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "omitted": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Moving slices past the 12 kept."
+              }
+            }
           }
         }
       }
@@ -451,6 +521,36 @@
                     }
                   ]
                 }
+              }
+            }
+          },
+          "folder": {
+            "type": "string",
+            "description": "The vibe-kpi folder whose catalog defines the gate. Gates are written folder by folder in the note's vibe-kpi order, each folder's by its order: an order is a place on its own producer's ladder."
+          },
+          "slices": {
+            "type": "object",
+            "required": [
+              "of",
+              "fail"
+            ],
+            "additionalProperties": false,
+            "description": "When the gate's newest evaluations are sliced (one per motor, say): how many there were at that instant and the slices that failed. The gate reads as the worst of them.",
+            "properties": {
+              "of": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "fail": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object"
+                }
+              },
+              "fail_omitted": {
+                "type": "integer",
+                "minimum": 1
               }
             }
           }
@@ -566,7 +666,8 @@
             "minimum": 0
           }
         }
-      }
+      },
+      "description": "Agent time per calendar day in generated_on.tz, the 7 days ending today; summary.answer.moving.worked_s_7d is their sum."
     },
     "timeline": {
       "type": "array",
@@ -954,6 +1055,19 @@
           "items": {
             "$ref": "#/$defs/bundle_ref"
           }
+        },
+        "names": {
+          "type": "object",
+          "description": "A display name beside each host-local ref (f/local/<key>[/<rest>]): the file's own name, never a path. Absent when the track has none; never in an export.",
+          "propertyNames": {
+            "pattern": "^f/local/[0-9a-f]{16}(/.*)?$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^/\\\\]+$"
+          }
         }
       }
     },
@@ -1216,7 +1330,20 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "description": "The 7 calendar days worked_daily lists, today included (generated_on.tz)."
+        },
+        "copies": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/sid"
+          },
+          "description": "The sids folded into this row: the same subagent id under a fork or a moved copy of its parent. Its beats and asks are counted once, here."
+        },
+        "copy_of": {
+          "$ref": "#/$defs/sid",
+          "description": "The earlier session whose history this one repeats (a fork or a moved copy: they share a subagent or an ask id). Its worked time counts only its own beats."
         }
       }
     },
@@ -1369,12 +1496,15 @@
                     "null"
                   ],
                   "minimum": 0,
-                  "description": "The same over 7 days."
+                  "description": "The same over the 7 calendar days worked_daily lists (generated_on.tz, today included)."
                 },
                 "live": {
-                  "type": "integer",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
                   "minimum": 0,
-                  "description": "Sessions running now (live true) in the subtree."
+                  "description": "Sessions running now (live true) in the subtree; null when unknown (as sessions.live)."
                 },
                 "last_activity": {
                   "anyOf": [
@@ -1426,7 +1556,8 @@
                   "type": [
                     "integer",
                     "null"
-                  ]
+                  ],
+                  "description": "Agent time over the 7 calendar days in generated_on.tz, today included: the sum of the track file's worked_daily. Null when nothing was ingested."
                 },
                 "last_activity": {
                   "anyOf": [
@@ -1645,10 +1776,18 @@
           "additionalProperties": false,
           "properties": {
             "live": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Sessions running now (live true). Null, never 0, when it can't be known: nothing ingested on this machine, or a machine whose sessions joined the track has a live file past its ttl or none (why says which)."
             },
             "working": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Sessions whose word is working; null with live."
             },
             "total_7d": {
               "type": [
@@ -1656,6 +1795,16 @@
                 "null"
               ],
               "description": "Sessions with activity in 7 days; null when no agent events were ingested on this machine (not observed, never 0)."
+            },
+            "copies": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Session rows folded into another as copies: the same subagent id under a fork or a moved copy of its parent. Absent when none."
+            },
+            "why": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Why live and working are null: 'no agent events ingested on this machine yet', or 'live unknown: the live file of <machine> is from <time>, past its ttl 600 s'."
             }
           }
         },

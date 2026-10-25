@@ -304,12 +304,15 @@
                     "null"
                   ],
                   "minimum": 0,
-                  "description": "The same over 7 days."
+                  "description": "The same over the 7 calendar days worked_daily lists (generated_on.tz, today included)."
                 },
                 "live": {
-                  "type": "integer",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
                   "minimum": 0,
-                  "description": "Sessions running now (live true) in the subtree."
+                  "description": "Sessions running now (live true) in the subtree; null when unknown (as sessions.live)."
                 },
                 "last_activity": {
                   "anyOf": [
@@ -361,7 +364,8 @@
                   "type": [
                     "integer",
                     "null"
-                  ]
+                  ],
+                  "description": "Agent time over the 7 calendar days in generated_on.tz, today included: the sum of the track file's worked_daily. Null when nothing was ingested."
                 },
                 "last_activity": {
                   "anyOf": [
@@ -580,10 +584,18 @@
           "additionalProperties": false,
           "properties": {
             "live": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Sessions running now (live true). Null, never 0, when it can't be known: nothing ingested on this machine, or a machine whose sessions joined the track has a live file past its ttl or none (why says which)."
             },
             "working": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Sessions whose word is working; null with live."
             },
             "total_7d": {
               "type": [
@@ -591,6 +603,16 @@
                 "null"
               ],
               "description": "Sessions with activity in 7 days; null when no agent events were ingested on this machine (not observed, never 0)."
+            },
+            "copies": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Session rows folded into another as copies: the same subagent id under a fork or a moved copy of its parent. Absent when none."
+            },
+            "why": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Why live and working are null: 'no agent events ingested on this machine yet', or 'live unknown: the live file of <machine> is from <time>, past its ttl 600 s'."
             }
           }
         },

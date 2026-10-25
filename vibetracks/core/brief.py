@@ -133,11 +133,20 @@ def next_leg(doc: dict, failing_tests: list[dict]) -> dict[str, Any]:
     """PEP 0011 §5: the failing gate with the lowest order, else the first failing test, else the first unmet
     condition. WHY gates first: a gate is the rung the producer measures, so it is the leg the loop can climb."""
 
+    # WHY by folder, then order (polish round K-04): an order is a place on its own producer's ladder; sorted as one
+    # list, two producers' rungs interleaved and the second producer's second rung became the next leg. vt state writes
+    # the gates folder by folder in the note's vibe-kpi order; the first folder's lowest failing gate is the leg.
+    folders: list = []
+    for g in doc.get("gates") or []:
+        if g.get("folder") not in folders:
+            folders.append(g.get("folder"))
     gates = [g for g in doc.get("gates") or [] if g.get("pass") is False]
-    gates.sort(key=lambda g: (g.get("order") is None, g.get("order") or 0))
+    gates.sort(key=lambda g: (folders.index(g.get("folder")), g.get("order") is None, g.get("order") or 0))
     if gates:
         gate = gates[0]
         order = f"order {gate['order']}" if gate.get("order") is not None else "no order set, first in the catalog"
+        if len(folders) > 1 and gate.get("folder"):
+            order += f" in {gate['folder']}"
         return {"kind": "gate", "id": gate["id"], "title": gate.get("title"),
                 "text": f"gate {gate['id']}" + (f" ({gate['title']})" if gate.get("title") else "")
                         + f": failing ({gate.get('t') or 'never evaluated'}); the lowest-order failing gate ({order}). "
@@ -248,8 +257,13 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
     s2.add(f"waiting on the person: {waiting.get('count', 0)} — {waiting.get('why') or ''}")
     sessions = summary.get("sessions") or {}
     total = sessions.get("total_7d", 0)
-    s2.add(f"sessions: {sessions.get('live', 0)} live · {sessions.get('working', 0)} working · "
-           + (f"{total} in 7 d" if total is not None else "not ingested on this machine yet (null, never 0)"))
+    if total is None:
+        s2.add("sessions: not ingested on this machine yet (null, never 0)")
+    elif "live" in sessions and sessions["live"] is None:
+        # K-07: a stale live file says nothing about what runs; the why names the file, never "0 live"
+        s2.add(f"sessions: {sessions.get('why') or 'live unknown'} · {total} in 7 d")
+    else:
+        s2.add(f"sessions: {sessions.get('live', 0)} live · {sessions.get('working', 0)} working · {total} in 7 d")
     headline = summary.get("headline")
     if isinstance(headline, dict) and headline.get("kpi"):
         unit = f" {headline['unit']}" if headline.get("unit") else ""

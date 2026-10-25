@@ -75,9 +75,11 @@ Lane A may challenge any of these. Changing one is a reviewed diff to this golde
      ("a producer write in t-needs"); its idle why names that newest activity when it is not its own (C-08).
 5. **Session word**, first match wins: `needs_you` (an open ask that isn't gone), `ended` (live false), `unknown`
    (live null), `error`, `working` (busy, or activity in the last 15 min), `idle`.
-6. **Moving** means any beat or producer write in the last 24 h. Worked time follows the 15-minute gap rule over every
-   beat's `t0` and `t1`. Worked is null when a track has no `vibe-sessions` rules and no sessions joined it, and
-   when no agent events were ingested on this machine at all (no `events/<host>/` folder, no `pending.jsonl`: C-07).
+6. **Moving** means any beat or producer write in the last 24 h; a spec run (release or lane) in
+   `producers/spec-<slug>/` is a producer write, "a test run" (K-05). Worked time follows the 15-minute gap rule over
+   every beat's `t0` and `t1`; `worked_s_7d` is the sum of the 7 calendar days `worked_daily` lists, never a rolling
+   168 h (K-11). Worked is null when a track has no `vibe-sessions` rules and no sessions joined it, and when no agent
+   events were ingested on this machine at all (no `events/<host>/` folder, no `pending.jsonl`: C-07).
 7. **Waiting** counts the producer needs waiting on you plus the open session asks.
    - `blocking` counts blocking needs.
    - `live` counts asks on live sessions.
@@ -93,8 +95,10 @@ Lane A may challenge any of these. Changing one is a reviewed diff to this golde
     - children: by priority;
     - sessions: newest activity first;
     - needs: by group, then `created`.
-11. **Times.** Every computed time is UTC, written as `Z` with second precision. `worked_daily` uses the calendar days
-    of `Context.tz` (config.toml `tz`, else the host's zone), recorded as `generated_on.tz`; the fixtures pin `UTC`.
+11. **Times.** Every computed time is UTC, written as `Z` with second precision. A producer's own time (a point's,
+    a gate evaluation's, a run's `t`) is copied as the producer wrote it, so a reader finds the point it names
+    (`2026-10-07T09:33:06-07:00`, not `16:33:06Z`: K-01). `worked_daily` uses the calendar days of `Context.tz`
+    (config.toml `tz`, else the host's zone), recorded as `generated_on.tz`; the fixtures pin `UTC`.
 12. **`as_of`** is the newest of the track's session event times, producer `t` values and record times.
 13. **Memory.** Every track's file shows its project's memory first (the top-level track's), then its own, newest
     first. A memory is `superseded` when a later one names it in `supersedes`.
@@ -107,6 +111,22 @@ Lane A may challenge any of these. Changing one is a reviewed diff to this golde
     - otherwise `unset`.
 16. **Ask text.** This host opted in to `--ask-text`, so the open question's why quotes the question as today's does.
     The laptop didn't.
+17. **Gates** (polish round K-02 … K-04). A gate reads its KPI's counted points: not `reference`, and the
+    `headline_role` of the KPI it `applies_to` when that declares one. Its evaluations at one instant read as their
+    worst; sliced ones carry `slices {of, fail}` and the timeline names the failing slices, one entry per change.
+    Gates are written folder by folder in the note's `vibe-kpi` order, each folder's by its own `order`, and name
+    their `folder`; the brief's next leg is the first folder's lowest failing gate.
+18. **Live unknown** (K-07). When a machine of a track's sessions, or this one, has a live file past its ttl (or
+    none), `sessions.live` and `.working` are null with a `why`, the subtree's `rollup.live` too, and the state why
+    ends "· live unknown (…)". So `side-project`, whose sessions ran on the laptop, reads null, never 0.
+19. **Copies** (K-06). The same subagent id under two parents (a fork, a moved copy) is one row with `copies`; two
+    sessions sharing a subagent or ask id are copies, the later `copy_of` the earlier, its own worked time only the
+    beats the earlier lacks; a shared ask waits once. No fixture session is a copy.
+20. **Moving slices and KPI moves** (K-08, K-10). `kpis[].moving` ranks the slice series of counted slice points by
+    the "improving" change, largest relative first (computed by `rules.moving_slices`, the same function the core
+    uses). A timeline KPI move is a changed value; a repeated value is no move.
+21. **`bundle.json`'s `newest_input`** (K-12) is the newest line time read (events, records, producer lines; never a
+    live file) and what it was. `generated_at` stays the one compute time.
 
 ## Named differences from today's home (`storybook/fixtures/synthetic/home.json`)
 
