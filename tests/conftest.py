@@ -23,7 +23,9 @@ if os.environ.get("VT_LIVE") != "1":
     # WHY (fix round C-16): `vt ingest` also drains <tempdir>/vt-spool-<user>, the spool a sandboxed agent session falls
     # back to. A test that runs ingest in a fake HOME but the real temp dir drained, or moved to bad/, a real session's
     # spool file. The gate reads fixtures only, so it gets a temp dir of its own for every test and subprocess.
-    _GATE_TMP = tempfile.mkdtemp(prefix="vt-gate-")
-    os.environ.update(TMPDIR=_GATE_TMP, TEMP=_GATE_TMP, TMP=_GATE_TMP)
+    # WHY no prefix (8 characters of mkdtemp's own): a path-length-bound message test (the grasp bridge's 200-character
+    # reason) went red under the gate's long TMPDIR when this folder was named vt-gate-<8>; VT_GATE_TMP names it.
+    _GATE_TMP = tempfile.mkdtemp(prefix="")
+    os.environ.update(TMPDIR=_GATE_TMP, TEMP=_GATE_TMP, TMP=_GATE_TMP, VT_GATE_TMP=_GATE_TMP)
     tempfile.tempdir = _GATE_TMP
     atexit.register(shutil.rmtree, _GATE_TMP, True)

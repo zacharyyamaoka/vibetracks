@@ -668,7 +668,8 @@ class SandboxTest(TempCase):
 
     def test_the_gate_itself_never_reaches_the_real_temp_spool(self) -> None:
         # tests/conftest.py: any test that runs ingest outside a Machine still drains only the gate's own temp dir
-        self.assertIn("vt-gate-", str(ingest.fallback_spool()))
+        self.assertTrue(os.environ.get("VT_GATE_TMP"), "tests/conftest.py gave the gate a temp dir of its own")
+        self.assertTrue(ingest.fallback_spool().is_relative_to(os.environ["VT_GATE_TMP"]), ingest.fallback_spool())
 
 
 class TickTest(TempCase):
