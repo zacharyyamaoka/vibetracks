@@ -37,7 +37,9 @@ never claimed. The results directory (``SpecConfig.out``) is a vt-kpi/1 producer
   drill-down shows a test's screenshots and video too);
 - ``history.json``: each regression check's first red and first green (vibetracks/spec/history.py);
 - ``tree.json``: the feature tree (vt-spec-tree/1, vibetracks/spec/tree.py ``write_tree``), rewritten at the end of
-  every run when its bytes change: the file the bundle's ``spec.tree`` refs (PEP 0011 contract C(3)).
+  every run when its bytes change: the file the bundle's ``spec.tree`` refs (PEP 0011 contract C(3)). Its spec is the
+  release checkout's at the release branch's tip, whichever checkout ran (``release_tree``, Q-03); this run is one of
+  its runs.
 
 Item rows, the tree and a run's problem name paths relative to the checkout, never a host's absolute path
 (vibetracks/spec/paths.py); every file written whole takes the umask's mode (vibetracks/spec/files.py).
@@ -81,7 +83,7 @@ from typing import Any, Iterator
 
 from . import artifacts, history, registry
 from .collect import harness_features, harness_marks, story_marks, story_name
-from .config import SpecConfig, Suite
+from .config import SpecConfig, SpecError, Suite
 from .files import write_atomic
 from .paths import portable, portable_text
 from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_channel, run_items, write_tree
@@ -987,9 +989,15 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
                                                             channel=head["channel"]))
         # WHY here, after every run: the bundle's spec.tree is a ref to this file, and vt serve never computes a tree
         # (PEP 0011 §6, contract C(3)); without it the Spec tab has nothing to show (P-01)
+        # WHY the release's spec even after a lane run (Q-03): the tree is the track's spec, and a lane's results are
+        # runs (each suite's latest, labelled lane), never the spec
         try:
-            tree_path, written = write_tree(config)
-            say(f"feature tree {'written' if written else 'unchanged'}: {tree_path.name}")
+            tree_path, written, source = write_tree(config)
+            say(f"feature tree {'written' if written else 'unchanged'}: {tree_path.name}, {source} (the release "
+                "checkout's), with each suite's latest run")
+        except SpecError as error:
+            say(f"feature tree not written: {error}; tree.json is the release checkout's spec only, and this run is "
+                "kept as a run")
         except Exception as error:  # noqa: BLE001 - a tree that cannot be built never costs the run its results
             say(f"feature tree not written: {type(error).__name__}: {error}")
     return {"invocation": invocation, "head": head, "head_line": line, "rows": rows, "out": str(out), "mode": mode,

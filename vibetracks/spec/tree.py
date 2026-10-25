@@ -1,8 +1,17 @@
 """The feature tree, derived: track -> area -> feature -> check, every state computed from the latest runs.
 
-    build_tree(config) -> vt-spec-tree/1     (GET /spec/doc; ``python3 -m vibetracks spec tree``)
-    write_tree(config) -> <results>/tree.json  (every ``spec run``; ``vt spec tree --write``; the bundle's spec.tree)
-    gaps(tree)         -> what is unproven     (``python3 -m vibetracks spec gaps``)
+    build_tree(config)   -> vt-spec-tree/1     (``python3 -m vibetracks spec tree``: the checkout as it stands)
+    release_tree(config) -> vt-spec-tree/1     (the release branch's spec, with each suite's latest run)
+    write_tree(config)   -> <results>/tree.json  (every ``spec run``; ``vt spec tree --write``; the bundle's spec.tree)
+    gaps(tree)           -> what is unproven     (``python3 -m vibetracks spec gaps``)
+
+**Whose spec ``tree.json`` is** (fix round Q-03): the release's. The feature notes, HEAD and stale marks are read from
+the [repos] checkout of ``vibe-spec.repo`` (vibetracks/spec/config.py ``release_root``) at ``vibe-spec.branch``'s tip,
+as committed, whichever checkout ran: never a lane's unmerged notes, nor the main checkout's uncommitted edits or
+another branch it has checked out. The runs are each suite's latest, a lane run too, labelled with its channel (shown,
+never counted). A host with no [repos] checkout of the repo writes no tree and says so. WHY: the tree came from
+whichever checkout wrote last, so a lane run published its own feature list as the track's spec, and the next write
+from the main checkout flipped it back (753 differences measured on one real track).
 
 Intent beside tests, joined by computed results (docs/peps/0007). Intent is the feature notes the track's
 ``vibe-spec.features`` descriptor reads (``features/VT-*.md``: their ``vibe-description`` and first paragraph),
@@ -22,7 +31,9 @@ States (Zach, Oct 16: "For now let's just say pass or fail the tests"):
   not run yet), else ``notests`` (nothing links to it). Counts are passed / total over the distinct tests under it (a
   test that proves two features counts once in their area).
 - Stale is a note, not a state: a test whose file changed since its run (the run's commit is not HEAD, or the file
-  was written after the run started) says "ran on <sha>, before the latest change" on its last-run line.
+  was written after the run started) says "ran on <sha>, before the latest change" on its last-run line. In the
+  release tree, "changed" is a difference between the run's commit and the release branch's tip: a lane run's test
+  whose file the release has not got ran on code that is not the track's yet.
 
 ``spec gaps`` lists features with no tests and tests without a purpose (linked with no purpose in words, or not
 linked at all), and bugs reported in a feature note (a ``> [!quote] 🐞 Bug — YYYY-MM-DD`` callout) that no regression
@@ -35,22 +46,27 @@ checks fails). No new state, no tracker: the test is the record.
 
 from __future__ import annotations
 
+import dataclasses
+import io
 import json
 import os
 import re
 import subprocess
+import tarfile
+import tempfile
 import threading
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..descriptor import load_descriptor
 from ..edits import read_note_exact
 from ..errors import VibeTracksError
 from ..notes import first_paragraph, parse_frontmatter
-from ..project import load_project
+from ..project import TrackProject, load_project
 from .axes import AxesError, roadmap_axes
-from .config import SpecConfig
+from .config import SpecConfig, SpecError, release_root
 from .history import load as load_history, verdict
 
 SCHEMA = "vt-spec-tree/1"
@@ -133,6 +149,15 @@ def feature_index(config: SpecConfig) -> dict[str, Any]:
         cached = _FEATURES.get(str(descriptor))
     if cached and cached[0] == stamp:
         return cached[1]
+    index = _index_of(project, descriptor)
+    with _LOCK:
+        _FEATURES[str(descriptor)] = (stamp, index)
+    return index
+
+
+def _index_of(project: TrackProject, descriptor: Path) -> dict[str, Any]:
+    """The feature index of a loaded project (``feature_index``'s, uncached)."""
+
     declared = dict(project.config.areas)
     axes = {}
     try:
@@ -178,10 +203,77 @@ def feature_index(config: SpecConfig) -> dict[str, Any]:
     order = [area for area in declared if area in used] + sorted(area for area in used if area not in declared)
     areas = [{"id": area, "title": axes.get(area) or area.replace("-", " ").capitalize(),
               "description": declared.get(area) or ""} for area in order]
-    index = {"areas": areas, "features": features, "problems": problems, "title": project.title}
+    return {"areas": areas, "features": features, "problems": problems, "title": project.title}
+
+
+#: index_at's cache: a commit's notes never change, so (checkout, commit, descriptor) is the whole key.
+_AT: dict[tuple[str, str, str], dict[str, Any]] = {}
+_AT_MAX = 32
+
+
+def index_at(config: SpecConfig, sha: str) -> dict[str, Any]:
+    """``feature_index`` as commit ``sha`` holds the descriptor and its notes, never the working tree (the release
+    tree, Q-03). The descriptor and the ``.md`` notes of its feature folder are read with ``git show`` and
+    ``git archive`` into a scratch folder that is removed after; git's index and working tree are never touched."""
+
+    if config.features is None:
+        return {"areas": [], "features": {}, "problems": [], "title": None}
+    rel = config.features.relative_to(config.root).as_posix()
+    key = (str(config.root), sha, rel)
     with _LOCK:
-        _FEATURES[str(descriptor)] = (stamp, index)
+        cached = _AT.get(key)
+    if cached is not None:
+        return cached
+    with tempfile.TemporaryDirectory(prefix="vt-spec-tree-") as folder:
+        index = _snapshot_index(config.root, sha, rel, Path(folder).resolve())
+    with _LOCK:
+        while len(_AT) >= _AT_MAX:
+            _AT.pop(next(iter(_AT)))
+        _AT[key] = index
     return index
+
+
+def _snapshot_index(root: Path, sha: str, rel: str, into: Path) -> dict[str, Any]:
+    def problem(text: str) -> dict[str, Any]:
+        return {"areas": [], "features": {}, "problems": [text], "title": None}
+
+    short = sha[:12]
+    blob = _git_bytes(root, "show", f"{sha}:{rel}")
+    if blob is None:
+        return problem(f"cannot read {rel}: it is not in the release commit {short}")
+    descriptor = into / rel
+    descriptor.parent.mkdir(parents=True, exist_ok=True)
+    descriptor.write_bytes(blob)
+    try:
+        source = load_descriptor(descriptor).source
+        notes = source.resolve().relative_to(into).as_posix()
+    except VibeTracksError as error:
+        return problem(f"cannot read {rel}: {error}")
+    except ValueError:
+        return problem(f"cannot read {rel}: its feature folder is outside the repo")
+    if notes == "." or (_git(root, "cat-file", "-t", f"{sha}:{notes}") or "").strip() == "tree":
+        source.mkdir(parents=True, exist_ok=True)
+        # None when the folder holds no note at that commit: an empty feature list, as an empty folder gives
+        tar = _git_bytes(root, "archive", "--format=tar", sha, "--",
+                         ":(glob)**/*.md" if notes == "." else f":(glob){notes}/**/*.md")
+        if tar:
+            with tarfile.open(fileobj=io.BytesIO(tar)) as archive:
+                _extract(archive, into)
+    try:
+        project = load_project(descriptor)
+    except VibeTracksError as error:
+        return problem(f"cannot read {rel} at {short}: {str(error).replace(str(into) + os.sep, '')}")
+    return _index_of(project, descriptor)
+
+
+def _extract(archive: tarfile.TarFile, into: Path) -> None:
+    if hasattr(tarfile, "data_filter"):
+        archive.extractall(into, filter="data")
+        return
+    for member in archive.getmembers():          # an older Python: regular files and folders inside ``into`` only
+        target = (into / member.name).resolve()
+        if (member.isfile() or member.isdir()) and target.is_relative_to(into):
+            archive.extract(member, into)
 
 
 # ------------------------------------------------------------------------------------------------ the runs
@@ -256,6 +348,15 @@ def _git(root: Path, *args: str) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
+def _git_bytes(root: Path, *args: str) -> bytes | None:
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=60, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
 def head_of(root: Path) -> dict[str, Any]:
     """``{sha, short, dirty, branch}`` of the checkout now. ``dirty``: any tracked change or untracked file."""
 
@@ -276,6 +377,15 @@ def changed_since(root: Path, sha: str | None) -> set[str] | None:
     if diff is None:
         return None
     return {line for line in (diff + "\n" + (others or "")).splitlines() if line}
+
+
+def changed_between(root: Path, sha: str | None, tip: str) -> set[str] | None:
+    """Files that differ between commits ``sha`` and ``tip``; None when ``sha`` is unknown."""
+
+    if not sha or _git(root, "cat-file", "-e", f"{sha}^{{commit}}") is None:
+        return None
+    diff = _git(root, "diff", "--name-only", sha, tip)
+    return None if diff is None else {line for line in diff.splitlines() if line}
 
 
 def _epoch(text: Any) -> float | None:
@@ -369,13 +479,27 @@ def _stale(config: SpecConfig, file: str | None, changed: set[str] | None, same_
         return True
 
 
-def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
-    """vt-spec-tree/1 for ``config``'s track: the tree, its suites' latest runs and the checkout's HEAD."""
+def build_tree(config: SpecConfig, now: str | None = None, at: tuple[str, str] | None = None) -> dict[str, Any]:
+    """vt-spec-tree/1 for ``config``'s track: the tree, its suites' latest runs and the checkout's HEAD.
+
+    ``at`` = ``(commit, branch)`` reads the spec as that commit holds it instead of the working tree: its feature
+    notes, a clean HEAD at it, and stale marks against it (``release_tree``)."""
 
     out = config.out
-    index = feature_index(config)
+    if at is None:
+        index = feature_index(config)
+        head = head_of(config.root)
+
+        def changes(sha: str | None) -> set[str] | None:
+            return changed_since(config.root, sha)
+    else:
+        tip, branch = at
+        index = index_at(config, tip)
+        head = {"sha": tip, "short": tip[:12], "dirty": False, "branch": branch}
+
+        def changes(sha: str | None) -> set[str] | None:
+            return changed_between(config.root, sha, tip)
     features = index["features"]
-    head = head_of(config.root)
     runs = latest_runs(out, config.suites)
     red_first = load_history(out)["checks"]
     checks: dict[str, dict[str, Any]] = {}
@@ -387,7 +511,7 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
             continue
         facets = run.get("facets") or {}
         sha = run.get("head") or facets.get("sha")
-        changed = changed_since(config.root, sha)
+        changed = changes(sha)
         started = _epoch(run.get("t"))
         same_head = bool(sha and head["sha"] and head["sha"].startswith(sha))
         items = run_items(out, run)
@@ -532,8 +656,40 @@ def results_ref(config: SpecConfig) -> str:
     return f"{out.parent.name}/{out.name}" if out.parent.name == "producers" else out.name
 
 
+def release_config(config: SpecConfig) -> SpecConfig:
+    """``config`` read from the release checkout (config.py ``release_root``) instead of the run's ``--checkout``."""
+
+    root = release_root(config)
+    if root == config.root:
+        return config
+    features = root / config.features.relative_to(config.root) if config.features is not None else None
+    return dataclasses.replace(config, root=root, features=features)
+
+
+def release_tree(config: SpecConfig, now: str | None = None) -> tuple[SpecConfig, dict[str, Any], str]:
+    """``(the release config, its tree, where the spec came from in words)``: the release checkout's spec at the tip of
+    ``vibe-spec.branch``, with each suite's latest run, whichever checkout ran (fix round Q-03; the module docstring).
+
+    Raises SpecError when this host has no [repos] checkout of the repo, or the branch is not in it. WHY the working
+    tree when there is no release branch: then no run ever counts, and the checkout as it stands is the only spec."""
+
+    release = release_config(config)
+    branch = release.branch
+    if not branch:
+        tree = build_tree(release, now)
+        head = tree["head"]
+        return release, tree, (f"the spec at HEAD {head['short']}{' + dirty' if head['dirty'] else ''} "
+                               "(no release branch)")
+    tip = (_git(release.root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}") or "").strip()
+    if not tip:
+        raise SpecError(f"the release branch {branch} is not in the checkout this host reads "
+                        f"{release.repo or release.track} from")
+    return release, build_tree(release, now, at=(tip, branch)), f"the spec on {branch} at {tip[:12]}"
+
+
 def tree_document(config: SpecConfig, tree: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """vt-spec-tree/1 as ``<results>/tree.json`` holds it (PEP 0011 contract C(3)): ``build_tree`` exactly, except
+    """vt-spec-tree/1 as ``<results>/tree.json`` holds it (PEP 0011 contract C(3)): ``release_tree`` (or ``tree``, a
+    tree of ``config``) exactly, except
 
     - ``results`` is ``producers/spec-<slug>``, and no string holds the checkout's or any other absolute path (a
       path inside the checkout is relative, any other its basename "(outside the repo)": vibetracks/spec/paths.py);
@@ -544,7 +700,8 @@ def tree_document(config: SpecConfig, tree: Mapping[str, Any] | None = None) -> 
 
     from .paths import portable  # noqa: PLC0415
 
-    tree = build_tree(config) if tree is None else tree
+    if tree is None:
+        config, tree, _source = release_tree(config)
     doc = portable({key: value for key, value in tree.items() if key != "run"}, config.root)
     doc["results"] = results_ref(config)
     times = [(stamp, run["t"]) for run in (s.get("run") for s in doc.get("suites") or []) if run
@@ -553,17 +710,22 @@ def tree_document(config: SpecConfig, tree: Mapping[str, Any] | None = None) -> 
     return doc
 
 
-def write_tree(config: SpecConfig, tree: Mapping[str, Any] | None = None) -> tuple[Path, bool]:
-    """Write ``<results>/tree.json`` atomically, only when its bytes change; ``(path, written)``. The mode is the
-    umask's (vibetracks/spec/files.py)."""
+def write_tree(config: SpecConfig, tree: Mapping[str, Any] | None = None) -> tuple[Path, bool, str]:
+    """Write ``<results>/tree.json`` atomically, only when its bytes change; ``(path, written, where the spec came
+    from in words)``. Without ``tree``, the file is the release tree (``release_tree``; SpecError when this host has
+    no release checkout, and then nothing is written). The mode is the umask's (vibetracks/spec/files.py)."""
 
     from .files import write_atomic  # noqa: PLC0415
 
+    if tree is None:
+        config, tree, source = release_tree(config)
+    else:
+        source = "the tree given"
     doc = tree_document(config, tree)
     config.out.mkdir(parents=True, exist_ok=True)
     path = config.out / TREE_FILE
     text = json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n"
-    return path, write_atomic(path, text, if_changed=True)
+    return path, write_atomic(path, text, if_changed=True), source
 
 
 def check_tree(doc: Any) -> list[str]:
@@ -709,6 +871,7 @@ def format_gaps(tree: Mapping[str, Any], verbose: bool = False) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["RANK", "SCHEMA", "STATE_WORDS", "TREE_FILE", "bug_key", "bug_reports", "build_tree", "changed_since",
-           "check_tree", "feature_index", "format_gaps", "gaps", "head_of", "latest_runs", "read_jsonl", "results_ref",
-           "run_items", "tree_document", "walk", "worst", "write_tree"]
+__all__ = ["RANK", "SCHEMA", "STATE_WORDS", "TREE_FILE", "bug_key", "bug_reports", "build_tree", "changed_between",
+           "changed_since", "check_tree", "feature_index", "format_gaps", "gaps", "head_of", "index_at", "latest_runs",
+           "read_jsonl", "release_config", "release_tree", "results_ref", "run_items", "tree_document", "walk", "worst",
+           "write_tree"]

@@ -220,6 +220,18 @@ def _repo_root(note: Path, repo: Any, checkout: str | os.PathLike[str] | None) -
     return path
 
 
+def release_root(config: SpecConfig) -> Path:
+    """The checkout this host reads the track's spec from: ``vibe-spec.repo`` through ``[repos]``, never the run's
+    ``--checkout`` (a lane worktree); a pre-0011 note's own checkout. Raises SpecError when this host has none.
+
+    WHY (fix round Q-03): the feature tree file is the track's spec, so it must not depend on which checkout ran last;
+    a lane's results are runs, never the spec (vibetracks/spec/tree.py ``release_tree``)."""
+
+    if config.repo is not None:
+        return _repo_root(config.note, config.repo, None)
+    return checkout_of(config.note.parent)[0]
+
+
 def parse_spec(track: str, note: Path, raw: Any, title: str = "",
                checkout: str | os.PathLike[str] | None = None) -> SpecConfig:
     """The ``vibe-spec`` value ``raw`` of ``note`` (track ``track``), checked against the checkout its suites run in."""
@@ -307,4 +319,4 @@ def select(config: SpecConfig, wanted: str | list[str] | tuple[str, ...]) -> lis
 
 
 __all__ = ["KEY", "RUNNERS", "SpecConfig", "SpecError", "Suite", "checkout_of", "default_branch", "find_note",
-           "parse_spec", "read_spec", "results_home", "select"]
+           "parse_spec", "read_spec", "release_root", "results_home", "select"]

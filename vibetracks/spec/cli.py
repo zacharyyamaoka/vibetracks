@@ -3,7 +3,8 @@
     python3 -m vibetracks spec run  [--suite python|clank|storybook|browser|all ...] [--target lane|preview|<url>]
                                     [--mode headless|debug]
     python3 -m vibetracks spec gaps [-v] [--json]
-    python3 -m vibetracks spec tree [--write]       (--write: <results>/tree.json, the file the bundle refs)
+    python3 -m vibetracks spec tree [--write]       (--write: <results>/tree.json, the file the bundle refs: the
+                                                     release checkout's spec, whatever --checkout says)
     python3 -m vibetracks spec brief VT-012
     vt spec run bernini3d [--checkout <path>] [--space <name|path>]
 
@@ -66,7 +67,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         if name == "tree":
             verb.add_argument("--write", action="store_true",
                               help="Write <results>/tree.json (what the bundle refs; only when its bytes change) "
-                                   "instead of printing the tree")
+                                   "instead of printing the tree: the release checkout's spec at the release "
+                                   "branch's tip, whatever --checkout says")
 
 
 def _workspace(value: str | None) -> Path:
@@ -204,8 +206,11 @@ def run(args: argparse.Namespace) -> None:
         finish("failed" if failed or problems else "passed", 0, None)
         return
     if args.spec_command == "tree" and args.write:
-        path, written = write_tree(config)
-        print(f"{path}: {'written' if written else 'unchanged'}")
+        try:
+            path, written, source = write_tree(config)
+        except SpecError as error:
+            raise VibeTracksError(f"feature tree not written: {error}") from error
+        print(f"{path}: {'written' if written else 'unchanged'} ({source})")
         return
     tree = build_tree(config)
     if args.spec_command == "brief":
