@@ -15,7 +15,7 @@
    "word": "idle",
    "label": "Idle",
    "rule": "idle",
-   "why": "last activity 1 h 50 min ago · nothing open"
+   "why": "last activity at 2026-10-09 17:10Z (agent time) · nothing open · past the 15-min gap, inside vibe-stall-hours 24"
   },
   "health": "green",
   "rollup": {

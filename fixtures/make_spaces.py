@@ -582,7 +582,7 @@ def state_of(track: Track, folders: list[dict], needs: list[dict], answered: set
         newest = max(questions, key=lambda a: a["at"])
         more = len(questions) - 1
         text = f"“{newest['text']}”" if newest.get("text") else f"({newest['label']})"
-        reasons.append(f"unanswered question {text} ({fmt_duration((NOW - newest['at']).total_seconds())} ago)"
+        reasons.append(f"unanswered question {text} (asked at {rules.fmt_at(newest['at'])})"
                        + (f" and {more} more" if more else ""))
         rule_names.append("open_question")
     counts = rules.need_counts(needs, NOW, answered)
@@ -599,24 +599,27 @@ def state_of(track: Track, folders: list[dict], needs: list[dict], answered: set
         session = max(errored, key=lambda s: s.error[0])
         when, kind, resets = session.error
         if last is None or last <= when:
-            why = f"last agent entry is an error, {fmt_duration((NOW - when).total_seconds())} ago · {ERROR_WORDS[kind]}"
+            why = f"last agent entry is an error at {rules.fmt_at(when)} · {ERROR_WORDS[kind]}"
             if resets is not None:
-                why += (f" · resets in {fmt_duration((resets - NOW).total_seconds())}" if resets > NOW
+                why += (f" · resets at {rules.fmt_at(resets)}" if resets > NOW
                         else " · its reset has passed; not resumed since")
             return out("error", "error_entry", why)
     writes = [parse(w) for w in (rules.last_producer_write(f["series"], f["runs"], f["needs"]) for f in folders) if w]
-    newest = max([t for t in [last, *writes] if t is not None], default=None)
+    write = max(writes, default=None)
+    newest, source = (last, "agent time") if last is not None and (write is None or last >= write) else \
+        (write, "a producer write")
     if newest is None:
         return out("stale", "stale", f"no activity observed (vibe-stall-hours {stall:g})")
     if NOW - newest > timedelta(hours=stall):
-        return out("stale", "stale", f"no activity for {fmt_duration((NOW - newest).total_seconds())} "
-                                     f"(vibe-stall-hours {stall:g})")
+        return out("stale", "stale", f"no activity since {rules.fmt_at(newest)} ({source}; vibe-stall-hours {stall:g})")
     busy_n = sum(1 for s in track.sessions if busy(s))
     if busy_n:
         return out("working", "busy", f"{busy_n} live session{'s' if busy_n > 1 else ''} busy")
     if NOW - newest <= timedelta(seconds=rules.GAP_S):
-        return out("working", "recent", f"last activity {fmt_duration((NOW - newest).total_seconds())} ago")
-    return out("idle", "idle", f"last activity {fmt_duration((NOW - newest).total_seconds())} ago · nothing open")
+        return out("working", "recent", f"last activity at {rules.fmt_at(newest)} ({source}), inside the 15-min gap "
+                                         f"(vibe-stall-hours {stall:g})")
+    return out("idle", "idle", f"last activity at {rules.fmt_at(newest)} ({source}) · nothing open · past the 15-min "
+                               f"gap, inside vibe-stall-hours {stall:g}")
 
 
 def headline_of(track: Track, folders: list[dict], computed: dict[str, dict]) -> tuple[dict | None, list[dict], dict | None]:
@@ -742,13 +745,12 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
             if w24:
                 parts.append(f"{fmt_duration(w24)} of agent time in 24 h")
             elif activity_24:
-                parts.append(f"agent activity {fmt_duration((NOW - last).total_seconds())} ago")
+                parts.append(f"agent activity at {rules.fmt_at(last)}")
             if write_24:
-                parts.append(f"a producer write {fmt_duration((NOW - parse(lpw)).total_seconds())} ago")
+                parts.append(f"a producer write at {rules.fmt_at(parse(lpw))}")
             moving = {"word": "moving", "why": " · ".join(parts)}
         else:
-            since = (f"last activity {fmt_duration((NOW - newest_any).total_seconds())} ago" if newest_any
-                     else "none observed")
+            since = f"last activity at {rules.fmt_at(newest_any)}" if newest_any else "none observed"
             moving = {"word": "still", "why": f"no agent time or producer write in 24 h ({since})"}
         moving.update({"worked_s_24h": w24, "worked_s_7d": w7, "last_activity": ts(newest_any) if newest_any else None})
         moving = {k: moving[k] for k in ("word", "worked_s_24h", "worked_s_7d", "last_activity", "why")}

@@ -13,7 +13,7 @@
    "word": "stale",
    "label": "Stale",
    "rule": "stale",
-   "why": "no activity for 32 h (vibe-stall-hours 24)"
+   "why": "no activity since 2026-10-08 11:00Z (agent time; vibe-stall-hours 24)"
   },
   "health": "red",
   "rollup": null,
@@ -23,7 +23,7 @@
     "worked_s_24h": 0,
     "worked_s_7d": 0,
     "last_activity": "2026-10-08T11:00:00Z",
-    "why": "no agent time or producer write in 24 h (last activity 32 h ago)"
+    "why": "no agent time or producer write in 24 h (last activity at 2026-10-08 11:00Z)"
    },
    "improving": {
     "word": "improving",

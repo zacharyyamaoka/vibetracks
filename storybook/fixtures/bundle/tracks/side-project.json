@@ -13,7 +13,7 @@
    "word": "idle",
    "label": "Idle",
    "rule": "idle",
-   "why": "last activity 18 h ago · nothing open"
+   "why": "last activity at 2026-10-09 00:39Z (agent time) · nothing open · past the 15-min gap, inside vibe-stall-hours 48"
   },
   "health": "green",
   "rollup": null,

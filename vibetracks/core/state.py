@@ -69,6 +69,7 @@ CAPABILITIES = {"rerun": True, "stop": True, "rename": True, "answer": True, "ed
 TIMELINE_MAX = 200
 SLICE_CAP = 12
 DESTINATION_NEED = "destination-reached"
+NO_ROLE: dict[str, Any] = {"role": None, "uncounted": 0}
 
 
 # ---------------------------------------------------------------- context: where the spaces are, who this host is
@@ -1009,7 +1010,7 @@ class State:
             newest = max(questions, key=lambda a: a.at)
             more = len(questions) - 1
             text = f"“{newest.text}”" if newest.text else f"({newest.label})"
-            reasons.append(f"unanswered question {text} ({fmt_duration((now - newest.at).total_seconds())} ago)"
+            reasons.append(f"unanswered question {text} (asked at {rules.fmt_at(newest.at)})"
                            + (f" and {more} more" if more else ""))
             names.append("open_question")
         counts = self.need_counts(track, needs)
@@ -1026,28 +1027,44 @@ class State:
             session = max(errored, key=lambda s: s.error[0])
             when, kind, resets = session.error
             if last is None or last <= when:
-                why = f"last agent entry is an error, {fmt_duration((now - when).total_seconds())} ago · " \
+                why = f"last agent entry is an error at {rules.fmt_at(when)} · " \
                       f"{ERROR_WORDS.get(kind, kind.replace('_', ' '))}"
                 if resets is not None:
-                    why += (f" · resets in {fmt_duration((resets - now).total_seconds())}" if resets > now
+                    why += (f" · resets at {rules.fmt_at(resets)}" if resets > now
                             else " · its reset has passed; not resumed since")
                 return out("error", "error_entry", why)
         broken = self.not_reporting(track)
         if broken:
             return out("error", "not_reporting", broken)
-        writes = [parse(w) for w in (self.producer_write([f]) for f in track.folders) if w]
-        newest = max([t for t in [last, *writes] if t is not None], default=None)
+        newest, source = self.newest_activity(track)
+        # WHY data times and the declared parameters in these whys (PEP 0011 §2.6; fix round C-04, C-05): a why names
+        # the rule's inputs (when, what it was, vibe-stall-hours, the 15-min gap), never an age, so a pass a minute
+        # later writes the same bytes and a changed threshold shows beside the verdict it changed.
         if newest is None:
             return out("stale", "stale", f"no activity observed (vibe-stall-hours {stall:g})")
         if now - newest > timedelta(hours=stall):
-            return out("stale", "stale", f"no activity for {fmt_duration((now - newest).total_seconds())} "
-                                         f"(vibe-stall-hours {stall:g})")
+            return out("stale", "stale", f"no activity since {rules.fmt_at(newest)} ({source}; vibe-stall-hours "
+                                         f"{stall:g})")
         busy = sum(1 for s in track.sessions if self.busy(s))
         if busy:
             return out("working", "busy", f"{busy} live session{'s' if busy > 1 else ''} busy")
         if now - newest <= timedelta(seconds=rules.GAP_S):
-            return out("working", "recent", f"last activity {fmt_duration((now - newest).total_seconds())} ago")
-        return out("idle", "idle", f"last activity {fmt_duration((now - newest).total_seconds())} ago · nothing open")
+            return out("working", "recent", f"last activity at {rules.fmt_at(newest)} ({source}), inside the 15-min "
+                                             f"gap (vibe-stall-hours {stall:g})")
+        return out("idle", "idle", f"last activity at {rules.fmt_at(newest)} ({source}) · nothing open · past the "
+                                   f"15-min gap, inside vibe-stall-hours {stall:g}")
+
+    def newest_activity(self, track: Track) -> tuple[datetime | None, str]:
+        """The newest activity the stale, recent and idle rules read, and what it was (agent time, a producer write)."""
+
+        last = self.last_activity(track)
+        lpw = self.producer_write(track.folders)
+        write = parse(lpw) if lpw else None
+        if last is not None and (write is None or last >= write):
+            return last, "agent time"
+        if write is not None:
+            return write, "a producer write"
+        return None, ""
 
     def not_reporting(self, track: Track) -> str | None:
         """Error, "including not reporting" (PEP 0011 §2.6): every adapter that could see this track's sessions says
@@ -1124,7 +1141,10 @@ class State:
         return {g["id"]: {**g, "t": ts(parse(g["t"])) if g["t"] else None}
                 for g in rules.gate_verdicts({"gates": gates}, series)}
 
-    def headline_of(self, track: Track, computed: dict[str, dict]) -> tuple[dict | None, list[dict]]:
+    def headline_of(self, track: Track, computed: dict[str, dict]) -> tuple[dict | None, list[dict], dict]:
+        """(headline, its headline points, {role, uncounted}): the KPI's headline_role and how many of its other points
+        that role leaves out, for the improving why (fix round C-05)."""
+
         name = track.data.get("vibe-headline")
         if isinstance(name, str) and " in " in name:
             kpi, _, other = name.partition(" in ")
@@ -1132,14 +1152,14 @@ class State:
             if source is None or other not in self.descendants(track.id):
                 track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-headline reads {other!r}, "
                                        "which is not a track below this one"})
-                return None, []
+                return None, [], NO_ROLE
             if source["headline"] and source["headline"]["kpi"] == kpi:
-                return {**source["headline"], "track": other}, source["points"]
-            head, points = self.headline_for(self.tracks[other].folders, kpi, track)
-            return ({**head, "track": other} if head else None), points
+                return {**source["headline"], "track": other}, source["points"], source["role"]
+            head, points, role = self.headline_for(self.tracks[other].folders, kpi, track)
+            return ({**head, "track": other} if head else None), points, role
         return self.headline_for(track.folders, name if isinstance(name, str) else None, track)
 
-    def headline_for(self, folders: list[dict], name: str | None, track: Track) -> tuple[dict | None, list[dict]]:
+    def headline_for(self, folders: list[dict], name: str | None, track: Track) -> tuple[dict | None, list[dict], dict]:
         """The headline (PEP 0011 §2.1): ``vibe-headline``, else the first folder's level-0 KPI; none: null, never 0."""
 
         kpis, _gates, series = self.merged(folders)
@@ -1148,7 +1168,9 @@ class State:
             if not entries:
                 continue
             entry = entries[0]
-            points = self.headline_points(folders, entry["id"], entry.get("headline_role"))
+            role = entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None
+            points = self.headline_points(folders, entry["id"], role)
+            every = self.headline_points(folders, entry["id"], None) if role else points
             latest = points[-1] if points else None
             change = rules.improving(points, self.now, entry.get("direction"))
             delta = latest["value"] - change["from"] if latest and change["from"] is not None else None
@@ -1157,8 +1179,8 @@ class State:
                     "t": ts(parse(latest["t"])) if latest else None, "delta_7d": delta,
                     "direction": entry.get("direction"), "target": self.target(track, entry),
                     "format": entry.get("format") if isinstance(entry.get("format"), str) else None}
-            return head, points
-        return None, []
+            return head, points, {"role": role, "uncounted": len(every) - len(points)}
+        return None, [], NO_ROLE
 
     @staticmethod
     def target(track: Track, entry: dict) -> Any:
@@ -1328,8 +1350,8 @@ class State:
             track = self.tracks[tid]
             needs = rules.latest_needs([n for f in track.folders for n in f["needs"]])
             computed[tid] = {"track": track, "gates": self.gates_of(track.folders), "needs": needs}
-            head, points = self.headline_of(track, computed)
-            computed[tid].update({"headline": head, "points": points})
+            head, points, role = self.headline_of(track, computed)
+            computed[tid].update({"headline": head, "points": points, "role": role})
             conds = [c for c in track.data.get("vibe-done-when") or [] if isinstance(c, str)]
             computed[tid]["conds"] = [self.condition(c, track, computed) for c in conds]
             computed[tid]["due"] = self.due_of(track, conds, computed)
@@ -1437,13 +1459,12 @@ class State:
             if w24:
                 parts.append(f"{fmt_duration(w24)} of agent time in 24 h")
             elif activity_24:
-                parts.append(f"agent activity {fmt_duration((now - last).total_seconds())} ago")
+                parts.append(f"agent activity at {rules.fmt_at(last)}")
             if write_24:
-                parts.append(f"a producer write {fmt_duration((now - parse(lpw)).total_seconds())} ago")
+                parts.append(f"a producer write at {rules.fmt_at(parse(lpw))}")
             moving = {"word": "moving", "why": " · ".join(parts)}
         else:
-            since = (f"last activity {fmt_duration((now - newest_any).total_seconds())} ago" if newest_any
-                     else "none observed")
+            since = f"last activity at {rules.fmt_at(newest_any)}" if newest_any else "none observed"
             moving = {"word": "still", "why": f"no agent time or producer write in 24 h ({since})"}
         moving.update({"worked_s_24h": w24, "worked_s_7d": w7, "last_activity": ts(newest_any) if newest_any else None})
         moving = {k: moving[k] for k in ("word", "worked_s_24h", "worked_s_7d", "last_activity", "why")}
@@ -1451,7 +1472,7 @@ class State:
         if head:
             change = rules.improving(points, now, head["direction"])
             improving = {"word": change["word"], "kpi": head["kpi"], "from": change["from"], "to": change["to"],
-                         "window_d": change["window_d"], "why": change["why"]}
+                         "window_d": change["window_d"], "why": role_why(change["why"], points, info["role"])}
         else:
             improving = {"word": None, "kpi": None, "from": None, "to": None, "window_d": rules.WINDOW_D,
                          "why": "no headline KPI"}
@@ -1693,6 +1714,20 @@ class State:
             out.append({"ts": r["ts"], "kind": kind, "text": str(text)[:200]})
         out.sort(key=lambda e: (parse(e["ts"]), e["kind"], e["text"]), reverse=True)
         return out[:TIMELINE_MAX]
+
+
+def role_why(why: str, points: list[dict], role: dict) -> str:
+    """The improving why, naming the KPI's declared headline_role when it has one (PEP 0011 §2.6: every why names
+    the declared parameter it used). WHY (fix round C-05): a lane-only series under headline_role release read "no
+    measurement yet", which hid that 30 points exist and that the role is what leaves them out."""
+
+    name, uncounted = role.get("role"), role.get("uncounted") or 0
+    if not name:
+        return why
+    others = f"; {_plural(uncounted, 'other point')} not counted" if uncounted else ""
+    if not points:
+        return f"no {name} measurement yet (headline_role {name}{others})"
+    return f"{why} (headline_role {name}{others})"
 
 
 def run_count(point: dict) -> int | None:

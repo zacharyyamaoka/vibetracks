@@ -13,7 +13,7 @@
    "word": "working",
    "label": "Working",
    "rule": "recent",
-   "why": "last activity 4 min ago"
+   "why": "last activity at 2026-10-09 18:56Z (agent time), inside the 15-min gap (vibe-stall-hours 24)"
   },
   "health": "green",
   "rollup": null,

@@ -35,6 +35,16 @@ def fmt_ts(when: datetime) -> str:
     return when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def fmt_at(when: datetime) -> str:
+    """A data time as a why names it: UTC, to the minute, ``2026-10-21 03:22Z``.
+
+    WHY never an age ("2 h 25 min ago") in a state file (PEP 0011 §2.6, fix round C-04): an age changes with the
+    compute time, so every pass rewrote the files (and an export re-uploaded them) with nothing new to say; and it
+    floored differently from the age the page shows. The page renders ages from the structured time fields."""
+
+    return when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%MZ")
+
+
 def newest(times: Iterable[str | None]) -> str | None:
     """The latest of some RFC 3339 times (each kept as written), or None."""
 

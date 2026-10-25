@@ -81,7 +81,7 @@
     "word": "idle",
     "label": "Idle",
     "rule": "idle",
-    "why": "last activity 18 h ago · nothing open"
+    "why": "last activity at 2026-10-09 00:39Z (agent time) · nothing open · past the 15-min gap, inside vibe-stall-hours 48"
    },
    "health": "green",
    "rollup": null,
@@ -146,7 +146,7 @@
     "word": "working",
     "label": "Working",
     "rule": "recent",
-    "why": "last activity 15 min ago"
+    "why": "last activity at 2026-10-09 18:45Z (agent time), inside the 15-min gap (vibe-stall-hours 24)"
    },
    "health": "green",
    "rollup": {
@@ -166,7 +166,7 @@
      "worked_s_24h": 0,
      "worked_s_7d": 0,
      "last_activity": "2026-10-09T18:45:00Z",
-     "why": "agent activity 15 min ago"
+     "why": "agent activity at 2026-10-09 18:45Z"
     },
     "improving": {
      "word": "improving",
@@ -282,7 +282,7 @@
     "word": "error",
     "label": "Error",
     "rule": "error_entry",
-    "why": "last agent entry is an error, 40 min ago · rate limit · resets in 5 h 20 min"
+    "why": "last agent entry is an error at 2026-10-09 18:20Z · rate limit · resets at 2026-10-10 00:20Z"
    },
    "health": "red",
    "rollup": null,
@@ -339,7 +339,7 @@
     "word": "working",
     "label": "Working",
     "rule": "recent",
-    "why": "last activity 4 min ago"
+    "why": "last activity at 2026-10-09 18:56Z (agent time), inside the 15-min gap (vibe-stall-hours 24)"
    },
    "health": "green",
    "rollup": null,
@@ -462,7 +462,7 @@
     "word": "needs_you",
     "label": "Needs you",
     "rule": "open_question",
-    "why": "unanswered question “Which gripper should the bench use?” (50 min ago)"
+    "why": "unanswered question “Which gripper should the bench use?” (asked at 2026-10-09 18:10Z)"
    },
    "health": "yellow",
    "rollup": null,
@@ -521,7 +521,7 @@
     "word": "idle",
     "label": "Idle",
     "rule": "idle",
-    "why": "last activity 1 h 50 min ago · nothing open"
+    "why": "last activity at 2026-10-09 17:10Z (agent time) · nothing open · past the 15-min gap, inside vibe-stall-hours 24"
    },
    "health": "green",
    "rollup": {
@@ -584,7 +584,7 @@
     "word": "stale",
     "label": "Stale",
     "rule": "stale",
-    "why": "no activity for 32 h (vibe-stall-hours 24)"
+    "why": "no activity since 2026-10-08 11:00Z (agent time; vibe-stall-hours 24)"
    },
    "health": "red",
    "rollup": null,
@@ -594,7 +594,7 @@
      "worked_s_24h": 0,
      "worked_s_7d": 0,
      "last_activity": "2026-10-08T11:00:00Z",
-     "why": "no agent time or producer write in 24 h (last activity 32 h ago)"
+     "why": "no agent time or producer write in 24 h (last activity at 2026-10-08 11:00Z)"
     },
     "improving": {
      "word": "improving",
@@ -662,7 +662,7 @@
      "worked_s_24h": null,
      "worked_s_7d": null,
      "last_activity": "2026-10-09T15:30:00Z",
-     "why": "a producer write 3 h 30 min ago"
+     "why": "a producer write at 2026-10-09 15:30Z"
     },
     "improving": {
      "word": null,
