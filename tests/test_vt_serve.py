@@ -702,8 +702,8 @@ class TickTest(unittest.TestCase):
 
         self.addCleanup(ingest.DayLog._cache.clear)
 
-    def start(self, **kwargs):
-        httpd, served = serve(load(), 0, **kwargs)
+    def start(self, config=None, **kwargs):
+        httpd, served = serve(config or load(), 0, **kwargs)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
 
@@ -757,6 +757,25 @@ class TickTest(unittest.TestCase):
         time.sleep(1)
         self.assertFalse(self.machine.marker.exists(), "no adapter was polled")
         self.assertEqual(self.machine.written(), [])
+
+    def test_tick_beside_a_custom_bundle_keeps_the_owner_bundle_and_leaves_the_custom_one(self) -> None:
+        # contract A3: "nor for a custom --bundle unless --tick is given"; the tick's state step writes <vt home>/bundle
+        custom = self.machine.root / "custom-bundle"
+        shutil.copytree(FIXTURES / "expected" / "bundle", custom)
+
+        def digest() -> dict[str, str]:
+            return {str(p.relative_to(custom)): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in sorted(custom.rglob("*")) if p.is_file()}
+
+        before = digest()
+        served = self.start(load(bundle=str(custom)), tick=True)
+        self.assertEqual(len([t for t in threading.enumerate() if t.name == "vt-serve-tick"]), 1, "--tick starts it")
+        self.assertTrue(wait_for(lambda: (self.machine.vt_home / "bundle" / "bundle.json").is_file(), 25),
+                        "the tick keeps <vt home>/bundle current")
+        self.assertTrue(wait_for(lambda: served.tick()["last_pass"], 25), served.tick())
+        self.assertEqual(self.get(served, "/bundle.json")[1], (custom / "bundle.json").read_bytes(),
+                         "the page still reads the bundle this launch serves")
+        self.assertEqual(digest(), before, "the tick never writes the custom bundle")
 
     def test_a_held_ingest_lock_skips_the_pass_and_writes_nothing(self) -> None:
         from vibetracks.core import ingest  # noqa: PLC0415
