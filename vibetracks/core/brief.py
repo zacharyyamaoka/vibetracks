@@ -266,6 +266,15 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
         latest = k.get("latest") or {}
         unit = f" {k['unit']}" if k.get("unit") else ""
         target = f" · target {_num(k['target'])}" if k.get("target") is not None else ""
+        if isinstance(k.get("lines"), list) and not latest:
+            # VT-076: a lines KPI on one line of the brief, each line's latest and trend (null: not measured)
+            each = [f"{line.get('value')} " + (f"{_num((line.get('latest') or {}).get('value'))}{unit} "
+                                               f"{line.get('trend') or 'no trend'}" if line.get("latest") else "not measured")
+                    for line in k["lines"]]
+            more = f" · {k['lines_omitted']} more lines" if k.get("lines_omitted") else ""
+            kpis.append(f"  L{k['level']} {k['id']} by {k.get('lines_by')}: {' · '.join(each) or 'no lines yet'}{more}"
+                        f"{target}")
+            continue
         value = f"{_num(latest.get('value'))}{unit} ({latest.get('t')})" if latest else "not measured"
         kpis.append(f"  L{k['level']} {k['id']} {value} · best {_num(k.get('best'))} · 7 d {_signed(k.get('change'))}"
                     f" · {k.get('trend') or 'no trend'}{target}")
@@ -278,6 +287,8 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
         s2.add("KPIs: none (no producer folder in vibe-kpi)")
     gates = [f"  [{_gate_word(g)}] {g['id']}" + (f" — {g['title']}" if g.get("title") else "")
              + (f" ({g['t']})" if g.get("t") else "") + (f" · due {g['due']}" if g.get("due") else "")
+             # VT-076: a gate read per line names each line's verdict; the bracket is the worst
+             + "".join(f" · {line.get('value')} {_gate_word(line)}" for line in g.get("lines") or [])
              for g in doc.get("gates") or []]
     if gates:
         s2.add("gates, in order:")

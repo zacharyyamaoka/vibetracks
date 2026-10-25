@@ -162,6 +162,7 @@ README body (Markdown).
 3. A gate's `order`, `due` and `milestone`. The rung ladder is the gates sorted by `order`, and the brief's "next leg" is the failing gate with the lowest order.
 4. In anything exported, item and media paths are relative to the producer folder (addendum K already allows it). Absolute paths stay legal but show only on their own host.
 5. An optional `needs.jsonl`.
+6. A KPI's `lines_by` and `line_values` (VT-076, added Oct 25): one chart line per value of a facet, the values the producer expects listed in legend order. A line is the KPI's points sliced exactly `{<facet>: value}`, read with the headline-point rule; the KPI's own latest keeps that rule. A gate on such a KPI evaluated per line reads as its worst line. `fixtures/lines/README.md` has the details.
 
 **Which points count.** A **headline point** is a series point of the headline KPI with no `slice`, a `value` that isn't null, a `labels.role` other than `reference`, and the KPI's `headline_role` if it declares one. The headline, its 7-day change and "improving" use headline points only. WHY: a bench that logs reference runs, candidates and its champion in one series would otherwise flip "improving" every time a weak candidate finishes.
 
@@ -298,7 +299,7 @@ Health is unchanged: needs_you is yellow; error and stale are red; working and i
 - **No totals across tracks.** Each track record stands alone; roll-ups cover a subtree only.
 - **No compute time in state files.** `state.json` and `tracks/<id>.json` carry data times only (`as_of` is the newest input time behind a record); the compute time lives in `bundle.json`. WHY: an export's files then change bytes only when their content changes, so folder-sync uploads, and copies to its trash, only real changes.
 - **Precomputed slices.** For each facet a catalog declares, KPI slices are computed in advance, capped, with "N more" stated. This replaces `/kpi/slice`.
-- **What a track's file holds:** the destination (each condition met, unmet or unknown, and any open proposals); KPIs (latest, best, change, trend, slices); gates in order; needs with their groups; sessions with `join.by`; worked time per day; a timeline of at most 200 entries; memory and claims, in separate arrays; the spec counts and lane runs; refs.
+- **What a track's file holds:** the destination (each condition met, unmet or unknown, and any open proposals); KPIs (latest, best, change, trend, slices, and for a `lines_by` KPI each line's latest, best, change, trend and points); gates in order; needs with their groups; sessions with `join.by`; worked time per day; a timeline of at most 200 entries; memory and claims, in separate arrays; the spec counts and lane runs; refs.
 - **Refs are bundle-relative.** In the owner bundle a ref reads `f/<space>/<host|self>/<path>`, and `vt serve` maps it to the file. In an export it reads `evidence/…`, a copy. The page treats both the same.
 
 ### 2.7 `vt-bundle/1` and `vt-adapter/1`

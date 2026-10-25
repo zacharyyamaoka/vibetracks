@@ -6,11 +6,17 @@ Each one is the rule as the PEP words it, with its WHY beside it.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
 #: Worked time joins activity separated by at most this gap (PEP 0011 §2.3; derive.GAP_S today).
 GAP_S = 15 * 60
+#: VT-076: at most this many lines in one KPI chart, the categorical palette's eight slots (a ninth is never a
+#: generated hue; the rest are counted, "N more lines", and stay in the KPI's slices).
+LINES_CAP = 8
+#: VT-076: at most this many points per line in a track file, the newest kept.
+LINE_POINTS_CAP = 500
 #: The three answers' window for "improving" (PEP 0011 §2.6).
 WINDOW_D = 7
 #: Past this relative change, "improving" or "worse"; within it, "flat".
@@ -111,6 +117,131 @@ def improving(points: list[dict], now: datetime, direction: str | None = "higher
     return {**out, "word": word, "why": f"{base['value']:g} → {last['value']:g} over {window_d} d"}
 
 
+# ---------------------------------------------------------------- vt-kpi/1: several lines in one chart (VT-076)
+
+
+def lines_facet(entry: dict | None) -> str | None:
+    """The facet a catalog KPI draws one line per value of (its ``lines_by``), or None: a KPI drawn as before."""
+
+    by = (entry or {}).get("lines_by")
+    return by if isinstance(by, str) and by else None
+
+
+def _line_value(value: Any) -> bool:
+    return isinstance(value, (str, int, float)) and not (isinstance(value, float) and value != value)
+
+
+def line_key(value: Any) -> str:
+    """A line value as one comparable key: JSON, with 1.0 read as 1 (JSON equality, never Python's: True is not 1)."""
+
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return json.dumps(value, sort_keys=True)
+
+
+def on_line(point: dict, facet: str) -> tuple[bool, Any]:
+    """(True, value) when the point's slice is exactly ``{facet: value}`` with a scalar value; else (False, None).
+    WHY exactly one key: a point sliced by platform AND desktop version is a finer slice, not a point of the line."""
+
+    cut = point.get("slice")
+    if isinstance(cut, dict) and len(cut) == 1 and facet in cut and _line_value(cut[facet]):
+        return True, cut[facet]
+    return False, None
+
+
+def line_values(entry: dict, series: Iterable[dict]) -> list[Any]:
+    """A lines KPI's line values in legend order: the catalog's ``line_values`` first, then every other value its own
+    non-reference points carry, by first point's time (then by value).
+
+    WHY first seen, never sorted: colour follows the line, never its rank; a platform that is measured for the first
+    time takes the next slot and never repaints the lines before it. WHY the declared ones first: a platform that has
+    not run yet still has its line in the legend, reading "not measured" (never hidden, never 0)."""
+
+    facet = lines_facet(entry)
+    if facet is None:
+        return []
+    out: list[Any] = []
+    keys: set[str] = set()
+    for value in entry.get("line_values") or []:
+        if _line_value(value) and line_key(value) not in keys:
+            keys.add(line_key(value))
+            out.append(value)
+    first: dict[str, tuple[datetime, Any]] = {}
+    for point in series:
+        if point.get("kpi") != entry.get("id") or (point.get("labels") or {}).get("role") == "reference":
+            continue
+        ok, value = on_line(point, facet)
+        if not ok:
+            continue
+        when, key = parse_ts(point["t"]), line_key(value)
+        if key not in first or when < first[key][0]:
+            first[key] = (when, value)
+    for _when, value in sorted(first.values(), key=lambda pair: (pair[0], line_key(pair[1]))):
+        if line_key(value) not in keys:
+            keys.add(line_key(value))
+            out.append(value)
+    return out
+
+
+def line_points(series: Iterable[dict], kpi: str, facet: str, value: Any, headline_role: str | None = None) -> list[dict]:
+    """One line's points, oldest first: the headline-point rule with the slice fixed to ``{facet: value}`` (a number,
+    never null; a ``labels.role`` other than ``reference``; the KPI's ``headline_role`` if it declares one). WHY the same
+    rule: a line's latest and "improving" must mean what a whole KPI's do."""
+
+    key = line_key(value)
+
+    def counts(point: dict) -> bool:
+        role = (point.get("labels") or {}).get("role")
+        ok, at = on_line(point, facet)
+        number = point.get("value")
+        return (point.get("kpi") == kpi and ok and line_key(at) == key and isinstance(number, (int, float))
+                and not isinstance(number, bool) and role != "reference"
+                and (headline_role is None or role == headline_role))
+
+    return sorted((p for p in series if counts(p)), key=lambda p: parse_ts(p["t"]))
+
+
+def worst_verdict(verdicts: Iterable[bool | None]) -> bool | None:
+    """A gate evaluated per line reads as its worst line (VT-076, the feature note's default): false when any line
+    fails, else null when any line is not evaluated yet, else true. WHY null below pass: "every platform must pass",
+    so a platform that has not been evaluated has not passed."""
+
+    seen = list(verdicts)
+    if any(v is False for v in seen):
+        return False
+    if not seen or any(v is not True for v in seen):
+        return None
+    return True
+
+
+def line_verdicts(gate_id: str, entry: dict, series: list[dict], points: list[dict]) -> list[dict] | None:
+    """Per-line verdicts of a gate that applies to a lines KPI: per line value (the KPI's lines, then any other value
+    the gate's own sliced evaluations carry), its latest evaluation ``{value, pass, t}``. None when the gate has no
+    evaluation sliced by the KPI's facet: then it is read as every other gate. ``points`` are the evaluations (lines
+    with ``pass``), oldest first."""
+
+    facet = lines_facet(entry)
+    if facet is None:
+        return None
+    latest: dict[str, tuple[Any, dict]] = {}
+    for point in points:
+        if point.get("kpi") != gate_id:
+            continue
+        ok, value = on_line(point, facet)
+        if ok:
+            latest[line_key(value)] = (value, point)
+    if not latest:
+        return None
+    values = line_values(entry, series)
+    keys = {line_key(v) for v in values}
+    values += [value for value, _p in latest.values() if line_key(value) not in keys]
+    out = []
+    for value in values:
+        point = (latest.get(line_key(value)) or (None, None))[1]
+        out.append({"value": value, "pass": point.get("pass") if point else None, "t": point["t"] if point else None})
+    return out
+
+
 def last_producer_write(series: Iterable[dict], runs: Iterable[dict], needs: Iterable[dict]) -> str | None:
     """A folder's last write: the newest ``t`` of its series points, runs and needs lines (PEP 0011 §2.2).
 
@@ -125,20 +256,35 @@ def gate_verdicts(catalog: dict, series: Iterable[dict]) -> list[dict]:
     """Each gate's latest evaluation, ordered by ``order`` (gates without one last, in catalog order).
 
     A gate is evaluated by series points whose ``kpi`` is the gate's id and which carry ``pass``; the latest wins.
+    A gate that ``applies_to`` a KPI with ``lines_by`` and is evaluated per line (VT-076: its evaluations sliced by
+    that facet) carries ``lines``, each line's latest verdict, and reads as the worst of them (:func:`worst_verdict`),
+    its ``t`` the newest evaluation. The catalog's ``kpis`` are read for that only.
     """
 
+    series = list(series)
     points = sorted((p for p in series if "pass" in p), key=lambda p: parse_ts(p["t"]))
     latest: dict[str, dict] = {}
     for point in points:
         latest[point["kpi"]] = point
+    kpis = {k["id"]: k for k in catalog.get("kpis") or [] if isinstance(k, dict) and isinstance(k.get("id"), str)}
     gates = list(catalog.get("gates") or [])
     ranked = sorted(enumerate(gates), key=lambda pair: (pair[1].get("order") is None, pair[1].get("order") or 0, pair[0]))
     out = []
     for _, gate in ranked:
         point = latest.get(gate["id"])
-        out.append({"id": gate["id"], "title": gate.get("title"), "pass": point.get("pass") if point else None,
-                    "t": point["t"] if point else None, "order": gate.get("order"), "due": gate.get("due"),
-                    "milestone": gate.get("milestone")})
+        row = {"id": gate["id"], "title": gate.get("title"), "pass": point.get("pass") if point else None,
+               "t": point["t"] if point else None, "order": gate.get("order"), "due": gate.get("due"),
+               "milestone": gate.get("milestone")}
+        entry = kpis.get(gate.get("applies_to")) if isinstance(gate.get("applies_to"), str) else None
+        lines = line_verdicts(gate["id"], entry, series, points) if lines_facet(entry) else None
+        if lines is not None:
+            row["pass"] = worst_verdict(line["pass"] for line in lines)
+            # WHY the failing lines' newest time when it fails: "last evaluated fail at <t>" must name a time a line
+            # actually failed, never a later pass on another platform
+            deciding = [line for line in lines if line["pass"] is False] if row["pass"] is False else lines
+            row["t"] = newest(line["t"] for line in deciding)
+            row["lines"] = lines
+        out.append(row)
     return out
 
 

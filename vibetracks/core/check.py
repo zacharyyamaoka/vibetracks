@@ -933,10 +933,20 @@ def summarize(folder: Path, now: dt.datetime, label: str | None = None) -> dict[
             continue
         points = rules.headline_points(series, kpi["id"], kpi.get("headline_role"))
         latest = points[-1] if points else None
-        kpis.append({"id": kpi["id"], "level": kpi["level"], "unit": kpi.get("unit"), "direction": kpi.get("direction"),
-                     "headline_role": kpi.get("headline_role"),
-                     "latest": {"t": latest["t"], "value": latest["value"]} if latest else None,
-                     "points": len(points), "points_7d": sum(1 for p in points if rules.parse_ts(p["t"]) >= cut)})
+        row = {"id": kpi["id"], "level": kpi["level"], "unit": kpi.get("unit"), "direction": kpi.get("direction"),
+               "headline_role": kpi.get("headline_role"),
+               "latest": {"t": latest["t"], "value": latest["value"]} if latest else None,
+               "points": len(points), "points_7d": sum(1 for p in points if rules.parse_ts(p["t"]) >= cut)}
+        facet = rules.lines_facet(kpi)
+        if facet:
+            # VT-076: each line of a lines KPI, so a lane proves every line is tracking, not only the whole KPI
+            row["lines_by"], row["lines"] = facet, []
+            for value in rules.line_values(kpi, series)[:rules.LINES_CAP]:
+                mine = rules.line_points(series, kpi["id"], facet, value, kpi.get("headline_role"))
+                row["lines"].append({"value": value, "latest": {"t": mine[-1]["t"], "value": mine[-1]["value"]} if mine
+                                     else None, "points": len(mine),
+                                     "points_7d": sum(1 for p in mine if rules.parse_ts(p["t"]) >= cut)})
+        kpis.append(row)
     latest_needs = rules.latest_needs(needs)
     return {"folder": label or str(folder), "newest_t": rules.last_producer_write(series, runs, needs),
             "generated_at": catalog.get("generated_at"), "kpis": kpis,
@@ -954,9 +964,17 @@ def _format_summary(summary: dict) -> str:
         role = f" (role {kpi['headline_role']})" if kpi["headline_role"] else ""
         lines.append(f"  L{kpi['level']} {kpi['id']:<18} {value} · {kpi['points']} points, {kpi['points_7d']} in the last "
                      f"{rules.WINDOW_D} d{role}")
+        for line in kpi.get("lines") or []:
+            at = line["latest"]
+            said = "not measured" if at is None else f"{at['value']:g}{(' ' + kpi['unit']) if kpi['unit'] else ''} at {at['t']}"
+            lines.append(f"     {kpi['lines_by']} {line['value']}: {said} · {line['points']} points, {line['points_7d']} "
+                         f"in the last {rules.WINDOW_D} d")
     for gate in summary["gates"]:
         verdict = {True: "pass", False: "fail", None: "not evaluated"}[gate["pass"]]
-        lines.append(f"  gate {gate['id']:<16} {verdict}" + (f" ({gate['t']})" if gate["t"] else ""))
+        lines.append(f"  gate {gate['id']:<16} {verdict}" + (f" ({gate['t']})" if gate["t"] else "")
+                     + (" · the worst of its lines: " + ", ".join(
+                         f"{line['value']} {({True: 'pass', False: 'fail', None: 'not evaluated'})[line['pass']]}"
+                         for line in gate["lines"]) if gate.get("lines") else ""))
     needs = summary["needs"]
     lines.append(f"  needs      waiting on you {needs['waiting_on_you']} (blocking {needs['blocking']}, no default "
                  f"{needs['no_default']}, waiting {needs['waiting']}) · defaulted {needs['defaulted']} · answered "

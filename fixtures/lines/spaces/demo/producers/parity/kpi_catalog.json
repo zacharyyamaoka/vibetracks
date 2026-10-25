@@ -1,0 +1,62 @@
+{
+ "schema": "vt-kpi-catalog/1",
+ "generated_at": "2026-10-09T12:00:00Z",
+ "unit_of_iteration": "run",
+ "title": "Look-alike bench (fixture)",
+ "kpis": [
+  {
+   "id": "parity",
+   "title": "Parity",
+   "unit": "%",
+   "direction": "higher",
+   "level": 0,
+   "parent": null,
+   "target": 95,
+   "facets": [
+    "platform"
+   ],
+   "lines_by": "platform",
+   "line_values": [
+    "linux",
+    "macos",
+    "windows"
+   ],
+   "description": "How closely the app matches its reference capture, scored on each platform: one line per platform in one chart (VT-076).",
+   "formula": "weighted mean of the regions' scores"
+  },
+  {
+   "id": "build_s",
+   "title": "Build time",
+   "unit": "s",
+   "direction": "lower",
+   "level": 1,
+   "parent": "parity",
+   "facets": [
+    "platform"
+   ],
+   "lines_by": "platform",
+   "description": "Wall time of a clean build per platform; its lines come from the points (no line_values)."
+  },
+  {
+   "id": "tests_passed",
+   "title": "Tests passing",
+   "unit": null,
+   "direction": "higher",
+   "level": 1,
+   "parent": "parity",
+   "description": "A whole KPI with no lines_by: drawn exactly as before."
+  }
+ ],
+ "gates": [
+  {
+   "id": "gate.parity_floor",
+   "title": "Parity at least 80 % on every platform",
+   "bound": {
+    "op": ">=",
+    "value": 80
+   },
+   "applies_to": "parity",
+   "order": 1
+  }
+ ]
+}
