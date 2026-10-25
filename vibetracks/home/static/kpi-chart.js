@@ -1070,7 +1070,7 @@
         ],
       };
       this._titles = m.panels.map((p, i) => ({ id: `title-${i}`, type: 'text', left: narrow ? 0 : left, top: tops[i] - titleH + 2, silent: true,
-        style: { text: (p.kpi.title || p.id) + (p.log ? ' (log)' : '') + (p.kpi.unit && p.kpi.format !== 'percent' && !String(p.kpi.title || '').includes(String(p.kpi.unit).replace(/^×\s*/, '')) ? ` · ${p.kpi.unit}` : '') + ` · ${better(p.kpi)} is better` + (p.kpiLines ? ` · one line per ${p.kpiLines.length ? p.kpiLines[0].facet : 'value'}` : p.sliced ? ' · one lane per slice' : '') + (counts[p.id] ? '' : ' · not measured in this window'),
+        style: { text: (p.kpi.title || p.id) + (p.log ? ' (log)' : '') + (p.kpi.unit && p.kpi.format !== 'percent' && !String(p.kpi.title || '').includes(String(p.kpi.unit).replace(/^×\s*/, '')) ? ` · ${p.kpi.unit}` : '') + ` · ${better(p.kpi)} is better` + (p.kpiLines ? (narrow ? '' : ` · one line per ${p.kpiLines.length ? p.kpiLines[0].facet : 'value'}`) : p.sliced ? ' · one lane per slice' : '') + (counts[p.id] ? '' : ' · not measured in this window'),
           fill: i === 0 ? th.ink : th.ink2, font: `600 ${i === 0 ? 13 : 12}px ${th.font}` } }));
       this.chart.setOption(option, { notMerge: true });
       // WHY drag-to-zoom on by default: Zach asked to "change the time window"; a drag across the chart is the
