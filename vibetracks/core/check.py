@@ -976,7 +976,11 @@ def _format_summary(summary: dict) -> str:
         lines.append(f"  gate {gate['id']:<16} {verdict}" + (f" ({gate['t']})" if gate["t"] else "")
                      + (" · the worst of its lines: " + ", ".join(
                          f"{line['value']} {({True: 'pass', False: 'fail', None: 'not evaluated'})[line['pass']]}"
-                         for line in gate["lines"]) if gate.get("lines") else ""))
+                         for line in gate["lines"]) if gate.get("lines") else "")
+                     # K-03: the worst of one instant's sliced evaluations, the failing slices named
+                     + (f" · {len(gate['slices']['fail'])} of {gate['slices']['of']} slices fail: "
+                        + ", ".join(rules.slice_name(cut) for cut in gate["slices"]["fail"])
+                        if gate.get("slices") and gate["slices"]["fail"] else ""))
     needs = summary["needs"]
     lines.append(f"  needs      waiting on you {needs['waiting_on_you']} (blocking {needs['blocking']}, no default "
                  f"{needs['no_default']}, waiting {needs['waiting']}) · defaulted {needs['defaulted']} · answered "

@@ -133,11 +133,20 @@ def next_leg(doc: dict, failing_tests: list[dict]) -> dict[str, Any]:
     """PEP 0011 §5: the failing gate with the lowest order, else the first failing test, else the first unmet
     condition. WHY gates first: a gate is the rung the producer measures, so it is the leg the loop can climb."""
 
+    # WHY by folder, then order (polish round K-04): an order is a place on its own producer's ladder; sorted as one
+    # list, two producers' rungs interleaved and the second producer's second rung became the next leg. vt state writes
+    # the gates folder by folder in the note's vibe-kpi order; the first folder's lowest failing gate is the leg.
+    folders: list = []
+    for g in doc.get("gates") or []:
+        if g.get("folder") not in folders:
+            folders.append(g.get("folder"))
     gates = [g for g in doc.get("gates") or [] if g.get("pass") is False]
-    gates.sort(key=lambda g: (g.get("order") is None, g.get("order") or 0))
+    gates.sort(key=lambda g: (folders.index(g.get("folder")), g.get("order") is None, g.get("order") or 0))
     if gates:
         gate = gates[0]
         order = f"order {gate['order']}" if gate.get("order") is not None else "no order set, first in the catalog"
+        if len(folders) > 1 and gate.get("folder"):
+            order += f" in {gate['folder']}"
         return {"kind": "gate", "id": gate["id"], "title": gate.get("title"),
                 "text": f"gate {gate['id']}" + (f" ({gate['title']})" if gate.get("title") else "")
                         + f": failing ({gate.get('t') or 'never evaluated'}); the lowest-order failing gate ({order}). "

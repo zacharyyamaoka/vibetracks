@@ -302,11 +302,16 @@ def _track_spec(share: Share) -> dict:
                   "slices": {"*": [{"value": ANY, "kpi_value": LEAF, "n_runs": LEAF}]}, "omitted": LEAF,
                   # VT-076: a lines KPI's lines travel at every evidence level, as its slices do (the chart is them)
                   "lines_by": LEAF, "lines_omitted": LEAF,
+                  # K-08: the moving slices travel as slices do
+                  "moving": {"window_d": LEAF, "omitted": LEAF,
+                             "slices": [{"slice": ANY, "facet": LEAF, "value": ANY, "from": LEAF, "to": LEAF,
+                                         "change": LEAF, "from_t": LEAF, "to_t": LEAF, "points": LEAF, "model": LEAF}]},
                   "lines": [{"value": LEAF, "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF, "runs": LEAF},
                              "best": LEAF, "change": LEAF, "trend": LEAF, "why": LEAF, "points_omitted": LEAF,
                              "points": [{"t": LEAF, "value": LEAF, "status": LEAF}]}]}],
         "gates": [{"id": LEAF, "title": LEAF, "pass": LEAF, "t": LEAF, "order": LEAF, "due": LEAF, "milestone": LEAF,
-                   "lines": [{"value": LEAF, "pass": LEAF, "t": LEAF}]}],
+                   "lines": [{"value": LEAF, "pass": LEAF, "t": LEAF}], "folder": LEAF,
+                   "slices": {"of": LEAF, "fail": [ANY], "fail_omitted": LEAF}}],
         "timeline": [{"ts": LEAF, "kind": LEAF, "text": LEAF, "ref": LEAF}],
         "spec": {"pass": LEAF, "fail": LEAF, "notrun": LEAF, "notests": LEAF, "sha": LEAF, "branch": LEAF,
                  "t": LEAF, "lane_runs": LEAF,
@@ -550,8 +555,9 @@ class Projector:
                 row["lines"] = [self.line(line) for line in row["lines"] if isinstance(line, dict)]
             kpis.append(row)
         out["kpis"] = kpis
-        out["gates"] = [{k: copy.deepcopy(g[k]) for k in ("id", "title", "pass", "t", "order", "due", "milestone", "lines")
-                         if k in g} for g in doc.get("gates") or []]
+        out["gates"] = [{k: copy.deepcopy(g[k]) for k in ("id", "title", "pass", "t", "order", "due", "milestone", "lines",
+                                                           "folder", "slices")
+                         if k in g and not (k == "folder" and g[k] in local)} for g in doc.get("gates") or []]
         sessions = share.include("sessions")
         if sessions == "rows":
             for row in doc.get("sessions") or []:

@@ -1177,18 +1177,42 @@ class State:
             self._points[key] = index
         return rules.headline_points(index.get(kpi, []), kpi, role)
 
+    @staticmethod
+    def gate_entries(folders: list[dict]) -> list[tuple[dict, dict]]:
+        """(gate entry, its folder), first folder wins on an id defined twice (PEP 0011 §2.1)."""
+
+        out, seen = [], set()
+        for folder in folders:
+            for gate in (folder["catalog"] or {}).get("gates") or []:
+                if isinstance(gate, dict) and isinstance(gate.get("id"), str) and gate["id"] not in seen:
+                    seen.add(gate["id"])
+                    out.append((gate, folder))
+        return out
+
     def gates_of(self, folders: list[dict]) -> dict[str, dict]:
-        kpis, gates, series = self.merged(folders)
-        if not gates:
+        """Every gate's verdict, in ladder order: each folder's gates by their ``order``, the folders in the note's
+        ``vibe-kpi`` order; each row names its ``folder``.
+
+        WHY per folder (polish round K-04): a track listing two producers' ladders (orders 0-21 and 0-10) sorted them
+        as one: the rungs interleaved, and the next leg became the second producer's second rung. An order is a
+        position on its own producer's ladder; the note's folder order says which ladder comes first."""
+
+        kpis, _gates, series = self.merged(folders)
+        entries = self.gate_entries(folders)
+        if not entries:
             return {}
-        # the merged KPIs ride along for one thing only: a gate on a lines KPI is read per line (VT-076)
-        verdicts = rules.gate_verdicts({"gates": gates, "kpis": [e for e, _f in kpis]}, series)
+        known = [e for e, _f in kpis]           # read for headline_role (K-02) and lines_by (VT-076) only
         out = {}
-        for g in verdicts:
-            row = {**g, "t": ts(parse(g["t"])) if g["t"] else None}
-            if "lines" in g:
-                row["lines"] = [{**line, "t": ts(parse(line["t"])) if line["t"] else None} for line in g["lines"]]
-            out[g["id"]] = row
+        for folder in folders:
+            mine = [gate for gate, home in entries if home is folder]
+            if not mine:
+                continue
+            for g in rules.gate_verdicts({"gates": mine, "kpis": known}, series):
+                row = {**g, "t": rules.as_written(g["t"]) if g["t"] else None, "folder": folder["ref"]}
+                if "lines" in g:
+                    row["lines"] = [{**line, "t": rules.as_written(line["t"]) if line["t"] else None}
+                                    for line in g["lines"]]
+                out[g["id"]] = row
         return out
 
     def headline_of(self, track: Track, computed: dict[str, dict]) -> tuple[dict | None, list[dict], dict]:
@@ -1355,10 +1379,8 @@ class State:
                 waiting = [str(line["value"]) for line in (gate or {}).get("lines") or [] if line["pass"] is None]
                 return {"cond": cond, "met": None, "why": "not evaluated yet" + (f" on {', '.join(waiting)}" if waiting else "")}
             verdict = "pass" if gate["pass"] else "fail"
-            # VT-076: a gate read per line says which lines fail (it reads as its worst line)
-            failing = [str(line["value"]) for line in gate.get("lines") or [] if line["pass"] is False]
-            on = f" on {', '.join(failing)}" if failing else ""
-            return {"cond": cond, "met": gate["pass"], "why": f"{name}{where} last evaluated {verdict}{on} ({gate['t']})"}
+            return {"cond": cond, "met": gate["pass"],
+                    "why": f"{name}{where} last evaluated {verdict}{failing_on(gate)} ({gate['t']})"}
         if kind == "kpi":
             kpi, op, value = (name.split(" ") + ["", ""])[:3]
             latest = self.latest_value(source["track"], kpi)
@@ -1744,15 +1766,18 @@ class State:
 
         if owner is None:
             return False
-        _kpis, gates, series = self.merged(owner.folders)
+        kpis, _gates, series = self.merged(owner.folders)
+        known = {e["id"]: e for e, _f in kpis if isinstance(e.get("id"), str)}
+        entries = {gate["id"]: gate for gate, _f in self.gate_entries(owner.folders)}
         written = parse(record["ts"])
         for cite in record.get("evidence") or []:
             if not cite.startswith("gate:"):
                 continue
-            gate = cite.split(":", 1)[1]
-            points = sorted((p for p in series if p.get("kpi") == gate and "pass" in p), key=lambda p: parse(p["t"]))
-            then = [p for p in points if parse(p["t"]) <= written]
-            if then and points and then[-1].get("pass") is not points[-1].get("pass"):
+            name = cite.split(":", 1)[1]
+            # the gate's counted evaluations, one verdict per instant (K-02, K-03), as its ladder reads them
+            instants = rules.gate_instants(rules.gate_points(series, entries.get(name) or {"id": name}, known))
+            then = [i for i in instants if parse(i["t"]) <= written]
+            if then and instants and then[-1]["pass"] is not instants[-1]["pass"]:
                 return True
         # a cited test or feature: the clean spec runs then and now (core lane F, records.py)
         from .records import spec_cites_changed  # noqa: PLC0415
@@ -1783,7 +1808,8 @@ class State:
             if gate is None or gate["pass"] is None:
                 return "unchecked", "its target has no evaluation yet"
             return ("agrees" if gate["pass"] else "disagrees",
-                    f"gate {gate['id']} last evaluated {'pass' if gate['pass'] else 'fail'} ({gate['t']})")
+                    f"gate {gate['id']} last evaluated {'pass' if gate['pass'] else 'fail'}{failing_on(gate)} "
+                    f"({gate['t']})")
         if kind == "kpi":
             latest = self.latest_value(track, name)
             if latest is None or target.get("op") in (None, "passes") or target.get("value") is None:
@@ -1853,43 +1879,53 @@ class State:
         WHY (fix round C-10): every gate's latest evaluation was an entry, so a bench with ~200 per-check gates filled
         the 200-entry timeline (all but one of its KPI moves pushed out) and said nothing had changed."""
 
-        _kpis, _gates, series = self.merged(track.folders)
-        ids = set(info["gates"])
+        kpis, _gates, series = self.merged(track.folders)
+        known = {e["id"]: e for e, _f in kpis if isinstance(e.get("id"), str)}
+        entries = {gate["id"]: gate for gate, _f in self.gate_entries(track.folders)}
+        # Each history is a series of verdicts, one per instant, from the gate's counted points only (K-02): the
+        # evaluations at one instant read as their worst, naming the slices that failed (K-03).
         # WHY a gate read per line changes per line (VT-076): its lines' evaluations interleave, so one series per
         # gate would log "fail, pass, fail" each time two platforms disagree; each line is its own series, named
-        # "<gate> (<facet> <value>)", and a gate's unsliced evaluations stay the gate's
-        facet_of: dict[str, str] = {}
+        # "<gate> (<facet> <value>)", and a gate's other evaluations stay the gate's
+        histories: list[tuple[str, list[dict]]] = []
         for gid, gate in info["gates"].items():
+            points = rules.gate_points(series, entries.get(gid) or {"id": gid}, known)
             facet = self.gate_facet(track, gid) if gate.get("lines") is not None else None
-            if facet:
-                facet_of[gid] = facet
-        by_gate: dict[str, list[dict]] = {}
-        for point in series:
-            if point.get("kpi") in ids and "pass" in point:
-                name = point["kpi"]
-                ok, value = rules.on_line(point, facet_of[name]) if name in facet_of else (False, None)
+            if not facet:
+                histories.append((gid, rules.gate_instants(points)))
+                continue
+            by_line: dict[str, tuple[Any, list[dict]]] = {}
+            rest = []
+            for point in points:
+                ok, value = rules.on_line(point, facet)
                 if ok:
-                    name = f"{name} ({facet_of[point['kpi']]} {value})"
-                by_gate.setdefault(name, []).append(point)
-        at: dict[str, list[tuple[str, Any]]] = {}
-        for gate, points in sorted(by_gate.items()):
+                    by_line.setdefault(rules.line_key(value), (value, []))[1].append(point)
+                else:
+                    rest.append(point)
+            for value, mine in by_line.values():
+                histories.append((f"{gid} ({facet} {value})",
+                                  [{**i, "sliced": False} for i in rules.gate_instants(mine)]))
+            if rest:
+                histories.append((gid, rules.gate_instants(rest)))
+        at: dict[datetime, tuple[str, list[tuple[str, dict]]]] = {}
+        for name, instants in sorted(histories, key=lambda pair: pair[0]):
             unset = previous = object()
-            for point in sorted(points, key=lambda p: parse(p["t"])):
-                verdict = point.get("pass")
-                if previous is unset or verdict != previous:
-                    at.setdefault(ts(parse(point["t"])), []).append((gate, verdict))
-                previous = verdict
-        word = lambda verdict: "pass" if verdict is True else "fail" if verdict is False else "not evaluated"  # noqa: E731
+            for instant in instants:
+                if previous is unset or instant["pass"] != previous:
+                    at.setdefault(parse(instant["t"]), (instant["t"], []))[1].append((name, instant))
+                previous = instant["pass"]
         out = []
-        for when, changed in at.items():
+        for _when, (when, changed) in at.items():
+            when = rules.as_written(when)
             if len(changed) > GATE_FOLD:
-                passed = sum(1 for _g, v in changed if v is True)
-                failed = sum(1 for _g, v in changed if v is False)
-                rest = len(changed) - passed - failed
+                passed = sum(1 for _g, i in changed if i["pass"] is True)
+                failed = sum(1 for _g, i in changed if i["pass"] is False)
+                rest_n = len(changed) - passed - failed
                 out.append({"ts": when, "kind": "gate", "text": f"{len(changed)} gates evaluated: {passed} pass, "
-                                                                 f"{failed} fail" + (f", {rest} not evaluated" if rest else "")})
+                                                                 f"{failed} fail" + (f", {rest_n} not evaluated" if rest_n else "")})
             else:
-                out += [{"ts": when, "kind": "gate", "text": f"{gate} {word(verdict)}"} for gate, verdict in changed]
+                out += [{"ts": when, "kind": "gate", "text": rules.gate_change_text(name, instant)}
+                        for name, instant in changed]
         return out
 
     def gate_facet(self, track: Track, gate_id: str) -> str | None:
@@ -1899,6 +1935,19 @@ class State:
         gate = next((g for g in gates if g.get("id") == gate_id), {})
         entry = next((e for e, _f in kpis if e.get("id") == gate.get("applies_to")), None)
         return rules.lines_facet(entry)
+
+
+def failing_on(gate: dict) -> str:
+    """`` on <what fails>`` for a gate read per line (VT-076: which lines fail; it reads as its worst line) or per slice
+    (K-03: which slices failed at its newest evaluation); else empty."""
+
+    failing = [str(line["value"]) for line in gate.get("lines") or [] if line["pass"] is False]
+    if not failing and isinstance(gate.get("slices"), dict):
+        failing = [rules.slice_name(cut) for cut in gate["slices"].get("fail") or []]
+        more = gate["slices"].get("fail_omitted") or 0
+        if failing and more:
+            failing.append(f"{more} more")
+    return f" on {', '.join(failing)}" if failing else ""
 
 
 def role_why(why: str, points: list[dict], role: dict) -> str:

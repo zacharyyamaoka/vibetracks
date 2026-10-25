@@ -269,30 +269,91 @@ def last_producer_write(series: Iterable[dict], runs: Iterable[dict], needs: Ite
     return newest([p.get("t") for p in series] + [r.get("t") for r in runs] + [n.get("t") for n in needs])
 
 
-def gate_verdicts(catalog: dict, series: Iterable[dict]) -> list[dict]:
-    """Each gate's latest evaluation, ordered by ``order`` (gates without one last, in catalog order).
+#: At most this many failing slices named on one gate (the rest counted, "N more").
+GATE_SLICES_CAP = 12
 
-    A gate is evaluated by series points whose ``kpi`` is the gate's id and which carry ``pass``; the latest wins.
-    A gate that ``applies_to`` a KPI with ``lines_by`` and is evaluated per line (VT-076: its evaluations sliced by
-    that facet) carries ``lines``, each line's latest verdict, and reads as the worst of them (:func:`worst_verdict`),
-    its ``t`` the newest evaluation. The catalog's ``kpis`` are read for that only.
+
+def gate_kpi(gate: dict, kpis: dict[str, dict]) -> dict | None:
+    """The catalog KPI a gate ``applies_to``, or None."""
+
+    name = gate.get("applies_to")
+    return kpis.get(name) if isinstance(name, str) else None
+
+
+def gate_points(series: Iterable[dict], gate: dict, kpis: dict[str, dict]) -> list[dict]:
+    """A gate's counted evaluations, oldest first: series points whose ``kpi`` is the gate's id and which carry
+    ``pass``, with a ``labels.role`` other than ``reference`` and, when the KPI the gate ``applies_to`` declares a
+    ``headline_role``, that role.
+
+    WHY the headline-point rule (polish round K-02): one quick lane run on a loaded machine turned a release-only KPI's
+    gate red on the track page and named it the next leg, while the headline, reading release points only, stayed
+    green. A gate judges what its KPI counts."""
+
+    role = (gate_kpi(gate, kpis) or {}).get("headline_role")
+    role = role if isinstance(role, str) else None
+
+    def counts(point: dict) -> bool:
+        said = (point.get("labels") or {}).get("role")
+        return (point.get("kpi") == gate.get("id") and "pass" in point and said != "reference"
+                and (role is None or said == role))
+
+    return sorted((p for p in series if counts(p)), key=lambda p: parse_ts(p["t"]))
+
+
+def slice_name(cut: dict) -> str:
+    """A slice as words: ``motor can11``, ``env a, tier full``."""
+
+    return ", ".join(f"{key} {cut[key]}" for key in sorted(cut))
+
+
+def gate_instants(points: list[dict]) -> list[dict]:
+    """A gate's counted evaluations rolled up per instant, oldest first: ``{t, pass, of, sliced, fail}``.
+
+    ``pass`` is the worst of the evaluations at that instant (:func:`worst_verdict`), ``of`` how many there were,
+    ``sliced`` whether any carries a ``slice``, ``fail`` the slices that failed (by name). ``t`` is the first one's own
+    string (they name one instant). WHY (polish round K-03): a twin bench evaluates each gate once per motor at one
+    time; read point by point, the Activity tab said "<gate> pass" and "<gate> fail" at the same instant with no motor
+    named, and the gate's verdict was whichever motor the file listed last."""
+
+    groups: dict[datetime, list[dict]] = {}
+    for point in points:
+        groups.setdefault(parse_ts(point["t"]), []).append(point)
+    out = []
+    for when in sorted(groups):
+        evaluations = groups[when]
+        cuts = [p["slice"] for p in evaluations if isinstance(p.get("slice"), dict) and p["slice"]]
+        failing = {slice_name(p["slice"]): p["slice"] for p in evaluations
+                   if p.get("pass") is False and isinstance(p.get("slice"), dict) and p["slice"]}
+        out.append({"t": evaluations[0]["t"], "pass": worst_verdict(p.get("pass") for p in evaluations),
+                    "of": len(evaluations), "sliced": bool(cuts), "fail": [failing[k] for k in sorted(failing)]})
+    return out
+
+
+def gate_verdicts(catalog: dict, series: Iterable[dict]) -> list[dict]:
+    """Each gate's latest evaluation, ordered by ``order`` (gates without one last, in catalog order). One catalog's
+    gates: a track with several producer folders asks once per folder, in the note's order (vt state, K-04).
+
+    A gate is evaluated by its counted points (:func:`gate_points`); the newest instant wins, read as the worst of
+    the evaluations at it (:func:`gate_instants`). When those are sliced the row carries ``slices``: ``{of, fail}``
+    (the failing slices, at most GATE_SLICES_CAP, the rest counted in ``fail_omitted``). A gate that ``applies_to`` a
+    KPI with ``lines_by`` and is evaluated per line (VT-076: its evaluations sliced by that facet) carries ``lines``,
+    each line's latest verdict, and reads as the worst of them (:func:`worst_verdict`), its ``t`` the newest
+    evaluation. The catalog's ``kpis`` are read for those two only. Times are the producer's own strings.
     """
 
     series = list(series)
-    points = sorted((p for p in series if "pass" in p), key=lambda p: parse_ts(p["t"]))
-    latest: dict[str, dict] = {}
-    for point in points:
-        latest[point["kpi"]] = point
     kpis = {k["id"]: k for k in catalog.get("kpis") or [] if isinstance(k, dict) and isinstance(k.get("id"), str)}
     gates = list(catalog.get("gates") or [])
     ranked = sorted(enumerate(gates), key=lambda pair: (pair[1].get("order") is None, pair[1].get("order") or 0, pair[0]))
     out = []
     for _, gate in ranked:
-        point = latest.get(gate["id"])
-        row = {"id": gate["id"], "title": gate.get("title"), "pass": point.get("pass") if point else None,
-               "t": point["t"] if point else None, "order": gate.get("order"), "due": gate.get("due"),
+        points = gate_points(series, gate, kpis)
+        instants = gate_instants(points)
+        last = instants[-1] if instants else None
+        row = {"id": gate["id"], "title": gate.get("title"), "pass": last["pass"] if last else None,
+               "t": last["t"] if last else None, "order": gate.get("order"), "due": gate.get("due"),
                "milestone": gate.get("milestone")}
-        entry = kpis.get(gate.get("applies_to")) if isinstance(gate.get("applies_to"), str) else None
+        entry = gate_kpi(gate, kpis)
         lines = line_verdicts(gate["id"], entry, series, points) if lines_facet(entry) else None
         if lines is not None:
             row["pass"] = worst_verdict(line["pass"] for line in lines)
@@ -301,8 +362,25 @@ def gate_verdicts(catalog: dict, series: Iterable[dict]) -> list[dict]:
             deciding = [line for line in lines if line["pass"] is False] if row["pass"] is False else lines
             row["t"] = newest(line["t"] for line in deciding)
             row["lines"] = lines
+        elif last is not None and last["sliced"]:
+            row["slices"] = {"of": last["of"], "fail": last["fail"][:GATE_SLICES_CAP]}
+            if len(last["fail"]) > GATE_SLICES_CAP:
+                row["slices"]["fail_omitted"] = len(last["fail"]) - GATE_SLICES_CAP
         out.append(row)
     return out
+
+
+def gate_change_text(gate: str, instant: dict) -> str:
+    """A timeline entry for a gate whose verdict changed: ``T5 fail on motor can11, motor can13 (2 of 8 slices)``,
+    ``T5 pass (8 of 8 slices)``, or ``gate.floor fail`` for an unsliced one."""
+
+    word = {True: "pass", False: "fail"}.get(instant["pass"], "not evaluated")
+    if not instant["sliced"]:
+        return f"{gate} {word}"
+    names = [slice_name(cut) for cut in instant["fail"]]
+    shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    of = f"({len(names) if names else instant['of']} of {instant['of']} slices)"
+    return f"{gate} {word} on {shown} {of}" if names else f"{gate} {word} {of}"
 
 
 # ---------------------------------------------------------------- vt-need/1
