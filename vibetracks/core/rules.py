@@ -94,7 +94,15 @@ def improving(points: list[dict], now: datetime, direction: str | None = "higher
         return {**out, "why": "one point only"}
     out["from"] = base["value"]
     if not base["value"]:
-        return {**out, "why": f"{base['value']} → {last['value']}: no relative change from 0"}
+        # WHY the sign of the absolute change from a base of 0 (needs_zach #10's default, fix round C-11): no relative
+        # change exists, and null read "not measured" beside a chart that showed +13.2 pts. Flat only when equal.
+        diff = last["value"] - base["value"]
+        better = -diff if direction == "lower" else diff
+        word = "improving" if better > 0 else "worse" if better < 0 else "flat"
+        if direction not in ("higher", "lower"):
+            word = None
+        return {**out, "word": word, "why": f"{base['value']:g} → {last['value']:g} over {window_d} d (from 0: the "
+                                            "sign of the change, no relative change)"}
     change = (last["value"] - base["value"]) / abs(base["value"])
     better = -change if direction == "lower" else change
     word = "improving" if better > FLAT_BAND else "worse" if better < -FLAT_BAND else "flat"
