@@ -798,11 +798,13 @@ class TickTest(unittest.TestCase):
 
         with ingest.ingest_lock(self.machine.vt_home):             # hold the first pass off: no bundle yet
             served = self.start()
+            before = served.tick()["last"]
             status, body = self.get(served, "/bundle.json")
+            after = served.tick()["last"]                          # the first (skipped) pass may end in between
             self.assertEqual(status, 404)
             error = json.loads(body)["error"]
-            self.assertTrue(error.startswith("no bundle yet: vt serve's tick writes it when a pass ends"), error)
-            self.assertIn(served.tick()["last"].split(" ", 1)[-1][:20], error, "it names what the tick last said")
+            self.assertIn(error, {f"no bundle yet: vt serve's tick writes it when a pass ends (the tick: {said})"
+                                  for said in (before, after)}, "it names what the tick last said")
         served = self.start(tick=False)
         error = json.loads(self.get(served, "/bundle.json")[1])["error"]
         self.assertIn("this launch only serves it", error)
