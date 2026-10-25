@@ -257,8 +257,13 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
     s2.add(f"waiting on the person: {waiting.get('count', 0)} — {waiting.get('why') or ''}")
     sessions = summary.get("sessions") or {}
     total = sessions.get("total_7d", 0)
-    s2.add(f"sessions: {sessions.get('live', 0)} live · {sessions.get('working', 0)} working · "
-           + (f"{total} in 7 d" if total is not None else "not ingested on this machine yet (null, never 0)"))
+    if total is None:
+        s2.add("sessions: not ingested on this machine yet (null, never 0)")
+    elif "live" in sessions and sessions["live"] is None:
+        # K-07: a stale live file says nothing about what runs; the why names the file, never "0 live"
+        s2.add(f"sessions: {sessions.get('why') or 'live unknown'} · {total} in 7 d")
+    else:
+        s2.add(f"sessions: {sessions.get('live', 0)} live · {sessions.get('working', 0)} working · {total} in 7 d")
     headline = summary.get("headline")
     if isinstance(headline, dict) and headline.get("kpi"):
         unit = f" {headline['unit']}" if headline.get("unit") else ""

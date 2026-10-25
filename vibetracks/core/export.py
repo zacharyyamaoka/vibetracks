@@ -284,7 +284,8 @@ def _summary_spec(share: Share) -> dict:
         "last_producer_write": LEAF, "as_of": LEAF, "detail": LEAF,
     }
     if sessions != "none":
-        spec["sessions"] = {"live": LEAF, "working": LEAF, "total_7d": LEAF}
+        # K-06, K-07: the folded copies' count, and why live is null (machine names are neutral in an export)
+        spec["sessions"] = {"live": LEAF, "working": LEAF, "total_7d": LEAF, "copies": LEAF, "why": LEAF}
         spec["rollup"].update({"worked_s_24h": LEAF, "worked_s_7d": LEAF, "live": LEAF})
     if share.include("needs") != "none":
         spec["rollup"]["waiting"] = {"count": LEAF, "blocking": LEAF}
