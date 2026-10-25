@@ -671,6 +671,16 @@
     return `<button class="vtk-l2" ${inPeek ? 'data-vtk="focus"' : 'data-act="kpiopen"'} data-id="${esc(k.id)}" data-kpi-id="${esc(k.id)}" data-testid="vtk-l2" title="${esc((k.title || k.id) + (k.description ? '\n' + k.description : '') + '\nClick: open its drill-down')}">`
       + `<span class="ell">${esc(k.title || k.id)}</span><span class="faint num">${esc(what)}</span></button>`;
   }
+  /** What the Overview's marks mean, in the words the drill-down's legend uses: the catalog's own legend for filled and
+   *  hollow, then the roles drawn hollow grey because the headline does not count them. WHY (polish W-09): the footer
+   *  said every hollow mark was "dirty tree (a claim)" while vibetracks' 34 hollow marks were lane runs, not counted;
+   *  a claim and a point that is not counted are different things and are said apart. */
+  function marksLegend(doc, lead) {
+    const leg = (doc.catalog.marks || {}).legend || {};
+    const roles = lead ? K.model(doc, [lead.id], { window: 'all', x: 'run', focus: lead.id }).panels[0].uncounted : [];
+    return `Filled marks: ${esc(leg.filled || 'measured')}; hollow: ${esc(leg.hollow || 'estimates or stand-ins')}`
+      + (roles.length ? `; hollow grey: <span data-testid="vtk-foot-uncounted">${roles.map((r) => `not counted (${esc(r)})`).join(', ')}</span>` : '');
+  }
   /** The KPI head of the track Overview, or null when the track has no vibe-kpi (404) or it is still being read. */
   K.section = function section(t, width) {
     const e = K.load(t.id);
@@ -743,7 +753,7 @@
     const more = failing.length ? (others ? `${others} more in the ladder below` : '') : `${gword(allGates.length)}, none failing: the ladder below lists them`;
     const gates = allGates.length ? `${chips}${more ? `<span class="vtk-gatemore faint" data-testid="vtk-gates-more">${esc(more)}</span>` : ''}` : '';
     const html = `<div class="vtk-head" data-testid="vtk-head">${l0}<div class="vtk-l1s">${l1}${l2}</div></div>${gates ? `<div class="vtk-gates" data-testid="vtk-gates">${gates}</div>` : ''}
-      <p class="pg-note">Computed from the producer's runs, never entered (${esc((doc.sources || []).map((s) => s.kind).join(', ') || 'vt-kpi/1')}). Filled marks are measured, hollow ones ${esc(doc.catalog.marks && doc.catalog.marks.legend ? doc.catalog.marks.legend.hollow : 'estimates or stand-ins')}; blue is the latest${h.l0.concat(h.l1).some((k) => K.linesOf(doc, k.id)) ? ', except on a chart of several lines, where each colour is one line, named in its legend, and its larger mark is its latest' : ''}. Click a chart to drill down.</p>`;
+      <p class="pg-note" data-testid="vtk-foot">Computed from the producer's runs, never entered (${esc((doc.sources || []).map((s) => s.kind).join(', ') || 'vt-kpi/1')}). ${marksLegend(doc, lead)}; blue: the latest${h.l0.concat(h.l1).some((k) => K.linesOf(doc, k.id)) ? ', except on a chart of several lines, where each colour is one line, named in its legend, and its larger mark is its latest' : ''}. Click a chart to drill down.</p>`;
     return { html, ok: true, doc };
   };
 
