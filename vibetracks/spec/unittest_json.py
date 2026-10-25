@@ -13,6 +13,9 @@ directory as the top level), prints the stock text report to stdout, and writes 
 once, so does this). A ``setUpClass`` / ``setUpModule`` failure, which unittest reports as an error but does not
 count as a test run, is a check with ``"holder": true``; it is red, and the suite's count still matches ``Ran N``.
 
+One addition: a start folder that is a package (``START/__init__.py``) is imported first, so its setup runs before
+its tests, as it does under pytest (``set_up_package``).
+
 WHY the stock ``TextTestResult`` underneath: the log a person reads is unittest's own, byte for byte, and the JSON
 is the same run's account of it, never a second run. ``features`` come from ``@proves`` (``vibetracks.spec.marks``)
 on the test method and its class; the marker has no runtime effect, so marking a test never changes its outcome.
@@ -21,6 +24,7 @@ on the test method and its class; the marker has no runtime effect, so marking a
 from __future__ import annotations
 
 import argparse
+import importlib
 import inspect
 import json
 import os
@@ -146,6 +150,26 @@ class JsonResult(unittest.TextTestResult):
             row["message"] = ((row["message"] + "\n") if row["message"] else "") + text[-MESSAGE_MAX:]
 
 
+def set_up_package(start: str, root: Path) -> str | None:
+    """Import the start folder first when it is a package (it has an ``__init__.py``); its dotted name, else None.
+
+    WHY (fix round Q-02): ``discover -s START`` makes START the top level, so its ``__init__`` never runs, and a
+    package's own setup was skipped under this runner while pytest ran it: Vibe Tracks' tests/__init__.py gives the
+    gate a temp dir of its own (C-16), and ``vt spec run vibetracks`` (runner: unittest) ran without it. Importing the
+    package once, before discovery, runs that setup before any test. The test modules are still discovered as
+    ``discover -s START`` names them (``test_x``, not ``tests.test_x``), so check ids, and the red-first history keyed
+    on them, never move. A folder whose name is not importable (``my-tests``) is left as discovery treats it."""
+
+    if not (root / start / "__init__.py").is_file():
+        return None
+    parts = Path(start).parts
+    if not parts or not all(part.isidentifier() for part in parts):
+        return None
+    name = ".".join(parts)
+    importlib.import_module(name)
+    return name
+
+
 def run(start: str, root: Path, out: Path, verbosity: int = 1) -> int:
     root = root.resolve()
     os.chdir(root)
@@ -153,6 +177,7 @@ def run(start: str, root: Path, out: Path, verbosity: int = 1) -> int:
         sys.path.insert(0, str(root))
     JsonResult.root = root
     JsonResult.start_dir = start
+    set_up_package(start, root)
     suite = unittest.TestLoader().discover(start_dir=start, pattern="test*.py", top_level_dir=None)
     runner = unittest.TextTestRunner(stream=sys.stdout, verbosity=verbosity, resultclass=JsonResult)
     result = runner.run(suite)
