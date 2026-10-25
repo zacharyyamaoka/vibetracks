@@ -55,30 +55,48 @@
   };
 
   // ------------------------------------------------------------------ cells
-  const sign = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + VT.num(Math.abs(v));
-  /** MOVING: the 7-day spin strip (VT.ui.spinStrip) over the track file's worked_daily, and one line of vt state's. */
-  function movingCell(t) {
+  /** Whether a track's summary leaves its session counts out because this bundle is a share that drops them
+   *  (include sessions: none, PEP 0011 §4): its fields then read "not in this share", never "unknown". */
+  const notShared = (t) => !VT.B.owner() && !(t.summary && t.summary.sessions);
+  /** MOVING: the 7-day spin strip (VT.ui.spinStrip) over the track file's worked_daily, and one line of vt state's. A
+   *  row with sub-tracks says its subtree's activity (V-11: state.json's rollup worked_s_24h and last_activity). */
+  function movingCell(t, sub) {
     const mv = (t.answer && t.answer.moving) || {};
     const f = VT.B.track(t.id).data;
     const strip = VT.ui.spinStrip({ days: f ? f.worked_daily || [] : null, lastWrite: t.last_producer_write || null, observed: mv.word != null });
+    // WHY "agents not ingested" (V-10, contract F): with state.json's inputs [] no agent event was read on this machine,
+    // so "no activity in 7 d" would claim a quiet week nobody observed
+    const ingested = VT.B.ingested();
+    const subtree = sub && (sub.worked_s_24h !== undefined || sub.last_activity !== undefined);
+    const w24 = subtree ? sub.worked_s_24h : mv.worked_s_24h, last = subtree ? sub.last_activity : mv.last_activity;
     let line;
-    if (mv.word == null) line = '<span class="unk">not observed</span>';
-    else if (mv.worked_s_24h) line = `${esc(VT.dur(mv.worked_s_24h))} in 24 h`;
-    else line = mv.last_activity ? `${mv.word === 'moving' ? 'moving' : 'still'} · ${esc(VT.ago(mv.last_activity))}` : 'no activity in 7 d';
-    return `<span class="mv" data-testid="vt-home-moving" data-word="${esc(mv.word == null ? 'unknown' : mv.word)}" title="${esc(mv.why || 'vt state could observe nothing for this track')}">${strip}<small>${line}</small></span>`;
+    if (!subtree && mv.word == null) line = '<span class="unk">not observed</span>';
+    else if (w24) line = `${esc(VT.dur(w24))} in 24 h`;
+    else if (last) line = `${subtree ? 'subtree · ' : `${mv.word === 'moving' ? 'moving' : 'still'} · `}${esc(VT.ago(last))}`;
+    else line = ingested === false ? '<span class="unk">agents not ingested</span>' : 'no activity in 7 d';
+    const why = subtree ? `this track and its sub-tracks: ${w24 == null ? 'agent time not observed' : VT.dur(w24) + ' of agent time'} in 24 h${last ? `, last activity ${VT.ago(last)}` : ''} (vt state's rollup)` : (mv.why || 'vt state could observe nothing for this track');
+    return `<span class="mv" data-testid="vt-home-moving" data-word="${esc(mv.word == null ? 'unknown' : mv.word)}"${subtree ? ' data-subtree="1"' : ''} title="${esc(why)}">${strip}<small>${line}</small></span>`;
   }
-  /** IMPROVING: the headline (vt state's) and its 7-day change, coloured by vt state's word; else its reason. */
+  /** IMPROVING: the headline (vt state's) and its 7-day change, coloured by vt state's word; else its reason. The value
+   *  is printed as the tiles print it (VT.fmtKpi with the headline's format, V-12), never raw. */
   function improvingCell(t) {
     const im = (t.answer && t.answer.improving) || {}, h = t.headline;
     if (!h) return `<span class="im" data-testid="vt-home-improving" data-word="none"><span class="unk" title="${esc(im.why || '')}">${esc(im.why || 'no headline KPI')}</span></span>`;
     const where = h.track ? VT.findTrack(h.track) : null;
-    const value = h.value == null ? '<span class="unk">not measured</span>' : `<b class="num">${esc(VT.num(h.value))}</b>${h.unit ? `<span class="faint"> ${esc(h.unit)}</span>` : ''}`;
-    const change = im.word && h.delta_7d != null ? `<span class="chg ${esc(im.word)}">${esc(sign(h.delta_7d))} · 7 d</span>` : `<span class="unk">${esc(im.why || 'no change known')}</span>`;
+    const kpi = { format: h.format || null };
+    const value = h.value == null ? '<span class="unk">not measured</span>' : `<b class="num" title="${esc(String(h.value))}">${esc(VT.fmtKpi(h.value, kpi))}</b>${h.unit && h.format !== 'percent' ? `<span class="faint"> ${esc(h.unit)}</span>` : ''}`;
+    const change = im.word && h.delta_7d != null ? `<span class="chg ${esc(im.word)}">${esc(h.delta_7d === 0 ? '±0' : VT.signedKpi(h.delta_7d, kpi))} · 7 d</span>` : `<span class="unk">${esc(im.why || 'no change known')}</span>`;
     const title = `${h.title || h.kpi}${h.track ? ` (read in ${where ? where.title : h.track})` : ''} · ${im.why || ''}`;
     return `<span class="im" data-testid="vt-home-improving" data-word="${esc(im.word || 'none')}" title="${esc(title)}"><span class="imv">${value}</span><small>${change}</small></span>`;
   }
-  /** WAITING: vt state's own count for this track, its blocking part and the oldest wait; one click to its Review. */
-  function waitingCell(t) {
+  /** WAITING: vt state's own count for this track, its blocking part and the oldest wait; one click to its Review. A
+   *  row with sub-tracks says its subtree's (V-11: state.json's rollup.waiting), one click to Review. */
+  function waitingCell(t, sub) {
+    if (sub && sub.waiting) {
+      const sw = sub.waiting;
+      if (!sw.count) return '<span class="faint" data-testid="vt-home-waiting" data-count="0" data-subtree="1" title="nothing waiting on you in this subtree (vt state\'s rollup)">—</span>';
+      return `<a class="wt" data-testid="vt-home-waiting" data-count="${esc(sw.count)}" data-subtree="1" href="#/review" title="waiting on you across this track and its sub-tracks (vt state's rollup) · open Review"><span><b>${esc(sw.count)}</b> waiting</span><small>${sw.blocking ? `<span class="warnword">${esc(sw.blocking)} blocking</span> ` : ''}<span class="faint">subtree</span></small></a>`;
+    }
     const w = (t.answer && t.answer.waiting) || {};
     if (!w.count) return `<span class="faint" data-testid="vt-home-waiting" data-count="0" title="${esc(w.why || 'nothing waiting on you')}">—</span>`;
     const age = VT.ui.ageBadge({ seconds: VT.secondsSince(w.oldest) });
@@ -87,21 +105,28 @@
   const COLS = [['moving', 'Moving · 7 d'], ['improving', 'Improving'], ['waiting', 'Waiting'], ['state', 'State'], ['agents', 'Agents'], ['target', 'Due'], ['health', 'Health']];
   const WIDTH = { moving: '118px', improving: '150px', waiting: '112px', state: '150px', agents: '112px', target: '60px', health: '94px' };
   /** The agents on a track now, as state.json counts them (sessions.live, .working): the rows are the track file's. */
-  function agentsText(live, working) {
-    if (live == null) return 'agents unknown';
+  function agentsText(t) {
+    const live = t.sessions_live, working = t.sessions_working;
+    if (live == null) return notShared(t) ? 'not in this share' : 'agents unknown';
+    // WHY (V-10): a live count of 0 with nothing ingested is not "no agents"; it was never observed
+    if (VT.B.ingested() === false) return 'not ingested';
     if (!live) return 'no agents';
     return `${live} agent${live === 1 ? '' : 's'}${working ? ` · ${working} working` : ''}`;
   }
   function agentsCell(t) {
-    const live = t.sessions_live, working = t.sessions_working;
-    const title = live ? `${live} live session${live === 1 ? '' : 's'} joined this track (the Agents tab lists them)` : 'no live session joined this track';
-    return `<a class="agn${live ? '' : ' none'}" data-testid="vt-home-agents" href="#/track/${encodeURIComponent(t.id)}?tab=agents" title="${esc(title)}">${esc(agentsText(live, working))}</a>`;
+    const live = t.sessions_live;
+    const title = live == null && notShared(t) ? 'this share leaves agent sessions out'
+      : VT.B.ingested() === false ? 'no agent events ingested on this machine yet (vt serve or vt tick ingests)'
+        : live ? `${live} live session${live === 1 ? '' : 's'} joined this track (the Agents tab lists them)` : 'no live session joined this track';
+    return `<a class="agn${live ? '' : ' none'}" data-testid="vt-home-agents" href="#/track/${encodeURIComponent(t.id)}?tab=agents" title="${esc(title)}">${esc(agentsText(t))}</a>`;
   }
   /** A session row's work: its own worked time (the track file's) and last activity. */
   function workCell(item) {
     const w = item.worked || {}, last = item.last_action;
     const title = `worked ${VT.dur(w.h24_s)} in 24 h (gaps up to 15 min between agent beats, overlap counted once)`;
-    return `<span class="wk" title="${esc(title)}"><span>${w.h24_s ? 'worked ' + VT.dur(w.h24_s) : w.h24_s === 0 ? 'no work today' : 'worked unknown'}</span><small>${last ? 'last activity ' + VT.ago(last.ts) : 'no activity in 7 d'}</small></span>`;
+    // a share's session rows that carry no worked time: the share left it out (V-12), never "unknown"
+    const none = !VT.B.owner() ? 'not in this share' : 'worked unknown';
+    return `<span class="wk" title="${esc(title)}"><span>${w.h24_s ? 'worked ' + VT.dur(w.h24_s) : w.h24_s === 0 ? 'no work today' : none}</span><small>${last ? 'last activity ' + VT.ago(last.ts) : 'no activity in 7 d'}</small></span>`;
   }
   /** The due date, from the destination vt state computed (vibe-target, else the gates' or descendants' due). */
   const dueCell = (t) => (t.target ? `<span class="num" title="the destination's due date">${esc(VT.fmtDate(t.target))}</span>` : '<span class="faint" title="no due date">—</span>');
@@ -128,7 +153,9 @@
   function sorted(list) {
     const out = list.slice();
     const lastTs = (t) => (t.last_action ? Date.parse(t.last_action.ts) : 0);
-    if (S.order === 'attention') out.sort((a, b) => VT.RANK[a.state.word] - VT.RANK[b.state.word] || (VT.needAge(b) || 0) - (VT.needAge(a) || 0) || (a.priority || 999) - (b.priority || 999));
+    // a row's word is the one it shows: its subtree's when it has sub-tracks (V-11), else its own
+    const word = (t) => { const sub = VT.subtree(t); return sub ? sub.word : t.state.word; };
+    if (S.order === 'attention') out.sort((a, b) => (VT.RANK[word(a)] ?? 9) - (VT.RANK[word(b)] ?? 9) || (VT.needAge(b) || 0) - (VT.needAge(a) || 0) || (a.priority || 999) - (b.priority || 999));
     else if (S.order === 'recent') out.sort((a, b) => lastTs(b) - lastTs(a));
     else out.sort((a, b) => a.title.localeCompare(b.title));
     return out;
@@ -166,15 +193,18 @@
     const open = subs ? !VT.treeClosed(t.id) : ks.length && !S.collapsed['t:' + t.id];
     const href = `#/track/${encodeURIComponent(t.id)}`;
     const roll = subs && t.rollup ? t.rollup : null;
-    const why = roll ? `${VT.treeWhy(t, nest.tree)} · ${t.tree && t.tree.group ? 'a group' : t.state.why}` : t.state.why;
+    // V-11: a row with sub-tracks leads with its subtree (state.json's rollup); its own word is second, on hover
+    const sub = subs ? VT.subtree(t) : null;
+    const why = roll ? `${VT.treeWhy(t, nest.tree)} · ${t.tree && t.tree.group ? 'a group' : `own state ${VT.WORD[t.state.word] || t.state.word}: ${t.state.why}`}` : t.state.why;
     const chev = subs ? `<button class="chev ${open ? '' : 'closed'}" data-act="treefold" data-id="${esc(t.id)}" data-testid="vt-tree-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-label="${open ? 'Fold' : 'Unfold'} ${subs} sub-track${subs === 1 ? '' : 's'}">${VT.ui.icon({ name: 'chev' })}</button>`
       : ks.length ? `<button class="chev ${open ? '' : 'closed'}" data-act="fold" data-id="t:${esc(t.id)}" aria-label="Show sessions">${VT.ui.icon({ name: 'chev' })}</button>` : '<span class="chev-sp"></span>';
     const muted = !VT.ACTIVE(t) || (nest && !nest.kept);
     let h = `<div class="tr ${muted ? 'muted' : ''}" id="row-${esc(t.id)}" data-testid="vt-home-track" data-track-id="${esc(t.id)}" data-state="${esc(t.state.word)}"${roll ? ` data-rollup="${esc(roll.word)}" data-dot="${VT.treeDot(t, nest.tree)}"` : ''} data-depth="${depth}" data-act="track" data-id="${esc(t.id)}">
       <div class="nm">${indent(depth)}${chev}
         <span class="t2"><span class="tl"><a class="t" href="${href}" title="Open the ${esc(t.title)} track page">${esc(t.title)}</a>${t.tree && t.tree.group ? `<span class="tfold" data-testid="vt-tree-folder" title="A group: no KPIs or work of its own">${VT.ui.icon({ name: 'folder' })}</span>` : ''}${VT.hostChips(t)}</span><small title="${esc(why)}">${esc(why)}</small></span></div>
-      ${cells({ moving: movingCell(t), improving: improvingCell(t), waiting: waitingCell(t), target: dueCell(t), health: VT.ui.health({ color: t.health.color }),
-        state: roll ? VT.withPip(VT.ui.stateWord(VT.stateProps(t)), VT.treeRoll(t, nest.tree)) : VT.ui.stateWord(VT.stateProps(t)), agents: agentsCell(t) })}</div>`;
+      ${cells({ moving: movingCell(t, sub), improving: improvingCell(t), waiting: waitingCell(t, sub), target: dueCell(t), health: VT.ui.health({ color: t.health.color }),
+        state: sub ? `<span data-testid="vt-home-subtree-state" data-own="${esc(t.state.word)}">${VT.ui.stateWord(VT.subtreeStateProps(t))}</span>`
+          : roll ? VT.withPip(VT.ui.stateWord(VT.stateProps(t)), VT.treeRoll(t, nest.tree)) : VT.ui.stateWord(VT.stateProps(t)), agents: agentsCell(t) })}</div>`;
     if (open) for (const s of ks) h += sessionRow(s, depth + 1, t.id);
     return h;
   }

@@ -49,6 +49,13 @@
 .pg-tses { --cols: minmax(0, 1fr) 170px 96px 140px 180px; }
 .pg-tagents { --cols: minmax(0, 1.4fr) 88px 118px 76px minmax(0, 1fr) 84px 150px 118px; }
 .pg-tagents .pg-open { justify-content: flex-end; }
+/* a subagent's row, one indent in under its parent's (V-10: by the row's parent field); the parent's "N subagents" folds them */
+.pg-tagents .pg-tr.ag-sub > .nm { padding-left: calc(var(--depth, 0) * 20px); }
+.ag-fold { display: inline-flex; align-items: center; gap: 2px; align-self: flex-start; margin: 2px 0 0; padding: 0 6px 0 2px; border: 0; border-radius: 6px;
+  background: none; color: var(--ink-2); font: inherit; font-size: var(--fs-footnote); cursor: pointer; }
+.ag-fold:hover, .ag-fold:focus-visible { background: var(--alpha-1); color: var(--ink); }
+.ag-fold svg.i { width: 12px; height: 12px; transition: transform .12s; }
+.ag-fold[aria-expanded="true"] svg.i { transform: rotate(90deg); }
 .pg-aus { --cols: 18px 112px minmax(0, 1fr) 104px 150px 64px; }
 .pg-tr .wk > span, .pg-tr .wk small { overflow: hidden; text-overflow: ellipsis; }
 

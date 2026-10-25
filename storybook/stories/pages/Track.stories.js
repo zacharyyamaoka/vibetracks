@@ -140,7 +140,13 @@ export const Agents = {
     await loaded(canvasElement, 'agents');
     const sessions = window.VT.B.track('t-subagent').data.sessions;
     const rows = [...canvasElement.querySelectorAll('[data-testid="vt-track-agent"]')];
-    await expect(rows.length).toBe(sessions.length);
+    // V-10: a subagent's row (its `parent` one of these rows) starts folded under its parent's "N subagents"
+    const nested = sessions.filter((s) => s.parent && sessions.some((x) => x.sid === s.parent));
+    await expect(rows.length).toBe(sessions.length - nested.length);
+    for (const s of nested) {
+      const parent = rows.find((r) => r.dataset.sessionId === s.parent);
+      await expect(parent.querySelector('[data-testid="vt-agent-fold"]').getAttribute('aria-expanded')).toBe('false');
+    }
     for (const r of rows) {
       const s = sessions.find((x) => x.sid === r.dataset.sessionId);
       const word = s.live === true ? 'yes' : s.live === false ? 'no' : 'unknown';

@@ -1,5 +1,6 @@
-// The sidebar's track tree (docs/peps/0005, "Nested tracks"; VT-024): vibe-parent at any depth, a parent's own dot plus
-// a roll-up pip when its subtree is worse (vt state's rollup.word), folds remembered per viewer, ←/→ on the focused row.
+// The sidebar's track tree (docs/peps/0005, "Nested tracks"; VT-024): vibe-parent at any depth, a parent leading with its
+// subtree's dot (vt state's rollup.word; V-11 of the PEP 0011 fix round) and its own state in the title, folds remembered
+// per viewer, ←/→ on the focused row.
 // VT.ui.sidebar renders it from a synthetic state.json built here (this repo is public: synthetic data only), in the
 // shape vt state writes (vt-state/1: flat tracks with parent, children and, on a parent, its rollup). A project is a
 // top-level track (PEP 0008): Nest Lab, with Alpha, Foxtrot (and the chain under Alpha) below it.
@@ -135,7 +136,8 @@ export const Flat = {
   },
 };
 
-/** Alpha > Bravo > Charlie: each level 14 px in; each ancestor keeps its OWN dot and wears a pip for Charlie's needs-you. */
+/** Alpha > Bravo > Charlie: each level 14 px in; each ancestor leads with its SUBTREE (vt state's rollup: Charlie needs
+ *  you), its own state in the title (V-11, the fix round's needs_zach #3 default). */
 export const ThreeLevelsDeep = {
   args: { depth: 3 },
   play: async ({ canvasElement, args }) => {
@@ -146,17 +148,18 @@ export const ThreeLevelsDeep = {
     await expect(step1).toBeGreaterThanOrEqual(10);
     await expect(step1).toBeLessThanOrEqual(24);
     await expect(step2).toBeCloseTo(step1, 1);
-    await expect(row(canvasElement, 'alpha').dataset.dot).toBe('running');     // Alpha's own state (working), not Charlie's
-    await expect(row(canvasElement, 'bravo').dataset.dot).toBe('idle');
+    // V-11: a row with sub-tracks wears its subtree's dot (state.json rollup.word); its own stays in data-own-dot
+    await expect(row(canvasElement, 'alpha').dataset.dot).toBe('awaiting');
+    await expect(row(canvasElement, 'alpha').dataset.ownDot).toBe('running');   // Alpha's own state (working)
+    await expect(row(canvasElement, 'bravo').dataset.dot).toBe('awaiting');
+    await expect(row(canvasElement, 'bravo').dataset.ownDot).toBe('idle');
     await expect(row(canvasElement, 'charlie').dataset.dot).toBe('awaiting');
     for (const id of ['alpha', 'bravo']) {
-      await expect(row(canvasElement, id).dataset.dot).toBe(row(canvasElement, id).dataset.ownDot);
       await expect(row(canvasElement, id).dataset.rollup).toBe('needs_you');
-      const pip = row(canvasElement, id).querySelector('[data-testid="vt-tree-pip"]');
-      await expect(pip.dataset.pip).toBe('awaiting');
-      // vt state's roll-up word and its counts (state.json rollup), said as written: never a walk made by the page
-      await expect(pip.getAttribute('aria-label')).toMatch(/^Sub-tracks: Needs you \(.*1 needs you.*\)$/);
-      await expect(pip.getAttribute('title')).toBe(pip.getAttribute('aria-label'));
+      // one dot, the subtree's: no pip repeats it
+      await expect(row(canvasElement, id).querySelector('[data-testid="vt-tree-pip"]')).toBeNull();
+      // vt state's roll-up word and its counts (state.json rollup), said as written, then the row's own state
+      await expect(row(canvasElement, id).getAttribute('title')).toMatch(/^Needs you across \d sub-tracks? · subtree Needs you \(.*1 needs you.*\) · own state (Working|Idle): /);
     }
     await expect(row(canvasElement, 'charlie').querySelector('[data-testid="vt-tree-pip"]')).toBeNull();      // a leaf
     await expect(row(canvasElement, 'foxtrot').querySelector('[data-testid="vt-tree-pip"]')).toBeNull();
@@ -181,8 +184,9 @@ export const Collapsed = {
     await until(() => row(canvasElement, 'alpha'), 'Alpha');
     await expect(rows(canvasElement).map((r) => r.dataset.trackId)).toEqual(['alpha', 'foxtrot']);
     await expect(row(canvasElement, 'alpha').getAttribute('aria-expanded')).toBe('false');
-    await expect(row(canvasElement, 'alpha').dataset.dot).toBe('running');
-    await expect(row(canvasElement, 'alpha').querySelector('[data-testid="vt-tree-pip"]').dataset.pip).toBe('awaiting');
+    // V-11: folded or not, Alpha leads with its subtree (a needs-you below it), its own working state in the title
+    await expect(row(canvasElement, 'alpha').dataset.dot).toBe('awaiting');
+    await expect(row(canvasElement, 'alpha').dataset.ownDot).toBe('running');
     await userEvent.click(row(canvasElement, 'alpha').querySelector('[data-testid="vt-tree-toggle"]'));
     await until(() => rows(canvasElement).length === 5, 'Alpha unfolded');
   },
@@ -287,8 +291,8 @@ export const RenameTrack = {
   } } },
 };
 
-/** A project is a top-level row (PEP 0008: it IS its top-level track): its own dot, and vt state's roll-up of its
- *  subtree as the pip and in its title. */
+/** A project is a top-level row (PEP 0008: it IS its top-level track): it leads with vt state's roll-up of its subtree
+ *  (V-11), its own state in its title. */
 export const ProjectAsRow = {
   name: 'Project as a row',
   args: { depth: 3 },
@@ -296,10 +300,11 @@ export const ProjectAsRow = {
     const p = await until(() => canvasElement.querySelector('[data-testid="vt-side-project"]'), 'the project row');
     await expect(p.getAttribute('role')).toBe('treeitem');
     await expect(p.getAttribute('aria-level')).toBe('1');
-    await expect(p.dataset.dot).toBe(p.dataset.ownDot);     // Nest Lab's own state (idle), never a worst-of computed here
     await expect(p.dataset.rollup).toBe('needs_you');       // vt state's roll-up: Charlie needs you
-    await expect(p.querySelector('[data-testid="vt-tree-pip"]').dataset.pip).toBe('awaiting');
-    await expect(p.getAttribute('title')).toContain('Sub-tracks: Needs you');
+    await expect(p.dataset.dot).toBe('awaiting');           // V-11: the subtree's word leads, never a worst-of computed here
+    await expect(p.dataset.ownDot).toBe('idle');            // Nest Lab's own state, second
+    await expect(p.querySelector('[data-testid="vt-tree-pip"]')).toBeNull();
+    await expect(p.getAttribute('title')).toMatch(/Needs you across its subtree \(.*1 needs you.*\) · own state: Idle: /);
     await expect(+getComputedStyle(p).fontWeight).toBeGreaterThan(400);
     await expect(p.querySelector('.fc')).toBeNull();     // no "N folders" label
   },
@@ -335,7 +340,7 @@ export const Phone390 = {
 };
 
 /** The committed fixture's own nesting (make_fixtures.py: t-subagent under t-busy, t-waiting under t-subagent), as the
-    page shows it: Busy keeps its own dot and wears Waiting's needs-you as a pip. */
+    page shows it: Busy leads with its subtree (Waiting's needs-you, V-11), its own working state second. */
 export const FromFixture = {
   name: 'From the fixture',
   argTypes: { depth: { table: { disable: true } }, longTitles: { table: { disable: true } } },
@@ -356,7 +361,8 @@ export const FromFixture = {
     await until(() => row(canvasElement, 't-waiting'), 'the nested rows');
     await expect(row(canvasElement, 't-waiting').getAttribute('aria-level')).toBe(level(args, 2));
     await expect(row(canvasElement, 't-busy').dataset.rollup).toBe('needs_you');
-    await expect(row(canvasElement, 't-busy').dataset.dot).toBe(row(canvasElement, 't-busy').dataset.ownDot);
-    await expect(row(canvasElement, 't-busy').querySelector('[data-testid="vt-tree-pip"]').dataset.pip).toBe('awaiting');
+    await expect(row(canvasElement, 't-busy').dataset.dot).toBe('awaiting');
+    await expect(row(canvasElement, 't-busy').dataset.ownDot).toBe('running');
+    await expect(row(canvasElement, 't-busy').querySelector('[data-testid="vt-tree-pip"]')).toBeNull();
   },
 };

@@ -33,7 +33,7 @@ export default {
     mode: { control: 'inline-radio', options: ['optimize', 'discover', 'none'], description: '`props.mode.word`; none: the backend reported no mode' },
     needs: { control: 'boolean', description: 'With needs_you: the callout (`props.needs`, VT.ui.needsBanner)' },
     ancestors: { control: 'object', description: '`props.ancestors`: parent tracks, top-level first ({ id, title })' },
-    lastAction: { control: 'text', description: '`props.lastAction`: ISO time of the last agent entry; empty: "no agent entry in 7 d"' },
+    lastAction: { control: 'text', description: '`props.lastAction`: ISO time of vt state\'s last activity (agent or producer); empty: "no activity in 7 d"' },
     treeProblems: { control: 'object', description: '`props.treeProblems`: a refused vibe-parent, naming the note' },
     fileProblems: { control: 'object', description: '`props.fileProblems` (trackDoc.files.problems)' },
   },
@@ -49,10 +49,12 @@ export const Default = {
     await expect(canvasElement.querySelector('[data-testid="vt-track-crumb"]').textContent).toBe('Home / Fixture Robotics / Busy fixture / Claim fixture');
     const callout = canvasElement.querySelector('[data-testid="vt-track-needs"]');
     await expect(callout.getAttribute('href')).toBe('#/review?track=t-claim');
-    await expect(callout.textContent).toMatch(/1 blocking · 2 open · 1 open question/);
+    // V-12: blocking is part of the open count ("1 blocking · 2 open" read as three)
+    await expect(callout.textContent).toMatch(/2 open, 1 of them blocking · 1 open question/);
     await expect(callout.querySelector('.age').textContent).toBe('3h');
     await expect(canvasElement.querySelector('[data-testid="vt-track-mode"]').textContent).toBe('Optimize');
-    await expect(canvasElement.querySelector('.pg-tsub').textContent).toMatch(/last action 20 min ago/);
+    // V-12: the time is vt state's moving.last_activity, agent time or a producer write
+    await expect(canvasElement.querySelector('.pg-tsub').textContent).toMatch(/last activity \(agent or producer\) 20 min ago/);
   },
 };
 export const Working = { args: { word: 'working', why: 'last action 4 min ago', health: 'green' }, play: async ({ canvasElement }) => { await expect(canvasElement.querySelector('[data-testid="vt-track-needs"]')).toBeNull(); } };
@@ -62,7 +64,7 @@ export const NotMeasured = {
   args: { word: 'idle', why: 'no activity observed', health: 'none', mode: 'none', lastAction: '', purpose: '', ancestors: [] },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector('[data-testid="vt-track-mode"]').textContent).toBe('mode unknown');
-    await expect(canvasElement.querySelector('.pg-tsub').textContent).toMatch(/no agent entry in 7 d/);
+    await expect(canvasElement.querySelector('.pg-tsub').textContent).toMatch(/no activity in 7 d/);
   },
 };
 export const Stale = { args: { word: 'stale', why: 'no agent entry or loop write for 32 h (stall rule 24 h)', health: 'red', lastAction: '2026-10-08T04:00:00-07:00' } };

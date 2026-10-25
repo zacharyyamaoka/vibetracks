@@ -145,6 +145,13 @@
     return !!(owner && b.capabilities && b.capabilities[name] === true);
   };
   B.owner = () => !!(B.bundle && B.bundle.audience && B.bundle.audience.kind === 'owner');
+  /** Whether this machine has ingested any agent event (V-10, contract F): false when state.json's inputs is [] (no
+   *  events folder in any space and no pending.jsonl), true when it lists one, null when the bundle does not say (an
+   *  export drops inputs). WHY: an empty inputs list is "not observed", never "no agent worked" (null, never 0). */
+  B.ingested = (state) => {
+    const s = state && state.schema ? state : B.state;
+    return s && Array.isArray(s.inputs) ? s.inputs.length > 0 : null;
+  };
 
   // ------------------------------------------------------------------ track files
   const tracks = new Map();   // id -> {data, error, inflight, at, status, stale}
@@ -312,7 +319,9 @@
       id: s.sid, sid: s.sid, title: s.title || null, live: s.live, status: null, waiting_for: null, branch: s.branch || null,
       cwd: null, account: s.account || null, entrypoint: null, subagent_files: 0, kind: s.kind || null,
       join: { by: (s.join || {}).by || null, value: (s.join || {}).rule || null },
-      worked: { h24_s: s.worked_s_24h == null ? null : s.worked_s_24h, d7_s: null },
+      // worked_s_7d and parent (contract F): a subagent row folds under its parent's row (track.js agentsTable)
+      worked: { h24_s: s.worked_s_24h == null ? null : s.worked_s_24h, d7_s: s.worked_s_7d == null ? null : s.worked_s_7d },
+      parent: s.parent || null,
       last_action: s.as_of ? { ts: s.as_of } : null,
       state: { word: s.word },
       open: Array.isArray(s.open) ? s.open : [],

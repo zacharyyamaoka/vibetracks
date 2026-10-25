@@ -185,21 +185,29 @@
    *  (the failing gate with the lowest order: the first failing one in the file's order, as `vt brief` names it), then
    *  one row per gate with its due date and milestone. Pass / fail, never averaged into the KPIs.
    *  @param {GateLadderProps} props */
-  VT.ui.gateLadder = ({ gates = [] } = {}) => {
+  VT.ui.gateLadder = ({ gates = [], keep = '' } = {}) => {
     if (!gates.length) return '';
     const word = (g) => PASS[g.pass === true ? 'true' : g.pass === false ? 'false' : 'null'];
     // WHY the first failing gate in the file's order: vt state writes gates sorted by `order` (PEP 0011 §2.2, 3), so the
     // lowest-order failing gate is the first one that fails; nothing is ranked here.
     const next = gates.findIndex((g) => g.pass === false);
-    const rungs = gates.map((g, i) => { const [w, cls] = word(g); return `<i class="pg-rung gl-${cls}${i === next ? ' front' : ''}" data-testid="vt-gate-rung" data-gate-id="${esc(g.id)}" data-pass="${esc(w)}" title="${esc(`${g.title || g.id}: ${w}${i === next ? ' · the next leg' : ''}`)}"></i>`; }).join('<span class="gl-step" aria-hidden="true"></span>');
-    const rows = gates.map((g, i) => {
+    // WHY the ladder is the gates with an order plus the failing ones (V-08, calm: one click deeper): a regression's
+    // per-check gates (one per check), unordered and passing, made its Overview many screens tall; they fold behind
+    // "N more gates"
+    const shown = gates.map((g, i) => ({ g, i })).filter(({ g }) => g.order != null || g.pass === false);
+    const folded = gates.map((g, i) => ({ g, i })).filter(({ g }) => !(g.order != null || g.pass === false));
+    const rungs = shown.map(({ g, i }) => { const [w, cls] = word(g); return `<i class="pg-rung gl-${cls}${i === next ? ' front' : ''}" data-testid="vt-gate-rung" data-gate-id="${esc(g.id)}" data-pass="${esc(w)}" title="${esc(`${g.title || g.id}: ${w}${i === next ? ' · the next leg' : ''}`)}"></i>`; }).join('<span class="gl-step" aria-hidden="true"></span>');
+    const row = ({ g, i }) => {
       const [w, cls, mark] = word(g);
       return `<div class="pg-gate gl-row${i === next ? ' next' : ''}" data-testid="vt-gate" data-gate-id="${esc(g.id)}" data-pass="${esc(w)}"${i === next ? ' data-next="1"' : ''}>
         <span class="pg-gp ${cls}">${mark} ${esc(w)}</span>
         <span class="pg-gl"><span class="t">${g.order != null ? `<span class="faint num">${esc(g.order)} · </span>` : ''}${esc(g.title || g.id)}${i === next ? ' <span class="pg-tag gl-next" data-testid="vt-next-leg">next leg</span>' : ''}</span><small class="faint">${esc(g.id)}${g.milestone ? ` · milestone ${esc(g.milestone)}` : ''}</small></span>
         <span class="pg-gw"><span>${g.due ? `due ${esc(VT.fmtDate(g.due))}` : '<span class="faint">no due date</span>'}</span><small class="faint">${g.t ? `evaluated ${esc(VT.ago(g.t))}` : 'never evaluated'}</small></span></div>`;
-    }).join('');
-    return `<div class="pg-card gl" data-testid="vt-gates"><div class="gl-ladder" role="img" aria-label="${esc(`${gates.length} gates in order${next >= 0 ? `; the next leg is ${gates[next].title || gates[next].id}` : ''}`)}">${rungs}</div>${rows}</div>`;
+    };
+    const pass = folded.filter(({ g }) => g.pass === true).length;
+    const more = folded.length ? `<details class="gl-more" data-testid="vt-gates-more"${keep ? ` data-keep="${esc(keep)}"` : ''}><summary><span data-testid="vt-gates-more-count">${folded.length} more gate${folded.length === 1 ? '' : 's'}</span> <span class="faint">· no order, none failing${pass < folded.length ? ` (${pass} pass, ${folded.length - pass} not evaluated)` : ''}</span></summary>${folded.map(row).join('')}</details>` : '';
+    const label = `${gates.length} gates${shown.length < gates.length ? `, ${shown.length} on the ladder` : ''}${next >= 0 ? `; the next leg is ${gates[next].title || gates[next].id}` : ''}`;
+    return `<div class="pg-card gl" data-testid="vt-gates">${rungs ? `<div class="gl-ladder" role="img" aria-label="${esc(label)}">${rungs}</div>` : ''}${shown.map(row).join('')}${more}</div>`;
   };
 
   // ------------------------------------------------------------------ what was claimed, beside what was computed
@@ -239,16 +247,17 @@
     const roll = p.rollup && p.rollup.counts ? Object.entries(p.rollup.counts).map(([k, n]) => `${n} ${(VT.WORD[k] || k).toLowerCase()}`).join(', ') : '';
     const verdict = `${h ? `Lagging: ${h.title || h.kpi}${readIn ? ` (read in ${readIn})` : ''}, ${im.why || 'no change known'}.` : 'No headline KPI: nothing lags yet.'}`
       + ` Its subtree reads ${p.rollup ? (VT.WORD[p.rollup.word] || p.rollup.word).toLowerCase() : (VT.WORD[p.state.word] || p.state.word).toLowerCase()}${roll ? ` (${roll})` : ''}.`;
+    // the values as the tiles print them (VT.fmtKpi with the headline's format, V-12), never raw floats
     const val = (t) => {
       const x = t.headline, a = (t.answer && t.answer.improving) || {};
       if (!x) return `<span class="unk">${esc(a.why || 'no headline KPI')}</span>`;
-      const v = x.value == null ? '<span class="unk">not measured</span>' : `<b class="num">${esc(VT.num(x.value))}</b>${x.unit ? ` <span class="faint">${esc(x.unit)}</span>` : ''}`;
+      const v = x.value == null ? '<span class="unk">not measured</span>' : `<b class="num">${esc(VT.fmtKpi(x.value, { format: x.format || null }))}</b>${x.unit && x.format !== 'percent' ? ` <span class="faint">${esc(x.unit)}</span>` : ''}`;
       return `<span class="lg-v" title="${esc(x.title || x.kpi)}">${v}</span><small class="faint ell">${esc(x.title || x.kpi)}</small>`;
     };
     const chg = (t) => {
       const x = t.headline, a = (t.answer && t.answer.improving) || {};
       if (!x) return '<span class="faint">—</span>';
-      return a.word ? `<span class="chg ${esc(a.word)}">${esc(x.delta_7d == null ? a.word : (x.delta_7d > 0 ? '+' : x.delta_7d < 0 ? '−' : '±') + VT.num(Math.abs(x.delta_7d)))}</span><small class="faint">${esc(a.word)}</small>` : `<span class="unk">${esc(a.why || 'unknown')}</span>`;
+      return a.word ? `<span class="chg ${esc(a.word)}">${esc(x.delta_7d == null ? a.word : x.delta_7d === 0 ? '±0' : VT.signedKpi(x.delta_7d, { format: x.format || null }))}</span><small class="faint">${esc(a.word)}</small>` : `<span class="unk">${esc(a.why || 'unknown')}</span>`;
     };
     const wait = (t) => { const w = (t.answer && t.answer.waiting) || {}; return w.count ? `<a class="wt" href="#/review?track=${encodeURIComponent(t.id)}"><span><b>${esc(w.count)}</b> waiting</span></a>` : '<span class="faint">—</span>'; };
     const row = (r) => {
@@ -294,7 +303,7 @@
       h += `<h2 class="pg-h2 bar2">KPIs <span class="faint pg-hs">· computed from runs; the headline, then its drivers${claims ? '; what was claimed, apart' : ''}</span></h2>
         <div class="kgrid${claims ? ' with-claims' : ''}" data-testid="vt-kpi-grid"><div class="kcomp" data-testid="vt-kpi-computed">${kpis}</div>${claims}</div>`;
     }
-    if ((f.gates || []).length) h += `<h2 class="pg-h2">Gates <span class="faint pg-hs">· a rung ladder by order; the next leg is the first that fails</span></h2>${VT.ui.gateLadder({ gates: f.gates })}`;
+    if ((f.gates || []).length) h += `<h2 class="pg-h2">Gates <span class="faint pg-hs">· a rung ladder by order; the next leg is the first that fails</span></h2>${VT.ui.gateLadder({ gates: f.gates, keep: `gates:${t.id}` })}`;
     h += VT.ui.memoryList({ memory: d.memory, project });
     if (!project) h += subtracks(t, d);
     return h;
@@ -308,7 +317,7 @@
     const rows = (t.children || []).map((id) => VT.findTrack(id)).filter(Boolean).map((c) => ({
       track: c.id, title: c.title, state: c.state, health: c.health, rollup: c.rollup, children: (c.children || []).length,
       group: false, unknown: c.progress.unknown || 'no headline KPI',
-      kpi: c.headline && c.headline.value != null ? { label: c.headline.title || c.headline.kpi, unit: c.headline.unit || null,
+      kpi: c.headline && c.headline.value != null ? { label: c.headline.title || c.headline.kpi, unit: c.headline.format === 'percent' ? null : c.headline.unit || null, format: c.headline.format || null,
         series: [{ value: c.headline.value, measured: true, iteration: c.headline.t ? VT.fmtDate(c.headline.t) : null }] } : null,
     }));
     if (!rows.length) return '';
@@ -317,7 +326,7 @@
       const k = x.kpi;
       const last = k ? (k.series || []).filter((v) => v.measured && v.value != null).pop() : null;
       if (!last) return `<span class="unk" title="${esc(x.unknown || 'not measured yet')}">${esc(k ? 'not measured yet' : x.unknown || 'unknown')}</span>`;
-      return `<span class="num" title="${esc(k.label + (last.iteration ? ' · ' + last.iteration : ''))}">${esc(fmtNum(last.value) + (last.of != null ? ' / ' + fmtNum(last.of) : k.unit ? ' ' + k.unit : ''))}</span><small class="faint pg-cut">${esc(k.label || '')}</small>`;
+      return `<span class="num" title="${esc(k.label + (last.iteration ? ' · ' + last.iteration : ''))}">${esc(VT.fmtKpi(last.value, { format: k.format || null }) + (last.of != null ? ' / ' + fmtNum(last.of) : k.unit ? ' ' + k.unit : ''))}</span><small class="faint pg-cut">${esc(k.label || '')}</small>`;
     };
     const body = rows.map((x) => {
       const c = VT.findTrack(x.track) || { id: x.track, title: x.title, state: x.state, health: x.health, tree: { group: x.group }, rollup: x.rollup, last_action: null };
@@ -427,17 +436,53 @@
    *   remote{host, as_of, current, last_event_ts, model, agent}}
    * @property {Object} [agents] trackDoc.agents: {sessionId: {model, model_source, provider}} (a model nobody recorded
    *   reads "unknown")
+   * @property {boolean|null} [ingested] whether this machine ingested any agent event (VT.B.ingested: state.json's
+   *   inputs); false makes an empty list say "not ingested", never "no agent matched"
+   * @property {boolean} [notShared] this bundle is a share that leaves session rows out
+   * @property {Object<string, boolean>} [open] sids whose subagent rows are unfolded (VT.S.agOpen)
    */
   /** Every agent session matched to a track in the last 7 days, live ones first: provider, model, account, the rule
-   *  that joined it, its state, hours worked and how to open it. @param {AgentsTableProps} props */
-  VT.ui.agentsTable = ({ sessions, agents } = {}) => {
+   *  that joined it, its state, hours worked and how to open it. A subagent's row folds under its parent's (the row's
+   *  `parent`, contract F), one indent in. @param {AgentsTableProps} props */
+  VT.ui.agentsTable = ({ sessions, agents, ingested = null, notShared = false, open = {} } = {}) => {
     const at = (s) => Math.max(s.last_action ? Date.parse(s.last_action.ts) : 0, s.remote && s.remote.last_event_ts ? Date.parse(s.remote.last_event_ts) : 0);
     const now = (s) => s.live || (s.remote && s.remote.current);
-    const list = (sessions || []).slice().sort((a, b) => (now(b) ? 1 : 0) - (now(a) ? 1 : 0) || at(b) - at(a));
-    if (!list.length) return '<div class="empty-state">No agent matched this track in the last 7 days.</div>';
+    const order = (a, b) => (now(b) ? 1 : 0) - (now(a) ? 1 : 0) || at(b) - at(a);
+    const all = (sessions || []).slice().sort(order);
+    // WHY three empty states (V-10): ruckig said "No agent matched" while nothing had been ingested on this machine,
+    // and a share that leaves sessions out has none to show; each says which it is (null is "not observed", never 0)
+    if (!all.length) {
+      if (notShared) return '<div class="empty-state" data-testid="vt-agents-empty" data-why="share">Agent sessions are not in this share.</div>';
+      if (ingested === false) return '<div class="empty-state" data-testid="vt-agents-empty" data-why="not-ingested">No agent events ingested on this machine yet (vt serve or vt tick ingests).</div>';
+      return '<div class="empty-state" data-testid="vt-agents-empty" data-why="none">No agent matched this track in the last 7 days.</div>';
+    }
+    // WHY by the row's parent and never by parsing a sid (contract F; a sid is opaque): a track listed two dozen rows
+    // titled with one orchestrator's id, every one its subagent, side by side with it
+    const ids = new Set(all.map((s) => s.id));
+    const kids = new Map();
+    const parentOf = (s) => (s.parent && s.parent !== s.id && ids.has(s.parent) ? s.parent : null);
+    for (const s of all) { const p = parentOf(s); if (p) (kids.get(p) || kids.set(p, []).get(p)).push(s); }
+    const reach = new Set();
+    const mark = (s) => { if (reach.has(s.id)) return; reach.add(s.id); (kids.get(s.id) || []).forEach(mark); };
+    const roots = all.filter((s) => !parentOf(s));
+    roots.forEach(mark);
+    // a parent chain that loops reaches no root: its rows stay at the top level, never dropped
+    roots.push(...all.filter((s) => !reach.has(s.id)));
+    const rows = [];
+    const placed = new Set();
+    const walk = (s, depth) => {
+      if (placed.has(s.id)) return;
+      placed.add(s.id);
+      const children = (kids.get(s.id) || []).filter((c) => !placed.has(c.id));
+      const unfolded = !!open[s.id];
+      rows.push({ s, depth, n: children.length, unfolded });
+      if (unfolded) children.forEach((c) => walk(c, depth + 1));
+      else children.forEach(function skip(c) { placed.add(c.id); (kids.get(c.id) || []).forEach(skip); });
+    };
+    roots.forEach((s) => walk(s, 0));
     const info = agents || {};
     return `<div class="pg-tbl pg-tagents" data-testid="vt-track-agents"><div class="pg-th"><div>Agent · branch / folder</div><div class="pg-x">Provider</div><div class="pg-x">Model</div><div class="pg-x">Account</div><div class="pg-x">Joined by</div><div>State</div><div class="pg-x">Worked</div><div class="pg-x">Open</div></div>
-      ${list.map((s) => {
+      ${rows.map(({ s, depth, n, unfolded }) => {
         // no title: the first 8 characters of the agent's own id (a sid reads "<agent>:<native id>")
         const title = s.title || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
         const i = info[s.id] || {};
@@ -453,8 +498,10 @@
         // UNKNOWN when the file is stale, the pid unproven or the adapter blind (PEP 0011 §2.3): never "idle" for that
         const live = s.live === true ? 'yes' : s.live === false ? 'no' : 'unknown';
         const asof = `<small class="faint pg-blk" data-testid="vt-agent-live">live ${live}${s.remote ? ` · as of ${esc(VT.ago(s.remote.as_of))}` : ''}</small>`;
-        return `<div class="pg-tr${now(s) ? '' : ' ended'}" data-testid="vt-track-agent" data-session-id="${esc(s.id)}" data-live="${s.live === true ? 'true' : s.live === false ? 'false' : 'unknown'}">
-          <div class="nm">${VT.ui.statusDot({ kind: VT.sessionDot(s), title: status })}<span class="t2"><span class="t" title="${esc(title + ' · ' + (s.cwd || ''))}">${esc(title)}</span><small title="${esc(where)}">${esc(where)}${s.subagent_files ? ' · ' + plural(s.subagent_files, 'subagent file') : ''}</small></span></div>
+        // the fold: "N subagents" under a parent's title, folded until clicked (calm: subagents are detail)
+        const fold = n ? `<button class="ag-fold" data-act="agfold" data-id="${esc(s.id)}" data-testid="vt-agent-fold" aria-expanded="${unfolded}" title="${unfolded ? 'Fold' : 'Show'} its ${plural(n, 'subagent')}">${VT.ui.icon({ name: 'caret' })}${plural(n, 'subagent')}</button>` : '';
+        return `<div class="pg-tr${now(s) ? '' : ' ended'}${depth ? ' ag-sub' : ''}" data-testid="vt-track-agent" data-session-id="${esc(s.id)}" data-depth="${depth}"${s.parent ? ` data-parent="${esc(s.parent)}"` : ''} data-live="${s.live === true ? 'true' : s.live === false ? 'false' : 'unknown'}" style="--depth:${depth}">
+          <div class="nm">${VT.ui.statusDot({ kind: VT.sessionDot(s), title: status })}<span class="t2"><span class="t" title="${esc(title + ' · ' + (s.cwd || ''))}">${esc(title)}</span><small title="${esc(where)}">${esc(where)}${s.subagent_files ? ' · ' + plural(s.subagent_files, 'subagent file') : ''}</small>${fold}</span></div>
           <div class="pg-x wk">${provider(s, i)}</div>
           <div class="pg-x wk"><span title="${esc(i.model_source || '')}">${model ? esc(model) : '<span class="unk">unknown</span>'}</span></div>
           <div class="pg-x wk"><span>${esc(s.remote ? s.remote.host + ' · ' + (s.account || 'unknown') : s.account)}</span></div>
@@ -582,9 +629,14 @@
   /** The amber "Needs you" callout under a track's title: what waits, how long, one click to Review.
    *  @param {NeedsBannerProps} props */
   VT.ui.needsBanner = ({ href, blocking, open, questions, waitingSessions, why, waitingSeconds = null, unknownAges } = {}) => {
-    const parts = [blocking ? `<b>${blocking} blocking</b>` : '', open ? `${open} open` : '', questions ? plural(questions, 'open question') : '',
-      waitingSessions ? `${plural(waitingSessions, 'session')} waiting` : ''].filter(Boolean).join(' · ');
-    return `<a class="pg-callout warn" href="${esc(href || '#/review')}" data-testid="vt-track-needs">${VT.ui.statusDot({ kind: 'awaiting' })}<span class="pg-cb"><b class="warnword">Needs you</b> · ${parts || esc(why || 'unknown')} ${VT.ui.ageBadge({ seconds: waitingSeconds })}${unknownAges ? ` <small class="faint">${unknownAges} with no recorded ask time</small>` : ''}</span><span class="btn small">Open Review</span></a>`;
+    // WHY "3 open, 1 of them blocking" (V-12): "1 blocking · 3 open" read as four; blocking is part of the open count
+    // (PEP 0011 §2.2: waiting on you = blocking + no_default + waiting)
+    const count = open ? `${open} open${blocking ? `, <b>${blocking} of them blocking</b>` : ''}` : blocking ? `<b>${blocking} blocking</b>` : '';
+    const parts = [count, questions ? plural(questions, 'open question') : '', waitingSessions ? `${plural(waitingSessions, 'session')} waiting` : ''].filter(Boolean).join(' · ');
+    // WHY "age unknown" (V-12; PEP 0011 §2.2: a null created reads "age unknown", never now): a loop whose needs carry
+    // no created time has vt state's waiting.oldest null, and the banner showed no age at all
+    const age = waitingSeconds != null ? VT.ui.ageBadge({ seconds: waitingSeconds }) : open || blocking ? '<small class="faint" data-testid="vt-needs-age-unknown">age unknown</small>' : '';
+    return `<a class="pg-callout warn" href="${esc(href || '#/review')}" data-testid="vt-track-needs">${VT.ui.statusDot({ kind: 'awaiting' })}<span class="pg-cb"><b class="warnword">Needs you</b> · ${parts || esc(why || 'unknown')} ${age}${unknownAges ? ` <small class="faint">${unknownAges} with no recorded ask time</small>` : ''}</span><span class="btn small">Open Review</span></a>`;
   };
   /**
    * @typedef {Object} TabsBarProps
@@ -614,7 +666,8 @@
    * @property {{id: string, title: string}[]} [ancestors] parent tracks, top-level first (nested tracks)
    * @property {StateWordProps} state      the state word (VT.stateProps)
    * @property {string} [health]           track.health.color
-   * @property {string|null} [lastAction]  ISO time of the last agent entry; null: "no agent entry in 7 d"
+   * @property {string|null} [lastAction]  ISO time of vt state's moving.last_activity (agent time or a producer write);
+   *   null: "no activity in 7 d"
    * @property {string|null} [clankHref]   track.links.track: the deep-dive dashboard
    * @property {NeedsBannerProps|null} [needs] the callout, when the track needs you
    * @property {string[]} [treeProblems]   a refused vibe-parent, each naming the note to fix
@@ -623,18 +676,23 @@
    * @property {TabsBarProps} [tabs]       the tab list under the header
    * @property {{count: number|null}|null} [share] the owner's Share button: how many shares cover the track (null while
    *   read); absent in a share's export
+   * @property {boolean|null} [ingested] whether this machine ingested any agent event (VT.B.ingested); false: with no
+   *   last activity the line says "agents not ingested", never "no activity"
    */
   /** A track page's head: the breadcrumb, the title and mode, the state line, the purpose, the needs callout, the tabs.
    *  @param {TrackHeaderProps} props */
   VT.ui.trackHeader = ({ id, title, purpose, mode, project, ancestors = [], state, health, lastAction = null, clankHref = null,
     needs = null, treeProblems = [], fileProblems = [], renaming = null, tabs = null, showMode = true, topLevel = false,
-    canRename = true, freshness = null, share = null } = {}) => {
+    canRename = true, freshness = null, share = null, ingested = null } = {}) => {
     // showMode false: the data has no mode at all (a 0011 bundle), so there is nothing to call unknown
     const modeHtml = !showMode ? '' : mode ? `<span class="pg-mode m-${esc(mode.word)}" data-testid="vt-track-mode" title="${esc(mode.why || '')}">${esc(MODE[mode.word] || mode.word)}</span>`
       : '<span class="pg-mode" data-testid="vt-track-mode" title="the backend reported no mode">mode unknown</span>';
     const clank = clankHref ? `<a class="openag pg-in" href="${esc(clankHref)}" target="_blank" rel="noopener" title="the track's deep-dive dashboard">${VT.ui.icon({ name: 'open' })}Open in Clank</a>` : '';
     const st = state || {};
-    const sub = [VT.ui.stateWord(st), esc(st.why), VT.ui.health({ color: health }), lastAction ? `last action ${esc(VT.ago(lastAction))}` : '<span class="unk pg-in">no agent entry in 7 d</span>'].join(' <span class="faint">·</span> ') + (clank ? ' <span class="faint">·</span> ' + clank : '');
+    // WHY "last activity (agent or producer)" (V-12): the time is vt state's moving.last_activity, the newest of agent
+    // time and producer writes, so "last action" misnamed a producer's write as an agent's
+    const sub = [VT.ui.stateWord(st), esc(st.why), VT.ui.health({ color: health }), lastAction ? `<span data-testid="vt-track-last-activity">last activity (agent or producer) ${esc(VT.ago(lastAction))}</span>`
+      : ingested === false ? '<span class="unk pg-in">no producer write in 7 d · agents not ingested</span>' : '<span class="unk pg-in">no activity in 7 d</span>'].join(' <span class="faint">·</span> ') + (clank ? ' <span class="faint">·</span> ' + clank : '');
     const shareBtn = share ? `<button class="btn small ghost pg-share" data-act="share" data-id="${esc(id)}" data-testid="vt-track-share" title="Which shares cover this track (view-only)">${VT.ui.icon({ name: 'open' })}${share.count == null ? 'Share' : share.count ? `Shared · ${share.count}` : 'Not shared'}</button>` : '';
     const banner = (list, testid) => (list.length ? `<div class="banner" data-testid="${testid}">${list.map(esc).join('<br>')}</div>` : '');
     const above = ancestors.map((a) => `<a href="#/track/${encodeURIComponent(a.id)}" data-testid="vt-crumb-track">${esc(a.title)}</a> / `).join('');
@@ -755,7 +813,7 @@
     const ancestors = ancestorsAll.slice(1).map((a) => ({ id: a.id, title: a.title }));
     return VT.ui.trackHeader({
       id: t.id, title: t.title, purpose: null, mode: null, showMode: false, project: p ? { id: p.id, name: p.name } : null, ancestors,
-      topLevel: !p, canRename: VT.canRename ? VT.canRename() : false, freshness: VT.B.freshness(),
+      topLevel: !p, canRename: VT.canRename ? VT.canRename() : false, freshness: VT.B.freshness(), ingested: VT.B.ingested(),
       state: VT.stateProps(t), health: t.health.color, lastAction: t.last_action ? t.last_action.ts : null, clankHref: null,
       needs: t.state.word === 'needs_you' ? { href: `#/review?track=${encodeURIComponent(t.id)}`, blocking: n.blocking, open: n.open,
         questions: 0, waitingSessions: 0, why: n.why || t.state.why, waitingSeconds: VT.needAge(t), unknownAges: 0 } : null,
@@ -851,7 +909,11 @@
       else if (CUSTOM.test(tab)) body = customTab(t, d, tab);
       else if (tab === 'activity') body = activity(t, d, r);
       else if (tab === 'reports') body = reportsTab(t, d, r);
-      else if (tab === 'agents') body = VT.ui.agentsTable({ sessions: t.sessions, agents: d.agents });
+      else if (tab === 'agents') {
+        body = VT.ui.agentsTable({ sessions: t.sessions, agents: d.agents, ingested: VT.B.ingested(), open: S.agOpen || {},
+          // a share that leaves session rows out carries no sessions key in the track file (PEP 0011 §4)
+          notShared: !VT.B.owner() && !Object.prototype.hasOwnProperty.call(d.file, 'sessions') });
+      }
       else if (tab === 'auditor') body = auditorTab(t, d);
       else body = overview(t, d);
       // data-entity-track: the hover cards on this page read this track's facet catalogs (cards.js)
@@ -909,6 +971,8 @@
       try { history.replaceState(null, '', `#/track/${encodeURIComponent(r.id)}?tab=${tab}`); } catch (e) { /* file:// */ }
     },
     audit(el) { const n = el.dataset.id; if (openAudits.has(n)) openAudits.delete(n); else openAudits.add(n); },
+    /** Folds or unfolds a session's subagent rows on the Agents tab (remembered per viewer, VT.S). */
+    agfold(el) { const o = S.agOpen || (S.agOpen = {}); if (o[el.dataset.id]) delete o[el.dataset.id]; else o[el.dataset.id] = true; },
     /** An Activity filter chip; the URL keeps it (replaceState: a filter is not a navigation). */
     actkind(el) {
       const r = VT.route;

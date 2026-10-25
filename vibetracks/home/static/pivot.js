@@ -56,8 +56,14 @@
     { id: 'success_rate', title: 'Success rate', long: 'Grasp success rate', unit: '%', num: 'successes', den: 'attempts', times: 1, decimals: 1, percent: true, direction: 'higher', numLabel: 'successes', denLabel: 'attempts' },
     { id: 'compute_mean_s', title: 'Compute time', long: 'Compute seconds per attempt', unit: 's', num: 'compute_s_sum', den: 'attempts', times: 1, decimals: 2, direction: 'lower', numLabel: 's compute', denLabel: 'attempts' },
   ];
+  /** The measure when no KPI the pivot was given can fill a cell: a count of the runs in each cell, from rows.
+      WHY (Zach's P6, V-02): a track whose catalog declares no aggregate (rig, kincal) threw on an undefined KPI and its
+      runs could not be viewed at all; the browser computes no KPI value, but it may count the rows it was given. */
+  const COUNT = { id: 'Runs', title: 'Runs', long: 'Runs', unit: '', count: true, num: null, den: null, times: 1, decimals: 0, direction: 'higher' };
+  /** The row dim when the runs carry no facet at all: the run itself (each row one run, the total row all of them). */
+  const RUN_DIM = 'run_id';
   const LABELS = { model: 'Model', env: 'Environment', tier: 'Tier', bench_version: 'Bench version', object_class: 'Object class', seed: 'Seed',
-    'model.group': 'Model family', 'env.group': 'Environment group' };
+    'model.group': 'Model family', 'env.group': 'Environment group', [RUN_DIM]: 'Run' };
 
   // ------------------------------------------------------------------ the engine (loaded once per page)
   const engine = {
@@ -114,8 +120,12 @@
       for (const key of Object.keys(run.facets || {})) if (!seenF.has(key)) { seenF.add(key); facetNames.push(key); }
       for (const key of Object.keys(run.metrics || {})) if (!seenM.has(key)) { seenM.add(key); metricNames.push(key); }
     }
+    // no facet at all: the run is the one dim, so the total row still sums every run (a one-run producer: facets {})
+    const runDim = !facetNames.length;
+    if (runDim) facetNames.push(RUN_DIM);
     const catalogs = facetNames.filter((f) => facets && facets[f] && Object.keys(facets[f]).length);
-    const usable = kpis.filter((k) => seenM.has(k.num) && seenM.has(k.den));
+    let usable = kpis.filter((k) => !k.count && seenM.has(k.num) && seenM.has(k.den));
+    if (!usable.length) usable = [Object.assign({}, COUNT, { id: facetNames.includes(COUNT.id) || seenM.has(COUNT.id) ? 'Runs (count)' : COUNT.id })];
     const taken = new Set([...facetNames, ...usable.map((k) => k.id), ...catalogs.map((f) => `${f}.group`), ...catalogs.map(orderCol)]);
     const metric = {};
     for (const m of metricNames) metric[m] = taken.has(m) ? `metric:${m}` : m;
@@ -130,7 +140,7 @@
     const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     runs.forEach((run, i) => {
       const fv = run.facets || {}, mv = run.metrics || {};
-      for (const f of facetNames) cols[f][i] = fv[f] == null ? null : String(fv[f]);
+      for (const f of facetNames) cols[f][i] = runDim && f === RUN_DIM ? String(run.run_id) : fv[f] == null ? null : String(fv[f]);
       for (const f of catalogs) {
         const entry = fv[f] == null ? null : facets[f][String(fv[f])];
         cols[`${f}.group`][i] = entry && entry.group != null ? String(entry.group) : null;
@@ -139,18 +149,20 @@
       }
       for (const m of metricNames) cols[metric[m]][i] = num(mv[m]);
       for (const k of usable) {
+        if (k.count) { cols[k.id][i] = 1; continue; }   // one run is one run; summed per cell (config)
         const n = num(mv[k.num]), d = num(mv[k.den]);
         cols[k.id][i] = n != null && d != null && d > 0 ? (k.times || 1) * n / d : null;
       }
     });
     const dims = facetNames.slice();
     for (const f of catalogs) dims.push(`${f}.group`);
-    return { schema, cols, facetNames, catalogs, dims, kpis: usable, metric };
+    return { schema, cols, facetNames, catalogs, dims, kpis: usable, metric, runDim };
   }
 
   /** A run's value for a dim or column, as the table holds it (for the hover sums and the filter). */
   function valueOf(run, dim, facets, metric) {
     const fv = run.facets || {};
+    if (dim === RUN_DIM && !Object.prototype.hasOwnProperty.call(fv, RUN_DIM)) return String(run.run_id);
     if (Object.prototype.hasOwnProperty.call(fv, dim)) return fv[dim] == null ? null : String(fv[dim]);
     if (isGroup(dim)) {
       const f = facetOf(dim), raw = fv[f];
@@ -212,6 +224,7 @@
   /** A KPI value as the page prints it (the precision the tests compare at). */
   function format(kpi, value) {
     if (value == null || !Number.isFinite(value)) return '—';
+    if (kpi.count) return Math.round(value).toLocaleString('en-US');
     return kpi.percent ? `${(value * 100).toFixed(kpi.decimals)}%` : value.toFixed(kpi.decimals);
   }
   /** A cell's text: format(), but a count-like value past 10,000 is written with an SI suffix to 3 significant digits
@@ -267,6 +280,7 @@
     regular-table tbody tr.vtp-total th, regular-table tbody tr.vtp-total td { font-weight: 600; }
     regular-table .vtp-corner { display: block; text-align: left; font-weight: 400; color: var(--vtp-muted); overflow: hidden; text-overflow: ellipsis; }
     regular-table .vtp-corner-col { text-align: right; }
+    regular-table .vtp-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   `;
   // WHY hide the panel title bar: Perspective 5 frames every plugin as a workspace panel ("untitled" + row counts);
   // here there is one grid and the toolbar above already says what it is.
@@ -482,7 +496,9 @@
       if (!s) return ['env'];
       if (s.facetNames.includes('tier') && s.facetNames.includes('env')) return ['tier', 'env'];
       if (s.catalogs.includes('env')) return ['env.group', 'env'];
-      return [s.facetNames.find((f) => f !== this._defaultRows().slice(-1)[0]) || s.facetNames[0]];
+      // one facet only (or none): no column split, never the row dim twice or an undefined one
+      const other = s.facetNames.find((f) => f !== this._defaultRows().slice(-1)[0]);
+      return other ? [other] : [];
     }
     label(dim) {
       const extra = this._data && this._data.labels;
@@ -519,11 +535,11 @@
       const s = this._shape;
       const pick = (ctl, options, value) => {
         const el = this.querySelector(`[data-ctl="${ctl}"]`);
-        if (!options.some(([v]) => v === value)) options = [[value, value.split(',').map((d) => this.label(d)).join(' → ')], ...options];
+        if (!options.some(([v]) => v === value)) options = [[value, value ? value.split(',').map((d) => this.label(d)).join(' → ') : 'none'], ...options];
         el.innerHTML = options.map(([v, label]) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(label)}</option>`).join('');
       };
       const kpi = this._kpi();
-      pick('kpi', s.kpis.map((k) => [k.id, `${k.title}${k.unit && !k.percent ? ` (${k.unit})` : ''}`]), kpi.id);
+      pick('kpi', s.kpis.map((k) => [k.id, k.count ? `${k.title} (count, from rows)` : `${k.title}${k.unit && !k.percent ? ` (${k.unit})` : ''}`]), kpi.id);
       const paths = this._paths();
       const opt = (exclude) => paths.filter((p) => !p.some((d) => exclude.includes(facetOf(d)))).map((p) => [p.join(','), p.map((d) => this.label(d)).join(' → ')]);
       pick('rows', opt(this.columns.map(facetOf)), this.rows.join(','));
@@ -540,9 +556,12 @@
       fchip.innerHTML = filter.length ? `${filter.length} filter${filter.length > 1 ? 's' : ''} <button type="button" class="vtp-x" data-act="clear-filter" aria-label="Clear the filters">×</button>` : '';
       const all = this._data.runs.length;
       const shown = filter.length ? this._data.runs.filter((r) => passes(r, filter, this._data.facets, s.metric)).length : all;
-      this.querySelector('[data-ctl="meta"]').textContent = filter.length ? `${shown.toLocaleString('en-US')} of ${all.toLocaleString('en-US')} runs` : `${all.toLocaleString('en-US')} runs`;
+      const runs = (n) => `${n.toLocaleString('en-US')} run${n === 1 ? '' : 's'}`;
+      this.querySelector('[data-ctl="meta"]').textContent = filter.length ? `${shown.toLocaleString('en-US')} of ${runs(all)}` : runs(all);
       const times = kpi.times && kpi.times !== 1 ? `${kpi.times} × ` : '';
-      this.querySelector('[data-ctl="formula"]').textContent = `${kpi.long || kpi.title}${kpi.unit ? ` (${kpi.unit})` : ''} = ${times}Σ${kpi.num} / Σ${kpi.den} over the runs in each cell`;
+      this.querySelector('[data-ctl="formula"]').textContent = kpi.count
+        ? 'Runs: a count of runs in each cell, from rows (no KPI here declares an aggregate to pivot)'
+        : `${kpi.long || kpi.title}${kpi.unit ? ` (${kpi.unit})` : ''} = ${times}Σ${kpi.num} / Σ${kpi.den} over the runs in each cell`;
       const fields = this.querySelector('[data-act="fields"]');
       if (fields) fields.setAttribute('aria-pressed', String(this._settings));
     }
@@ -633,7 +652,9 @@
       const kpi = this._kpi();
       const rows = this.rows, columns = this.columns;
       const den = this._shape.metric[kpi.den];
-      const aggregates = { [kpi.id]: ['weighted mean', [den]] };
+      // a count sums its ones; a ratio of sums is a weighted mean by its denominator (exactly Σnum/Σden)
+      const agg = kpi.count ? 'sum' : ['weighted mean', [den]];
+      const aggregates = { [kpi.id]: agg };
       const sort = [];
       const expressions = {};
       if (this.sort !== 'order') {
@@ -650,7 +671,7 @@
           key = 'sort key';
           expressions[key] = `${sign}"${kpi.id}"`;
         }
-        if (key !== kpi.id) aggregates[key] = ['weighted mean', [den]];
+        if (key !== kpi.id) aggregates[key] = agg;
         sort.push([key, 'desc']);
       }
       // rung order, outer dim first: min(order) of each catalog dim (a group sorts by its first member)
@@ -937,7 +958,13 @@
         }
         if (meta.x == null) {   // the corner: the column dim of this header row; the last one also names the row dims
           th.classList.remove('vtp-sortable');
-          if (y === columns.length - 1) th.innerHTML = `<span class="vtp-corner">${esc(rows.map((d) => this.label(d)).join(' → '))}</span>`;
+          if (!columns.length) {
+            // no column split (a run table with one facet, or none): the one header row names the row dims, once
+            // visibly; the other corner cells name theirs for screen readers only (an empty <th> is unlabelled)
+            const x = meta.row_header_x || 0;
+            const text = x ? this.label(rows[x - 1] || rows[rows.length - 1]) : rows.map((d) => this.label(d)).join(' → ');
+            th.innerHTML = `<span class="${x ? 'vtp-sr' : 'vtp-corner'}">${esc(text)}</span>`;
+          } else if (y === columns.length - 1) th.innerHTML = `<span class="vtp-corner">${esc(rows.map((d) => this.label(d)).join(' → '))}</span>`;
           else if (y < columns.length) th.innerHTML = `<span class="vtp-corner vtp-corner-col">${esc(this.label(columns[y]))}</span>`;
           continue;
         }
@@ -987,7 +1014,9 @@
           cell.textContent = compact(kpi, value);
           cell.classList.toggle('vtp-null', value == null);
           const where = `${depth ? path.join(' · ') : 'all runs'} × ${colPath.join(' · ')}`;
-          if (value == null) {
+          if (kpi.count) {
+            cell.title = value == null ? `no runs (${where})` : `${format(kpi, value)} run${value === 1 ? '' : 's'}, counted from rows (${where})`;
+          } else if (value == null) {
             cell.title = s && s.n ? `not measured: ${s.n} run${s.n === 1 ? '' : 's'} here but no ${kpi.den} (${where})` : `not measured: no runs (${where})`;
           } else if (s) {
             const times = kpi.times && kpi.times !== 1 ? `${kpi.times} × ` : '';

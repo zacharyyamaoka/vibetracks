@@ -83,10 +83,11 @@
   VT.treeClosed = (id) => !!tstate()[id];
   VT.treeFold = (id, closed) => { if (closed) tstate()[id] = true; else delete tstate()[id]; };
   const DOTRANK = { awaiting: 0, error: 1, running: 2, asof: 3, ready: 4, idle: 5, done: 6 };
-  /** The dot a tree row wears: always the track's OWN derived state. Only a group (a parent with nothing of its own,
-   *  so no state to show) wears its subtree's worst dot, on its folder glyph. */
-  // WHY (docs/peps/0005, "Nested tracks"): a dot is derived, never claimed, and the acceptance contract (home_b2.py)
-  // holds every dot to its own track's state; a worse state below rides on a separate pip (VT.treeRoll).
+  /** A track's OWN dot in a tree (the Board's and Cards' cards, the track page's sub-track rows). Only a group (a parent
+   *  with nothing of its own, so no state to show) wears its subtree's worst dot, on its folder glyph. The sidebar's and
+   *  the Home's rows with sub-tracks lead with their subtree instead (VT.subtree, V-11). */
+  // WHY (docs/peps/0005, "Nested tracks"): a dot is derived, never claimed; a card keeps its own track's state (the Board
+  // places it in that column), and a worse state below rides on a separate pip (VT.treeRoll).
   VT.treeDot = (t, tree) => {
     const seen = tree && tree.seenAt;
     if (!(t.tree && t.tree.group)) return VT.trackDot(t, seen);
@@ -104,6 +105,41 @@
     const dot = ROLLDOT[t.rollup.word] || 'idle';
     const own = VT.trackDot(t, tree && tree.seenAt);
     return (DOTRANK[dot] ?? 9) < (DOTRANK[own] ?? 9) ? { dot, word: t.rollup.word, counts: t.rollup.counts || {} } : null;
+  };
+  // ------------------------------------------------------------------ a row with sub-tracks reads its subtree first (V-11)
+  // WHY (the fix round's needs_zach #3, default applied; display only and reversible): a company's project row read
+  // "Stale" while vt state's roll-up of its subtree read needs_you, and another read "no activity in 7 d" beside a child
+  // marked "moving · just now". A Home or sidebar row whose track has children leads with state.json's rollup (its word, its
+  // waiting, its subtree's activity); the track's OWN word moves to the tooltip. Every field is vt state's rollup
+  // (contract F), never a walk over the children here (P6). The Board and Cards keep a card in its own state's column.
+  /** The subtree a row with children shows (state.json's rollup, renamed), or null for a leaf or a bundle with none. */
+  VT.subtree = (t) => {
+    const r = t && t.rollup;
+    if (!r || !r.word || !((t.children || []).length)) return null;
+    const has = (k) => Object.prototype.hasOwnProperty.call(r, k);
+    return { word: r.word, counts: r.counts || {}, waiting: r.waiting || null,
+      // undefined: a bundle written before contract F (no subtree activity); null: nothing ingested (not observed)
+      worked_s_24h: has('worked_s_24h') ? r.worked_s_24h : undefined, worked_s_7d: has('worked_s_7d') ? r.worked_s_7d : undefined,
+      live: has('live') ? r.live : undefined, last_activity: has('last_activity') ? r.last_activity : undefined };
+  };
+  /** The dot a subtree's word wears (Claude's meanings, as VT.trackDot gives a track's own). */
+  const SUBDOT = { needs_you: 'awaiting', error: 'error', working: 'running', done: 'done', archived: 'done' };
+  VT.subtreeDot = (sub) => SUBDOT[sub.word] || 'idle';
+  /** The row's dot: its subtree's when it has children (V-11), else its own (VT.treeDot). */
+  VT.rowDot = (t, tree) => { const sub = VT.subtree(t); return sub && !(t.tree && t.tree.group) ? VT.subtreeDot(sub) : VT.treeDot(t, tree); };
+  /** "Needs you across 4 sub-tracks (1 needs you, 2 stale, 1 idle) · own state: Stale: …": a subtree row's tooltip. */
+  VT.subtreeTitle = (t) => {
+    const sub = VT.subtree(t);
+    if (!sub) return VT.dotTitle(t);
+    const counts = countsText(sub.counts);
+    return `${VT.WORD[sub.word] || sub.word} across its subtree${counts ? ` (${counts})` : ''} · own state: ${VT.dotTitle(t)}`;
+  };
+  /** A subtree row's state cell props (VT.ui.stateWord): the rollup word, its waiting count, the own word on hover. */
+  VT.subtreeStateProps = (t) => {
+    const sub = VT.subtree(t);
+    const w = sub.waiting;
+    return { word: sub.word, why: VT.subtreeTitle(t), dot: VT.subtreeDot(sub), needCount: w ? w.count : null, noCount: !w,
+      waitingSeconds: null, href: '#/review' };
   };
   const countsText = (counts) => Object.entries(counts || {}).filter(([, n]) => n).map(([w, n]) => `${n} ${(VT.WORD[w] || w).toLowerCase()}`).join(', ');
   VT.pipTitle = (roll) => `Sub-tracks: ${VT.WORD[roll.word] || roll.word}${countsText(roll.counts) ? ` (${countsText(roll.counts)})` : ''}`;
@@ -165,7 +201,9 @@
   function trackRow(t, r, depth, nkids, open, tree, doc, ui) {
     const off = ui.off || 0;    // levels above the track tree: 1 under a project row
     const own = tree.kept(t);
-    const dot = VT.treeDot(t, tree);
+    // a row with sub-tracks wears its subtree's dot (V-11), its own state in the title
+    const sub = nkids ? VT.subtree(t) : null;
+    const dot = sub ? VT.subtreeDot(sub) : VT.treeDot(t, tree);
     const roll = nkids && t.rollup ? t.rollup : null;
     // WHY the counts roll up only while folded: open, each sub-track shows its own right below; the dot always rolls up
     const folded = !!roll && !open;
@@ -178,8 +216,11 @@
       + ` data-depth="${depth}" data-node="${esc('track:' + t.id)}" data-up="${esc(up)}" data-kids="${nkids}"`
       + ` data-parent="${esc((t.tree && t.tree.parent) || '')}" data-own-dot="${VT.trackDot(t, tree.seenAt)}"`
       + `${roll ? ` data-rollup="${esc(roll.word)}"` : ''}${t.tree && t.tree.group ? ' data-group="1"' : ''}`;
+    // the lead: the subtree's dot alone (V-11: the subtree IS the row's primary state, so no pip repeats it), else the
+    // own dot with vt state's roll-up pip
+    const leadHtml = sub ? VT.ui.statusDot({ kind: dot }) : VT.treeLead(t, dot, tree);
     if (VT.isRenaming('track', t.id, 'side')) {
-      return `<div class="srow tnode nrow sel editing" data-testid="vt-side-track" data-track-id="${esc(t.id)}" data-dot="${dot}"${tree_}>${leadSlot(VT.treeLead(t, dot, tree), null)}${VT.rnInput()}</div>`;
+      return `<div class="srow tnode nrow sel editing" data-testid="vt-side-track" data-track-id="${esc(t.id)}" data-dot="${dot}"${tree_}>${leadSlot(leadHtml, null)}${VT.rnInput()}</div>`;
     }
     const sel = r.name === 'track' && r.id === t.id;
     const title = (nkids ? `${VT.WORD[(roll || {}).word] || VT.WORD[t.state.word]} across ${VT.treeWhy(t, tree)} · own state ${VT.dotTitle(t)}` : VT.dotTitle(t))
@@ -187,7 +228,7 @@
     const fold = { kind: 'track', id: t.id, kids: nkids, open, noun: 'sub-track', name: t.title };
     // WHY the full title on the text itself (truthful rendering): the row ellipsizes a long title, the text keeps it
     return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_} title="${esc(title)}">`
-      + `${leadSlot(VT.treeLead(t, dot, tree), fold)}<span class="t" title="${esc(t.title)}">${esc(t.title)}</span>`
+      + `${leadSlot(leadHtml, fold)}<span class="t" title="${esc(t.title)}">${esc(t.title)}</span>`
       + `<span class="meta">${age}${n ? `<span class="n" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>` : ''}</span>${more('track', t.id, t.title)}</a>`;
   }
 
@@ -208,10 +249,13 @@
   /** A project's tracks below its own row: a project IS its top-level track (PEP 0008), so its row is that track and
    *  the tree under it is everything else in its subtree. */
   const below = (p) => p.tracks.filter((t) => t !== p.track);
-  /** A project's dot: its top-level track's OWN dot, with vt state's roll-up as the pip (never a walk here). */
+  /** A project's dot: its subtree's (vt state's rollup word, V-11) when it has sub-tracks, its own state on hover; a
+   *  project with none wears its top-level track's own dot. Never a walk here. */
   function projectRoll(p, seenAt) {
     const t = p.track;
-    return { dot: VT.trackDot(t, seenAt), from: t, n: below(p).length, roll: VT.treeRoll(t, null) };
+    const sub = VT.subtree(t);
+    if (sub) return { dot: VT.subtreeDot(sub), own: VT.trackDot(t, seenAt), from: t, n: below(p).length, roll: null, sub };
+    return { dot: VT.trackDot(t, seenAt), own: VT.trackDot(t, seenAt), from: t, n: below(p).length, roll: VT.treeRoll(t, null), sub: null };
   }
 
   /** Every row is a track (Zach, Oct 16: "unify … to basically just have a Track … perhaps we call the top level
@@ -223,13 +267,13 @@
     const roll = projectRoll(p, ui.seenAt);
     const kids = tree.roots.length;
     const item = ` role="treeitem" aria-level="1" aria-expanded="${open ? 'true' : 'false'}" style="--depth:0" data-node="${esc('project:' + p.id)}" data-up=""`
-      + ` data-kids="${kids}" data-dot="${roll.dot}" data-own-dot="${roll.dot}"${p.track.rollup ? ` data-rollup="${esc(p.track.rollup.word)}"` : ''} data-testid="vt-side-project" data-project-id="${esc(p.id)}" data-track-id="${esc(p.id)}"`;
+      + ` data-kids="${kids}" data-dot="${roll.dot}" data-own-dot="${roll.own}"${p.track.rollup ? ` data-rollup="${esc(p.track.rollup.word)}"` : ''} data-testid="vt-side-project" data-project-id="${esc(p.id)}" data-track-id="${esc(p.id)}"`;
     const leadDot = VT.withPip(VT.ui.statusDot({ kind: roll.dot }), roll.roll);
     let head;
     if (VT.isRenaming('project', p.id, 'side') || VT.isRenaming('track', p.id, 'side')) {
       head = `<div class="srow tnode nrow prow sel editing"${item}>${leadSlot(leadDot, null)}${VT.rnInput()}</div>`;
     } else {
-      const why = `${VT.dotTitle(p.track)}${roll.roll ? ` · ${VT.pipTitle(roll.roll)}` : ''}`;
+      const why = roll.sub ? VT.subtreeTitle(p.track) : `${VT.dotTitle(p.track)}${roll.roll ? ` · ${VT.pipTitle(roll.roll)}` : ''}`;
       const sel = (r.name === 'project' || r.name === 'track') && r.id === p.id;
       // WHY rename as a track: a project is its top-level track, renamed through act/set like any other (rename.js)
       head = `<a class="srow tnode nrow prow${sel ? ' sel' : ''}${ui.menu === 'project:' + p.id ? ' menu-open' : ''}" href="#/project/${encodeURIComponent(p.id)}" data-rename="track:${encodeURIComponent(p.id)}:side"${item}`

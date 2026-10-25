@@ -34,7 +34,8 @@ export const Project = {
     for (let i = 1; i < rows.length; i++) await expect(rows[i].getBoundingClientRect().top).toBeGreaterThanOrEqual(rows[i - 1].getBoundingClientRect().bottom - 0.5);
     // the project's headline is read in a child: row 0 and that child's row show the same value, and the verdict says where
     const readIn = VT.findTrack(t.headline.track);
-    await expect(rows[0].textContent).toContain(VT.num(t.headline.value));
+    // V-12: printed as the tiles print it (the headline's format), never the raw float
+    await expect(rows[0].textContent).toContain(VT.fmtKpi(t.headline.value, { format: t.headline.format || null }));
     await expect(canvasElement.querySelector('[data-testid="vt-ledger-verdict"]').textContent).toContain(`read in ${readIn.title}`);
     // the verdict restates vt state's words: its improving why and its roll-up word
     await expect(canvasElement.querySelector('[data-testid="vt-ledger-verdict"]').textContent).toContain(t.answer.improving.why);
