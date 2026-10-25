@@ -2,7 +2,7 @@
 
     python3 -m pytest -q tests/test_kpi_lines.py          (from the repo root)
 
-Zach, Oct 23 (relayed by the ClaudeParty session): "we should support multiple lines in a KPI tracker... like I imagine
+Zach, Oct 23 (relayed): "we should support multiple lines in a KPI tracker... like I imagine
 right now putting these 3 lines in one chart... so more compact than 3".
 
 The ruler is ``fixtures/lines`` (``make_lines.py``): every expected number below was worked out by hand from the points
