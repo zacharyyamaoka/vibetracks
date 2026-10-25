@@ -533,24 +533,40 @@ def suite_python(root: Path, start: str | None = None) -> str:
 
 
 IMPORT_ERROR = re.compile(r"\b(?:ModuleNotFoundError|ImportError): ([^\n]+)")
+#: What the pytest plugin says of a test it collected that never ran (vibetracks/spec/pytest_plugin/vt_pytest_json.py,
+#: ``pytest_sessionfinish``); tests/test_spec_runner_env.py runs a real pytest, so a change of words there goes red.
+NEVER_RAN = "the test was collected and never reported an outcome"
 
 
 def import_problem(items: Iterable[Mapping[str, Any]]) -> str | None:
-    """``no test could import (…)`` when every check of a suite run failed at an import, else None.
+    """``no test could import (…)`` when a suite run never ran a test because of an import, else None: every check
+    failed at an import, or some did and pytest ran none of the others (it stops at a collection error).
 
     WHY: such a run is not "0 of N passed" about the code; the suite never ran (P-02: the wrong interpreter, a missing
-    dependency), and the run's problem line says so where a person looks first."""
+    dependency), and the run's problem line says so where a person looks first. WHY the second form: it is how the
+    real case looks (a monorepo package's suite under the system Python: a few test files failed at import, and every
+    other test "never reported an outcome"), so the first form alone never fired on the run that motivated it.
+    """
 
     reasons: list[str] = []
+    never_ran = 0
     for item in items:
-        found = IMPORT_ERROR.findall(item.get("message") or "") if item.get("failed") else []
-        if not found:
+        message = item.get("message") or ""
+        found = IMPORT_ERROR.findall(message) if item.get("failed") else []
+        if found:
+            reasons.append(found[-1].strip())
+        elif item.get("failed") and message.strip() == NEVER_RAN:
+            never_ran += 1
+        else:
             return None
-        reasons.append(found[-1].strip())
     if not reasons:
         return None
     unique = list(dict.fromkeys(reasons))
-    return f"no test could import ({'; '.join(unique[:3])}{f'; {len(unique) - 3} more' if len(unique) > 3 else ''})"
+    text = f"no test could import ({'; '.join(unique[:3])}{f'; {len(unique) - 3} more' if len(unique) > 3 else ''})"
+    if never_ran:
+        text += (f": {len(reasons)} of {len(reasons) + never_ran} checks failed at import and pytest ran none of the "
+                 f"other {never_ran}")
+    return text
 
 
 def run_pytest(suite: Suite, root: Path, log: Path, scratch: Path, art: Path,

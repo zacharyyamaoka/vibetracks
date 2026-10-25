@@ -156,6 +156,49 @@ class ImportProblemTest(unittest.TestCase):
         self.assertEqual(row["problem"], "no test could import (No module named 'vt_missing_module_xyz')")
 
 
+class ImportInterruptedTest(unittest.TestCase):
+    """P-02 as it happens for real (a monorepo package's suite under the wrong interpreter): one test file fails at
+    import, pytest stops at the collection error, and every other collected test "never reported an outcome". The
+    suite never ran, and its problem says so, instead of reading as 0 of N passed."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = Path(tempfile.mkdtemp(prefix="vt-spec-interrupted-")).resolve()
+        cls.root = cls.tmp / "pkg"
+        (cls.root / "tests").mkdir(parents=True)
+        (cls.root / "tests" / "test_a.py").write_text("import vt_missing_module_xyz\n\n\ndef test_a():\n    pass\n")
+        (cls.root / "tests" / "test_c.py").write_text("def test_c1():\n    pass\n\n\ndef test_c2():\n    pass\n")
+        git(cls.root, "init", "-q", "-b", "main")
+        git(cls.root, "add", "-A")
+        git(cls.root, "commit", "-q", "-m", "pkg")
+        cls.env = mock.patch.dict(os.environ, {"VIBETRACKS_SPEC_HOME": str(cls.tmp / "spec-home")})
+        cls.env.start()
+        config = SpecConfig(track="pkg", note=cls.root / "note.md", root=cls.root, slug="pkg",
+                            features=cls.root / "Project.vibetrack",
+                            suites={"unit": Suite("unit", "pytest", "Unit", start="tests")}, branch="main",
+                            results=cls.tmp / "space" / "producers" / "spec-pkg")
+        cls.done = run.run_spec(config, ["unit"], "lane", say=lambda _text: None)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.env.stop()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_p02_an_import_error_that_stops_collection_is_the_runs_problem(self) -> None:
+        row = self.done["rows"][0]
+        self.assertEqual((row["metrics"]["checks"], row["metrics"]["passed"]), (3, 0), "pytest ran none of them")
+        self.assertEqual(row["problem"], "no test could import (No module named 'vt_missing_module_xyz'): 1 of 3 "
+                                         "checks failed at import and pytest ran none of the other 2")
+
+    def test_p02_a_suite_that_ran_is_never_called_unimportable(self) -> None:
+        failed_import = {"failed": True, "message": "E   ModuleNotFoundError: No module named 'x'"}
+        never_ran = {"failed": True, "message": "the test was collected and never reported an outcome"}
+        self.assertIsNone(run.import_problem([failed_import, {"failed": True, "message": "assert 1 == 2"}]))
+        self.assertIsNone(run.import_problem([failed_import, {"failed": False, "message": None}]))
+        self.assertIsNone(run.import_problem([never_ran, never_ran]), "a run killed mid-way is not an import problem")
+        self.assertIsNone(run.import_problem([]))
+
+
 class LaneServerTest(unittest.TestCase):
     """P-05: the ephemeral lane is ``vt serve`` over the fixture bundle, ready when ``/health`` answers."""
 
