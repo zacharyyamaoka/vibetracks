@@ -118,9 +118,12 @@ def _stamp(folder: Path, descriptor: Path) -> tuple:
 def feature_index(config: SpecConfig) -> dict[str, Any]:
     """``{"areas": [{id, title, description}], "features": {id: {...}}, "problems": [...]}`` from the descriptor.
 
-    Cached on the notes' mtimes: the page polls the tree every 10 s."""
+    Cached on the notes' mtimes: the page polls the tree every 10 s. A note that names no descriptor has no
+    features and no problem (fix round Q-01): its checks are all "Unlinked checks"."""
 
     descriptor = config.features
+    if descriptor is None:
+        return {"areas": [], "features": {}, "problems": [], "title": None}
     try:
         project = load_project(descriptor)
     except VibeTracksError as error:

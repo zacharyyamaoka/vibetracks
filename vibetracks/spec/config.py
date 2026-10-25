@@ -3,7 +3,7 @@
 A track note declares it in its frontmatter (docs/peps/0007):
 
     vibe-spec:
-      features: Project.vibetrack          # the descriptor whose feature notes are the tree's interior nodes
+      features: Project.vibetrack          # optional: the descriptor whose feature notes are the tree's interior nodes
       suites:
         python:    {runner: unittest, start: tests, title: Python tests}
         clank:     {runner: unittest, start: clank/backend, title: Backend tests}
@@ -92,7 +92,7 @@ class SpecConfig:
     note: Path
     root: Path
     slug: str
-    features: Path
+    features: Path | None                    # vibe-spec.features: the descriptor; None when the note names none
     suites: dict[str, Suite] = field(default_factory=dict)
     title: str = ""
     repo: str | None = None                  # vibe-spec.repo (None: a pre-0011 note in its own checkout)
@@ -245,7 +245,12 @@ def parse_spec(track: str, note: Path, raw: Any, title: str = "",
     slug = str(raw.get("slug") or (track if space is not None else main))
     if not (SLUG.match(slug.lower()) if space is not None else SUITE_ID.match(slug.lower())):
         raise SpecError(f"{note.name}: vibe-spec slug {slug!r} is not a plain name")
-    features = root / _inside(root, raw.get("features") or "Project.vibetrack", "vibe-spec features")
+    # WHY no default (fix round Q-01): vt-track-1 makes `features` optional, and the old default named the Aug 25
+    # descriptor model's file (Project.vibetrack), which most repos do not have, so every note without the key showed
+    # "cannot read Project.vibetrack" on its Spec tab. No key is no feature list, and that is not a problem; a key that
+    # names a missing descriptor still is one (spec/tree.py feature_index).
+    named = raw.get("features")
+    features = root / _inside(root, named, "vibe-spec features") if named is not None else None
     suites_raw = raw.get("suites")
     if not isinstance(suites_raw, Mapping) or not suites_raw:
         raise SpecError(f"{note.name}: vibe-spec declares no suites")
