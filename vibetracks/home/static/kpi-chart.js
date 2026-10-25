@@ -416,6 +416,14 @@
     return { lo, hi };
   };
 
+  /** Whether a panel draws a share: a percent KPI whose drawn points, gates, target and static lines all lie in [0, 1]
+   *  (a percent above 100 %, a speed-up say, is no share and keeps its own axis). */
+  K.isShare = function isShare(p) {
+    if (!p || !p.kpi || p.kpi.format !== 'percent' || p.log) return false;
+    const inside = (v) => !num(v) || (v >= 0 && v <= 1);
+    return p.pts.every((q) => inside(q.v)) && p.gates.every((g) => inside(g.bound.value)) && inside(p.target) && p.lines.every((l) => inside(l.value));
+  };
+
   /** What a panel draws beside its points, given the drawn y range [ymin, ymax]: the oracle (its latest value, steps
    *  where it changed) and the static lines inside the range, and an edge label for each one outside it. */
   K.frameLines = function frameLines(p, ymin, ymax) {
@@ -883,7 +891,11 @@
         const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.1 || 1;
         // WHY a count axis steps by whole units: a count of checks drew ticks at half a check (V-05)
         const counts = p.kpi.format !== 'percent' && p.pts.length > 0 && p.pts.every((q) => q.v == null || Number.isInteger(q.v));
-        return { type: 'value', gridIndex: i, scale: true, min: p.clip ? lo - pad * 0.3 : lo - pad, max: p.clip ? p.clip[1] : hi + pad,
+        let min = p.clip ? lo - pad * 0.3 : lo - pad, max = p.clip ? p.clip[1] : hi + pad;
+        // WHY a share's axis stays within 0–100 % (polish W-06): with every point at 100 % the padding drew "105 %" and
+        // "110 %" on vibetracks' test-pass shares; a share never passes its bounds, so neither does its axis
+        if (K.isShare(p)) { min = Math.max(0, min); max = Math.min(1, max); }
+        return { type: 'value', gridIndex: i, scale: true, min, max,
           axisLine: { show: false }, axisTick: { show: false }, splitNumber: i === 0 ? 5 : 3, minInterval: counts ? 1 : undefined,
           splitLine: { lineStyle: { color: th.line } }, axisLabel: { color: th.ink3, fontFamily: th.font, fontSize: 11, showMinLabel: false, showMaxLabel: false,
             formatter: (v) => K.tick(v, this._interval(i), p.kpi) } };
