@@ -36,7 +36,8 @@
    - A run strip under each panel (the doc's activity): every finished run a small mark, shape by lane, hollow when
      not counted; a click or a brush across it lists those runs in the peek (Track › KPI › runs › run › item). Drawn
      only when the runs are not already the points (ruckig's are).
-   - "Moving slices" in the peek: the producer's slice series that moved inside the window; one click slices by it.
+   - "Moving slices" in the peek: vt state's kpis[].moving (the counted slice series that moved over 7 d, ranked by vt
+     state, never here); one click slices by it.
    - The doc is polled with If-None-Match: an unchanged doc is a 304 with no body.
 
    VT-076, Zach (Oct 23): "we should support multiple lines in a KPI tracker... like I imagine right now putting these
@@ -145,6 +146,8 @@
       summary[k.id] = { latest: k.latest ? { t: k.latest.t, value: k.latest.value, status: k.latest.status, n: k.latest.n == null ? null : k.latest.n,
         runs: typeof k.latest.runs === 'number' ? k.latest.runs : null } : null,
         best: k.best == null ? null : { value: k.best }, change: k.change, trend: k.trend, slices: k.slices || null, omitted: k.omitted || 0,
+        // the moving slices vt state ranked (K-08: kpis[].moving), shown as written; absent means none are shown
+        moving: k.moving && Array.isArray(k.moving.slices) ? k.moving : null,
         // VT-076: the lines vt state wrote for a lines_by KPI, as written (null: a KPI drawn as before)
         lines_by: typeof k.lines_by === 'string' && Array.isArray(k.lines) ? k.lines_by : null,
         lines: typeof k.lines_by === 'string' && Array.isArray(k.lines) ? k.lines : null, lines_omitted: k.lines_omitted || 0 };
@@ -1442,31 +1445,29 @@
       }
       return Object.values(groups).map((g) => { g.points.sort((a, b) => (ms(a.t) || 0) - (ms(b.t) || 0)); return g; });
     }
-    /** "Moving slices": the slice series with two or more points in the window whose value changed, largest RELATIVE
-     *  change first, five shown (the rest one click away); a click slices by that facet and value.
-     *  WHY relative: slices of one KPI live on scales orders of magnitude apart (a trivial MuJoCo stage, which computes in
-     *  almost no time, posts SPPM hundreds of times the bin-clearing env's), so ranking by absolute change buried the
-     *  bin-clearing move Zach cares about behind five near-trivial envs. */
+    /** "Moving slices": vt state's kpis[].moving as written (its order, its numbers), five shown and the rest one click
+     *  away; a click slices by that facet and value. Nothing is ranked or subtracted here.
+     *  WHY vt state's and never the rows' (polish W-05, P6): the browser took first → last per slice series from the rows
+     *  and ranked them itself, mixing roles the headline does not count (aruco-studio: a browser-measured Oct 20 point
+     *  against a Pyodide stand-in today). vt state ranks the counted slice points over its 7-day window (largest relative
+     *  change first: slices of one KPI live on scales orders of magnitude apart). No field, no list: never a fallback. */
     _moving() {
       const host = this.querySelector('.vtk-moving');
       const kpi = this.kpi();
+      const mv = ((this.doc.summary || {})[kpi.id] || {}).moving;
       // VT-076: a lines KPI's slices are its lines, whose 7-day change vt state already wrote into the lines table
-      if (K.linesOf(this.doc, kpi.id)) { host.dataset.count = '0'; host.innerHTML = ''; return; }
-      const moved = this._sliceSeries().filter((g) => g.points.length >= 2 && g.points[g.points.length - 1].value !== g.points[0].value)
-        .map((g) => Object.assign(g, { first: g.points[0], last: g.points[g.points.length - 1], change: g.points[g.points.length - 1].value - g.points[0].value }))
-        .map((g) => Object.assign(g, { rel: Math.abs(g.change) / Math.max(Math.abs(g.first.value), 1e-9) }))
-        .sort((a, b) => b.rel - a.rel);
-      host.dataset.count = String(moved.length);
-      if (!moved.length) { host.innerHTML = ''; return; }
+      if (!mv || !mv.slices.length || K.linesOf(this.doc, kpi.id)) { host.dataset.count = '0'; host.innerHTML = ''; return; }
+      const list = mv.slices;
+      host.dataset.count = String(list.length);
       const item = (g) => {
-        const name = Object.keys(g.slice).sort().map((k) => `${k} ${g.slice[k]}`).join(', ');
-        const model = (g.last.labels || {}).model;
+        const name = sliceName(g.slice);
         const on = this.state.by === g.facet && String(this.state.byValue) === String(g.value);
         return `<button class="vtk-mv${on ? ' on' : ''}" data-vtk="slice" data-facet="${esc(g.facet)}" data-value="${esc(g.value)}" data-testid="vtk-moving-item" data-change="${esc(g.change)}" aria-pressed="${on}"
-          title="${esc(`${name}: ${g.points.length} points in this window, ${fmt(g.first.value, kpi)} on ${when(g.first.t)} → ${fmt(g.last.value, kpi)} on ${when(g.last.t)}. Click: slice by ${g.facet}`)}">${esc(name)}${model ? ` · ${esc(model)}` : ''} <span class="num">${esc(fmt(g.first.value, kpi))} → ${esc(withUnit(g.last.value, kpi))}</span></button>`;
+          title="${esc(`${name}: ${g.points} point${g.points === 1 ? '' : 's'} counted in the last ${mv.window_d} d, ${fmt(g.from, kpi)} on ${when(g.from_t)} → ${fmt(g.to, kpi)} on ${when(g.to_t)} (vt state's). Click: slice by ${g.facet}`)}">${esc(name)}${g.model ? ` · ${esc(g.model)}` : ''} <span class="num">${esc(fmt(g.from, kpi))} → ${esc(withUnit(g.to, kpi))}</span></button>`;
       };
-      const more = moved.slice(5);
-      host.innerHTML = `<span class="faint">Moving slices</span>${moved.slice(0, 5).map(item).join('')}${more.length ? `<details class="vtk-mv-more"><summary>${more.length} more</summary>${more.map(item).join('')}</details>` : ''}`;
+      const more = list.slice(5);
+      const omitted = mv.omitted ? `<span class="faint" data-testid="vtk-moving-omitted">${esc(mv.omitted)} more vt state did not list</span>` : '';
+      host.innerHTML = `<span class="faint" title="${esc(`vt state's: the counted slice points that moved over the last ${mv.window_d} d, largest relative change first`)}">Moving slices · ${esc(mv.window_d)} d</span>${list.slice(0, 5).map(item).join('')}${more.length ? `<details class="vtk-mv-more"><summary>${more.length} more</summary>${more.map(item).join('')}</details>` : ''}${omitted}`;
     }
     kpi() { return K.byId(this.doc)[this.stack[0].id]; }
     /** The focused KPI's drawn points: its whole points, or every slice's for a sliced-only KPI (K.pointsOf). */
