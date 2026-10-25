@@ -10,7 +10,9 @@ What must hold:
 - a write needs the token AND this server's Origin AND a loopback Host AND the bundle's capability; then it is one
   vt-record/1 spool file, valid against the strict schema, stamped as the person ``via: page``;
 - a vt serve started inside an agent session (the adapter names its session variable) still stamps a click as the
-  person; the same click with the variable left set would carry the agent (the clearing is what makes it pass).
+  person; the same click with the variable left set would carry the agent (the clearing is what makes it pass);
+- run from a checkout, with no adapter on PATH, it asks the bundled ones the way vt ingest finds them (X-01), so
+  /health names the variables it cleared and a suite the page starts never runs as the agent.
 """
 
 from __future__ import annotations
@@ -425,6 +427,162 @@ class SessionEnvTest(unittest.TestCase):
         deadline = time.time() + 5
         while not list(spool.glob("*.jsonl")) and time.time() < deadline:
             time.sleep(0.05)
+        [record] = [json.loads(p.read_text(encoding="utf-8")) for p in spool.glob("*.jsonl")]
+        self.assertEqual(record["by"], {"person": PERSON, "via": "page"})
+
+
+# ------------------------------------------------------------------------------------------------ X-01: bundled adapters
+
+#: What the bundled adapters' ``session-env`` mode prints, in their own shape: ``env`` names the variable, the Claude
+#: Code one adds ``clear`` (every variable that marks its session), and it exits 1 when this shell is in no session.
+SHAPED_ADAPTER = """#!/bin/sh
+if [ "$1" = "session-env" ]; then
+  echo '{"agent":"shaped","env":"SHAPED_AGENT_SESSION","clear":["SHAPED_AGENT_SESSION","SHAPED_AGENT_MARKER"],"sid":null}'
+  exit 1
+fi
+"""
+#: Fixture values only: never a real session id in this public repo.
+FIXTURE_SESSION, FIXTURE_THREAD = "fixture-session-0001", "fixture-thread-0001"
+
+
+def no_adapter_path() -> str:
+    """This PATH without any folder that holds a ``vt-adapter-*``: vt run from a checkout, as round 2 proved it."""
+
+    keep = []
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        try:
+            if folder and not any(name.startswith(act.ADAPTER_PREFIX) for name in os.listdir(folder)):
+                keep.append(folder)
+        except OSError:
+            continue
+    return os.pathsep.join(keep)
+
+
+def agentless_environ(**extra: str) -> dict[str, str]:
+    """os.environ without any agent's variables (the gate itself may run inside a Claude Code or Codex session)."""
+
+    return {**{k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX"))}, **extra}
+
+
+class BundledSessionEnvTest(unittest.TestCase):
+    """X-01 (round 2, every track): vt serve run from a checkout reported ``cleared_env: []`` with CLAUDE_CODE_SESSION_ID
+    set, because it asked only the adapters on PATH, and a checkout has none there (C-14 gave ingest the bundled
+    fallback, not vt serve). The variable stayed in the server, so a suite the page started ran as the agent."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        (self.root / "machine").mkdir()
+        self.vt_home = self.root / "vthome"
+        self.vt_home.mkdir()
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        path = no_adapter_path()
+        patch = mock.patch.dict(os.environ, {"PATH": path, "VT_HOME": str(self.vt_home),
+                                             "HOME": str(self.root / "machine")})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.environ = {"PATH": f"{self.bin}{os.pathsep}{path}", "HOME": str(self.root / "machine"),
+                        "VT_HOME": str(self.vt_home), "CLAUDE_CODE_SESSION_ID": FIXTURE_SESSION,
+                        "CODEX_THREAD_ID": FIXTURE_THREAD}
+
+    def test_with_no_adapter_on_path_the_bundled_ones_name_their_variables(self) -> None:
+        names = act.session_env_names(self.environ)
+        self.assertEqual(names, [("claude-code", "CLAUDE_CODE_SESSION_ID"), ("codex", "CODEX_THREAD_ID")],
+                         "found the way vt ingest finds them: PATH first, then the adapters bundled with this checkout")
+        config = load(home=self.root / "vthome", person=PERSON, host=HOST, host_json=self.root / "none.json")
+        self.assertEqual(act.stamp(config, names, environ=self.environ)["sid"], f"claude-code:{FIXTURE_SESSION}",
+                         "left set, the variable would make a click the agent's (the ruler can fail)")
+        environ = dict(self.environ)
+        self.assertEqual(act.clear_session_env(names, environ), ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"])
+        self.assertEqual(act.stamp(config, names, environ=environ), {"person": PERSON, "via": "page"})
+
+    def test_the_session_env_line_the_adapters_print_names_every_variable_to_clear(self) -> None:
+        adapter = self.bin / "vt-adapter-shaped"
+        adapter.write_text(SHAPED_ADAPTER, encoding="utf-8")
+        adapter.chmod(0o755)
+        environ = {**self.environ, "SHAPED_AGENT_SESSION": "fixture-shaped", "SHAPED_AGENT_MARKER": "1"}
+        names = act.session_env_names(environ)
+        self.assertEqual(names[:2], [("shaped", "SHAPED_AGENT_SESSION"), ("shaped", "SHAPED_AGENT_MARKER")],
+                         "env first (it stamps), then the rest of clear; exit 1 only says the shell is in no session")
+        self.assertEqual(act.clear_session_env(names, environ)[:2], ["SHAPED_AGENT_SESSION", "SHAPED_AGENT_MARKER"])
+
+    def test_a_variable_vt_ingest_recorded_is_cleared_even_when_its_adapter_cannot_run(self) -> None:
+        (self.vt_home / "adapters.json").write_text(json.dumps(
+            {"recorded": {"path": str(self.root / "gone" / "vt-adapter-recorded"),
+                          "session_env": "RECORDED_AGENT_SESSION"}}), encoding="utf-8")
+        environ = {**self.environ, "RECORDED_AGENT_SESSION": "fixture-recorded"}
+        self.assertIn(("recorded", "RECORDED_AGENT_SESSION"), act.session_env_names(environ))
+
+    def test_vt_serve_from_a_checkout_clears_them_so_a_rerun_and_a_click_are_the_persons(self) -> None:
+        space = self.root / "spec-space"
+        shutil.copytree(FIXTURES / "spaces" / "work", space)
+        note = space / "tracks" / "t-busy.md"
+        note.write_text(note.read_text(encoding="utf-8").replace(
+            "vibe-track: 1\n", "vibe-track: 1\nvibe-spec:\n  repo: local/spec-repo\n  suites:\n"
+            "    unit: {runner: unittest, start: tests, title: Unit}\n", 1), encoding="utf-8")
+        repo, seen = self.root / "spec-repo", self.root / "seen-env.json"
+        (repo / "tests").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        (repo / "tests" / "test_seen.py").write_text(
+            "import json, os, unittest\n\n\nclass Seen(unittest.TestCase):\n    def test_env(self):\n"
+            f"        with open({json.dumps(str(seen))}, 'w') as out:\n"
+            "            json.dump({k: os.environ.get(k) for k in ('CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID')}, out)\n",
+            encoding="utf-8")
+        (self.vt_home / "config.toml").write_text(f'[repos]\n"local/spec-repo" = {json.dumps(str(repo))}\n',
+                                                  encoding="utf-8")
+        bundle, spool = self.root / "bundle", self.root / "spool"
+        shutil.copytree(FIXTURES / "expected" / "bundle", bundle)
+        env = agentless_environ(PATH=no_adapter_path(), HOME=str(self.root / "machine"), VT_HOME=str(self.vt_home),
+                                VIBETRACKS_SPEC_HOME=str(self.root / "spec-home"), PYTHONDONTWRITEBYTECODE="1",
+                                PYTHONPATH=str(REPO), CLAUDE_CODE_SESSION_ID=FIXTURE_SESSION,
+                                CODEX_THREAD_ID=FIXTURE_THREAD)
+        env.pop("VIBETRACKS_WORKSPACE", None)
+        command = [sys.executable, "-m", "vibetracks.views", "serve", "--port", "0", "--no-tick", "--bundle",
+                   str(bundle), "--space", f"work={space}", "--space", f"home={FIXTURES / 'spaces' / 'home'}",
+                   "--person", PERSON, "--host-id", HOST, "--spool", str(spool)]
+        process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                   cwd=str(self.root))
+        self.addCleanup(process.wait, 10)
+        self.addCleanup(process.terminate)
+        line = process.stdout.readline()
+        port = int(line.split("http://127.0.0.1:")[1].split("/")[0])
+        origin = {"Host": f"127.0.0.1:{port}", "Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"}
+
+        def call(method: str, path: str, payload: dict | None = None) -> tuple[int, bytes]:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            try:
+                conn.request(method, path, body=None if payload is None else json.dumps(payload).encode("utf-8"),
+                             headers=origin if payload is not None else {"Host": origin["Host"]})
+                response = conn.getresponse()
+                return response.status, response.read()
+            finally:
+                conn.close()
+
+        status, raw = call("GET", "/")
+        origin[TOKEN_HEADER] = raw.decode("utf-8").split('name="vt-token" content="')[1].split('"')[0]
+        status, raw = call("POST", "/act/rerun", {"track": "t-busy", "suite": "unit"})
+        self.assertEqual(status, 202, raw)
+        process_id = json.loads(raw)["run"]["process"]
+        deadline, row = time.time() + 90, {}
+        # WHY wait for the run to end, not only for the file: the suite runs in its own session and keeps writing its
+        # results under this test's folder after its test has run; the run's end state is also what the page shows
+        while time.time() < deadline and row.get("state") not in registry.FINAL:
+            time.sleep(0.2)
+            rows = json.loads(call("GET", "/processes")[1] or b"[]")
+            row = next((r for r in rows if isinstance(r, dict) and r.get("id") == process_id), {})
+        self.assertEqual(row.get("state"), "passed", f"the rerun ran its suite: {row}")
+        self.assertEqual(json.loads(seen.read_text(encoding="utf-8")),
+                         {"CLAUDE_CODE_SESSION_ID": None, "CODEX_THREAD_ID": None},
+                         "a suite the page starts never runs as the agent the server was started from")
+        status, raw = call("GET", "/health")
+        cleared = json.loads(raw)["cleared_env"]
+        self.assertEqual([v for v in cleared if v in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")],
+                         ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"], f"/health cleared_env {cleared}")
+        self.assertIn("cleared CLAUDE_CODE_SESSION_ID", line)
+        status, raw = call("POST", "/act/answer", {"track": "t-needs", "need": "n-waiting", "choice": "default"})
+        self.assertEqual(status, 202, raw)
         [record] = [json.loads(p.read_text(encoding="utf-8")) for p in spool.glob("*.jsonl")]
         self.assertEqual(record["by"], {"person": PERSON, "via": "page"})
 
