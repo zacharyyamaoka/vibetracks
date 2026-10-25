@@ -559,7 +559,17 @@ class Checker:
                 for dup in sorted({i for i in ids if ids.count(i) > 1 and i is not None}):
                     self.report.add("warning", where, f"{kind[:-1]} {dup!r} is defined twice; readers take the first")
             return
+        run_lines: dict[str, str] = {}
         for line, where_line in self._check_lines(path, where, name, expect, mode):
+            if name == "vt-run-1" and isinstance(line.get("run_id"), str):
+                # WHY (PEP 0011 §2.1; fix round C-15): a run is identified by (folder, run_id), so a repeated run_id is
+                # two runs no reader can tell apart; a scratch runs table with one run twice read "3 runs", 0 errors
+                first = run_lines.setdefault(line["run_id"], where_line)
+                if first != where_line:
+                    level = "error" if mode == "strict" else "warning"
+                    self.report.add(level, where_line, f"run_id {line['run_id']!r} repeats line "
+                                    f"{first.rsplit(':', 1)[-1]} (lines {first.rsplit(':', 1)[-1]} and "
+                                    f"{where_line.rsplit(':', 1)[-1]}): a run is identified by (folder, run_id)")
             if name == "vt-kpi-point-1" and line.get("status") in UNMEASURED and line.get("value") == 0 \
                     and not isinstance(line.get("value"), bool):
                 self.report.add("error", where_line, f"an unmeasured point ({line['status']}) carries value null, never 0")
