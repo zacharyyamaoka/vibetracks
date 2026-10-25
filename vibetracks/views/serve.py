@@ -1,8 +1,17 @@
 """``vt serve``: the owner bundle on this machine's loopback, with the page and its local capabilities (PEP 0011 §6).
 
     python3 -m vibetracks.views serve [--port 4815] [--bundle DIR] [--space NAME=PATH ...] [--person EMAIL]
-                                      [--host-id UUID] [--spool DIR] [--clear-env NAME ...]
+                                      [--host-id UUID] [--spool DIR] [--clear-env NAME ...] [--tick | --no-tick]
     python3 -m vibetracks.views serve --as <share>    a share's export, exactly as its audience will see it
+
+**It keeps the owner bundle current while it is open** (contract A3; Zach: "runs with the app or headless"). Serving the
+owner bundle at ``<vt home>/bundle``, it starts one daemon thread that runs ``core.service.loop`` with the steps ingest,
+apply and state: the adapters and the spool every 10 s, then apply and state when the ingest changed anything or a
+minute has passed. WHY here: without a ``vt service`` installed, nothing ingested or recomputed and every track read 0
+sessions. It never exports (that stays the writer's ``vt tick`` or ``vt service``) and never installs a service. A pass
+that finds the ingest lock held (a ``vt service`` or ``vt tick`` is running) is skipped and writes nothing. No thread
+for ``--as``, nor for a custom ``--bundle`` unless ``--tick`` is given; ``--no-tick`` turns it off. On shutdown it stops
+the loop and waits up to 15 s for the pass in flight.
 
 ``--as <share>`` (``<id>`` or ``<space>/<id>``) is the safeguard before a share goes live (PEP 0011 §4): it builds that
 share's export with ``vt export``'s own code (the same allowlist, the same leak scan; a refused export is not served)
@@ -15,14 +24,15 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /static/<file>               the page's CSS and JS, and static/vendor/<lib>/<file>
     /vendor/<path>               vendored engines laid out as shipped (Perspective's ES modules and .wasm)
     /font/<name>                 Anthropic Sans when this machine has a local copy, else 404 (the page falls back)
-    /bundle.json /state.json     the bundle (the page's only entry point is bundle.json)
+    /bundle.json /state.json     the bundle (the page's only entry point is bundle.json; with none yet, a 404 says why)
     /tracks/<id>.json            one track's file
     /evidence/<path>             an export's copies of evidence (a share bundle)
     /f/<space>/<self|host>/<p>   a ref of the owner bundle, mapped to the file in that space (refs.py)
+    /f/local/<key>[/<p>]         a host-local file or folder a note declares ({local}, {repo, path}), owner bundle only
     /shares.json                 which shares cover which track (shares.py), owner bundle only: the Sharing part
     /processes                   the process registry (vt-process/1), local only     (capability processes)
     /spec/log /spec/results /spec/artifact   a running suite's output, local only     (capability processes)
-    /health                      {ok, audience, capabilities, cleared_env}
+    /health                      {ok, audience, capabilities, cleared_env, tick: {running, last_pass, last}}
 
 POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack (act.py). Each needs ALL of: a loopback Host (a DNS
 rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
@@ -49,6 +59,7 @@ import signal
 import stat
 import sys
 import threading
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -67,6 +78,87 @@ CHUNK = 1 << 16
 DEFAULT_PORT = 4815
 #: The capabilities this page knows (vt-bundle-1); one the bundle omits is false: its controls are absent.
 CAPABILITIES = ("rerun", "stop", "rename", "answer", "edit", "open_links", "processes")
+#: The tick's passes (contract A3). WHY no "export": an export is published by folder-sync, so it stays the writer
+#: host's vt tick or vt service; opening the page must never publish anything.
+TICK_STEPS = ("ingest", "apply", "state")
+TICK_INTERVAL_S = 10.0
+TICK_JOIN_S = 15.0
+
+
+class Ticker:
+    """The one daemon thread that keeps the owner bundle current while vt serve is open: ``core.service.loop``.
+
+    ``last_pass`` and ``last`` are what /health reports: when the latest pass ended (RFC 3339) and what it said."""
+
+    def __init__(self, interval: float | None = None, steps: tuple[str, ...] = TICK_STEPS, echo: Any = None) -> None:
+        self.interval = TICK_INTERVAL_S if interval is None else interval
+        self.steps = steps
+        self.stop = threading.Event()
+        self.last_pass: str | None = None
+        self.last = "starting: the first pass is running"
+        self._echo = echo
+        self._said: str | None = None
+        self.thread = threading.Thread(target=self._run, name="vt-serve-tick", daemon=True)
+
+    def start(self) -> "Ticker":
+        self.thread.start()
+        return self
+
+    @property
+    def running(self) -> bool:
+        return self.thread.is_alive()
+
+    def _say(self, text: str) -> None:
+        from ..core import rules  # noqa: PLC0415
+
+        self.last_pass = rules.fmt_ts(datetime.now(timezone.utc))
+        self.last = str(text)
+        # WHY only a change is echoed: a pass every 10 s that found nothing new says the same thing each time
+        body = self.last.split(" ", 1)[-1]
+        if self._echo is not None and body != self._said:
+            self._echo(f"[vt serve] tick: {self.last}")
+        self._said = body
+
+    def _run(self) -> None:
+        from ..core import service  # noqa: PLC0415 - vt serve itself only reads; the loop is core's
+
+        try:
+            code = service.loop(self.stop, interval=self.interval, say=self._say, steps=self.steps)
+        except Exception as exc:  # noqa: BLE001 - the page keeps serving the last bundle; /health says why
+            self.last = f"the tick stopped: {type(exc).__name__}: {exc}"
+            if self._echo is not None:
+                self._echo(f"[vt serve] {self.last}")
+            return
+        if not self.stop.is_set():
+            self.last = f"the tick stopped (exit {code}): {self.last}"
+            if self._echo is not None:
+                self._echo(f"[vt serve] {self.last}")
+
+    def close(self, timeout: float = TICK_JOIN_S) -> bool:
+        """Stop after the pass in flight; True when the thread ended within ``timeout``."""
+
+        self.stop.set()
+        if self.thread.is_alive() and self.thread is not threading.current_thread():
+            self.thread.join(timeout)
+        return not self.thread.is_alive()
+
+    def health(self) -> dict[str, Any]:
+        return {"running": self.running, "last_pass": self.last_pass, "last": self.last}
+
+
+class Server(ThreadingHTTPServer):
+    """The HTTP server; closing it also stops its tick (contract A3: stop, then join for up to 15 s)."""
+
+    daemon_threads = True
+    ticker: Ticker | None = None
+
+    def server_close(self) -> None:
+        try:
+            super().server_close()
+        finally:
+            if self.ticker is not None and not self.ticker.close():
+                print(f"[vt serve] the tick's pass in flight did not end within {TICK_JOIN_S:.0f} s; it ends with "
+                      "this process", flush=True)
 
 
 def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
@@ -101,6 +193,30 @@ class Served:
         self.token = token or secrets.token_urlsafe(32)
         self.session_names = list(session_names or [])
         self.cleared = list(cleared or [])
+        self.ticker: Ticker | None = None
+        #: why this launch has no tick (/health's ``tick.last`` when it is off)
+        self.tick_off = "off"
+        #: whether the tick's state step writes the bundle this launch serves (``<vt home>/bundle``)
+        self.ticks_this_bundle = False
+
+    def tick(self) -> dict[str, Any]:
+        if self.ticker is None:
+            return {"running": False, "last_pass": None, "last": self.tick_off}
+        return self.ticker.health()
+
+    def no_bundle(self) -> str:
+        """What GET /bundle.json answers while the served folder has none (the page shows it in its banner).
+
+        WHY: on a machine's first launch the tick's first pass is a 7-day ingest (30 s on real data) and the page read
+        "The bundle could not be read: no such file", which looks broken; the server says what it is doing instead."""
+
+        tick = self.tick()
+        if tick["running"] and self.ticks_this_bundle:
+            return f"no bundle yet: vt serve's tick writes it when a pass ends (the tick: {tick['last']})"
+        if tick["running"]:
+            return ("no bundle here yet: the tick writes <vt home>/bundle, not this one; vt state --out <this folder> "
+                    "writes one")
+        return f"no bundle here yet, and this launch only serves it (the tick is {tick['last']}); vt state writes one"
 
     # -- the bundle, read on each request (small files; the page polls bundle.json)
     def read_json(self, name: str) -> Any:
@@ -216,7 +332,8 @@ def make_handler(served: Served):
                 return self._send(200, body, {"Content-Type": "text/html; charset=utf-8"}, head)
             if path == "/health":
                 return self._json(200, {"ok": True, "audience": (served.bundle().get("audience") or {}).get("kind"),
-                                        "capabilities": served.capabilities(), "cleared_env": served.cleared})
+                                        "capabilities": served.capabilities(), "cleared_env": served.cleared,
+                                        "tick": served.tick()})
             if path.startswith("/static/"):
                 return self._static(unquote(path[len("/static/"):]), head)
             if path.startswith("/vendor/"):
@@ -236,6 +353,8 @@ def make_handler(served: Served):
                     return self._json(404, {"error": "a share bundle lists no shares"})
                 from . import shares  # noqa: PLC0415 - YAML is read only when the Sharing part asks
                 return self._json(200, shares.index(config))
+            if path == "/bundle.json" and not (config.bundle / "bundle.json").is_file():
+                return self._json(404, {"error": served.no_bundle()})
             if path.lstrip("/") in refs.BUNDLE_TOP or path.startswith("/tracks/") or path.startswith("/evidence/"):
                 return self._ref(lambda: refs.bundle_file(config.bundle, path.lstrip("/")), head, bundle=True)
             if path in ("/processes", "/processes/"):
@@ -273,6 +392,8 @@ def make_handler(served: Served):
                 found = find()
             except refs.Refused as error:
                 return self._json(error.status, {"error": str(error)})
+            except Exception as error:  # noqa: BLE001 - f/local reads the notes per request; say why, never drop the line
+                return self._json(500, {"error": f"vt serve could not map this ref: {type(error).__name__}: {error}"})
             try:
                 fd = open_no_symlinks(str(found.path))
             except UnsafePath:
@@ -462,15 +583,43 @@ def _spec_live(served: Served, subpath: str, query: Mapping[str, list[str]], hea
     return spec_api._log_answer(path, one("offset"))  # noqa: SLF001
 
 
+def tick_target() -> Path:
+    """Where the tick's state step writes the bundle: ``<vt home>/bundle``, vt home as core resolves it."""
+
+    from ..core import config as cfg  # noqa: PLC0415
+
+    return cfg.local_dir() / "bundle"
+
+
+def _same(a: Path, b: Path) -> bool:
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
 def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_names: list[tuple[str, str]] | None = None,
-          cleared: list[str] | None = None, token: str | None = None) -> tuple[ThreadingHTTPServer, Served]:
+          cleared: list[str] | None = None, token: str | None = None, tick: bool | None = None,
+          echo: Any = None) -> tuple[ThreadingHTTPServer, Served]:
+    """The server (not yet serving) and what it serves. ``tick``: True starts the tick thread, False never does, None
+    (the default) starts it only when this launch serves the owner bundle the tick writes, ``<vt home>/bundle``."""
+
     if host not in ("127.0.0.1", "::1", "localhost"):
         raise SystemExit(f"refusing to bind {host}: vt serve is loopback only")
     served = Served(config, port, session_names, cleared, token)
-    server = ThreadingHTTPServer((host, port), make_handler(served))
-    server.daemon_threads = True
+    server = Server((host, port), make_handler(served))
     if port == 0:
         served.port = server.server_address[1]
+    target = tick_target()
+    owner_bundle = _same(config.bundle, target)
+    served.ticks_this_bundle = owner_bundle
+    if tick is None:
+        tick = owner_bundle
+        served.tick_off = "off: this launch serves a bundle the tick does not write (--tick starts it)" \
+            if not owner_bundle else "off"
+    else:
+        served.tick_off = "off (--no-tick)"
+    if tick:
+        if not owner_bundle and echo is not None:
+            echo(f"[vt serve] note: the tick writes {target}; this launch serves {config.bundle}")
+        served.ticker = server.ticker = Ticker(echo=echo).start()
     return server, served
 
 
@@ -490,6 +639,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--as", dest="as_share", metavar="SHARE",
                         help="serve this share's export (<id> or <space>/<id>), built locally and never synced")
     parser.add_argument("--now", help=argparse.SUPPRESS)       # with --as: compute as of this time (tests, replays)
+    ticking = parser.add_mutually_exclusive_group()
+    ticking.add_argument("--tick", dest="tick", action="store_const", const=True, default=None,
+                         help="keep <vt home>/bundle current (ingest, apply, state) even with a custom --bundle")
+    ticking.add_argument("--no-tick", dest="tick", action="store_const", const=False,
+                         help="only serve: no ingest, apply or state while open (on by default for the owner bundle)")
     return parser
 
 
@@ -532,15 +686,34 @@ def main(argv: list[str] | None = None) -> int:
     names = act.session_env_names()
     names += [("env", name) for name in args.clear_env if act.ENV_NAME.match(name)]
     cleared = act.clear_session_env(names)
+    tick = args.tick
     if args.as_share:
         if args.bundle:
             raise SystemExit("vt serve: --as builds its own bundle; leave out --bundle")
+        if tick:
+            raise SystemExit("vt serve: --as shows a share's export as its audience sees it; it never ticks")
+        # WHY no tick: the preview is a fixed export built once, and its audience has no capability to change anything
+        tick = False
         config.bundle = preview_bundle(config, args.as_share, args.now)
         print(f"[vt serve] as {args.as_share}: its export, built into {config.bundle} (local, never synced)", flush=True)
-    server, served = serve(config, args.port, session_names=names, cleared=cleared)
-    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+
+    def echo(text: str) -> None:
+        print(text, flush=True)
+
+    server, served = serve(config, args.port, session_names=names, cleared=cleared, tick=tick, echo=echo)
+    if args.as_share:
+        served.tick_off = "off: --as serves a share's export"
+
+    def _stop(*_: Any) -> None:
+        # WHY the stop first: the pass in flight sees it and the loop returns; server_close then joins it (<= 15 s)
+        if served.ticker is not None:
+            served.ticker.stop.set()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _stop)
     audience = (served.bundle().get("audience") or {}).get("kind") or "no bundle yet"
-    print(f"[vt serve] {config.bundle} ({audience}) on http://127.0.0.1:{served.port}/"
+    ticking = "ticking: ingest, apply, state every 10 s" if served.ticker is not None else f"tick {served.tick_off}"
+    print(f"[vt serve] {config.bundle} ({audience}) on http://127.0.0.1:{served.port}/ · {ticking}"
           f"{' · cleared ' + ', '.join(cleared) if cleared else ''}", flush=True)
     try:
         server.serve_forever()

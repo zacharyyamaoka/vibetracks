@@ -1,11 +1,19 @@
-"""Bundle refs to files: what ``vt serve`` maps ``f/<space>/<host|self>/<path>`` and the bundle's own paths to.
+"""Bundle refs to files: what ``vt serve`` maps ``f/<space>/<host|self>/<path>``, ``f/local/<key>[/<path>]`` and the
+bundle's own paths to.
 
     f/work/self/producers/syn/kpi_series.jsonl   -> <work space>/producers/syn/kpi_series.jsonl
     f/home/<peer host id>/events/...             -> <home space>/hosts/<peer host id>/events/...  (a peer's copy)
+    f/local/<key>/kpi_catalog.json               -> <a folder a note's {local} or {repo, path} names>/kpi_catalog.json
+    f/local/<key>                                -> <a file a note's vibe-readme, vibe-tabs or vibe-reports names>
     state.json, tracks/t-busy.json, evidence/... -> the same path under the bundle folder
 
 PEP 0011 §2.6: "Refs are bundle-relative. In the owner bundle a ref reads f/<space>/<host|self>/<path>, and vt serve
 maps it to the file. In an export it reads evidence/…, a copy. The page treats both the same."
+
+**Host-local refs** (contract B): ``<key>`` is ``sha256(realpath(root))[:16]`` of a root that a note ``vt state`` reads
+declares (``core.state.local_roots``), never a path from the request. WHY a key and not the path: no ref holds an
+absolute path, a drive letter or ``~``, and only what a note declares is servable. The roots are recomputed on every
+request from the notes, so a root a note drops stops being served at once.
 
 Every answer is one regular file inside its root, reached without a symlink (``safe_open.open_no_symlinks`` on the
 canonical path): an empty, ``.`` or ``..`` segment, a backslash, a NUL, a name Windows can't hold, a symlink that
@@ -17,10 +25,12 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
-from .config import HOST_ID, SPACE_ID, ServeConfig
+from .config import HOST_ID, RESERVED_SPACE, SPACE_ID, ServeConfig
 
 #: What a ref may be served as. WHY an allowlist: a space holds whatever producers write; the page shows data, notes,
 #: pages and media, never an executable or an archive.
@@ -52,6 +62,9 @@ ACTIVE = {".html", ".htm", ".svg"}
 BAD_CHARS = re.compile(r'[:<>|?*"\\\x00-\x1f]')
 #: Bundle files the page reads by these names (an export adds evidence/).
 BUNDLE_TOP = {"bundle.json", "state.json"}
+#: A host-local root's key (contract B2): sha256 of its realpath, 16 lowercase hex characters.
+LOCAL_KEY = re.compile(r"^[0-9a-f]{16}$")
+NOT_DECLARED = "not a folder a track declares on this machine"
 
 
 class Refused(Exception):
@@ -100,6 +113,8 @@ def space_file(config: ServeConfig, raw: str) -> Found:
     """The file an ``f/`` ref names (``raw`` is the part after ``f/``, still percent-encoded)."""
 
     parts = _segments(raw)
+    if parts[0] == RESERVED_SPACE:
+        return local_file(config, parts[1:])
     if len(parts) < 3:
         raise Refused(404, "an f/ ref reads f/<space>/<host|self>/<path>")
     space_id, host, rest = parts[0], parts[1], parts[2:]
@@ -114,6 +129,44 @@ def space_file(config: ServeConfig, raw: str) -> Found:
     else:
         raise Refused(404, "an f/ ref's second segment is self or a host id")
     return _inside(root, rest)
+
+
+def local_context(config: ServeConfig) -> Any:
+    """The ``core.state.Context`` ``local_roots`` reads the notes with: this launch's spaces (each with its pinned
+    writer) and host, and config.toml's ``[repos]`` (contract B4). Only the notes are read, so no time or input of
+    this context matters."""
+
+    from ..core import state  # noqa: PLC0415 - the notes' reader is core's, never a second copy here
+
+    # WHY sorted by name, as vt state's own context is: an id in two spaces is kept from the first, so the same note
+    # (and the same roots) win here as in the bundle
+    spaces = [state.Space(name, entry.path, entry.writer) for name, entry in sorted(config.spaces.items())]
+    return state.Context(now=datetime.now(timezone.utc), host=config.host, host_name=config.host_name,
+                         person=config.person, home=config.home_space, spaces=spaces, repos=dict(config.repos))
+
+
+def local_file(config: ServeConfig, parts: list[str]) -> Found:
+    """``f/local/<key>`` (a FILE root) or ``f/local/<key>/<path inside a DIR root>``; ``parts`` are the checked
+    segments after ``local``. The roots come from the notes on every call, never cached (contract B5)."""
+
+    from ..core import state  # noqa: PLC0415
+
+    if not parts or not LOCAL_KEY.match(parts[0]):
+        raise Refused(404, NOT_DECLARED)
+    key, rest = parts[0], parts[1:]
+    root = state.local_roots(local_context(config)).get(key)
+    if root is None:
+        raise Refused(404, NOT_DECLARED)
+    if root.kind == "file":
+        if rest:
+            raise Refused(404, "f/local/<key> names one file a track declares; nothing is under it")
+        # WHY through _inside on the parent: the same checks as every ref (a regular file, a type the page shows, the
+        # sandbox for a page), and a file swapped for a symlink since the notes were read is refused like any other
+        path = Path(root.path)
+        return _inside(path.parent, [path.name])
+    if not rest:
+        raise Refused(404, "f/local/<key> is a folder a track declares; a ref names a file inside it")
+    return _inside(Path(root.path), rest)
 
 
 def bundle_file(bundle: Path, raw: str) -> Found:

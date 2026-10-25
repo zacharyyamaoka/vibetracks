@@ -20,6 +20,7 @@ import http.client
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -34,6 +35,7 @@ from vibetracks.spec import registry
 from vibetracks.views import act
 from vibetracks.views.config import load
 from vibetracks.views.serve import TOKEN_HEADER, serve
+from vibetracks.views.serve import main as serve_main
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "fixtures"
@@ -45,7 +47,8 @@ class Server:
     """One vt serve over a copy of the fixture bundle, on an OS-chosen loopback port."""
 
     def __init__(self, root: Path, capabilities: dict | None = None, audience: str = "owner",
-                 session_names: list[tuple[str, str]] | None = None, host: str = HOST, spool: Path | None = None):
+                 session_names: list[tuple[str, str]] | None = None, host: str = HOST, spool: Path | None = None,
+                 spaces: list[str] | None = None):
         self.bundle = root / "bundle"
         shutil.copytree(FIXTURES / "expected" / "bundle", self.bundle)
         data = json.loads((self.bundle / "bundle.json").read_text(encoding="utf-8"))
@@ -55,7 +58,8 @@ class Server:
         (self.bundle / "bundle.json").write_text(json.dumps(data), encoding="utf-8")
         self.spool = spool or root / "spool"
         self.config = load(home=root / "vthome", bundle=str(self.bundle), spool=str(self.spool),
-                           spaces=[f"home={FIXTURES / 'spaces' / 'home'}", f"work={FIXTURES / 'spaces' / 'work'}"],
+                           spaces=spaces or [f"home={FIXTURES / 'spaces' / 'home'}",
+                                             f"work={FIXTURES / 'spaces' / 'work'}"],
                            person=PERSON, host=host, host_json=root / "no-host.json")
         self.httpd, self.served = serve(self.config, 0, session_names=session_names)
         self.port = self.served.port
@@ -423,6 +427,443 @@ class SessionEnvTest(unittest.TestCase):
             time.sleep(0.05)
         [record] = [json.loads(p.read_text(encoding="utf-8")) for p in spool.glob("*.jsonl")]
         self.assertEqual(record["by"], {"person": PERSON, "via": "page"})
+
+
+# ------------------------------------------------------------------------------------------------ S-02: f/local/<key>
+
+
+def local_key(path: Path) -> str:
+    """Contract B2, computed here independently of core: sha256 of the root's realpath as a POSIX string, 16 hex."""
+
+    return hashlib.sha256(Path(os.path.realpath(path)).as_posix().encode("utf-8")).hexdigest()[:16]
+
+
+class LocalRefTest(unittest.TestCase):
+    """GET /f/local/<key>[/<path>] serves only the host-local roots a note declares (contract B5).
+
+    WHY (S-02): state wrote f/local/<absolute path> and vt serve 404'd every one, so the grasping track showed no chart
+    and no README on the real spaces. A key per declared root fixes that without ever serving a path from a request."""
+
+    audience = "owner"
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = root = Path(folder.name).resolve()
+        outside = root / "outside"
+        self.kpi = outside / "kpi"
+        self.kpi.mkdir(parents=True)
+        (self.kpi / "kpi_catalog.json").write_text('{"schema": "vt-kpi-catalog/1", "kpis": []}\n', encoding="utf-8")
+        (self.kpi / "kpi_series.jsonl").write_text("", encoding="utf-8")
+        (self.kpi / "tool.sh").write_text("echo hi\n", encoding="utf-8")
+        (root / "secret.json").write_text('{"secret": true}\n', encoding="utf-8")
+        (self.kpi / "leak.json").symlink_to(root / "secret.json")
+        self.readme = outside / "README.md"
+        self.readme.write_text("# Local readme\n", encoding="utf-8")
+        reports = outside / "reports"
+        reports.mkdir()
+        for name in ("a.html", "b.html", "notes.txt"):
+            (reports / name).write_text(f"<p>{name}</p>\n", encoding="utf-8")
+        self.reports = reports
+        self.repo = root / "kpi-repo"
+        (self.repo / "kpi").mkdir(parents=True)
+        (self.repo / "kpi" / "kpi_catalog.json").write_text('{"from": "repo"}\n', encoding="utf-8")
+        self.spec_repo = root / "spec-repo"
+        (self.spec_repo / "tests").mkdir(parents=True)
+        (self.spec_repo / "kpi_catalog.json").write_text('{"spec": "never served"}\n', encoding="utf-8")
+        self.undeclared = root / "undeclared"
+        self.undeclared.mkdir()
+        (self.undeclared / "kpi_catalog.json").write_text("{}\n", encoding="utf-8")
+        self.space = root / "space-work"
+        shutil.copytree(FIXTURES / "spaces" / "work", self.space)
+        self.note = self.space / "tracks" / "t-busy.md"
+        self.original = self.note.read_text(encoding="utf-8")
+        self.declare()
+        vthome = root / "vthome"
+        vthome.mkdir()
+        (vthome / "config.toml").write_text(
+            f'[repos]\n"local/kpi-repo" = {json.dumps(str(self.repo))}\n'
+            f'"local/spec-repo" = {json.dumps(str(self.spec_repo))}\n', encoding="utf-8")
+        self.server = Server(root, audience=self.audience, spaces=[f"work={self.space}",
+                                                                   f"home={FIXTURES / 'spaces' / 'home'}"])
+        self.addCleanup(self.server.close)
+
+    def declare(self, kpi: bool = True) -> None:
+        lines = ["vibe-track: 1"]
+        if kpi:
+            lines += ["vibe-kpi:", f"- {{local: {json.dumps(str(self.kpi))}}}",
+                      "- {repo: local/kpi-repo, path: kpi}", f"- {{local: {json.dumps(str(self.root / 'missing'))}}}"]
+        lines += [f"vibe-readme: {{local: {json.dumps(str(self.readme))}}}",
+                  "vibe-reports:", f"- {{local: {json.dumps(str(self.reports / '*.html'))}}}",
+                  "vibe-spec:", "  repo: local/spec-repo", "  suites:",
+                  "    unit: {runner: unittest, start: tests, title: Unit}"]
+        self.note.write_text(self.original.replace("vibe-track: 1\n", "\n".join(lines) + "\n", 1), encoding="utf-8")
+
+    def get(self, path: str) -> tuple[int, dict, bytes]:
+        return self.server.request("GET", path)
+
+    def test_a_declared_folder_serves_the_files_inside_it(self) -> None:
+        status, headers, body = self.get(f"/f/local/{local_key(self.kpi)}/kpi_catalog.json")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body, (self.kpi / "kpi_catalog.json").read_bytes())
+        self.assertTrue(headers["content-type"].startswith("application/json"))
+        status, _, body = self.get(f"/f/local/{local_key(self.repo / 'kpi')}/kpi_catalog.json")
+        self.assertEqual((status, body), (200, b'{"from": "repo"}\n'), "a {repo, path} folder, through [repos]")
+        status, _, body = self.get(f"/f/local/{local_key(self.kpi)}/kpi_catalog.json".upper().replace("/F/LOCAL/",
+                                                                                                         "/f/local/"))
+        self.assertEqual(status, 404, "a key is lowercase hex")
+
+    def test_a_declared_file_is_served_as_itself_and_nothing_under_it(self) -> None:
+        status, headers, body = self.get(f"/f/local/{local_key(self.readme)}")
+        self.assertEqual((status, body), (200, b"# Local readme\n"))
+        self.assertTrue(headers["content-type"].startswith("text/markdown"))
+        status, _, _ = self.get(f"/f/local/{local_key(self.readme)}/x.md")
+        self.assertEqual(status, 404, "a file root has no path after its key")
+        for name in ("a.html", "b.html"):
+            status, headers, body = self.get(f"/f/local/{local_key(self.reports / name)}")
+            self.assertEqual(status, 200, name)
+            self.assertEqual(body, (self.reports / name).read_bytes())
+            self.assertEqual(headers.get("content-security-policy"), "sandbox allow-scripts", name)
+        for path in (self.reports / "notes.txt", self.reports / "*.html", self.reports):
+            status, _, _ = self.get(f"/f/local/{local_key(path)}")
+            self.assertEqual(status, 404, f"{path}: only each file a vibe-reports glob matches is a root")
+
+    def test_nothing_a_note_does_not_declare_is_served(self) -> None:
+        unknown = "0123456789abcdef"
+        status, _, body = self.get(f"/f/local/{unknown}/kpi_catalog.json")
+        self.assertEqual(status, 404)
+        self.assertIn("not a folder a track declares on this machine", json.loads(body)["error"])
+        key = local_key(self.kpi)
+        for path in (f"/f/local/{key}", f"/f/local/{key}/", f"/f/local/{key}/leak.json",
+                     f"/f/local/{key}/../secret.json", f"/f/local/{key}/%2e%2e/secret.json",
+                     f"/f/local/{key}/..%2fsecret.json", f"/f/local/{key}/sub\\..\\..\\secret.json",
+                     f"/f/local/{key}/kpi_catalog.json%00", f"/f/local/{key}/tool.sh",
+                     f"/f/local/{local_key(self.undeclared)}/kpi_catalog.json",
+                     f"/f/local/{local_key(self.spec_repo)}/kpi_catalog.json",
+                     f"/f/local/{local_key(self.root / 'missing')}/kpi_catalog.json",
+                     "/f/local" + self.kpi.as_posix() + "/kpi_catalog.json",
+                     "/f/local", "/f/local/", f"/f/local/{key[:15]}/kpi_catalog.json"):
+            status, _, body = self.get(path)
+            self.assertIn(status, (403, 404), path)
+            self.assertNotIn(b"secret", body, path)
+            self.assertNotIn(b"spec", body, path)
+
+    def test_the_roots_are_read_from_the_notes_on_every_request(self) -> None:
+        path = f"/f/local/{local_key(self.kpi)}/kpi_catalog.json"
+        self.assertEqual(self.get(path)[0], 200)
+        self.declare(kpi=False)
+        self.assertEqual(self.get(path)[0], 404, "a root the note no longer declares stops being served at once")
+        self.declare(kpi=True)
+        self.assertEqual(self.get(path)[0], 200)
+
+    def test_a_ref_that_cannot_be_mapped_answers_why(self) -> None:
+        from vibetracks.views import refs  # noqa: PLC0415
+
+        with mock.patch.object(refs, "local_file", side_effect=RuntimeError("notes unreadable")):
+            status, _, body = self.get(f"/f/local/{local_key(self.kpi)}/kpi_catalog.json")
+        self.assertEqual(status, 500, "an answer with the reason, never a dropped connection")
+        self.assertIn("notes unreadable", json.loads(body)["error"])
+
+
+class ShareLocalRefTest(LocalRefTest):
+    audience = "share"
+
+    def test_a_declared_folder_serves_the_files_inside_it(self) -> None:
+        for path in (f"/f/local/{local_key(self.kpi)}/kpi_catalog.json", f"/f/local/{local_key(self.readme)}"):
+            self.assertEqual(self.get(path)[0], 404, f"{path}: a share bundle reads evidence/, never f/")
+
+    test_a_declared_file_is_served_as_itself_and_nothing_under_it = test_a_declared_folder_serves_the_files_inside_it
+    test_the_roots_are_read_from_the_notes_on_every_request = test_a_declared_folder_serves_the_files_inside_it
+    test_nothing_a_note_does_not_declare_is_served = test_a_declared_folder_serves_the_files_inside_it
+    test_a_ref_that_cannot_be_mapped_answers_why = test_a_declared_folder_serves_the_files_inside_it
+
+
+class ReservedSpaceTest(unittest.TestCase):
+    def test_local_is_no_space_name(self) -> None:
+        from vibetracks.views.config import ConfigError  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            with self.assertRaises(ConfigError):
+                load(home=home, spaces=[f"local={home}"], host=HOST, host_json=home / "none.json")
+            (home / "config.toml").write_text(f'[spaces.local]\npath = {json.dumps(folder)}\n', encoding="utf-8")
+            with self.assertRaises(ConfigError):
+                load(home=home, host=HOST, host_json=home / "none.json")
+
+
+# ------------------------------------------------------------------------------------------------ S-01: the tick
+
+
+TICK_SID = "test:serve-tick-0001"
+TICK_ADAPTER = '''#!{python}
+import datetime, json, os, sys
+if sys.argv[1:] != ["poll"]:
+    print(json.dumps({{"schema": "vt-adapter/1", "name": "test", "ok": True, "sees_all": True, "open": [],
+                      "session_env": None}}))
+    raise SystemExit(0)
+with open({marker!r}, "a", encoding="utf-8") as handle:
+    handle.write("poll\\n")
+host = os.environ["VT_HOST_ID"]
+now = datetime.datetime.now(datetime.timezone.utc).replace(second=0, microsecond=0)
+start = now - datetime.timedelta(minutes=4)
+ts = lambda when: when.strftime("%Y-%m-%dT%H:%M:%SZ")
+base = {{"schema": "vt-event/1", "host": host, "src": "test/log", "sid": {sid!r}}}
+print(json.dumps({{**base, "id": "serve-tick-start-0001", "ts": ts(start), "type": "session.start", "agent": "test",
+                  "kind": "interactive", "branch": "claude/t-busy-serve", "title": "Serve tick session"}}))
+for minute in range(1, 4):
+    at = start + datetime.timedelta(minutes=minute)
+    print(json.dumps({{**base, "id": "serve-tick-beat-%04d" % minute, "ts": ts(at + datetime.timedelta(minutes=1)),
+                      "type": "beat", "t0": ts(at), "t1": ts(at), "n": 1}}))
+print(json.dumps({{"schema": "vt-adapter/1", "name": "test", "ok": True, "problem": None, "sees_all": True,
+                  "open": [{sid!r}], "unsure": []}}))
+'''
+
+
+class TickMachine:
+    """A throwaway machine: HOME (its host.json is the fixture host), VT_HOME with a config.toml over copies of the
+    fixture spaces, TMPDIR, and a fake ``vt-adapter-test`` that logs each poll and prints one session on t-busy."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.home = root / "machine"
+        self.vt_home = self.home / ".vibetracks"
+        self.tmp = root / "tmp"
+        self.bin = root / "bin"
+        self.marker = root / "polled.log"
+        for folder in (self.home / ".folder-sync", self.vt_home, self.tmp, self.bin):
+            folder.mkdir(parents=True)
+        (self.home / ".folder-sync" / "host.json").write_text(json.dumps(
+            {"schema": "folder-sync-host/1", "id": HOST, "name": "ws", "created_at": "2026-10-01T00:00:00Z"}),
+            encoding="utf-8")
+        self.spaces = {}
+        for name in ("home", "work"):
+            self.spaces[name] = root / "vt" / name
+            shutil.copytree(FIXTURES / "spaces" / name, self.spaces[name])
+        (self.vt_home / "config.toml").write_text(
+            f'person = "{PERSON}"\nhome = "home"\n'
+            + "".join(f'\n[spaces.{name}]\npath = {json.dumps(str(path))}\nwriter = "{HOST}"\n'
+                      for name, path in self.spaces.items())
+            # WHY only the fake adapter: a real one would read this machine's real agent logs
+            + '\n[ingest]\nadapters = ["test"]\n', encoding="utf-8")
+        adapter = self.bin / "vt-adapter-test"
+        adapter.write_text(TICK_ADAPTER.format(python=sys.executable, marker=str(self.marker), sid=TICK_SID),
+                           encoding="utf-8")
+        adapter.chmod(0o755)
+        self.env = {"HOME": str(self.home), "USERPROFILE": str(self.home), "VT_HOME": str(self.vt_home),
+                    "TMPDIR": str(self.tmp), "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}"}
+        self.before = self.snapshot()
+
+    def snapshot(self) -> dict[str, str]:
+        """sha256 of every file under VT_HOME, the spaces and TMPDIR: whatever a pass could write."""
+
+        out = {}
+        for top in (self.vt_home, self.root / "vt", self.tmp):
+            for path in top.rglob("*"):
+                if path.is_file():
+                    out[str(path.relative_to(self.root))] = hashlib.sha256(path.read_bytes()).hexdigest()
+        return out
+
+    def written(self) -> list[str]:
+        """The files a pass added or changed since the machine was made."""
+
+        after = self.snapshot()
+        return sorted(name for name, digest in after.items() if self.before.get(name) != digest)
+
+
+def wait_for(probe, seconds: float, step: float = 0.2):
+    deadline = time.monotonic() + seconds
+    value = probe()
+    while not value and time.monotonic() < deadline:
+        time.sleep(step)
+        value = probe()
+    return value
+
+
+class TickTest(unittest.TestCase):
+    """S-01: vt serve keeps the owner bundle current while it is open (contract A3).
+
+    WHY: on this machine no vt service was installed, so nothing ingested or recomputed and every track read 0
+    sessions. Serving the owner bundle at <vt home>/bundle now runs the ingest, apply and state passes in one thread."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.machine = TickMachine(Path(folder.name).resolve())
+        patch = mock.patch.dict(os.environ, self.machine.env)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for name in ("VT_SPOOL", "VIBETRACKS_WORKSPACE", "VT_HOST", "VT_HOST_ID"):
+            os.environ.pop(name, None)
+        # WHY: tempfile caches the temp dir, and ingest drains <temp dir>/vt-spool-<user>; never this machine's own
+        temp = mock.patch.object(tempfile, "tempdir", str(self.machine.tmp))
+        temp.start()
+        self.addCleanup(temp.stop)
+        from vibetracks.core import ingest  # noqa: PLC0415
+
+        self.addCleanup(ingest.DayLog._cache.clear)
+
+    def start(self, config=None, **kwargs):
+        httpd, served = serve(config or load(), 0, **kwargs)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+
+        def close() -> None:
+            httpd.shutdown()
+            httpd.server_close()
+
+        self.addCleanup(close)
+        return served
+
+    def get(self, served, path: str) -> tuple[int, bytes]:
+        conn = http.client.HTTPConnection("127.0.0.1", served.port, timeout=10)
+        try:
+            conn.request("GET", path, headers={"Host": f"127.0.0.1:{served.port}"})
+            response = conn.getresponse()
+            return response.status, response.read()
+        finally:
+            conn.close()
+
+    def sessions(self, served, track: str) -> list[str]:
+        status, raw = self.get(served, f"/tracks/{track}.json")
+        return [s.get("sid") for s in json.loads(raw).get("sessions") or []] if status == 200 else []
+
+    def test_serving_the_owner_bundle_ingests_and_computes_it(self) -> None:
+        served = self.start()
+        ticks = [t for t in threading.enumerate() if t.name == "vt-serve-tick"]
+        self.assertEqual(len(ticks), 1, "exactly one tick thread")
+        self.assertTrue(ticks[0].daemon)
+        self.assertTrue(wait_for(lambda: self.get(served, "/bundle.json")[0] == 200, 25),
+                        "the owner bundle is written while vt serve is open")
+        self.assertIn(TICK_SID, wait_for(lambda: self.sessions(served, "t-busy"), 25) or [],
+                      "the adapter's session is on its track, joined by branch")
+        tick = json.loads(self.get(served, "/health")[1])["tick"]
+        self.assertTrue(tick["running"], tick)
+        self.assertRegex(tick["last_pass"] or "", r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$")
+        for space in self.machine.spaces.values():
+            self.assertFalse((space / "exports").exists(), "vt serve never exports")
+
+    def test_no_tick_where_the_bundle_is_not_the_one_the_tick_writes(self) -> None:
+        custom = self.machine.root / "custom-bundle"
+        shutil.copytree(FIXTURES / "expected" / "bundle", custom)
+        self.machine.before = self.machine.snapshot()
+        httpd, served = serve(load(bundle=str(custom)), 0)
+        self.addCleanup(httpd.server_close)
+        self.assertIsNone(served.ticker, "a custom --bundle has no tick unless --tick is given")
+        self.assertIn("--tick", served.tick()["last"])
+        httpd, served = serve(load(), 0, tick=False)
+        self.addCleanup(httpd.server_close)
+        self.assertEqual(served.tick(), {"running": False, "last_pass": None, "last": "off (--no-tick)"})
+        self.assertEqual([t for t in threading.enumerate() if t.name == "vt-serve-tick"], [])
+        time.sleep(1)
+        self.assertFalse(self.machine.marker.exists(), "no adapter was polled")
+        self.assertEqual(self.machine.written(), [])
+
+    def test_tick_beside_a_custom_bundle_keeps_the_owner_bundle_and_leaves_the_custom_one(self) -> None:
+        # contract A3: "nor for a custom --bundle unless --tick is given"; the tick's state step writes <vt home>/bundle
+        custom = self.machine.root / "custom-bundle"
+        shutil.copytree(FIXTURES / "expected" / "bundle", custom)
+
+        def digest() -> dict[str, str]:
+            return {str(p.relative_to(custom)): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in sorted(custom.rglob("*")) if p.is_file()}
+
+        before = digest()
+        served = self.start(load(bundle=str(custom)), tick=True)
+        self.assertEqual(len([t for t in threading.enumerate() if t.name == "vt-serve-tick"]), 1, "--tick starts it")
+        self.assertTrue(wait_for(lambda: (self.machine.vt_home / "bundle" / "bundle.json").is_file(), 25),
+                        "the tick keeps <vt home>/bundle current")
+        self.assertTrue(wait_for(lambda: served.tick()["last_pass"], 25), served.tick())
+        self.assertEqual(self.get(served, "/bundle.json")[1], (custom / "bundle.json").read_bytes(),
+                         "the page still reads the bundle this launch serves")
+        self.assertEqual(digest(), before, "the tick never writes the custom bundle")
+
+    def test_a_held_ingest_lock_skips_the_pass_and_writes_nothing(self) -> None:
+        from vibetracks.core import ingest  # noqa: PLC0415
+        from vibetracks.views import serve as serve_module  # noqa: PLC0415
+
+        with mock.patch.object(serve_module, "TICK_INTERVAL_S", 1.0):
+            with ingest.ingest_lock(self.machine.vt_home):         # a vt service or vt tick holds it
+                served = self.start()
+                self.assertTrue(wait_for(lambda: served.tick()["last_pass"], 25), served.tick())
+                self.assertIn("skipped", served.tick()["last"])
+                self.assertFalse(self.machine.marker.exists(), "no adapter was polled under another's lock")
+                self.assertFalse((self.machine.vt_home / "bundle").exists(), "a skipped pass writes nothing")
+            self.assertTrue(wait_for(lambda: self.get(served, "/bundle.json")[0] == 200, 25),
+                            "the next pass after the lock is free runs")
+
+    def test_before_the_first_bundle_the_page_is_told_why(self) -> None:
+        # WHY: on a machine's first launch the first pass (a 7-day ingest) took 30 s on real data, and the page read
+        # "The bundle could not be read: no such file", which looks broken; the server says what it is doing instead
+        from vibetracks.core import ingest  # noqa: PLC0415
+
+        with ingest.ingest_lock(self.machine.vt_home):             # hold the first pass off: no bundle yet
+            served = self.start()
+            before = served.tick()["last"]
+            status, body = self.get(served, "/bundle.json")
+            after = served.tick()["last"]                          # the first (skipped) pass may end in between
+            self.assertEqual(status, 404)
+            error = json.loads(body)["error"]
+            self.assertIn(error, {f"no bundle yet: vt serve's tick writes it when a pass ends (the tick: {said})"
+                                  for said in (before, after)}, "it names what the tick last said")
+        served = self.start(tick=False)
+        error = json.loads(self.get(served, "/bundle.json")[1])["error"]
+        self.assertIn("this launch only serves it", error)
+        self.assertIn("--no-tick", error)
+        self.assertIn("vt state", error)
+        custom = self.machine.root / "empty-bundle"
+        custom.mkdir()
+        served = self.start(load(bundle=str(custom)), tick=True)
+        error = json.loads(self.get(served, "/bundle.json")[1])["error"]
+        self.assertIn("the tick writes <vt home>/bundle, not this one", error)
+
+    def run_cli(self, *flags: str) -> tuple[subprocess.Popen, int]:
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(REPO)}
+        process = subprocess.Popen([sys.executable, "-m", "vibetracks.views", "serve", "--port", "0", *flags],
+                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                   cwd=str(self.machine.root))
+        self.addCleanup(lambda: process.poll() is not None or (process.kill(), process.wait(10)))
+        line = ""
+        while "http://127.0.0.1:" not in line:
+            line = process.stdout.readline()
+            self.assertTrue(line, "vt serve printed its address")
+        return process, int(line.split("http://127.0.0.1:")[1].split("/")[0])
+
+    def health(self, port: int) -> dict:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            conn.request("GET", "/health", headers={"Host": f"127.0.0.1:{port}"})
+            return json.loads(conn.getresponse().read())
+        finally:
+            conn.close()
+
+    def test_no_tick_writes_nothing(self) -> None:
+        process, port = self.run_cli("--no-tick")
+        self.assertEqual(self.health(port)["tick"], {"running": False, "last_pass": None, "last": "off (--no-tick)"})
+        time.sleep(3)
+        process.terminate()
+        process.wait(15)
+        self.assertFalse(self.machine.marker.exists(), "no adapter was polled")
+        self.assertEqual(self.machine.written(), [], "--no-tick: nothing ingested, applied or computed")
+
+    def test_sigterm_ends_the_tick_after_its_pass(self) -> None:
+        process, port = self.run_cli()
+        self.assertTrue(wait_for(lambda: self.health(port)["tick"]["last_pass"], 25))
+        self.assertTrue(self.machine.marker.exists())
+        self.assertTrue((self.machine.vt_home / "bundle" / "bundle.json").is_file())
+        started = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(process.wait(20), 0)
+        self.assertLess(time.monotonic() - started, 16, "SIGTERM: stop, then join for up to 15 s")
+        rest = process.stdout.read()
+        self.assertNotIn("Traceback", rest)
+        polls = self.machine.marker.read_text().count("poll")
+        time.sleep(1.5)
+        self.assertEqual(self.machine.marker.read_text().count("poll"), polls, "no pass after the process ended")
+
+    def test_as_never_ticks(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            serve_main(["--as", "me", "--tick"])
+        self.assertIn("never ticks", str(raised.exception))
 
 
 if __name__ == "__main__":
