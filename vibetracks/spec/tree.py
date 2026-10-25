@@ -419,6 +419,9 @@ def build_tree(config: SpecConfig, now: str | None = None) -> dict[str, Any]:
             "run_id": run.get("run_id"), "t": run.get("t"), "sha": facets.get("sha"), "dirty": facets.get("dirty"),
             "target": facets.get("target"), "branch": facets.get("branch"), "head_line": run.get("head_line"),
             "mode": facets.get("mode") or "headless",
+            # WHY: the tree shows each suite's latest run, lane runs too; its channel lets a view style a lane run
+            # (shown, never counted) apart from a release run (PEP 0011 §2.1, Zach's P8; P6: claimed vs proposed)
+            "channel": run_channel(run, config.branch),
             "exit_code": run.get("exit_code"), "problem": run.get("problem"), "reported": run.get("reported"),
             "items": len(items), "metrics": metrics, "log": run.get("log"), "at_head": same_head,
             "stale": sum(1 for c in checks.values() if c["suite"] == suite_id and c["stale"]),
@@ -616,6 +619,9 @@ def check_tree(doc: Any) -> list[str]:
         if not isinstance(suite, dict) or not isinstance(suite.get("id"), str) or suite.get("state") not in RANK \
                 or not (suite.get("run") is None or isinstance(suite.get("run"), dict)):
             found.append(f"suites[{nth}]: needs an id, a state and a run (or null)")
+        elif isinstance(suite.get("run"), dict) and suite["run"].get("channel", "lane") not in ("release", "lane"):
+            # optional (a tree written before runs said it has none), and then release or lane only
+            found.append(f"suites[{nth}]: channel {suite['run'].get('channel')!r} is neither release nor lane")
     text = json.dumps(doc, ensure_ascii=False)
     for match in TOKEN.finditer(text.replace("\\n", "\n").replace('\\"', '"')):
         if match.group("scheme") or is_host_path(match.group("path")):

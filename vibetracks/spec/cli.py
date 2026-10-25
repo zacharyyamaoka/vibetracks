@@ -56,7 +56,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         if name == "run":
             verb.add_argument("--suite", nargs="+", default=["all"], help="Suite ids from the note's vibe-spec, or all")
             verb.add_argument("--target", default="lane",
-                              help="lane (an ephemeral backend from this checkout), preview, or a loopback URL")
+                              help="lane (vt serve from this checkout over the fixture bundle, for the .py browser "
+                                   "harnesses), preview, or a loopback URL")
             verb.add_argument("--mode", default="headless", choices=MODES,
                               help="headless (the results), or debug: also screenshots, video and traces per test")
         if name == "gaps":

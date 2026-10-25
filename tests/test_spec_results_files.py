@@ -184,6 +184,20 @@ class SpecResultsFilesTest(unittest.TestCase):
         self.assertTrue(tree.check_tree({**doc, "run": {"busy": False}}))
         self.assertTrue(tree.check_tree({**doc, "results": str(self.out)}))
 
+    def test_p01_the_tree_says_which_runs_count(self) -> None:
+        """Each suite's latest run says its channel, so a view styles a lane run (shown, never counted) apart from a
+        release run (PEP 0011 §2.1; P6: claimed and proposed are styled apart): the tree holds lane runs too."""
+        from vibetracks.spec import tree   # noqa: PLC0415
+
+        doc = json.loads((self.out / "tree.json").read_text(encoding="utf-8"))
+        rows = {row["run_id"]: row for row in read_jsonl(self.out / "runs_table.jsonl")}
+        for suite in doc["suites"]:
+            run = suite["run"]
+            self.assertIn(run.get("channel"), ("release", "lane"), suite["id"])
+            self.assertEqual(run["channel"], rows[run["run_id"]]["facets"]["channel"], suite["id"])
+        broken = {**doc, "suites": [{**doc["suites"][0], "run": {**doc["suites"][0]["run"], "channel": "maybe"}}]}
+        self.assertTrue(tree.check_tree(broken), "the validator refuses a channel that is neither")
+
     def test_p01_an_unchanged_write_keeps_the_bytes(self) -> None:
         path = self.out / "tree.json"
         self.assertTrue(path.is_file(), "no tree.json after vt spec run")
