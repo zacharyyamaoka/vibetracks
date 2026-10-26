@@ -10,9 +10,12 @@
 
 - **The absolute path of the vt shim**, never a PATH lookup (PEP 0011 §8): ``--vt`` names it, otherwise it is the shim
   this command runs as. On Windows the task runs its windowless twin ``vtw.exe`` from the same folder.
-- **PATH**: the shim's folder first, then this shell's PATH. WHY: ``vt service run`` finds the ``vt-adapter-*``
-  executables on PATH the way a terminal does (§2.7), and systemd and launchd start a service with a bare PATH that
-  holds neither. A Windows task gets the user's own environment, PATH included.
+- **PATH**: a small, fixed one, never this shell's: the shim's folder, the folders of the ``vt-adapter-*``
+  executables this shell's PATH finds now, then the system folders of the OS (``SYSTEM_DIRS``). WHY: ``vt service
+  run`` finds the adapters on PATH the way a terminal does (§2.7), and systemd and launchd start a service with a bare
+  PATH that holds neither. WHY not the whole PATH (found on a Mac, 2026-10-25): it baked in version-named folders
+  (an nvm node, a venv) that vanish at the next upgrade, and the unit then differed on every install. A Windows task
+  gets the user's own environment, PATH included.
 - **VT_HOME** is passed on when this shell sets it, so the service reads the config this shell reads.
 - **Idempotent**: a second run rewrites the same file and restarts the service, so an upgrade takes effect.
 - ``--dry-run`` prints the file and the commands and changes nothing; ``--no-start`` registers it without starting it.
@@ -103,12 +106,43 @@ def find_shim(explicit: str | None = None, argv0: str | None = None, which: Call
     raise ServiceError("no `vt` shim found beside this command or on PATH: pass --vt /absolute/path/to/vt")
 
 
-def service_path(shim_dir: str, environ: Mapping[str, str], separator: str) -> str:
-    """The shim's folder, then this shell's PATH: absolute entries only, each once, in order."""
+#: What a service started by systemd or launchd may need beside the shim's folder and the adapters': the OS's own
+#: folders (``ps`` and ``git`` live here; Homebrew's two prefixes on a Mac).
+SYSTEM_DIRS = {"systemd": ("/usr/local/bin", "/usr/bin", "/bin"),
+               "launchd": ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")}
+#: vibetracks.core.ingest.ADAPTER_PREFIX (the installer does not import the core)
+ADAPTER_PREFIX = "vt-adapter-"
+
+
+def _absolute(entry: str) -> bool:
+    return bool(entry) and (entry.startswith("/") or PureWindowsPath(entry).is_absolute())
+
+
+def adapter_dirs(environ: Mapping[str, str], separator: str) -> list[str]:
+    """The folders on this shell's PATH that hold a ``vt-adapter-*`` executable, in PATH order: the only part of the
+    caller's PATH the service needs."""
+
+    out: list[str] = []
+    for entry in environ.get("PATH", "").split(separator):
+        if not _absolute(entry) or entry in out:
+            continue
+        try:
+            with os.scandir(entry) as listing:
+                if any(item.name.startswith(ADAPTER_PREFIX) and item.is_file() and os.access(item.path, os.X_OK)
+                       for item in listing):
+                    out.append(entry)
+        except OSError:
+            continue
+    return out
+
+
+def service_path(shim_dir: str, environ: Mapping[str, str], separator: str, system: Sequence[str] = ()) -> str:
+    """The service's PATH: the shim's folder, the folders of the adapters this shell finds, then ``system``: absolute
+    entries only, each once, in that order. The rest of this shell's PATH is left out on purpose (see the module doc)."""
 
     seen: list[str] = []
-    for entry in [shim_dir, *environ.get("PATH", "").split(separator)]:
-        if entry and (entry.startswith("/") or PureWindowsPath(entry).is_absolute()) and entry not in seen:
+    for entry in [shim_dir, *adapter_dirs(environ, separator), *system]:
+        if _absolute(entry) and entry not in seen:
             seen.append(entry)
     return separator.join(seen)
 
@@ -129,7 +163,7 @@ def _unit_word(text: str, exec_line: bool = False) -> str:
 
 
 def render_systemd(shim: str, environ: Mapping[str, str]) -> str:
-    env = [f"PATH={service_path(str(PurePosixPath(shim).parent), environ, ':')}"]
+    env = [f"PATH={service_path(str(PurePosixPath(shim).parent), environ, ':', SYSTEM_DIRS['systemd'])}"]
     if environ.get("VT_HOME"):
         env.append(f"VT_HOME={vt_home(environ)}")
     lines = [
@@ -152,7 +186,7 @@ def render_systemd(shim: str, environ: Mapping[str, str]) -> str:
 
 
 def render_launchd(shim: str, environ: Mapping[str, str], log: str) -> bytes:
-    env = {"PATH": service_path(str(PurePosixPath(shim).parent), environ, ":")}
+    env = {"PATH": service_path(str(PurePosixPath(shim).parent), environ, ":", SYSTEM_DIRS["launchd"])}
     if environ.get("VT_HOME"):
         env["VT_HOME"] = str(vt_home(environ))
     agent = {

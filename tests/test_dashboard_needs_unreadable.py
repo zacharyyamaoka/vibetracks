@@ -281,6 +281,7 @@ class SafeOpenTest(unittest.TestCase):
         with self.assertRaises(UnsafePath):
             open_no_symlinks(str(self.root / "real" / "alias.md"))
 
+    @unittest.skipUnless(os.path.exists("/proc/self/root"), "no /proc/self/root on this OS (a Mac)")
     def test_proc_self_root_is_refused(self) -> None:
         with self.assertRaises(UnsafePath):
             open_no_symlinks("/proc/self/root" + str(self.file))

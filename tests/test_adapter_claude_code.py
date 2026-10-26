@@ -404,6 +404,100 @@ class LivenessTest(unittest.TestCase):
         with mock.patch.object(reader, "_windows_alive", return_value=False):
             self.assertEqual(reader.verify(session, self.proc, None, platform="win32"), "dead")
 
+    # ---- macOS: no /proc; the session file's procStart is `ps -o lstart=` with its whitespace collapsed
+    MAC_START = "Mon Oct 26 00:39:08 2026"
+
+    def mac_session(self, **changes) -> "reader.SessionFile":
+        session = reader.read_session_files([self.home])[0][0]
+        session.pid_domain, session.proc_start = "darwin", self.MAC_START
+        for key, value in changes.items():
+            setattr(session, key, value)
+        return session
+
+    @staticmethod
+    def ps_says(stdout: str = "", code: int = 0, stderr: str = "", error: Exception | None = None):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if error is not None:
+                raise error
+            return subprocess.CompletedProcess(argv, code, stdout, stderr)
+        runner.calls = calls
+        return runner
+
+    def test_my_pid_domain_on_a_mac_is_darwin_and_linux_is_untouched(self) -> None:
+        self.assertEqual(reader.my_pid_domain(self.proc, self.root / "no-machine-id", platform="darwin"), "darwin")
+        self.assertIsNone(reader.my_pid_domain(self.proc, self.root / "no-machine-id", platform="linux"))
+        machine = self.root / "machine-id"
+        machine.write_text("abc123\n")
+        (self.proc / "self" / "ns").mkdir(parents=True)
+        os.symlink("pid:[4026531836]", self.proc / "self" / "ns" / "pid")
+        self.assertEqual(reader.my_pid_domain(self.proc, machine, platform="linux"), "linux:abc123:pid:[4026531836]")
+
+    def test_a_mac_session_whose_ps_start_matches_is_open(self) -> None:
+        for stdout in (f"{self.MAC_START}\n", f"  {self.MAC_START}  \n", "Mon Oct 26 00:39:08 2026"):
+            with self.subTest(stdout=stdout):
+                runner = self.ps_says(stdout)
+                self.assertEqual(reader.verify(self.mac_session(), self.root / "no-proc", "darwin", "darwin", ps=runner),
+                                 "open")
+        argv, kwargs = runner.calls[0]
+        self.assertEqual(argv[:3], ["ps", "-o", "lstart="])
+        self.assertEqual(argv[-2:], ["-p", str(self.mac_session().pid)])
+        self.assertEqual((kwargs["env"]["TZ"], kwargs["env"]["LC_ALL"]), ("UTC", "C"))   # the form the file carries
+
+    def test_a_mac_ps_start_with_a_padded_day_is_collapsed_before_comparing(self) -> None:
+        session = self.mac_session(proc_start="Tue Oct 6 09:05:01 2026")
+        self.assertEqual(reader.verify(session, self.root / "no-proc", "darwin", "darwin",
+                                       ps=self.ps_says("Tue Oct  6 09:05:01 2026\n")), "open")
+
+    def test_a_mac_pid_that_is_gone_is_dead(self) -> None:
+        self.assertEqual(reader.verify(self.mac_session(), self.root / "no-proc", "darwin", "darwin",
+                                       ps=self.ps_says("", code=1)), "dead")
+
+    def test_a_mac_pid_with_another_start_time_is_a_reused_pid_so_dead(self) -> None:
+        self.assertEqual(reader.verify(self.mac_session(), self.root / "no-proc", "darwin", "darwin",
+                                       ps=self.ps_says("Tue Oct 27 08:00:00 2026\n")), "dead")
+
+    def test_any_other_ps_failure_on_a_mac_is_unsure(self) -> None:
+        for label, runner in (("no ps binary", self.ps_says(error=FileNotFoundError("ps"))),
+                              ("timeout", self.ps_says(error=subprocess.TimeoutExpired("ps", 5))),
+                              ("ps error", self.ps_says("", code=2, stderr="ps: Operation not permitted")),
+                              ("ps error with output", self.ps_says(f"{self.MAC_START}\n", code=2))):
+            with self.subTest(label):
+                self.assertEqual(reader.verify(self.mac_session(), self.root / "no-proc", "darwin", "darwin", ps=runner),
+                                 "unsure")
+
+    def test_a_mac_pid_without_a_recorded_start_is_unsure_not_open(self) -> None:
+        self.assertEqual(reader.verify(self.mac_session(proc_start=None), self.root / "no-proc", "darwin", "darwin",
+                                       ps=self.ps_says(f"{self.MAC_START}\n")), "unsure")
+
+    def test_a_linux_file_on_a_mac_is_foreign(self) -> None:
+        session = self.mac_session(pid_domain="linux:another-machine:pid:[4026531836]")
+        self.assertEqual(reader.verify(session, self.root / "no-proc", "darwin", "darwin", ps=self.ps_says("")), "foreign")
+
+    def test_a_whole_mac_poll_lists_what_ps_proves_open(self) -> None:
+        """The reported failure: on a Mac every live session read unsure, so open was 0."""
+
+        files = reader.read_session_files([self.home])[0]
+        starts = {}
+        for n, session in enumerate(files):
+            starts[session.pid] = f"Mon Oct 26 00:{n:02d}:08 2026"
+            self.edit(session.pid, pidDomain="darwin", procStart=starts[session.pid])
+        alive, reused = {files[0].pid, files[1].pid}, files[3].pid          # files[2] is gone
+
+        def fake_ps(pid: int, runner=None):
+            return starts[pid] if pid in alive else ("Tue Oct 27 08:00:00 2026" if pid == reused else "")
+        out = io.StringIO()
+        with mock.patch.object(reader, "ps_lstart", fake_ps):
+            poll([self.home], now=NOW, host=HOST, base=None, backfill=True, proc_root=self.root / "no-proc",
+                 pid_domain="darwin", out=out, platform="darwin")
+        status = json.loads(out.getvalue().splitlines()[-1])
+        self.assertEqual(set(status["open"]), {f"claude-code:{s.native}" for s in files if s.pid in alive})
+        self.assertEqual(status["unsure"], [])
+        for dead in (files[2], files[3]):
+            self.assertNotIn(f"claude-code:{dead.native}", status["open"] + status["unsure"])
+
     def test_a_process_that_starts_with_its_first_line_is_the_first_incarnation(self) -> None:
         """A headless or SDK run writes its prompt the moment it starts, and its session file may say it started a
         little after that line. Found on real transcripts 2026-10-20: such sessions never started and held every

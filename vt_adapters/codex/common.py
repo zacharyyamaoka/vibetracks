@@ -76,9 +76,10 @@ def spool_dir() -> Path:
 
 
 def codex_homes() -> list[Path]:
-    """``$VIBETRACKS_CODEX_HOMES`` (os.pathsep-separated), else ``$CODEX_HOME``, else ``~/.codex``."""
+    """``$VT_CODEX_HOMES`` (os.pathsep-separated; the older ``$VIBETRACKS_CODEX_HOMES`` is still accepted, and the
+    ``VT_`` one wins), else ``$CODEX_HOME``, else ``~/.codex``."""
 
-    override = os.environ.get("VIBETRACKS_CODEX_HOMES")
+    override = os.environ.get("VT_CODEX_HOMES") or os.environ.get("VIBETRACKS_CODEX_HOMES")
     if override:
         return [Path(p) for p in override.split(os.pathsep) if p]
     return [Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))]

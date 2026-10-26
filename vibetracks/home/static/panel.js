@@ -148,7 +148,7 @@
                 <button class="vpn-btn sm" data-pn="findprev" title="Previous match (Shift+Enter)" aria-label="Previous match">${icon('prev')}</button>
                 <button class="vpn-btn sm" data-pn="findnext" title="Next match (Enter)" aria-label="Next match">${icon('next')}</button>
                 <button class="vpn-btn sm" data-pn="findclose" title="Close (Escape)" aria-label="Close find">${icon('close')}</button></div>
-              <pre class="vpn-log" tabindex="0" data-testid="vt-panel-log" aria-label="Output log"></pre></section>
+              <pre class="vpn-log" role="log" tabindex="0" data-testid="vt-panel-log" aria-label="Output log"></pre></section>
             <section class="vpn-pane" data-pane="processes" role="tabpanel" aria-label="Processes" data-testid="vt-panel-processes" tabindex="-1"></section>
           </div></div>`;
       this.addEventListener('click', onClick);

@@ -6,8 +6,10 @@ transcripts. Carried over from ``vibetracks/activity/harness.py`` (PEP 0011 §9:
 ``hostSessionId`` and ``bridgeSessionId``. Claude Code deletes the file when a session exits cleanly and leaves it
 behind when one crashes, and a pid is reused, so a file is never proof on its own:
 
-- **open**: ``/proc/<pid>/stat`` exists and its field 22 (start time, clock ticks) equals ``procStart``;
-- **unsure**: the pid is alive but its identity can't be proved (no ``procStart``, /proc unreadable, macOS, Windows);
+- **open**: ``/proc/<pid>/stat`` exists and its field 22 (start time, clock ticks) equals ``procStart``; on macOS,
+  ``TZ=UTC LC_ALL=C ps -o lstart= -p <pid>`` (whitespace collapsed, ``Mon Oct 26 00:39:08 2026``) equals it;
+- **unsure**: the pid is alive but its identity can't be proved (no ``procStart``, /proc unreadable, ``ps`` failed,
+  Windows);
 - **dead**: no such pid, or a different process holds it;
 - **foreign**: ``pidDomain`` names another machine or pid namespace. The pid means nothing here, so the file is not
   this adapter's to judge (build plan, lane B: "a foreign pidDomain is 'not mine'").
@@ -23,6 +25,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,13 +45,15 @@ def account_of(home: Path) -> str:
 def claude_homes(explicit: Iterable[str | os.PathLike[str]] | None = None, base: str | None = None) -> list[Path]:
     """Every Claude Code home on this host that holds ``sessions/`` or ``projects/``, one per real directory.
 
-    ``explicit`` (``--home``) or ``$VT_CLAUDE_HOMES`` (os.pathsep-separated) replace the search. Otherwise: every
+    ``explicit`` (``--home``) or ``$VT_CLAUDE_HOMES`` (os.pathsep-separated; the older ``$VIBETRACKS_CLAUDE_HOMES`` is
+    still accepted, and the ``VT_`` one wins) replace the search. Otherwise: every
     ``~/.claude-*`` (sorted), then ``~/.claude`` and ``$CLAUDE_CONFIG_DIR``. WHY ``~/.claude-*`` first: on a
     multi-account machine ``~/.claude`` is a link to one of them, and the first spelling names the account.
     """
 
-    if explicit is None and os.environ.get("VT_CLAUDE_HOMES"):
-        explicit = [p for p in os.environ["VT_CLAUDE_HOMES"].split(os.pathsep) if p]
+    named = os.environ.get("VT_CLAUDE_HOMES") or os.environ.get("VIBETRACKS_CLAUDE_HOMES")
+    if explicit is None and named:
+        explicit = [p for p in named.split(os.pathsep) if p]
     if explicit is not None:
         candidates = [Path(p) for p in explicit]
     else:
@@ -152,11 +157,15 @@ def proc_start(pid: int, proc_root: str | os.PathLike[str] = "/proc") -> str | N
         return None
 
 
-def my_pid_domain(proc_root: str | os.PathLike[str] = "/proc", machine_id: str | os.PathLike[str] = "/etc/machine-id") -> str | None:
+def my_pid_domain(proc_root: str | os.PathLike[str] = "/proc", machine_id: str | os.PathLike[str] = "/etc/machine-id",
+                  platform: str | None = None) -> str | None:
     """This process's pid domain in Claude Code's spelling, ``linux:<machine-id>:pid:[<namespace inode>]``, or None
-    when it can't be read (not Linux, no machine id). Measured on the workstation 2026-10-20: every session file's
-    ``pidDomain`` is ``linux:`` + /etc/machine-id + ``:`` + readlink(/proc/self/ns/pid)."""
+    when it can't be read (no machine id). Measured on the workstation 2026-10-20: every session file's
+    ``pidDomain`` is ``linux:`` + /etc/machine-id + ``:`` + readlink(/proc/self/ns/pid). On a Mac it is the bare
+    word ``darwin`` (measured on 3 of 3 live session files, 2026-10-25): macOS has no pid namespaces."""
 
+    if (platform or sys.platform) == "darwin":
+        return "darwin"
     try:
         namespace = os.readlink(os.path.join(str(proc_root), "self", "ns", "pid"))
         machine = Path(machine_id).read_text(encoding="utf-8").strip()
@@ -201,9 +210,27 @@ def _posix_alive(pid: int) -> bool | None:
     return True
 
 
+def ps_lstart(pid: int, runner=subprocess.run) -> str | None:
+    """A pid's start time as ``TZ=UTC LC_ALL=C ps -o lstart= -p <pid>`` prints it, whitespace collapsed
+    (``Mon Oct 26 00:39:08 2026``, which is byte for byte what Claude Code writes as ``procStart`` on a Mac). ``""``
+    when there is no such pid (ps exits 1 and prints nothing); None when it can't be told (no ps, a timeout, any
+    other failure). ``runner`` is ``subprocess.run`` and is injected by tests, which never need a Mac."""
+
+    try:
+        done = runner(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5,
+                      env={**os.environ, "TZ": "UTC", "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = " ".join((done.stdout or "").split())
+    if done.returncode == 0 and text:
+        return text
+    return "" if done.returncode == 1 and not text and not (done.stderr or "").strip() else None
+
+
 def verify(session: SessionFile, proc_root: str | os.PathLike[str] = "/proc", domain: str | None = None,
-           platform: str | None = None) -> str:
-    """Judge one session file: ``open``, ``unsure``, ``dead`` or ``foreign`` (see the module docstring)."""
+           platform: str | None = None, ps=None) -> str:
+    """Judge one session file: ``open``, ``unsure``, ``dead`` or ``foreign`` (see the module docstring). ``ps`` is the
+    subprocess runner the macOS branch asks for the start time (tests inject one)."""
 
     if session.pid_domain and domain and session.pid_domain != domain:
         return "foreign"
@@ -213,6 +240,17 @@ def verify(session: SessionFile, proc_root: str | os.PathLike[str] = "/proc", do
         # session file from the Windows box is a fixture (build plan, lane B), so an alive pid is not yet proof.
         alive = _windows_alive(session.pid)
         return "dead" if alive is False else "unsure"
+    if platform == "darwin":
+        # WHY ps: macOS has no /proc. Claude Code's procStart there is ps's lstart, so the same proof as Linux's
+        # applies: the same start time is the same process, and a different one is a reused pid.
+        start = ps_lstart(session.pid, ps) if ps else ps_lstart(session.pid)
+        if start is None:
+            return "unsure"                      # ps itself failed: can't tell
+        if start == "":
+            return "dead"                        # no such pid
+        if session.proc_start is None:
+            return "unsure"
+        return "open" if start == " ".join(str(session.proc_start).split()) else "dead"
     if Path(proc_root).is_dir():
         start = proc_start(session.pid, proc_root)
         if start is None:

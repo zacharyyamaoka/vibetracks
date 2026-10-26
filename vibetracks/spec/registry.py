@@ -27,6 +27,8 @@ import json
 import os
 import re
 import secrets
+import subprocess
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -111,7 +113,27 @@ def update(process_id: str, **fields: Any) -> dict[str, Any] | None:
     return write(record)
 
 
-def alive(pid: Any) -> bool:
+def command_line(pid: int, platform: str | None = None, ps=subprocess.run) -> bytes | None:
+    """The pid's command line, or None when it can't be read. Linux reads ``/proc/<pid>/cmdline``; elsewhere (macOS has
+    no /proc) ``ps -o command= -p <pid>``, with ``b""`` when ps says there is no such pid. ``platform`` and ``ps`` are
+    injected by tests, which never need a Mac."""
+
+    if (platform or sys.platform).startswith("linux"):
+        try:
+            return Path(f"/proc/{pid}/cmdline").read_bytes()
+        except OSError:
+            return None
+    try:
+        done = ps(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = done.stdout or b""
+    if done.returncode == 0:
+        return out
+    return b"" if done.returncode == 1 and not out.strip() else None
+
+
+def alive(pid: Any, platform: str | None = None, ps=subprocess.run) -> bool:
     if not isinstance(pid, int) or pid <= 0:
         return False
     try:
@@ -120,11 +142,10 @@ def alive(pid: Any) -> bool:
         return False
     except PermissionError:
         return True
-    # WHY read the command line: a pid is reused; a record's process is a Python running vibetracks
-    try:
-        return b"vibetracks" in Path(f"/proc/{pid}/cmdline").read_bytes()
-    except OSError:
-        return True
+    # WHY read the command line: a pid is reused; a record's process is a Python running vibetracks. WHY off Linux it
+    # asks ps: with no /proc to read, every reused pid on a Mac read as the runner (found 2026-10-25).
+    line = command_line(pid, platform, ps)
+    return True if line is None else b"vibetracks" in line
 
 
 def seen(record: dict[str, Any]) -> dict[str, Any]:

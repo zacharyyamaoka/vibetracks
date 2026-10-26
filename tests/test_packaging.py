@@ -386,7 +386,7 @@ class ServiceRenderTest(unittest.TestCase):
         env = {"PATH": "/usr/bin:relative/bin:/usr/bin", "VT_HOME": "/data/100% vt $HOME"}
         unit = service.render_systemd("/opt/my tools/vt", env)
         self.assertIn('ExecStart="/opt/my tools/vt" "service" "run"', unit)
-        self.assertIn('Environment="PATH=/opt/my tools:/usr/bin"', unit)
+        self.assertIn('Environment="PATH=/opt/my tools:/usr/local/bin:/usr/bin:/bin"', unit)
         self.assertIn('Environment="VT_HOME=/data/100%% vt $HOME"', unit)
         self.assertIn("WantedBy=default.target", unit)
         self.assertIn("Restart=on-failure", unit)
@@ -413,13 +413,56 @@ class ServiceRenderTest(unittest.TestCase):
                                   timeout=60, stdin=subprocess.DEVNULL)
             self.assertNotEqual(done.returncode, 0)
 
+    def callers_path(self, root: Path, *entries: str) -> dict[str, str]:
+        """A caller's environment whose PATH holds a version-named node folder, a venv and an adapter folder, as the
+        Mac the finding came from did (nvm, a project venv, uv's tool bin)."""
+
+        return {"PATH": os.pathsep.join([str(root / ".nvm/versions/node/v24.0.0/bin"), str(root / "proj/.venv/bin"),
+                                         *entries, "/opt/homebrew/bin", "/usr/bin", "/bin"])}
+
+    @unittest.skipIf(os.name == "nt", "a POSIX PATH")
+    def test_the_service_path_is_small_and_never_the_callers_whole_path(self) -> None:
+        """Found on a Mac 2026-10-25: the unit baked in the caller's nvm node folder, which the next node upgrade
+        deletes, and the unit changed on every install."""
+
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            adapters = root / "tools" / "bin"
+            adapters.mkdir(parents=True)
+            adapter = adapters / "vt-adapter-demo"
+            adapter.write_text("#!/bin/sh\n", encoding="utf-8")
+            adapter.chmod(0o755)
+            plain = root / "other" / "bin"
+            plain.mkdir(parents=True)
+            (plain / "vt-adapter-not-runnable").write_text("", encoding="utf-8")          # not executable: ignored
+            env = self.callers_path(root, str(adapters), str(plain))
+            unit = service.render_systemd(self.SHIM, env)
+            self.assertIn(f'Environment="PATH=/home/someone/.local/bin:{adapters}:/usr/local/bin:/usr/bin:/bin"', unit)
+            for leaked in (".nvm", ".venv", "node", str(plain), "/opt/homebrew"):
+                self.assertNotIn(leaked, unit, f"{leaked} leaked out of the caller's PATH")
+            agent = plistlib.loads(service.render_launchd(self.SHIM, env, "/v/logs/s.log"))
+            self.assertEqual(agent["EnvironmentVariables"]["PATH"].split(":"), [
+                "/home/someone/.local/bin", str(adapters), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin",
+                "/usr/sbin", "/sbin"])
+
+    @unittest.skipIf(os.name == "nt", "a POSIX PATH")
+    def test_an_upgrade_that_moves_the_callers_node_changes_nothing_in_the_unit(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            before = self.callers_path(root)
+            after = {"PATH": before["PATH"].replace("v24.0.0", "v24.1.0")}
+            self.assertEqual(service.render_systemd(self.SHIM, before), service.render_systemd(self.SHIM, after))
+            self.assertEqual(service.render_launchd(self.SHIM, before, "/l"), service.render_launchd(self.SHIM, after, "/l"))
+
     def test_the_launchd_agent(self) -> None:
         agent = plistlib.loads(service.render_launchd(self.SHIM, {"PATH": "/usr/bin", "VT_HOME": "/v"}, "/v/logs/s.log"))
         self.assertEqual(agent["Label"], service.LABEL)
         self.assertEqual(agent["ProgramArguments"], [self.SHIM, "service", "run"])
         self.assertTrue(agent["RunAtLoad"])
         self.assertEqual(agent["KeepAlive"], {"SuccessfulExit": False})
-        self.assertEqual(agent["EnvironmentVariables"], {"PATH": "/home/someone/.local/bin:/usr/bin", "VT_HOME": "/v"})
+        self.assertEqual(agent["EnvironmentVariables"], {
+            "PATH": "/home/someone/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "VT_HOME": "/v"})
         self.assertEqual(agent["StandardOutPath"], "/v/logs/s.log")
 
     def test_the_windows_task_runs_the_windowless_shim_at_this_users_logon(self) -> None:
