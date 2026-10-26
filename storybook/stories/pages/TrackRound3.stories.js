@@ -293,6 +293,22 @@ export const R305CopiesFold = {
   },
 };
 
+/** A copy whose original is not listed here (outside the 7 days) stays a row of its own, and still says what it is. */
+export const R305CopyOfAnUnlistedOriginal = {
+  name: 'R3-05 · a copy of an unlisted original still says so',
+  render: agents('t-subagent')('a copy whose original left the 7 days', ({ file }) => {
+    const f = file('t-subagent');
+    const p = f.sessions.find((s) => s.sid === P);
+    f.sessions.push(Object.assign(clone(p), { sid: F, title: null, live: false, word: 'ended', copy_of: 'claude-code:99999999-0000-4000-8000-000000000001', open: [] }));
+  }),
+  play: async ({ canvasElement }) => {
+    const table = await agentsTable(canvasElement);
+    const copy = await until(() => table.querySelector(`[data-session-id="${F}"]`), 'the copy row');
+    await expect(copy.dataset.depth).toBe('0');
+    await expect(text(copy.querySelector('[data-testid="vt-agent-copy-of"]'))).toBe('copy of 99999999');
+  },
+};
+
 // ------------------------------------------------------------------ R3-07: runs are Activity entries
 /** vt state lists producer and test runs (kind "run"); the Activity tab gives them a chip and a label. */
 export const R307ActivityRuns = {

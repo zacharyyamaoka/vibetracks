@@ -528,7 +528,9 @@
         const status = s.remote ? `on ${s.remote.host}, reported by its session hook · as of ${VT.ago(s.remote.as_of)} (not observed live from here)`
           : VT.liveTitle(s);
         const where = [s.branch || 'no branch', s.cwd || null].filter(Boolean).join(' · ');
-        const copy = isCopy(s) ? `<small class="pg-blk ag-copy" data-testid="vt-agent-copy-of" title="a fork or an account move of ${esc(VT.sessionName(byId.get(s.copy_of), byId))}: the work it repeats counts once, on the original">copy of ${esc(VT.sessionName(byId.get(s.copy_of), byId))}</small>` : '';
+        // a copy says what it copies even when its original is not listed here (outside the 7 days): by its own id
+        const original = s.copy_of ? VT.sessionName(byId.get(s.copy_of) || { id: s.copy_of }, byId) : null;
+        const copy = original ? `<small class="pg-blk ag-copy" data-testid="vt-agent-copy-of" title="a fork or an account move of ${esc(original)}: the work it repeats counts once, on the original">copy of ${esc(original)}</small>` : '';
         const folded = (s.copies || []).length ? ` · ${plural(s.copies.length, 'copy', 'copies')} counted once` : '';
         // the account on a phone, where its column has no room (docs/VIEWS.md: accounts show here and nowhere else)
         // WHY "unknown" for a null account (round 3, aruco-studio): the codex row's Account cell was blank
@@ -546,7 +548,7 @@
         const fold = n ? `<button class="ag-fold" data-act="agfold" data-id="${esc(s.id)}" data-testid="vt-agent-fold" aria-expanded="${unfolded}" title="${unfolded ? 'Fold' : 'Show'} its ${esc(what)}">${VT.ui.icon({ name: 'caret' })}${esc(what)}</button>` : '';
         // WHY "ended" only for live false (round 3, rig): an unknown liveness was dimmed and titled like an ended session
         const ended = s.remote ? !s.remote.current : s.live === false;
-        return `<div class="pg-tr${ended ? ' ended' : ''}${s.live == null && !s.remote ? ' unknown' : ''}${depth ? ' ag-sub' : ''}" data-testid="vt-track-agent" data-session-id="${esc(s.id)}" data-depth="${depth}"${s.parent ? ` data-parent="${esc(s.parent)}"` : ''}${isCopy(s) ? ` data-copy-of="${esc(s.copy_of)}"` : ''} data-live="${s.live === true ? 'true' : s.live === false ? 'false' : 'unknown'}" style="--depth:${depth}">
+        return `<div class="pg-tr${ended ? ' ended' : ''}${s.live == null && !s.remote ? ' unknown' : ''}${depth ? ' ag-sub' : ''}" data-testid="vt-track-agent" data-session-id="${esc(s.id)}" data-depth="${depth}"${s.parent ? ` data-parent="${esc(s.parent)}"` : ''}${s.copy_of ? ` data-copy-of="${esc(s.copy_of)}"` : ''} data-live="${s.live === true ? 'true' : s.live === false ? 'false' : 'unknown'}" style="--depth:${depth}">
           <div class="nm">${VT.ui.statusDot({ kind: VT.sessionDot(s), title: status })}<span class="t2"><span class="t" title="${esc(title + ' · ' + s.id + (s.cwd ? ' · ' + s.cwd : ''))}">${esc(title)}</span>${copy}<small title="${esc(where)}">${esc(where)}${s.subagent_files ? ' · ' + plural(s.subagent_files, 'subagent file') : ''}${esc(folded)}${acctIn}</small>${fold}</span></div>
           <div class="pg-x wk ag-prov">${provider(s, i)}</div>
           <div class="pg-x wk ag-model"><span title="${esc(i.model_source || '')}">${model ? esc(model) : '<span class="unk">unknown</span>'}</span></div>

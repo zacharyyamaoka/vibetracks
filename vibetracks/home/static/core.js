@@ -193,8 +193,6 @@
     if (!t || !(t.children || []).length || !t.rollup) return VT.liveCount(t);
     return typeof t.rollup.live === 'number' ? t.rollup.live : null;
   };
-  /** Why a live count is unknown, in vt state's words: the summary's sessions.why, else its rollup's absence. */
-  VT.liveUnknownWhy = (t) => ((t && t.summary && t.summary.sessions && t.summary.sessions.why) || 'live unknown');
 
   /** The dot a track wears in the sidebar and lists, Claude's meanings: awaiting > error > running > ready > idle.
    *  `seenAt(id)` is when this viewer last opened the track (VT.seenAt when left out): "ready" is new since then. */
