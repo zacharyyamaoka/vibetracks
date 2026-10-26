@@ -60,9 +60,13 @@ real state: they change what Zach uses. A change to the channels is proved in a 
   `vt state --out <dir>` and `vt serve --bundle <dir> --no-tick` there.
 - **`PYTHONUNBUFFERED`** on both channels: the process logs (`<state>/run/*/*.log`) get each line as it is printed.
   Both channels name it because the runtime removes every key a config names from what it passes down.
-- **`snapshot.exclude`**: `tests/`, `reports/`, `docs/`, `features/`, `storybook/`. The release never reads them, so
-  a commit that touches only them does not make the chip say "Stable is behind".
-- **`chip`**: bottom-right, Zach's pick. `avoid` keeps it clear of the run panel's bottom dock when one is open.
+- **`snapshot.exclude`**: `tests/`, `reports/`, `docs/`, `features/`, `storybook/` and the root `README.md`,
+  `CLAUDE.md` and `Project.vibetrack`. The release never reads them (the spec runner reads features from the repo's
+  own checkout), so a commit that touches only them does not make the chip say "Stable is behind".
+- **`chip`**: bottom-right, Zach's pick. `avoid` names the run panel's bottom dock, which the page no longer has (the
+  panel docks right), so it matches nothing today and the chip sits 6 px above the corner. Measured on Home, a track
+  page, Agents and Spec at 1400x900 and 1280x720: it covers only the last visible row of a scrolling list, never fixed
+  chrome.
 - **PATH** is not set: the channels inherit the starter's, as before, so a re-run finds `uv`, `node` and `git`.
 
 ### Open: both channels tick the one owner bundle

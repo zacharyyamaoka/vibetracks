@@ -27,7 +27,7 @@
     "env": {"PYTHONUNBUFFERED": "1", "VT_SERVE_TICK": "--tick"},
     "watch": ["vibetracks/**/*.py", "vt_adapters/**/*.py", "schemas/*.json"]
   },
-  "snapshot": {"exclude": ["tests/", "reports/", "docs/", "features/", "storybook/"]},
+  "snapshot": {"exclude": ["tests/", "reports/", "docs/", "features/", "storybook/", "/README.md", "/CLAUDE.md", "/Project.vibetrack"]},
   "lanes": {
     "portRange": [4390, 4393],
     "env": {"VT_SERVE_TICK": "--no-tick"}
