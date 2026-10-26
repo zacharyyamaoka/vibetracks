@@ -69,8 +69,9 @@ Every run is a process in the registry (vibetracks/spec/registry.py; docs/peps/0
 record's ``progress`` (the suite running, the suites done with their counts) and writes its final state. Its combined
 log is every suite's output as it is written, under the runner's own lines: stdout when the backend started it (the
 backend's ``rerun-*.txt``), else ``logs/<process id>.txt``. SIGTERM stops a run: the suite running is stopped (its
-process group, then SIGKILL after ``STOP_GRACE_S``), its partial log stays and it writes no row (a partial suite run
-would hide the tests it never reached), and the record says ``cancelled``.
+whole process tree, a step in a session of its own included, then SIGKILL after ``STOP_GRACE_S``: ``end_tree``), its
+partial log stays and it writes no row (a partial suite run would hide the tests it never reached), and only then does
+the record say ``cancelled``.
 """
 
 from __future__ import annotations
@@ -115,6 +116,12 @@ MESSAGE_MAX = 6000
 ITEM_SCHEMA = "vt-spec-check/1"
 #: How long a stopped suite gets to exit after SIGTERM before its process group is killed.
 STOP_GRACE_S = 8
+#: How long a stop waits for the tree to be gone after SIGKILL (a kill is final; this only waits for the kernel).
+KILL_WAIT_S = 3
+#: The variable that marks a suite's whole process tree: every process the suite starts inherits it, a step started
+#: in a session of its own included, so a stop finds them all. Its value is the run's process id (or this runner's
+#: own mark), which the backend knows too. Prior art: Jenkins' ProcessTreeKiller marks a build's tree the same way.
+TREE_ENV = "VT_SPEC_TREE"
 CANCEL_EXIT = 130
 
 
@@ -418,12 +425,13 @@ def _artifact_env(art: Path, debug: bool, vite: bool = False) -> list[tuple[str,
 def _execute(command: list[str], cwd: Path, env: Mapping[str, str], log: Path, timeout: int) -> tuple[int, str | None]:
     """Run ``command`` with its output appended to ``log``; (exit code, problem or None)."""
 
+    mark = tree_mark()
     with open(log, "a", encoding="utf-8") as sink:
         sink.write("$ " + " ".join(command) + f"\n  (in {cwd})\n")
         sink.flush()
         try:
-            process = subprocess.Popen(command, cwd=str(cwd), env=dict(env), stdout=sink, stderr=subprocess.STDOUT,
-                                       stdin=subprocess.DEVNULL, start_new_session=True)
+            process = subprocess.Popen(command, cwd=str(cwd), env={**env, TREE_ENV: mark}, stdout=sink,
+                                       stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
         except OSError as error:
             sink.write(f"could not start: {error}\n")
             return 127, f"could not start {command[0]}: {error.strerror or error}"
@@ -439,7 +447,7 @@ def _execute(command: list[str], cwd: Path, env: Mapping[str, str], log: Path, t
                 except subprocess.TimeoutExpired:
                     CONTROL.pump(log)
                 if CONTROL.cancelled or time.monotonic() > deadline:
-                    _stop(process)
+                    _stop(process, mark)
                     if CONTROL.cancelled:
                         sink.write("\nCANCELLED: stopped from the page\n")
                         return CANCEL_EXIT, "cancelled"
@@ -453,21 +461,141 @@ def _execute(command: list[str], cwd: Path, env: Mapping[str, str], log: Path, t
             CONTROL.pump(log)
 
 
-def _stop(process: subprocess.Popen) -> None:
-    """SIGTERM to the process group, SIGKILL after ``STOP_GRACE_S``."""
+def _stop(process: subprocess.Popen, mark: str | None = None) -> None:
+    """End the suite's whole process tree, and only then return (the caller then says "cancelled"): SIGTERM to every
+    process of it, SIGKILL to whatever is left after ``STOP_GRACE_S``.
 
+    WHY the whole tree and not the leader's group (round 3, bernini3d): stopping a spec run left its work running while
+    the page said "cancelled in 31 s". bernini's harness starts each step with start_new_session=True, so the ruler and
+    its browser driver were in sessions of their own, outside the group the stop signalled."""
+
+    end_tree(process.pid, mark, leader=process)
+
+
+def tree_mark() -> str:
+    """This run's :data:`TREE_ENV` value: its registry process id, or this runner's own when it has none."""
+
+    return CONTROL.process_id or f"pid-{os.getpid()}-{time.time_ns()}"
+
+
+def _processes() -> dict[int, tuple[int, str]]:
+    """Every live process: pid -> (parent pid, start). Linux reads /proc (start: its start time in clock ticks, so a
+    reused pid is never taken for one seen before); elsewhere ``ps`` (no start). An exited process waiting to be
+    reaped (a zombie) is left out: it has stopped."""
+
+    out: dict[int, tuple[int, str]] = {}
+    if sys.platform.startswith("linux"):
+        for entry in os.scandir("/proc"):
+            if not entry.name.isdigit():
+                continue
+            try:
+                fields = Path(f"/proc/{entry.name}/stat").read_text().rsplit(")", 1)[1].split()
+            except (OSError, IndexError):
+                continue
+            if len(fields) > 19 and fields[0] != "Z":
+                out[int(entry.name)] = (int(fields[1]), fields[19])
+        return out
     try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    try:
-        process.wait(timeout=STOP_GRACE_S)
-    except subprocess.TimeoutExpired:
+        listed = subprocess.run(["ps", "-axo", "pid=,ppid=,stat="], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return out
+    for row in listed.splitlines():
+        parts = row.split()
+        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit() and not parts[2].startswith("Z"):
+            out[int(parts[0])] = (int(parts[1]), "")
+    return out
+
+
+def _marked(mark: str | None) -> set[int]:
+    """The processes whose environment carries ``TREE_ENV=<mark>`` (Linux, this user's own processes; elsewhere none:
+    the tree is then the leader's descendants)."""
+
+    if not mark or not sys.platform.startswith("linux"):
+        return set()
+    needle = f"{TREE_ENV}={mark}".encode()
+    found = set()
+    for entry in os.scandir("/proc"):
+        if not entry.name.isdigit():
+            continue
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            environ = Path(f"/proc/{entry.name}/environ").read_bytes()
+        except OSError:
+            continue
+        if needle + b"\0" in environ or environ.endswith(needle) or environ.startswith(needle + b"\0"):
+            found.add(int(entry.name))
+    return found
+
+
+def _members(known: dict[int, str], roots: Iterable[int], mark: str | None) -> dict[int, str]:
+    """The tree now: the processes in ``known`` still running as the same process, every descendant of them and of
+    ``roots`` (by parent pid), and every process carrying the mark. pid -> start. This process is never a member."""
+
+    table = _processes()
+    kids: dict[int, list[int]] = {}
+    for pid, (ppid, _start) in table.items():
+        kids.setdefault(ppid, []).append(pid)
+    found: dict[int, str] = {pid: start for pid, start in known.items() if pid in table and table[pid][1] == start}
+    todo = list(found) + [pid for pid in roots if pid in table]
+    while todo:
+        pid = todo.pop()
+        if pid in table:
+            found.setdefault(pid, table[pid][1])
+        todo.extend(kid for kid in kids.get(pid, []) if kid not in found)
+    for pid in _marked(mark) & set(table):
+        found.setdefault(pid, table[pid][1])
+    found.pop(os.getpid(), None)
+    return found
+
+
+def _signal_tree(members: dict[int, str], sig: int) -> None:
+    """``sig`` to every member, and to every process group a member leads (a step's own session)."""
+
+    mine = os.getpgrp()
+    for pid in members:
+        try:
+            if os.getpgid(pid) == pid and pid != mine:
+                os.killpg(pid, sig)
+            os.kill(pid, sig)
+        except (ProcessLookupError, PermissionError):
             pass
-        process.wait()
+
+
+def end_tree(root: int | None, mark: str | None, leader: subprocess.Popen | None = None) -> list[int]:
+    """Stop a process tree: ``root`` (a leader this process started, reaped here when given as ``leader``), its
+    descendants and every process carrying ``mark``. SIGTERM first; SIGKILL to what is left after ``STOP_GRACE_S``;
+    then wait up to ``KILL_WAIT_S`` until none is left. The tree is read before the first signal, while the leader
+    still links its children, and again on every round (a child forked meanwhile, an orphan the leader left).
+    Returns the pids still running at the end (none, unless the kernel would not let them go)."""
+
+    roots = [root] if root else []
+    members = _members({}, roots, mark)
+    if root:
+        try:
+            os.killpg(root, signal.SIGTERM)          # the leader's own group first, as before (start_new_session)
+        except (ProcessLookupError, PermissionError):
+            pass
+    _signal_tree(members, signal.SIGTERM)
+    for sig, wait_s in ((None, STOP_GRACE_S), (signal.SIGKILL, KILL_WAIT_S)):
+        if sig is not None and members:
+            _signal_tree(members, sig)
+        until = time.monotonic() + wait_s
+        while True:
+            if leader is not None:
+                leader.poll()                        # reap it, so its zombie is not counted as running
+            members = _members(members, roots if leader is None or leader.returncode is None else [], mark)
+            if not members or time.monotonic() >= until:
+                break
+            if sig is not None:
+                _signal_tree(members, sig)
+            time.sleep(0.1)
+        if not members:
+            break
+    if leader is not None:
+        try:
+            leader.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+    return sorted(members)
 
 
 def _features(pairs: Iterable[Any]) -> tuple[list[str], dict[str, str], dict[str, dict[str, str]]]:
