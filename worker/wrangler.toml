@@ -1,36 +1,53 @@
-# The Vibe Tracks Worker on vibetracks.dev: your own tracks after you sign in (PEP 0011a), and view-only shares at
-# /s/<space>/<id>/ behind Cloudflare Access (PEP 0011 §4). Deploy (after python3 worker/build_app.py --version <v>):
-#   npx wrangler deploy --config worker/wrangler.toml --var APP_VERSION:<v>
+# The Vibe Tracks Worker on vibetracks.dev (PEP 0011b): Vibe Tracks' own sign-in (Better Auth: Google, D1, the device
+# grant for `vt login`), the short-lived R2 keys a signed-in machine syncs with, the person's own tracks online, and
+# view-only shares behind Cloudflare Access (PEP 0011 §4). Deploy (after python3 worker/build_app.py --version <v>):
+#   npx --prefix worker wrangler deploy --config worker/wrangler.toml --var APP_VERSION:<v>
 name = "vibetracks-shares"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
+# WHY nodejs_compat: Better Auth keeps its request context in AsyncLocalStorage
+compatibility_flags = ["nodejs_compat"]
 
 # WHY both off: a workers.dev or preview URL is a route Cloudflare Access doesn't cover, so it would skip the
 # Access apps on /s/<space>/<id>/* (PEP 0011 §4). Only vibetracks.dev itself reaches this Worker.
 workers_dev = false
 preview_urls = false
 
-# WHY a custom domain (0011a): the account page is the site's front page, and Cloudflare makes its DNS record and
-# certificate. The share paths under it still need their Access apps before a non-public share is configured.
+# WHY a custom domain: the account page is the site's front page, and Google's sign-in returns to
+# https://vibetracks.dev/api/auth/callback/google
 routes = [{ pattern = "vibetracks.dev", custom_domain = true }]
 
 [assets]
-# The page's code (python3 worker/build_app.py): app/<version>/index.html, app/<version>/static/**, app/vendor/**
+# python3 worker/build_app.py: app/<version>/** (the page, its site/ scripts), app/vendor/**, dl/** (installers, engine)
 directory = "./public"
 binding = "ASSETS"
-# WHY: every request runs the Worker first (GET/HEAD only, no-referrer, the token check); an asset never skips it
+# WHY: every request runs the Worker first (sessions, policies, no-referrer); an asset never skips it
 run_worker_first = true
 
-# No R2 binding until the first share goes live with its Access app (vt share apply prints the block):
-#   [[r2_buckets]]
-#   binding = "BUCKET"
-#   bucket_name = "folder-sync"
-# WHY (0011a): the account page reads nothing here, and a Worker that can't read the bucket can't leak it.
+# Users, sessions (each machine's device grant) and pending device codes. Created 2026-10-25 (wrangler d1 create
+# vibetracks-accounts, region WNAM); the tables: npx --prefix worker wrangler d1 migrations apply DB --remote --config worker/wrangler.toml
+[[d1_databases]]
+binding = "DB"
+database_name = "vibetracks-accounts"
+database_id = "cc44f1f9-9f53-43ea-8c2a-dd32211f1607"
+migrations_dir = "migrations"
+
+# No R2 binding (0011b): the Worker reads each person's files through a temporary credential R2 scopes to that
+# person's prefix, signed with the parent key below; a share that goes live adds the binding (vt share apply).
 
 [vars]
-# The Simple Hosted Files server the account page signs in with: Google sign-in, each person's own files (0011a).
-ACCOUNTS_SERVER = "https://simple-hosted-files.zach-yamaoka.workers.dev"
+ENVIRONMENT = "production"
+PUBLIC_URL = "https://vibetracks.dev"
+# The sync store: folder-sync's bucket, one prefix per person (users/<account id>/)
+R2_ACCOUNT_ID = "c2747ee6a8842e150e38acc3d044adde"
+SYNC_BUCKET = "folder-sync"
+# How long a machine's storage keys live: a revoked machine stops within this (and refreshes a third before it ends)
+SYNC_CREDENTIAL_TTL_S = "900"
 ACCESS_TEAM_DOMAIN = ""
 APP_VERSION = ""
-# {"<space>/<id>": {"writer": "<host id>", "project": "<folder-sync project>", "public": false, "aud": "<AUD tag>"}}
+# {"<space>/<id>": {"writer": "<host id>", "project": "<folder-sync project>", "root": "users/<id>/", "public": false, "aud": "<AUD tag>"}}
 SHARES = "{}"
+# Secrets, set once by the operator (never in this file): BETTER_AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+# R2_PARENT_ACCESS_KEY_ID, R2_PARENT_SECRET_ACCESS_KEY, and SIGN_UP_EMAILS (who may create an account, comma-separated;
+# unset means nobody new, "*" anyone; it holds real emails, so it is a secret). Until they are set, sign-in answers 503
+# and nothing is served.

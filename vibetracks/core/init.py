@@ -17,8 +17,8 @@
    folder), its id the normalised origin or ``local/<name>`` from the realpath of git's common dir. An id already
    mapped keeps its path; a conflict is reported, never overwritten.
 
-It never touches folder-sync's own files: syncing a space is ``folder-sync init`` in its folder, which ``vt doctor``
-says when it is missing.
+It never touches folder-sync's own files: syncing a space is set up by ``vt login`` (core/sync.py runs ``folder-sync
+init`` for each space, then rounds), which ``vt doctor`` says when it is missing.
 """
 
 from __future__ import annotations
@@ -110,7 +110,7 @@ def init(person: str | None = None, home: str | None = None, home_path: str | No
     else:
         out["notes"].append(f"space {name}'s writer is {entry.writer}: its notes are read from hosts/{entry.writer}/")
     if not (root / ".folder-sync.toml").exists():
-        out["notes"].append(f"{root} is not synced yet: run `folder-sync init --project {name} --bucket <bucket>` there")
+        out["notes"].append(f"{root} is not synced yet: `vt login` signs this machine in and sets sync up")
     # [repos]
     if not no_scan:
         roots = [Path(p).expanduser() for p in (scan or [str(Path.home())])]
@@ -185,7 +185,7 @@ def _check(rows: list[dict], level: str, what: str, text: str) -> None:
 
 
 def doctor() -> list[dict[str, str]]:
-    """What this machine has: its id, config, spaces and pins, ingest, adapters, folder-sync, vt on PATH, repos."""
+    """What this machine has: its id, config, spaces and pins, ingest, adapters, account and sync, vt on PATH, repos."""
 
     from . import ingest  # noqa: PLC0415
 
@@ -236,7 +236,7 @@ def doctor() -> list[dict[str, str]]:
         sync = root / ".folder-sync.toml"
         if not sync.is_file():
             level = "warn" if level == "ok" else level
-            extra.append(f"not synced: `folder-sync init --project {space.name} --bucket <bucket>` in {root}")
+            extra.append("not synced yet: `vt login` sets it up")
         else:
             text = sync.read_text(encoding="utf-8", errors="replace")
             if re.search(r'^\s*peers_dir\s*=\s*"(?!hosts")', text, re.M):
@@ -272,9 +272,10 @@ def doctor() -> list[dict[str, str]]:
             first, level = f"doctor failed: {exc}", "warn"
         _check(rows, level, f"adapter {name}", f"{exe} · {first}")
     # tools
-    fsync = shutil.which("folder-sync")
-    _check(rows, "ok" if fsync else "warn", "folder-sync", fsync or "not on PATH: spaces stay on this machine until it is "
-           "installed (its own repo; vt never imports it)")
+    from . import sync as vt_sync  # noqa: PLC0415 - the account and the engine, one row each (vt login sets both up)
+
+    for row in vt_sync.doctor_rows():
+        _check(rows, row["level"], row["what"], row["text"])
     vt, seen = fresh_vt()
     here = shutil.which("vt")
     _check(rows, "ok" if vt else "warn", "vt", f"{vt} from a fresh login ({seen})" if vt else

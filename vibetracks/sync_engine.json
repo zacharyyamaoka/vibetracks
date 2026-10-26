@@ -1,0 +1,10 @@
+{
+ "version": "v0-91bb2a2df741",
+ "files": {
+  "linux-amd64": "50d99559135d0b4d22164efbdb3db919d79e7b2efa86c40afc5bf9d0aff3a0dd",
+  "linux-arm64": "dba45546cb316992db70b54f4338c7f912f945c963445a6bfc66d84d31fb46cc",
+  "darwin-amd64": "90922f151a07c1a09a13c3abbcf687fa2d20b013d2817bc3115f453ca80f1f19",
+  "darwin-arm64": "976a2f88ea2a42cf5c715400f629c2152abd4ac903f30d91a0a4a69806a2fa65",
+  "windows-amd64": "03585face631bbcdd27c728ef8eb3a8939fba481e04b5590801c055f487dc19e"
+ }
+}

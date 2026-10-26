@@ -1,0 +1,95 @@
+/* Vibe Tracks home · sync status in the settings menu: one line (dot + text) and, when this machine is signed out, a
+   Sign in button (sync-contract §9). vt serve's /sync.json is the owner's only: a share's page has no Sync section.
+   The line is a pure part (VT.ui.syncLine(status), stories/components/SyncLine); the section reads sync.json while the
+   menu is open or a sign-in waits, every 10 s, and re-renders through the page's own overlay (VT.render).
+   WHY the Sign in button calls act/signin and shows "Approve <code> at <url>" and nothing else: the person approves on
+   vibetracks.dev (a device code, RFC 8628); this page never sees a password, a token or a Google screen. */
+(function () {
+  'use strict';
+  const VT = window.VT;
+  const esc = VT.esc;
+  const EVERY_MS = 10000;
+  const LEAD = '<span class="sd"></span>';   // the dot's slot, so a row without a dot lines up with the rows that have one
+  // synced is quiet (the hollow ring), working blinks, a failure is the warning glyph, signed out waits on you (amber)
+  const DOT = { synced: 'idle', syncing: 'running', offline: 'error', signed_out: 'awaiting' };
+
+  /** The one line: a dot and "Synced · 2 min ago" / "Syncing…" / "Offline · last synced 12 min ago" / "Sign in to sync".
+   *  @param {{state: string, text?: string, last_synced?: string|null}|null} status sync.json; null renders nothing */
+  VT.ui.syncLine = (status) => {
+    if (!status) return '';
+    const last = status.last_synced ? VT.ago(status.last_synced) : null;
+    const word = {
+      synced: last ? `Synced · ${last}` : status.text || 'Synced',
+      syncing: 'Syncing…',
+      offline: `Offline · ${last ? `last synced ${last}` : 'never synced'}`,
+      signed_out: 'Sign in to sync',
+    }[status.state] || status.text || String(status.state);
+    return `<div class="mi" data-testid="vt-sync-line" data-state="${esc(status.state)}">${VT.ui.statusDot({ kind: DOT[status.state], title: status.text })}<span class="ell" title="${esc(status.text || word)}">${esc(word)}</span></div>`;
+  };
+
+  let doc = null;          // the last sync.json
+  let failed = null;       // why it could not be read
+  let at = 0;
+  let inflight = false;
+  let signin = null;       // act/signin's answer: {user_code, url} or {error}
+  let timer = null;
+
+  const waiting = () => !!(signin && signin.user_code && (!doc || doc.state === 'signed_out'));
+  const wanted = () => VT.pop === 'acct' || waiting();
+  function load(force) {
+    if (inflight || !VT.B.owner() || (!force && Date.now() - at < EVERY_MS)) return;
+    inflight = true;
+    at = Date.now();
+    fetch('sync.json', { headers: { Accept: 'application/json' }, cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((next) => {
+        const same = JSON.stringify(next) === JSON.stringify(doc) && !failed;
+        doc = next;
+        failed = null;
+        if (doc.state !== 'signed_out') signin = null;
+        if (!same) VT.render();
+      })
+      .catch((err) => { const same = failed === err.message; failed = err.message; if (!same) VT.render(); })
+      .finally(() => { inflight = false; });
+  }
+  function watch() {
+    if (timer || !wanted()) return;
+    timer = setInterval(() => {
+      if (!wanted()) { clearInterval(timer); timer = null; return; }
+      load(true);
+    }, EVERY_MS);
+  }
+
+  /** The settings menu's Sync section (owner bundle only; '' otherwise). */
+  VT.ui.syncSection = () => {
+    if (!VT.B || !VT.B.owner()) return '';
+    load(false);
+    watch();
+    const login = doc && doc.login && doc.login.state === 'waiting' ? doc.login : waiting() ? signin : null;
+    const out = [];
+    if (doc) out.push(VT.ui.syncLine(doc));
+    else out.push(`<div class="mi faint" data-testid="vt-sync-line">${LEAD}<span>${esc(failed ? `Sync status unavailable: ${failed}` : 'Reading sync status…')}</span></div>`);
+    if (doc && doc.state === 'signed_out') {
+      if (login && /^https?:\/\//.test(login.url || '')) {
+        out.push(`<a class="mi" data-testid="vt-sync-approve" href="${esc(login.url)}" target="_blank" rel="noopener"><span class="sd">${VT.ui.icon({ name: 'open' })}</span><span class="ell">Approve ${esc(login.user_code)} at ${esc(login.url)}</span></a>`);
+      } else {
+        const why = (signin && signin.error) || (doc.login && doc.login.state === 'failed' && doc.login.why) || '';
+        if (why) out.push(`<div class="mi faint" data-testid="vt-sync-why">${LEAD}<span>${esc(why)}</span></div>`);
+        out.push(`<div class="mi">${LEAD}<button class="btn small" data-act="syncsignin" data-testid="vt-sync-signin">Sign in</button></div>`);
+      }
+    }
+    return `<div class="mh">Sync</div>${out.join('')}<div class="sep"></div>`;
+  };
+
+  VT.actions.syncsignin = () => {
+    VT.B.act('signin', {})
+      .then((r) => {
+        signin = r.ok ? { user_code: r.body.user_code, url: r.body.url } : { error: (r.body && r.body.error) || `HTTP ${r.status}` };
+        load(true);
+        watch();
+        VT.render();
+      })
+      .catch((err) => { signin = { error: String(err && err.message ? err.message : err) }; VT.render(); });
+    return false;
+  };
+})();

@@ -121,7 +121,8 @@ def render(p: dict[str, Any]) -> str:
             "   WHY the bucket only now: until a share is live the Worker reads no bucket at all (PEP 0011a).",
             "",
             "3. Build the page into the Worker's assets, then deploy (your own terminal; it needs your Cloudflare login):",
-            f"     python3 {worker['dir']}/build_app.py --version {p['app_version']}",
+            f"     python3 {worker['dir']}/build_app.py --version {p['app_version']} --engine <the pinned sync engine's "
+            "folder: worker/README.md, Deploy>",
             f"     npx wrangler deploy --config {worker['dir']}/wrangler.toml --var APP_VERSION:{p['app_version']}",
             "",
             "4. Check from a private window: each URL below asks for the audience's sign-in (a public one opens), and "

@@ -1,6 +1,21 @@
-/* Vibe Tracks on vibetracks.dev · the account's parts (PEP 0011a): a card over the page until a share is shown, a
-   small pill at the bottom right once it is, and two dialogs. The page's own tokens (tokens.css), so it reads as one
-   page; nothing here restyles the page itself. */
+/* Vibe Tracks on vibetracks.dev · the account's parts (PEP 0011b): the sign-in card over the page until a share is
+   shown, a small pill at the bottom right once it is, the Devices dialog, and the /device page. The page's own tokens
+   (tokens.css), so it reads as one page; nothing here restyles the page itself. */
+body.vt-device-page { margin: 0; background: var(--page, #fcfcfb); }
+.vt-device-code {
+  margin: 8px 0 12px; padding: 10px; border-radius: var(--radius, 6px); background: var(--hover, rgba(11, 11, 11, .05));
+  font: 600 22px/1.2 var(--mono, ui-monospace, monospace); letter-spacing: .12em; text-align: center;
+}
+.vt-acct-device {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 0;
+  border-top: 1px solid var(--line, rgba(11, 11, 11, .1));
+}
+.vt-acct-device:first-of-type { border-top: 0; }
+.vt-acct-card input, .vt-acct-modal input {
+  width: 100%; box-sizing: border-box; margin: 4px 0 8px; padding: 6px 8px; font: inherit; color: inherit;
+  border: 1px solid var(--line, rgba(11, 11, 11, .1)); border-radius: var(--radius, 6px); background: var(--page, #fff);
+}
+.vt-acct-card code { font: 12px/1.4 var(--mono, ui-monospace, monospace); }
 .vt-acct-cover {
   position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: 16px;
   background: var(--page, #fcfcfb); color: var(--ink, #0b0b0b); font: var(--fs-body, 13px)/1.5 var(--font, system-ui, sans-serif);
@@ -22,7 +37,8 @@
   border: 1px solid var(--line, rgba(11, 11, 11, .1)); background: transparent; color: var(--ink, #0b0b0b);
 }
 .vt-acct-card button:hover, .vt-acct-modal button:hover, .vt-acct button:hover { background: var(--hover, rgba(11, 11, 11, .05)); }
-.vt-acct-primary { width: 100%; margin: 4px 0; background: var(--ink, #0b0b0b) !important; color: var(--page, #fff) !important; border-color: transparent !important; }
+/* WHY centred explicitly: on the front page the app's own button rule (left-aligned rows) also applies */
+.vt-acct-primary { width: 100%; margin: 4px 0; justify-content: center; text-align: center; background: var(--ink, #0b0b0b) !important; color: var(--page, #fff) !important; border-color: transparent !important; }
 .vt-acct-primary:hover { opacity: .9; }
 .vt-acct-modal input {
   width: 100%; box-sizing: border-box; margin: 4px 0 8px; padding: 6px 8px; font: inherit; color: inherit;
