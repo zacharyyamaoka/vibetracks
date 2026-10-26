@@ -47,7 +47,8 @@ function variant(set, note, fn) {
 const at = (route) => (note, fn) => (args, ctx) => {
   if (window.VT.kpi && window.VT.kpi.drilldowns) delete window.VT.kpi.drilldowns[TRACK];
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ok */ }
-  return page(ctx, (set) => ({ set: variant(set, note, fn), route }));
+  // a fresh route each render: a tab switch writes route.query.tab, which must not carry into the next story
+  return page(ctx, (set) => ({ set: variant(set, note, fn), route: clone(route) }));
 };
 const overview = at({ name: 'track', id: TRACK, query: {} });
 const kpiRow = (f, id) => f.kpis.find((k) => k.id === id);

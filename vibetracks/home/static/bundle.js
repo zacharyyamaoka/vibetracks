@@ -145,6 +145,29 @@
     return !!(owner && b.capabilities && b.capabilities[name] === true);
   };
   B.owner = () => !!(B.bundle && B.bundle.audience && B.bundle.audience.kind === 'owner');
+  // ------------------------------------------------------------------ ref names (polish W-08, K-09)
+  /** Whether a ref is host-local: a {local} or {repo, path} root vt serve maps on this machine only (f/local/<key>…). */
+  B.isLocal = (ref) => typeof ref === 'string' && ref.startsWith('f/local/');
+  /** A ref's file name for a reader: a host-local ref's from the track file's refs.names (its own file name, never a
+   *  path), else its last segment when it has one past the key; null for a host-local FILE root with no name given.
+   *  WHY: a FILE root's ref ends in its 16-hex key, which means nothing to a reader (grasping's README panel read
+   *  its f/local/<key>; detection's reports were two keys). */
+  B.refName = (ref, refs) => {
+    if (typeof ref !== 'string' || !ref) return null;
+    const names = (refs && refs.names) || {};
+    if (B.isLocal(ref)) {
+      if (typeof names[ref] === 'string' && names[ref]) return names[ref];
+      const rest = ref.split('/').slice(3);
+      return rest.length ? rest[rest.length - 1] : null;
+    }
+    return ref.split('/').pop() || null;
+  };
+  /** What a part prints for a ref: its file name, and "on this machine only" for a host-local one; never the key. */
+  B.refLabel = (ref, refs) => {
+    const name = B.refName(ref, refs);
+    if (!B.isLocal(ref)) return name || '';
+    return name ? `${name} · on this machine only` : 'a file on this machine only';
+  };
   /** A vt-state problem as words: "where: what" (vt-state-1 and vt-state-track-1 problems are {where, what}); a plain
    *  string as written. WHY (polish W-07): the track page printed the object with JSON.stringify, so a reader saw
    *  {"where":…,"what":…}; the page shows words, never a data structure. */

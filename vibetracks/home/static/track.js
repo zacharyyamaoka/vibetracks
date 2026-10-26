@@ -291,7 +291,7 @@
     const project = !t.parent && (t.children || []).length > 0;
     const parts = defineParts(t, d);
     const has = (key) => parts.find((x) => x.key.startsWith(key)).have;
-    const info = refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null }
+    const info = refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null, label: VT.B.refLabel(refs.readme, refs) }
       : refs.note ? { path: refs.note, href: VT.B.ref(refs.note), mtime: null, note: true } : null;
     let h = VT.readme ? VT.readme.block(t, info) : '';
     h += VT.ui.defineCard({ track: t.id, parts });
@@ -581,20 +581,24 @@
    * @typedef {Object} ReportsListProps
    * @property {string[]} reports the track file's refs.reports: bundle refs, newest first as vt state lists them
    * @property {number} [selected=0] the report shown
+   * @property {Object<string, string>} [names] the track file's refs.names: a host-local ref's file name (K-09)
    */
   /** The Reports tab's list: one row per report the note's vibe-reports globs matched; the selected one is shown below
-   *  in a sandboxed frame (its scripts run in an opaque origin), and every one opens on its own. @param {ReportsListProps} props */
-  VT.ui.reportsList = ({ reports = [], selected = 0 } = {}) => {
+   *  in a sandboxed frame (its scripts run in an opaque origin), and every one opens on its own. A host-local report is
+   *  named by its file name and "on this machine only", never by its key (polish W-08). @param {ReportsListProps} props */
+  VT.ui.reportsList = ({ reports = [], selected = 0, names = {} } = {}) => {
     if (!reports.length) return '<div class="empty-state">No report matches this track\'s vibe-reports.</div>';
     return `<div class="rp-list" data-testid="vt-reports" role="list">${reports.map((ref, i) => {
-      const name = String(ref).split('/').pop();
-      return `<div class="rp-row${i === selected ? ' on' : ''}" role="listitem" data-testid="vt-report" data-ref="${esc(ref)}"><button class="rp-pick" data-act="rppick" data-id="${i}" aria-pressed="${i === selected}">${VT.ui.icon({ name: 'open' })}<span class="ell">${esc(name)}</span></button><small class="faint ell" title="${esc(ref)}">${esc(ref)}</small><a class="openag" href="${esc(VT.B.ref(ref) || '#')}" target="_blank" rel="noopener" data-testid="vt-report-open">Open on its own</a></div>`;
+      const local = VT.B.isLocal(ref);
+      const name = VT.B.refName(ref, { names }) || 'a report';
+      const where = local ? 'on this machine only' : String(ref);
+      return `<div class="rp-row${i === selected ? ' on' : ''}" role="listitem" data-testid="vt-report" data-ref="${esc(ref)}"><button class="rp-pick" data-act="rppick" data-id="${i}" aria-pressed="${i === selected}">${VT.ui.icon({ name: 'open' })}<span class="ell">${esc(name)}</span></button><small class="faint ell" title="${esc(where)}">${esc(where)}</small><a class="openag" href="${esc(VT.B.ref(ref) || '#')}" target="_blank" rel="noopener" data-testid="vt-report-open">Open on its own</a></div>`;
     }).join('')}</div>`;
   };
   function reportsTab(t, d, r) {
     const list = (d.refs && d.refs.reports) || [];
     const i = Math.max(0, Math.min(list.length - 1, parseInt(r.query.report || '0', 10) || 0));
-    return `${VT.ui.reportsList({ reports: list, selected: i })}${list.length && VT.keep ? `${VT.keep.slot(`report:${t.id}`, { mode: 'slot', cls: 'pg-tabframe-slot', testid: 'vt-report-slot' })}
+    return `${VT.ui.reportsList({ reports: list, selected: i, names: (d.refs && d.refs.names) || {} })}${list.length && VT.keep ? `${VT.keep.slot(`report:${t.id}`, { mode: 'slot', cls: 'pg-tabframe-slot', testid: 'vt-report-slot' })}
       <div class="pg-note">The report as its track wrote it, sandboxed: its scripts run; it cannot reach this page.</div>` : ''}`;
   }
   const reportFrames = new Map();
@@ -614,7 +618,7 @@
       frame.dataset.testid = 'vt-report-frame';
       reportFrames.set(t.id, frame);
     }
-    frame.title = String(list[i]).split('/').pop();
+    frame.title = VT.B.refName(list[i], d.refs) || 'a report';
     if (frame.getAttribute('src') !== src) frame.setAttribute('src', src);
     VT.keep.mount(`report:${t.id}`, frame, { mode: 'slot' });
   }
@@ -726,8 +730,8 @@
     const d = {
       file: f, generated_at: VT.B.bundle ? VT.B.bundle.generated_at : null,
       files: {
-        readme: refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null } : null,
-        tabs: (refs.tabs || []).map((x, i) => ({ i, title: x.title, path: x.ref, href: VT.B.ref(x.ref), mtime: null })),
+        readme: refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null, label: VT.B.refLabel(refs.readme, refs) } : null,
+        tabs: (refs.tabs || []).map((x, i) => ({ i, title: x.title, path: x.ref, href: VT.B.ref(x.ref), mtime: null, label: VT.B.refLabel(x.ref, refs) })),
         // a producer folder with a catalog: the Results tab and the KPI head (kpi-chart.js reads it)
         kpi: (refs.kpi || []).some((k) => k && k.catalog),
         problems: (f.problems || []).map(VT.B.problemText),
@@ -863,7 +867,7 @@
     if (c.missing) return `<p class="pg-p"><span class="unk pg-wrap">The note declares ${esc(c.path)}, which does not exist.</span></p>`;
     if (c.too_big) return `<p class="pg-p"><span class="unk pg-wrap">${esc(c.path)} is ${esc((c.bytes / 1048576).toFixed(1))} MB, over the 8 MB a custom tab is shown up to.</span></p>`;
     return `${VT.keep.slot(`tab:${t.id}:${c.i}`, { mode: 'slot', cls: 'pg-tabframe-slot', testid: 'vt-custom-slot' })}
-      <div class="pg-note">${esc(c.title)} · the track's own page, sandboxed (its scripts run; it cannot reach this page) · <span title="${esc(c.path)}">${esc(String(c.path).split('/').pop())}</span>${c.mtime != null ? ` · updated ${esc(VT.ago(new Date(c.mtime * 1000).toISOString()))}` : ''}</div>`;
+      <div class="pg-note">${esc(c.title)} · the track's own page, sandboxed (its scripts run; it cannot reach this page) · <span title="${esc(VT.B.isLocal(c.path) ? c.label : c.path)}">${esc(c.label || String(c.path).split('/').pop())}</span>${c.mtime != null ? ` · updated ${esc(VT.ago(new Date(c.mtime * 1000).toISOString()))}` : ''}</div>`;
   }
   function mountCustom(t, d, k) {
     const c = customOf(d, k);
