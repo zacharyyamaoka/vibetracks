@@ -417,6 +417,9 @@ class Built:
     files: dict[str, bytes] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     findings: list[dict[str, str]] = field(default_factory=list)
+    #: what the scan looked for (machine ids and names, raw sids): ``vt publish`` scans its pack's own fields with it
+    #: (PEP 0011a), so the owner's computation runs once
+    secrets: Secrets | None = None
 
 
 class Projector:
@@ -996,7 +999,8 @@ def build(ctx: vt_state.Context, share: Share) -> Built:
     st = ShareState(ctx, share)
     result = st.compute()
     built = Projector(ctx, share, st, result).build()
-    built.findings = scan(built, secrets_of(ctx, st))
+    built.secrets = secrets_of(ctx, st)
+    built.findings = scan(built, built.secrets)
     return built
 
 

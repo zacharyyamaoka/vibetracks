@@ -1,0 +1,55 @@
+/* Vibe Tracks on vibetracks.dev · the account's parts (PEP 0011a): a card over the page until a share is shown, a
+   small pill at the bottom right once it is, and two dialogs. The page's own tokens (tokens.css), so it reads as one
+   page; nothing here restyles the page itself. */
+.vt-acct-cover {
+  position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: 16px;
+  background: var(--page, #fcfcfb); color: var(--ink, #0b0b0b); font: var(--fs-body, 13px)/1.5 var(--font, system-ui, sans-serif);
+}
+.vt-acct-cover[hidden] { display: none; }
+.vt-acct-card, .vt-acct-modal {
+  width: min(380px, 100%); box-sizing: border-box; padding: 22px 22px 18px; border-radius: 10px;
+  background: var(--surface, #fff); box-shadow: var(--shadow, 0 0 0 1px rgba(11, 11, 11, .1), 0 4px 24px rgba(11, 11, 11, .06));
+  color: var(--ink, #0b0b0b); font: var(--fs-body, 13px)/1.5 var(--font, system-ui, sans-serif);
+}
+.vt-acct-card h1, .vt-acct-modal h1 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+.vt-acct-card p, .vt-acct-modal p { margin: 6px 0 12px; }
+.vt-acct-small { color: var(--ink-2, #52514e); font-size: var(--fs-footnote, 12px); }
+.vt-acct-error { color: var(--danger-ink, #8e2626); font-size: var(--fs-footnote, 12px); }
+.vt-acct-foot { margin: 14px 0 0; color: var(--ink-3, #898781); font-size: var(--fs-caption, 11px); }
+.vt-acct-foot a { color: inherit; }
+.vt-acct-card button, .vt-acct-modal button, .vt-acct button {
+  font: inherit; padding: 6px 12px; border-radius: var(--radius, 6px); cursor: pointer;
+  border: 1px solid var(--line, rgba(11, 11, 11, .1)); background: transparent; color: var(--ink, #0b0b0b);
+}
+.vt-acct-card button:hover, .vt-acct-modal button:hover, .vt-acct button:hover { background: var(--hover, rgba(11, 11, 11, .05)); }
+.vt-acct-primary { width: 100%; margin: 4px 0; background: var(--ink, #0b0b0b) !important; color: var(--page, #fff) !important; border-color: transparent !important; }
+.vt-acct-primary:hover { opacity: .9; }
+.vt-acct-modal input {
+  width: 100%; box-sizing: border-box; margin: 4px 0 8px; padding: 6px 8px; font: inherit; color: inherit;
+  border: 1px solid var(--line, rgba(11, 11, 11, .1)); border-radius: var(--radius, 6px); background: var(--page, #fff);
+}
+.vt-acct-modal label { display: block; flex: 1; }
+.vt-acct-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.vt-acct-link { border: 0 !important; padding: 2px 0 !important; color: var(--accent-ink, #184f95) !important; }
+.vt-acct-or { text-align: center; color: var(--ink-3, #898781); margin: 8px 0; font-size: var(--fs-footnote, 12px); }
+.vt-acct-close { float: right; border: 0 !important; padding: 0 6px !important; font-size: 18px !important; line-height: 1; }
+.vt-acct-line {
+  margin: 6px 0; padding: 8px; border-radius: var(--radius, 6px); background: var(--hover, rgba(11, 11, 11, .05));
+  font: 12px/1.4 var(--mono, ui-monospace, monospace); white-space: pre-wrap; word-break: break-all;
+}
+.vt-acct-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px;
+  background: rgba(0, 0, 0, .35);
+}
+/* WHY above the cover: a signed-in person can always sign out or make a link, whatever the card says */
+.vt-acct {
+  position: fixed; right: 12px; bottom: 12px; z-index: 950; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+  max-width: calc(100vw - 24px); padding: 6px 8px; border-radius: 10px; background: var(--surface, #fff);
+  box-shadow: var(--shadow, 0 0 0 1px rgba(11, 11, 11, .1), 0 4px 24px rgba(11, 11, 11, .06));
+  font: var(--fs-footnote, 12px)/1.4 var(--font, system-ui, sans-serif); color: var(--ink-2, #52514e);
+}
+.vt-acct[hidden] { display: none; }
+.vt-acct button { padding: 3px 8px; font-size: var(--fs-footnote, 12px); }
+.vt-acct select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, rgba(11, 11, 11, .1)); border-radius: var(--radius, 6px); padding: 2px 4px; }
+.vt-acct-who { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink, #0b0b0b); }
+.vt-acct-share { font-family: var(--mono, ui-monospace, monospace); }

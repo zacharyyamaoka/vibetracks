@@ -1,8 +1,16 @@
-// The Vibe Tracks share Worker (PEP 0011 §4): view-only exports, online, behind Cloudflare Access.
+// The Vibe Tracks Worker on vibetracks.dev: your own tracks after you sign in (PEP 0011a), and view-only shares behind
+// Cloudflare Access (PEP 0011 §4).
 //
+//   GET|HEAD /                           the account page: the same page vt serve shows, plus account.js, which signs
+//                                        the person in with Simple Hosted Files and feeds the page the share files
+//                                        THEIR machines published into THEIR account. This Worker holds none of it.
 //   GET|HEAD /s/<space>/<id>/            the page (the same page vt serve shows), its code from /app/<version>/
 //   GET|HEAD /s/<space>/<id>/<path>      exports/<id>/<path> from the writer host's folder-sync manifest
 //   GET|HEAD /app/<version>/<path>       the page's code and vendored engines (Workers assets); no data, Access Bypass
+//
+// WHY the account page reads nothing here (0011a, "The page on vibetracks.dev"): each person's data is in their own
+// Simple Hosted Files account and is read in the browser with their own session, so a signed-out visitor, a bug in this
+// Worker or a leaked Worker config can show nobody's tracks. There is no R2 binding until a share goes live.
 //
 // Built on folder-sync's reference reader (./folder-sync-read.ts): a share's file is an EXACT key lookup in the
 // writer host's manifest (<project>/hosts/<writer>/manifest.json) for exports/<id>/<path>, then a GET of
@@ -17,8 +25,9 @@
 //   and `Referrer-Policy: no-referrer` on every response;
 // - a share's page, tab or report that is HTML or SVG is sandboxed (`Content-Security-Policy: sandbox allow-scripts`),
 //   as vt serve does, so a producer's page never runs as this origin.
-// Deploy config (wrangler.toml [vars]): ACCESS_TEAM_DOMAIN, APP_VERSION, SHARES = {"<space>/<id>": {writer, project?,
-// public?, aud?}}. `vt share apply` prints it. Deploying is the owner's step.
+// Deploy config (wrangler.toml [vars]): ACCOUNTS_SERVER (the Simple Hosted Files server, 0011a), APP_VERSION,
+// ACCESS_TEAM_DOMAIN, SHARES = {"<space>/<id>": {writer, project?, public?, aud?}}; `vt share apply` prints the share
+// part, and the R2 binding a live share needs.
 
 import { ContractError, type ManifestEntry, Project, type R2BucketLike, type R2ObjectBodyLike, type R2ObjectLike } from "./folder-sync-read.ts";
 import { AccessError, verifyAccess } from "./access.ts";
@@ -39,11 +48,15 @@ export interface Bucket extends R2BucketLike {
 }
 
 export interface Env {
-	BUCKET: Bucket;
+	/** folder-sync's bucket: bound only once a share goes live (`vt share apply` prints the block); absent, no share
+	 *  file can be read at all. */
+	BUCKET?: Bucket;
 	ASSETS?: { fetch(request: Request): Promise<Response> };
 	ACCESS_TEAM_DOMAIN?: string;
 	APP_VERSION?: string;
 	SHARES?: string | Record<string, ShareConfig>;
+	/** The Simple Hosted Files server the account page signs in with and reads from (PEP 0011a). */
+	ACCOUNTS_SERVER?: string;
 }
 
 /** What the Worker needs of a request; a real Request has all three. */
@@ -155,15 +168,15 @@ function shareMap(env: Env): Map<string, ShareConfig> {
 
 const projects = new WeakMap<object, Map<string, Project>>();
 
-function projectOf(env: Env, name: string): Project {
-	let byName = projects.get(env.BUCKET);
+function projectOf(bucket: Bucket, name: string): Project {
+	let byName = projects.get(bucket);
 	if (!byName) {
 		byName = new Map();
-		projects.set(env.BUCKET, byName);
+		projects.set(bucket, byName);
 	}
 	let project = byName.get(name);
 	if (!project) {
-		project = new Project(env.BUCKET, name);
+		project = new Project(bucket, name);
 		byName.set(name, project);
 	}
 	return project;
@@ -215,13 +228,82 @@ async function page(request: RequestLike, env: Env, cache: string, head: boolean
 	return new Response(head ? null : html, { status: 200, headers: headers({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": cache }) });
 }
 
+// ------------------------------------------------------------------------------------------------ the account page
+
+/** ACCOUNTS_SERVER as an origin: https anywhere, plain http only on this machine (a dev server); null otherwise. */
+export function accountsOrigin(raw: string | undefined): string | null {
+	if (!raw) return null;
+	let url: URL;
+	try {
+		url = new URL(raw);
+	} catch {
+		return null;
+	}
+	const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+	if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return null;
+	return url.origin;
+}
+
+/** The account page's policy: its own code, the accounts server's SDK and API, the page's blob: refs, nothing else.
+ *  WHY (0011a): the page holds the person's session for their own account, so no script from anywhere else may run
+ *  beside it, and nothing may frame it. 'wasm-unsafe-eval' and blob: scripts are the pivot's (Perspective loads its
+ *  WebAssembly glue from a blob it makes); a pack's own files never become scripts (no .js evidence, and account.js
+ *  makes no blob of an .html/.svg). 'unsafe-inline' styles are the page's style attributes; scripts stay strict. */
+export function accountPolicy(server: string): string {
+	return [
+		"default-src 'none'",
+		`script-src 'self' 'wasm-unsafe-eval' blob: ${server}`,
+		"style-src 'self' 'unsafe-inline'",
+		`img-src 'self' data: blob: ${server}`,
+		"font-src 'self' data:",
+		`connect-src 'self' blob: data: ${server}`,
+		"worker-src 'self' blob:",
+		"frame-src 'self' blob:",
+		"media-src 'self' blob:",
+		"manifest-src 'self'",
+		"base-uri 'none'",
+		"form-action 'none'",
+		"frame-ancestors 'none'",
+		"object-src 'none'",
+	].join("; ");
+}
+
+async function accountPage(env: Env, head: boolean): Promise<Response> {
+	const server = accountsOrigin(env.ACCOUNTS_SERVER);
+	if (!server) return text(503, "accounts are not set up on this Worker (ACCOUNTS_SERVER)");
+	const version = env.APP_VERSION ?? "";
+	if (!env.ASSETS || !VERSION.test(version)) return text(503, "the page is not deployed with this Worker (APP_VERSION and its assets)");
+	const answer = await env.ASSETS.fetch(new Request(new URL(`/app/${version}/index.html`, "https://assets.invalid/")));
+	if (!answer.ok) return text(503, `the page /app/${version}/index.html is not in the Worker's assets`);
+	const html = (await answer.text()).replace(/(\s(?:href|src)=")static\//g, `$1/app/${version}/static/`);
+	// WHY right before app.js: bundle.js has made VT.B by then, and app.js's first read must already go to the account
+	// (account.js sets VT.B.source, the page's own data seam; the page itself is unchanged, §6)
+	const boot = `<script src="/app/${version}/static/app.js"></script>`;
+	if (!html.includes(boot)) return text(503, "the page has no app.js to put the account before");
+	const account =
+		`<meta name="vt-accounts" content="${server}">\n` +
+		`<link rel="stylesheet" href="/app/${version}/account/account.css">\n` +
+		`<script src="/app/${version}/account/account.js"></script>\n`;
+	return new Response(head ? null : html.replace(boot, account + boot), {
+		status: 200,
+		headers: headers({
+			"Content-Type": "text/html; charset=utf-8",
+			"Cache-Control": "no-store",
+			"Content-Security-Policy": accountPolicy(server),
+			"X-Frame-Options": "DENY",
+		}),
+	});
+}
+
 async function file(request: RequestLike, env: Env, share: ShareConfig, space: string, id: string, rest: string[], cache: string, head: boolean): Promise<Response> {
 	const name = rest[rest.length - 1];
 	const dot = name.lastIndexOf(".");
 	const suffix = dot > 0 ? name.slice(dot).toLowerCase() : "";
 	const type = TYPES[suffix];
 	if (!type) return text(404, "not a file a share holds");
-	const project = projectOf(env, share.project || space);
+	const bucket = env.BUCKET;
+	if (!bucket) return text(503, "no bucket is bound to this Worker, so no share file can be read");
+	const project = projectOf(bucket, share.project || space);
 	const path = `exports/${id}/${rest.join("/")}`;
 	let entry: ManifestEntry | undefined;
 	try {
@@ -242,7 +324,7 @@ async function file(request: RequestLike, env: Env, share: ShareConfig, space: s
 	}
 	if (range) {
 		const key = `${share.project || space}/hosts/${share.writer}/${path}`;
-		const object = await env.BUCKET.get(key, { range });
+		const object = await bucket.get(key, { range });
 		if (!hasBody(object) || object.size !== entry.size) return text(503, "the file is changing; try again");
 		const body = await object.arrayBuffer();
 		return new Response(head ? null : body, {
@@ -276,7 +358,12 @@ export async function handle(request: RequestLike, env: Env): Promise<Response> 
 	const head = method === "HEAD";
 	const parts = segments(rawPath(request.url));
 	if (parts === null) return text(400, "refused: an empty, '.' or '..' segment (encoded or not), a backslash or an encoded slash");
+	if (parts.length === 1 && parts[0] === "") return accountPage(env, head);
 	if (parts[0] === "app") return assets(request, env, parts, head);
+	if (parts[0] === "static" && parts.length > 1 && VERSION.test(env.APP_VERSION ?? "")) {
+		// the account page's own relative static/ URLs (its scripts compute a few): the versioned code, which holds no data
+		return redirect(302, `/app/${env.APP_VERSION}/static/${parts.slice(1).map(encodeURIComponent).join("/")}`, "no-store");
+	}
 	if (parts[0] !== "s" || parts.length < 3) return text(404, "not found");
 	const [, space, id, ...rest] = parts;
 	const share = shareMap(env).get(`${space}/${id}`);

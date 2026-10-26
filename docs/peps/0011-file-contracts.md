@@ -519,6 +519,8 @@ Nothing merges to main without Zach's word. Every lane ends on its branch, with 
 
 ## 12. Held for the sharing addendum (0011a)
 
+**Accounts landed first, as 0011a (2026-10-25, `0011a-accounts.md`):** each person signs in at vibetracks.dev with Google (Simple Hosted Files) and sees only the shares their own machines published into their own account. What follows still waits.
+
 These wait until folder-sync has per-person, per-prefix credentials, or the first collaborator syncs a space, whichever comes first. Each is additive to the v1 schemas.
 
 - **Members and roles in `space.yaml`** (edit, view; per-person machines; edit limited to some tracks), and the writer host applying other people's edits.

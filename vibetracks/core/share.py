@@ -110,21 +110,19 @@ def render(p: dict[str, Any]) -> str:
     worker = p["worker"]
     shares_json = json.dumps(worker["SHARES"], indent=1, ensure_ascii=False)
     out += ["", f"2. The Worker ({worker['dir']}): in its wrangler.toml keep workers_dev = false and preview_urls = false "
-            "(so no route skips Access), and set:",
+            f"(so no route skips Access) and its one route, the custom domain {domain} (the account page, PEP 0011a), "
+            "and set:",
             "     [vars]",
             "     ACCESS_TEAM_DOMAIN = \"<your team>.cloudflareaccess.com\"",
-            f"     APP_VERSION = \"{p['app_version']}\"",
             "     SHARES = '''" + shares_json.replace("\n", "\n     ") + "'''",
             "     [[r2_buckets]]",
             "     binding = \"BUCKET\"",
             f"     bucket_name = \"{worker['buckets'][0] if len(worker['buckets']) == 1 else '<folder-sync bucket>'}\"",
-            "     [[routes]]",
-            f"     pattern = \"{domain}/*\"",
-            f"     zone_name = \"{domain}\"",
+            "   WHY the bucket only now: until a share is live the Worker reads no bucket at all (PEP 0011a).",
             "",
             "3. Build the page into the Worker's assets, then deploy (your own terminal; it needs your Cloudflare login):",
             f"     python3 {worker['dir']}/build_app.py --version {p['app_version']}",
-            f"     npx wrangler deploy --config {worker['dir']}/wrangler.toml",
+            f"     npx wrangler deploy --config {worker['dir']}/wrangler.toml --var APP_VERSION:{p['app_version']}",
             "",
             "4. Check from a private window: each URL below asks for the audience's sign-in (a public one opens), and "
             f"{domain}/s/<space>/<an id that is not listed>/ is refused."]

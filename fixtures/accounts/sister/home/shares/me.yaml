@@ -1,0 +1,6 @@
+schema: vt-share/1
+id: me
+title: Everything
+audience:
+  emails: [sister@example.com]
+tracks: [garden-beds, piano]

@@ -10,8 +10,9 @@ import { createHash } from "node:crypto";
 import { unlinkSync, writeFileSync, readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
 import { forgetKeys } from "../src/access.ts";
-import { handle, type Env, rawPath, segments } from "../src/index.ts";
+import { accountsOrigin, handle, type Env, rawPath, segments } from "../src/index.ts";
 import { MemoryBucket } from "./memory-bucket.ts";
 
 const WRITER = "b55e9683-7854-4121-a56a-9bae7c3ab1da";
@@ -283,4 +284,134 @@ test("mutation: dropping the token check from the source turns the boundary test
 	} finally {
 		unlinkSync(mutant);
 	}
+});
+
+// ------------------------------------------------------------------------------------------------ accounts (PEP 0011a)
+
+const ACCOUNTS = "http://localhost:4891";
+
+function accountEnv(): Env {
+	const { env } = setup();
+	delete env.BUCKET; // the deployed shape: no bucket until a share goes live
+	env.SHARES = "{}";
+	env.ACCOUNTS_SERVER = ACCOUNTS;
+	return env;
+}
+
+test("the account page: the same page, account.js before app.js, the accounts server named, a strict policy, no data", async () => {
+	const env = accountEnv();
+	const answer = await get(handle, env, "/");
+	assert.equal(answer.status, 200);
+	const html = await answer.text();
+	const account = html.indexOf('<script src="/app/0.4.0/account/account.js"></script>');
+	const app = html.indexOf('<script src="/app/0.4.0/static/app.js"></script>');
+	assert.ok(account > 0 && app > account, "account.js must run before the page's app.js makes its first read");
+	assert.match(html, /<meta name="vt-accounts" content="http:\/\/localhost:4891">/);
+	assert.match(html, /href="\/app\/0\.4\.0\/static\/home\.css"/);
+	const policy = answer.headers.get("Content-Security-Policy") ?? "";
+	assert.match(policy, /script-src 'self' 'wasm-unsafe-eval' blob: http:\/\/localhost:4891(;|$)/);
+	assert.doesNotMatch(policy, /'unsafe-inline'[^;]*;?\s*$|script-src[^;]*'unsafe-(inline|eval)'/, "scripts stay strict: no inline script, no eval");
+	assert.match(policy, /frame-ancestors 'none'/);
+	assert.match(policy, /default-src 'none'/);
+	assert.equal(answer.headers.get("Cache-Control"), "no-store");
+	assert.equal(answer.headers.get("X-Frame-Options"), "DENY");
+	assert.equal(answer.headers.get("Referrer-Policy"), "no-referrer");
+	assert.doesNotMatch(html, /vt-bundle|who|secret/, "the page carries no one's data");
+	assert.equal((await get(handle, env, "/", {}, "HEAD")).status, 200);
+	assert.equal((await get(handle, env, "/", {}, "POST")).status, 405);
+});
+
+test("the account page needs a real accounts server: none, or a plain-http one off this machine, is refused", async () => {
+	for (const server of [undefined, "", "http://accounts.example.com", "javascript:alert(1)", "not a url"]) {
+		const env = accountEnv();
+		env.ACCOUNTS_SERVER = server;
+		assert.equal((await get(handle, env, "/")).status, 503, String(server));
+	}
+	assert.equal(accountsOrigin("https://accounts.example.com/x?y"), "https://accounts.example.com");
+	assert.equal(accountsOrigin("http://127.0.0.1:4891/"), "http://127.0.0.1:4891");
+});
+
+test("signed out and with no bucket, nothing private is reachable: every share path is refused, data files are not here", async () => {
+	const env = accountEnv();
+	for (const path of ["/s/home/me/", "/s/home/me/bundle.json", "/s/work/public/bundle.json", "/bundle.json", "/state.json", "/tracks/t-a.json", "/evidence/x.json"]) {
+		const answer = await get(handle, env, path);
+		assert.equal(answer.status, 404, path);
+	}
+	// a share configured before its bucket is bound: still nothing (503), never a read
+	env.SHARES = JSON.stringify({ "work/public": { writer: WRITER, public: true } });
+	assert.equal((await get(handle, env, "/s/work/public/bundle.json")).status, 503);
+	const lazy = await get(handle, env, "/static/vendor/echarts/echarts.common.min.js");
+	assert.equal(lazy.status, 302);
+	assert.equal(lazy.headers.get("Location"), "/app/0.4.0/static/vendor/echarts/echarts.common.min.js");
+});
+
+// account.js's rules, run as the browser runs the script (a classic script; no page here, so only the rules load)
+type Rules = {
+	readable(pack: unknown, email: string, name?: string): { ok: boolean; empty?: boolean; why?: string };
+	answer(pack: unknown, path: string): Response;
+	packsOf(files: unknown[]): { space: string; share: string }[];
+};
+
+function loadRules(source: string): Rules {
+	const window: Record<string, unknown> = {};
+	runInNewContext(source, { window, TextEncoder, atob, Response, URL, Blob });
+	return window.VTAccount as Rules;
+}
+
+const ACCOUNT_JS = fileURLToPath(new URL("../account/account.js", import.meta.url));
+const OWNER = "owner@example.com";
+const SISTER = "sister@example.com";
+
+function packOf(account: string, audience: Record<string, unknown>, share = "home/me", files: Record<string, unknown> = { "bundle.json": "{}" }) {
+	return { schema: "vt-pack/1", account, share, title: null, audience, files };
+}
+
+/** What the display check must hold, as a list of what went wrong (empty: it holds). The mutation runs it on a mutant. */
+function displayBoundary(rules: Rules): string[] {
+	const failures: string[] = [];
+	const cases: [string, unknown, string, boolean][] = [
+		["the owner's own pack, to the owner", packOf(OWNER, { emails: [OWNER] }), OWNER, true],
+		["the owner's pack, to the sister", packOf(OWNER, { emails: [OWNER] }), SISTER, false],
+		["a pack in the sister's account for the owner's audience (mis-published), to the sister", packOf(SISTER, { emails: [OWNER] }), SISTER, false],
+		["a pack whose account differs only in case, to that person", packOf("Owner@Example.com", { emails: [OWNER] }), OWNER, true],
+		["a public pack in the sister's account, to the sister", packOf(SISTER, { public: true }), SISTER, true],
+		["a domain pack, to someone of that domain", packOf(SISTER, { domains: ["example.com"] }), SISTER, true],
+		["the empty file a new link starts with, to its own account", packOf(OWNER, {}, "home/me", {}), OWNER, true],
+		["the empty file of another account, to the sister", packOf(OWNER, {}, "home/me", {}), SISTER, false],
+		["not a pack at all", { schema: "vt-bundle/1", files: {} }, OWNER, false],
+	];
+	for (const [what, doc, email, want] of cases) {
+		const got = rules.readable(doc, email, "home.me").ok;
+		if (got !== want) failures.push(`${what}: shown=${got}, want ${want}`);
+	}
+	if (rules.readable(packOf(OWNER, { emails: [OWNER] }, "work/me"), OWNER, "home.me").ok) failures.push("a pack whose name and share differ was shown");
+	return failures;
+}
+
+test("account.js shows a pack only to the person whose account it is in, and only when its share admits them", async () => {
+	const rules = loadRules(readFileSync(ACCOUNT_JS, "utf-8"));
+	assert.deepEqual(displayBoundary(rules), []);
+	const files = { "bundle.json": '{"schema":"vt-bundle/1"}', "evidence/a.png": { base64: Buffer.from([1, 2, 3]).toString("base64") } };
+	const doc = packOf(OWNER, { emails: [OWNER] }, "home/me", files);
+	assert.equal(await rules.answer(doc, "bundle.json").text(), '{"schema":"vt-bundle/1"}');
+	assert.deepEqual([...new Uint8Array(await rules.answer(doc, "evidence/a.png").arrayBuffer())], [1, 2, 3]);
+	assert.equal(rules.answer(doc, "state.json").status, 404);
+	const listed = rules.packsOf([
+		{ name: "home.me", updatedAt: "2026-10-09T10:00:00Z" },
+		{ name: "notes", updatedAt: "2026-10-09T11:00:00Z" },
+		{ name: "work.public", updatedAt: "2026-10-09T12:00:00Z" },
+	]);
+	assert.deepEqual(listed.map((p) => `${p.space}/${p.share}`), ["work/public", "home/me"]);
+});
+
+test("mutation: dropping account.js's display check turns its boundary test red", () => {
+	const text = readFileSync(ACCOUNT_JS, "utf-8");
+	const marker = "// vt-mutation: the display check";
+	const account = "if (lower(pack.account) !== lower(email)) return";
+	const audience = "if (!admits(pack.audience, email)) return";
+	assert.ok(text.includes(marker) && text.includes(account) && text.includes(audience), "the display check moved: update this mutation");
+	const mutant = loadRules(text.replace(account, "if (false) return").replace(audience, "if (false) return"));
+	const failures = displayBoundary(mutant);
+	assert.ok(failures.length > 0, "the display boundary stayed green with the check removed");
+	assert.ok(failures.some((f) => f.includes("to the sister")), failures.join("\n"));
 });
