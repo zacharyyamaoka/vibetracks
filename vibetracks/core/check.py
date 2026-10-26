@@ -19,6 +19,8 @@ bundles; with none, the current folder.
 - **Shares and bundles**: a share's tracks exist; a public or domain share with an unshared child is warned; a
   bundle's ``state.json`` points only at track files it holds, whose summaries match.
 - **A producer path held by two machines** is a warning (the core reads both, the writer host's first).
+- **The pytest spool** (docs/peps/0012 §2.4): files ``vt ingest`` matched to no track, kept 7 days, are counted (a
+  warning), so a recorder whose runs go nowhere is seen.
 - ``--sync``: folder-sync's rules too: ``.folder-sync.toml`` with ``peers_dir = "hosts"``, the single-writer rule
   (when ``config.toml`` pins this space's writer and ``~/.folder-sync/host.json`` names this machine), day files over
   4 MB, lines filed under the wrong UTC day, and paths too long for ``hosts/<uuid>/`` on Windows.
@@ -56,7 +58,9 @@ HOST_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[
 ROLL_BYTES = 4 * 1024 * 1024
 REL_MAX = 150
 PRODUCER_FILES = {"kpi_catalog.json": "vt-kpi-catalog-1", "kpi_series.jsonl": "vt-kpi-point-1",
-                  "runs_table.jsonl": "vt-run-1", "needs.jsonl": "vt-need-1"}
+                  "runs_table.jsonl": "vt-run-1", "needs.jsonl": "vt-need-1",
+                  # the spec producer's test history (docs/peps/0012 §2.1)
+                  "history_grid.json": "vt-spec-history-grid-1"}
 BUNDLE_FILES = {"bundle.json": "vt-bundle-1", "state.json": "vt-state-1"}
 SKIP_DIRS = {".git", ".obsidian", "__pycache__", ".trash", "node_modules"}
 UNMEASURED = {"not_measured", "unmeasured", "missing", "unknown", "not_run"}
@@ -1169,6 +1173,19 @@ def _check_config(report: Report) -> None:
             report.add("error", f"config.toml [spaces.{name}]", problem)
 
 
+def _check_spool(report: Report) -> None:
+    """This machine's pytest spool: files ``vt ingest`` could not file under any track are kept 7 days and counted here
+    (docs/peps/0012 §2.4), so a recorder whose runs go nowhere is seen, never silent."""
+
+    from ..spec.spool import unmatched_files  # noqa: PLC0415
+
+    found = unmatched_files()
+    if found:
+        report.add("warning", "spool/pytest", f"{len(found)} pytest spool file(s) matched no track (no vibe-spec repo "
+                   f"and suite start covers them); kept 7 days in {found[0].parent}: {', '.join(p.name for p in found[:3])}"
+                   + (f" and {len(found) - 3} more" if len(found) > 3 else ""))
+
+
 # ---------------------------------------------------------------- the command
 
 
@@ -1207,6 +1224,7 @@ def run(argv: list[str] | None = None) -> tuple[int, Report, argparse.Namespace]
         publishable(paths, report)
     else:
         _check_config(report)
+        _check_spool(report)
         Checker(strict=args.strict, sync=args.sync, now=now, report=report).check(paths, display)
         if args.summary:
             for folder in _producer_folders(paths):
