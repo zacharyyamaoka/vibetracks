@@ -220,8 +220,8 @@ document.addEventListener('keydown', (ev) => {
 
 /**
  * Mounts a page over a fixture set (Pages/* stories; a part's story renders the part itself, _shared/parts.js).
- *   route: { name: 'home'|'project'|'track'|'review', id, query }   prefs: VT.S overrides (view, kpiView, …)
- *   pop:   an open popover ('display' | 'acct' | 'newproject')
+ *   route: { name: 'home'|'track'|'review', id, query }   prefs: VT.S overrides (view, kpiView, …)
+ *   pop:   an open popover ('display' | 'acct' | 'newtrack')
  */
 export function mountPage(set, opts) {
   const VT = window.VT;
@@ -293,8 +293,8 @@ export function richestTrack(set, want) {
   }
   return best;
 }
-/** The project a page story shows: the top-level track with the most tracks under it. */
-export function biggestProject(set) {
+/** The parent a page story shows: the top-level track with the most tracks under it. */
+export function biggestParent(set) {
   const tracks = set.doc.tracks || [];
   const ids = new Set(tracks.map((t) => t.id));
   const under = (id) => tracks.filter((t) => t.parent === id).reduce((n, t) => n + 1 + under(t.id), 0);

@@ -1,13 +1,15 @@
-/* Vibe Tracks · project KPI panel (2026-10-10): a project's trailing, outside-view KPIs (Zach, Oct 10: "I have the
+/* Vibe Tracks · KPI panel (2026-10-10): a top-level track's trailing, outside-view KPIs (Zach, Oct 10: "I have the
    project BAM ROBOTICS, and yes I will essentially have some top KPIs (mostly like trailing indicators) … on the
-   project page I want to see those"). Loop activity (packages, audits, hours, disk) stays one click deeper.
+   project page I want to see those"; since Oct 25 that page is the BAM Robotics track's own, PEP 0011 §14). Loop
+   activity (packages, audits, hours, disk) stays one click deeper.
 
    A PART, not an island: VT.ui.kpiPanel(spec, opts) -> HTML string, like the home's own helpers, so it survives the
    home's whole-page re-render. Needs core.js (VT.esc, VT.ui.sparkline) and viz.css. VT.ui.kpiTile(kpi) is one tile on its
-   own. Built in the storyboard (storybook/stories/patterns/ProjectKpiPanel.stories.js, components/KpiTile.stories.js);
-   the project page does not show it yet (wiring is the next step).
+   own. Built in the storyboard (storybook/stories/patterns/KpiPanel.stories.js, components/KpiTile.stories.js);
+   no track page shows it yet (wiring is the next step, when a producer writes the numbers).
 
-   spec (vibetracks-project-kpis/0, a file a model or a ledger writes; Vibe Tracks only renders it):
+   spec (the KPI document a model or a ledger writes, named vibetracks-project-kpis/0 before Oct 25; Vibe Tracks only
+   renders it):
      { title, subtitle?, as_of?, illustrative?: bool, groups: [{ id, label, note?, kpis: [kpi] }], foot? }
      kpi: { id, label, unit, better: 'higher'|'lower', north_star?, basis: 'measured'|'modelled'|'known'|'none',
             value: number|null, low?, high?, inputs_measured?: {n, of}, flags?: [string], target?: {value?, label},
@@ -59,7 +61,7 @@
     const tv = k.target && typeof k.target.value === 'number' ? k.target.value : null;
     return `<div class="kp-spark" title="${esc(`${values.length} readings${k.series.some((p) => p.value == null) ? ', gaps are readings not taken' : ''}`)}">${VT.ui.sparkline({ values, width: 200, height: 30, target: tv })}</div>`;
   }
-  /** One KPI as a tile (vibetracks-project-kpis/0's kpi, the header above): the number, its basis, a trend from two
+  /** One KPI as a tile (the spec's kpi, the header above): the number, its basis, a trend from two
    *  readings, the target and direction, and what to record when it is not measured yet. */
   function tile(k) {
     const dir = k.better === 'lower' ? '↓ lower is better' : k.better === 'higher' ? '↑ higher is better' : '';

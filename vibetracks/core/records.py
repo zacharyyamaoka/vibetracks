@@ -1,7 +1,7 @@
 """What people and agents *say* (PEP 0011 §2.5): the record verbs, who said it, and reading it back.
 
     vt remember <track> <decision|dead_end|gotcha|convention> "<text>" [--why …] [--evidence gate:x …]
-                [--supersedes ID] [--project]
+                [--supersedes ID] [--top]
     vt claim <track> done "<text>" --target gate:<id> | "kpi:<id> >= 3" | test:<id> | feature:<id> | need:<id>
     vt claim <track> audit ["<text>"] --verdict pass|fail|mixed|blocked [--file <ref>] [--effort xhigh]
     vt claim <track> note "<text>"
@@ -50,7 +50,7 @@ import yaml
 from . import config as cfg
 from . import ingest, rules, schema
 from . import space as spaces_mod
-from .check import RETIRED_KEYS, front_matter
+from .check import DEPRECATED_KEYS, RETIRED_KEYS, front_matter
 
 RECORD = "vt-record/1"
 MEMORY_KINDS = ("decision", "dead_end", "gotcha", "convention")
@@ -276,7 +276,7 @@ def all_notes(config: cfg.Config, host: str | None = None) -> dict[str, Note]:
     return out
 
 
-def project_of(track: str, notes: dict[str, Note]) -> str:
+def top_of(track: str, notes: dict[str, Note]) -> str:
     """The top-level track above ``track`` in its own space (itself when it has no parent)."""
 
     seen = [track]
@@ -693,8 +693,9 @@ class Ctx:
 def cmd_remember(args: argparse.Namespace, ctx: Ctx) -> int:
     note = require_note(args.track, ctx.config)
     track = note.track
-    if args.project:
-        track = project_of(track, all_notes(ctx.config))
+    notes = all_notes(ctx.config)
+    if args.top:
+        track = top_of(track, notes)
     kind = args.kind.replace("-", "_")
     line: dict[str, Any] = {"type": "memory", "track": track, "by": ctx.by(), "kind": kind, "text": " ".join(args.text)}
     if args.why:
@@ -704,9 +705,12 @@ def cmd_remember(args: argparse.Namespace, ctx: Ctx) -> int:
     if args.supersedes:
         line["supersedes"] = args.supersedes
     full, _ = say(line, now=ctx.now)
-    is_project = track != note.track or not note.data.get("vibe-parent")
+    # WHY "every track under it": a track's brief shows the memory of every track above it (PEP 0011 §14)
+    space = notes[track].space.name if track in notes else note.space.name
+    parent_of = {tid: n.data.get("vibe-parent") for tid, n in notes.items() if n.space.name == space}
+    under = any(parent == track for parent in parent_of.values())
     _emit(full, args, f"remembered {full['id']} on {track} ({kind}): it shows in `vt brief {track}`"
-                      + (", and first in the brief of every track under it (project memory)" if is_project else ""))
+                      + (", and first in the brief of every track under it" if under else ""))
     return 0
 
 
@@ -963,6 +967,8 @@ def check_note(text: str, track: str, space: spaces_mod.Space, notes: dict[str, 
     if data.get("vibe-id") != track or not TRACK_ID.match(track):
         problems.append(f"vibe-id must be the file name {track!r} (lowercase letters, digits and '-')")
     problems += [f"{key} is retired: {instead}" for key, instead in RETIRED_KEYS.items() if key in data]
+    # a deprecated key still reads in an old note, and a new one never carries it (PEP 0011 §14)
+    problems += [f"{key} is deprecated: {instead}" for key, instead in DEPRECATED_KEYS.items() if key in data]
     problems += [str(e) for e in schema.validator("vt-track-1", "strict").errors(data)]
     parent = data.get("vibe-parent")
     if isinstance(parent, str):
@@ -1065,7 +1071,10 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("--why")
         p.add_argument("--evidence", action="append", help="test:/gate:/kpi:/run:/commit:/pep:/session:/file:/url: …")
         p.add_argument("--supersedes", help="the memory record this one replaces")
-        p.add_argument("--project", action="store_true", help="file it on the track's project (its top-level track)")
+        p.add_argument("--top", action="store_true", help="file it on the track's top-level track, so the brief of "
+                       "every track under it shows it")
+        # deprecated alias of --top, hidden: scripts written before 2026-10-25 keep working (PEP 0011 §14)
+        p.add_argument("--project", dest="top", action="store_true", help=argparse.SUPPRESS)
     elif verb == "claim":
         p.description = "Claim something is done, record an audit round, or leave a one-line note (checked, never trusted)."
         p.add_argument("track")
@@ -1103,11 +1112,12 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("--track")
         p.add_argument("--why")
     elif verb == "new":
-        p.description = "A new track: written here on the writer host by a person, else a create record."
+        p.description = ("A new track, top-level or a sub-track of --parent: written here on the writer host by a "
+                         "person, else a create record.")
         p.add_argument("space")
         p.add_argument("id")
         p.add_argument("--title", required=True)
-        p.add_argument("--parent")
+        p.add_argument("--parent", help="the track it sits under, in the same space (left out: a top-level track)")
         p.add_argument("--goal")
         p.add_argument("--done-when", action="append")
         p.add_argument("--target", help="due date, YYYY-MM-DD")
@@ -1159,5 +1169,5 @@ bind_main = main_for("bind")
 __all__ = ["AgentSession", "CHOICES", "CLAIM_KINDS", "EXIT_REFUSED", "MEMORY_KINDS", "Note", "PERSON_VERBS",
            "Refused", "Said", "SaidRead", "VerbError", "WRITER_ONLY_KEYS", "agent_session", "all_notes",
            "answers_for", "check_note", "check_value", "edit_keys", "find_note", "full_key", "is_agent", "note_text",
-           "parse_value", "person_of", "project_of", "read_records", "refuse_inside_agent", "require_note", "run",
-           "say", "say_event", "sha256", "stamp", "write_new"]
+           "parse_value", "person_of", "read_records", "refuse_inside_agent", "require_note", "run", "say",
+           "say_event", "sha256", "stamp", "top_of", "write_new"]

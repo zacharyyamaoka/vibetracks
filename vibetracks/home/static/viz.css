@@ -1,7 +1,6 @@
-/* Vibe Tracks · shared visualization parts (2026-10-10): the data-viz tokens, <vt-map> (vt-map.js) and the project
-   KPI panel (kpi-panel.js). Built once in the storyboard (storybook/stories/patterns: Map, MapRealInput,
-   ProjectKpiPanel) and loaded by any host beside tokens.css; the home does not load this file yet (wiring is the next
-   step).
+/* Vibe Tracks · shared visualization parts (2026-10-10): the data-viz tokens, <vt-map> (vt-map.js) and the KPI panel
+   (kpi-panel.js). Built once in the storyboard (storybook/stories/patterns: Map, MapRealInput, KpiPanel) and loaded by
+   any host beside tokens.css; the home does not load this file yet (wiring is the next step).
 
    WHY the viz tokens live here and not in tokens.css: tokens.css holds Claude Desktop's own values, copied from its
    stylesheets and "changed only from a new extraction". These are not Claude's: they are the dataviz method's
@@ -98,7 +97,7 @@ vt-map { display: block; min-width: 0; color: var(--ink); font: var(--fs-body)/1
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .vtm .maplibregl-ctrl-icon { filter: invert(1); } }
 @media (max-width: 520px) { .vtm-stage { height: var(--vtm-h-phone, 320px); } .vtm-period input[type=range] { width: 110px; } }
 
-/* ================================================================== project KPI panel (kpi-panel.js) */
+/* ================================================================== KPI panel (kpi-panel.js) */
 .kp { min-width: 0; }
 .kp-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
 .kp-head h2 { font-size: 15px; font-weight: 600; margin: 0; }

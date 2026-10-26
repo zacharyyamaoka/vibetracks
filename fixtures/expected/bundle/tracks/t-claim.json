@@ -285,7 +285,8 @@
  "memory": [
   {
    "id": "rec-fixture-0001",
-   "scope": "project",
+   "scope": "ancestor",
+   "track": "fixture-robotics",
    "kind": "convention",
    "text": "Fixture tracks never point at real loop data",
    "why": "the repo is public",
@@ -300,6 +301,7 @@
   {
    "id": "rec-fixture-0003",
    "scope": "track",
+   "track": "t-claim",
    "kind": "decision",
    "text": "The success floor reads success_rate at 55 %",
    "why": null,
@@ -314,6 +316,7 @@
   {
    "id": "rec-fixture-0002",
    "scope": "track",
+   "track": "t-claim",
    "kind": "decision",
    "text": "The success floor gate reads success_rate, not sppm",
    "why": null,

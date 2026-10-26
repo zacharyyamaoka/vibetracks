@@ -4,10 +4,10 @@
     vt export                         every share of every space this machine writes -> <space>/exports/<id>/
     vt export --share me              one share (``<id>`` or ``<space>/<id>``)
     vt export --share public --to DIR write it somewhere else (a preview, a test); the space is left alone
-    vt export --dry-run [--json]      compute, project and scan; write nothing, say what would change
+    vt export --dry-run [--json]      compute, copy by allowlist and scan; write nothing, say what would change
 
 **What an export is.** ``vt state``'s own computation, restricted to the share's tracks (so a roll-up counts only
-shared tracks, a project's headline or done-when read ``in <track>`` from a track the share leaves out reads
+shared tracks, a track's headline or done-when read ``in <sub-track>`` from a track the share leaves out reads
 unknown), then *copied by allowlist* into ``exports/<id>/``: ``bundle.json``, ``state.json``, one
 ``tracks/<id>.json`` per shared track and ``evidence/…`` copies of the producer files the share's evidence level
 names. Nothing is stripped from the owner bundle: every field here is put there on purpose, from the table below
@@ -332,8 +332,9 @@ def _track_spec(share: Share) -> dict:
     if share.include("sessions") != "none":
         spec["worked_daily"] = [{"date": LEAF, "s": LEAF}]
     if share.include("memory"):
-        spec["memory"] = [{"id": LEAF, "scope": LEAF, "kind": LEAF, "text": LEAF, "why": LEAF, "by": by, "ts": LEAF,
-                           "evidence": [LEAF], "status": LEAF}]
+        # track: the shared track an entry is filed on (this one, or a shared one above it: Projector.track's filter)
+        spec["memory"] = [{"id": LEAF, "scope": LEAF, "track": LEAF, "kind": LEAF, "text": LEAF, "why": LEAF, "by": by,
+                           "ts": LEAF, "evidence": [LEAF], "status": LEAF}]
     if share.include("claims"):
         spec["claims"] = [{"id": LEAF, "kind": LEAF, "text": LEAF, "target": ANY, "verdict": LEAF, "file": LEAF,
                            "by": by, "ts": LEAF, "check": LEAF, "why": LEAF}]
@@ -575,10 +576,12 @@ class Projector:
             out["worked_daily"] = [{"date": d["date"], "s": d["s"]} for d in doc["worked_daily"]]
         refs = self.refs(doc.get("refs") or {})          # first: the timeline points only at what these copy
         out["timeline"] = self.timeline(doc.get("timeline") or [])
-        project = self.st.top(doc["id"])
+        top = self.st.top(doc["id"])
         if share.include("memory"):
+            # an entry filed on a track above this one travels only when that track is shared too (an old bundle's
+            # deprecated scope names no track: its top-level track's, as it was then); its own always does
             out["memory"] = [self.memory(m) for m in doc.get("memory") or []
-                             if m.get("scope") != "project" or project in self.visible]
+                             if m.get("scope") == "track" or m.get("track", top) in self.visible]
         if share.include("claims"):
             out["claims"] = [self.claim(c) for c in doc.get("claims") or []]
         spec = doc.get("spec")
@@ -646,8 +649,12 @@ class Projector:
             if kind in ("file", "url"):
                 continue                    # a path or a link of the owner's
             evidence.append(f"session:{self.sid(rest)}" if kind == "session" else cite)
-        return {"id": m["id"], "scope": m["scope"], "kind": m["kind"], "text": m["text"], "why": m.get("why"),
-                "by": self.by(m.get("by")), "ts": m["ts"], "evidence": evidence, "status": m["status"]}
+        out = {"id": m["id"], "scope": m["scope"], "kind": m["kind"], "text": m["text"], "why": m.get("why"),
+               "by": self.by(m.get("by")), "ts": m["ts"], "evidence": evidence, "status": m["status"]}
+        if isinstance(m.get("track"), str):
+            out = {**{k: out[k] for k in ("id", "scope")}, "track": m["track"],
+                   **{k: v for k, v in out.items() if k not in ("id", "scope")}}
+        return out
 
     def claim(self, c: dict) -> dict:
         # the audit file is the owner's (a tracks/ file, not producer evidence): left out, its verdict kept
@@ -1147,7 +1154,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "(default: every share of every space this machine writes)")
     parser.add_argument("--to", type=Path, help="write here instead of <space>/exports/<id>/ (one share: DIR itself; "
                         "several: DIR/<space>/<id>)")
-    parser.add_argument("--dry-run", action="store_true", help="compute, project and scan; write nothing")
+    parser.add_argument("--dry-run", action="store_true", help="compute, copy by allowlist and scan; write nothing")
     parser.add_argument("--json", action="store_true", help="one JSON document on stdout")
     parser.add_argument("--config", type=Path, help="config.toml (default: $VT_HOME or ~/.vibetracks)")
     parser.add_argument("--now", help="compute as of this RFC 3339 time (tests, replays)")

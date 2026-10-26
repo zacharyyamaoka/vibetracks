@@ -715,10 +715,24 @@
             "type": "string"
           },
           "scope": {
-            "enum": [
-              "project",
-              "track"
+            "description": "ancestor: filed on a track above this one (`track` names which), shown first, top-level first; track: this track's own.",
+            "anyOf": [
+              {
+                "enum": [
+                  "ancestor",
+                  "track"
+                ]
+              },
+              {
+                "const": "project",
+                "deprecated": true,
+                "description": "Deprecated 2026-10-25 (PEP 0011, \"One concept: a track\"): what vt wrote before for the top-level track's memory. Read as ancestor (or track, on the top-level track itself); vt check warns. New files never write it."
+              }
             ]
+          },
+          "track": {
+            "$ref": "#/$defs/id",
+            "description": "The track the record is filed on: this track, or the ancestor it is read from. Absent in files written before 2026-10-25."
           },
           "kind": {
             "type": "string"

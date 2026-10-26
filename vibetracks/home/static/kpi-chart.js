@@ -63,7 +63,7 @@
   // ================================================================== numbers, times, words
   const ms = (t) => { const v = Date.parse(t); return isNaN(v) ? null : v; };
   const num = (v) => typeof v === 'number' && isFinite(v);
-  // WHY core.js's: the Home's headline and a project's ledger print the same numbers as the tiles, one way (V-12)
+  // WHY core.js's: the Home's headline and a parent's sub-track rows print the same numbers as the tiles, one way (V-12)
   const fmt = VT.fmtKpi;
   K.fmt = fmt;
   /** The fewest decimals (0–8) that write x exactly: 0.25 -> 2, 0.5 -> 1, 2 -> 0. */

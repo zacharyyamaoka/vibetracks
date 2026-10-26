@@ -18,7 +18,7 @@ const titleOf = (root) => until(() => root.querySelector('h1[data-rename^="track
 export default {
   title: 'Pages/Rename in place',
   tags: ['autodocs'],
-  parameters: { ...PAGE.parameters, ...HOME, data: 'synthetic', docs: { ...HOME.docs, description: { component: 'Any track or project name renames in place: double-click it, the whole name is selected, Enter sends one '
+  parameters: { ...PAGE.parameters, ...HOME, data: 'synthetic', docs: { ...HOME.docs, description: { component: 'Any track\'s name renames in place: double-click it, the whole name is selected, Enter sends one '
     + 'act/set record (with the sha256 of the note it was read against, so the writer host refuses a stale edit), Esc cancels and sends nothing. A bundle that does not grant `rename` (an export) has no rename affordance at all. '
     + 'Pinned to the synthetic golden bundle.' } } },
   argTypes: {

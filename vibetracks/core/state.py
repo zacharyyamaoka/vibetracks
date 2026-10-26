@@ -53,7 +53,7 @@ from typing import Any, Iterable
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, match, parse_rules
 from . import rules, schema
-from .check import DAY_FILE, HOST_ID, _this_host, front_matter
+from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 
 UTC = timezone.utc
 DAY = timedelta(days=1)
@@ -722,6 +722,12 @@ class State:
         for track in self.tracks.values():
             parent = track.data.get("vibe-parent")
             if parent is None:
+                parent = self.legacy_parent(track)
+            elif "vibe-project" in track.data:
+                track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-project "
+                                       f"{track.data['vibe-project']!r} is deprecated and ignored: vibe-parent {parent} "
+                                       "says where this track sits"})
+            if parent is None:
                 continue
             if parent not in self.tracks or self.tracks[parent].space != track.space:
                 track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-parent {parent!r} is no track "
@@ -740,6 +746,22 @@ class State:
                 cursor = self.tracks[cursor].parent
         for track in self.tracks.values():
             track.depth = len(self.ancestors(track.id))
+
+    def legacy_parent(self, track: Track) -> str | None:
+        """The parent a deprecated ``vibe-project`` names (vt-track-1), for a note with no ``vibe-parent``: the track in
+        this space whose id or title it is (check.legacy_parent, the rule vt check warns with). Said in the track's
+        problems either way.
+
+        WHY (Zach, Oct 25: "lets just have one concept. that of a track. tracks can have children tracks. that is all
+        that is needed to know"; PEP 0011 §14): there is no project any more, only a track and its sub-tracks, so an
+        old note's project is read as the track it sits under, and it still loads."""
+
+        if "vibe-project" not in track.data:
+            return None
+        titles = {t.id: t.data.get("vibe-title") for t in self.tracks.values() if t.space == track.space}
+        found, why = legacy_parent(track.data["vibe-project"], track.id, titles)
+        track.problems.append({"where": f"tracks/{track.id}.md", "what": why})
+        return found
 
     def ancestors(self, tid: str) -> list[str]:
         out, cursor = [], self.tracks[tid].parent
@@ -1261,15 +1283,15 @@ class State:
         broken = self.not_reporting(track)
         if broken:
             return out("error", "not_reporting", broken)
-        # WHY the live note (polish round K-07): with a stale live file busy can't be proved, so a working project
+        # WHY the live note (polish round K-07): with a stale live file busy can't be proved, so a working parent track
         # read Idle with no word about the file; unknown is never idle, so each word below says it
         unknown = self.live_unknown(track.sessions)
         note = f" · live unknown ({'; '.join(unknown)})" if unknown else ""
         own, source = self.newest_activity(track)
         newest, where = own, source
         if self.children(track.id):
-            # WHY (needs_zach #3's default, contract F): a project's own "stale" reads the newest activity anywhere in
-            # its subtree; a project whose child had a producer write 2 h ago read Stale while its subtree worked.
+            # WHY (needs_zach #3's default, contract F): a parent's own "stale" reads the newest activity anywhere in
+            # its subtree; a top-level track whose child had a producer write 2 h ago read Stale while its subtree worked.
             newest, where = self.subtree_activity(track)
         # WHY data times and the declared parameters in these whys (PEP 0011 §2.6; fix round C-04, C-05): a why names
         # the rule's inputs (when, what it was, vibe-stall-hours, the 15-min gap), never an age, so a pass a minute
@@ -1924,7 +1946,7 @@ class State:
         its ttl (or none).
 
         WHY (polish round K-07): with the host's live file past its ttl every session read live unknown but
-        sessions.live read 0, so Home said "no agents" and a working project read Idle. Unknown is never 0."""
+        sessions.live read 0, so Home said "no agents" and a working top-level track read Idle. Unknown is never 0."""
 
         if not self.reader.ingested:
             return {"live": None, "working": None, "total_7d": None,
@@ -2048,21 +2070,27 @@ class State:
                 "spec": self.spec_of(track), "refs": self.refs(track), "problems": list(track.problems)}
 
     def memory(self, track: Track, info: dict) -> list[dict]:
-        """The project's memory first (its top-level track's), then the track's own, newest first. Superseded when a
-        later entry names it; retired when a person acks it; stale when a gate it cites now says otherwise."""
+        """Every track above this one first, top-level first, then the track's own; each one's newest first. Each entry
+        names the track it is filed on (``track``) and whether that is an ``ancestor`` or this ``track``. Superseded when
+        a later entry names it; retired when a person acks it; stale when a gate it cites now says otherwise.
 
-        project = self.top(track.id)
+        WHY every ancestor, not only the top-level one (Zach, Oct 25: "lets just have one concept. that of a track.
+        tracks can have children tracks. that is all that is needed to know"; PEP 0011 §14): a top-level track is a
+        track like any other, so what a parent records applies to every track under it at any depth. The old rule (the
+        top-level track's memory alone, scope "project") singled it out as a second kind of thing; that scope is
+        deprecated, read as "ancestor", and never written."""
+
         out = []
-        for scope, owner in (("project", project), ("track", track.id)):
-            if scope == "track" and owner == project:
-                continue
+        for owner in [*reversed(self.ancestors(track.id)), track.id]:
+            scope = "track" if owner == track.id else "ancestor"
             mine = [r for r in self.records if r["type"] == "memory" and r.get("track") == owner]
             superseded = {r["supersedes"] for r in mine if r.get("supersedes")}
             for r in sorted(mine, key=lambda r: r["ts"], reverse=True):
                 status = "superseded" if r["id"] in superseded else "retired" if self.acked("record", r["id"]) \
                     else "stale" if self.cites_changed(r, self.tracks.get(owner)) else "current"
-                out.append({"id": r["id"], "scope": scope, "kind": r["kind"], "text": r["text"], "why": r.get("why"),
-                            "by": r["by"], "ts": r["ts"], "evidence": r.get("evidence", []), "status": status})
+                out.append({"id": r["id"], "scope": scope, "track": owner, "kind": r["kind"], "text": r["text"],
+                            "why": r.get("why"), "by": r["by"], "ts": r["ts"], "evidence": r.get("evidence", []),
+                            "status": status})
         return out
 
     def cites_changed(self, record: dict, owner: Track | None) -> bool:

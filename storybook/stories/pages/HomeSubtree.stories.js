@@ -2,13 +2,13 @@
 // default): state.json's rollup word, its waiting and its subtree's activity are the primary cells, the track's own word
 // is second, on hover; and the Home prints a headline as the tiles do (V-12, headline.format). Each story derives the
 // committed synthetic bundle the way vt state would write it (contract F's rollup fields), mounts the real page and
-// MEASURES what was drawn. Round 1 found the cases on real tracks (a project read "Stale" over a needs-you subtree;
+// MEASURES what was drawn. Round 1 found the cases on real tracks (a top-level track read "Stale" over a needs-you subtree;
 // another read "no activity in 7 d" beside a child moving just now; a headline printed as its raw six-digit float).
 import { expect } from 'storybook/test';
 import { page, derive, clone, until, HOME } from '../_shared/page.js';
 import { PAGE } from '../_shared/layers.js';
 
-const PROJECT = 'fixture-robotics';
+const TOP = 'fixture-robotics';
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 
 /** The set with state.json changed by fn(state), as vt state would write it. */
@@ -20,7 +20,7 @@ function variant(set, note, fn) {
 const byId = (state, id) => state.tracks.find((t) => t.id === id);
 const home = (note, fn) => (args, ctx) => page(ctx, (set) => ({ set: variant(set, note, fn), route: { name: 'home' } }));
 const homeRow = (root, id) => root.querySelector(`[data-testid="vt-home-track"][data-track-id="${id}"]`);
-const sideRow = (root, id) => root.querySelector(`[data-testid="vt-side-project"][data-project-id="${id}"]`);
+const sideRow = (root, id) => root.querySelector(`[data-testid="vt-side-track"][data-track-id="${id}"]`);
 
 export default {
   title: 'Pages/Home · Subtree rows',
@@ -28,20 +28,20 @@ export default {
   parameters: { ...PAGE.parameters, ...HOME, data: 'synthetic', docs: { ...HOME.docs, description: { component: 'A Home or sidebar row whose track has sub-tracks leads with vt state\'s rollup (word, waiting, activity); its own word is on hover. Headlines print as the tiles print them.' } } },
 };
 
-/** The project's own word is working, its subtree's needs_you with 5 waiting (1 blocking) and 1 h 30 m of agent time
+/** The top-level track's own word is working, its subtree's needs_you with 5 waiting (1 blocking) and 1 h 30 m of agent time
  *  in 24 h (contract F): the Home row and the sidebar lead with the subtree; the own word sits in the tooltip. */
 export const SubtreeFirst = {
-  name: 'V-11 · a project row leads with its subtree',
+  name: 'V-11 · a top-level row leads with its subtree',
   render: home('rollup + waiting, worked_s_24h, last_activity (contract F)', (state) => {
-    const p = byId(state, PROJECT);
+    const p = byId(state, TOP);
     Object.assign(p.rollup, { waiting: { count: 5, blocking: 1 }, worked_s_24h: 5400, worked_s_7d: 20000, live: 2, last_activity: '2026-10-09T18:55:00Z' });
   }),
   play: async ({ canvasElement }) => {
     const VT = window.VT;
-    const t = VT.findTrack(PROJECT);
+    const t = VT.findTrack(TOP);
     await expect(t.state.word).toBe('working');            // its own word
     await expect(t.rollup.word).toBe('needs_you');          // its subtree's
-    const row = await until(() => homeRow(canvasElement, PROJECT), 'the project row');
+    const row = await until(() => homeRow(canvasElement, TOP), 'the top-level row');
     const state = row.querySelector('[data-testid="vt-home-subtree-state"]');
     await expect(text(state)).toBe('Needs you · 5');
     await expect(state.dataset.own).toBe('working');
@@ -53,11 +53,12 @@ export const SubtreeFirst = {
     const moving = row.querySelector('[data-testid="vt-home-moving"]');
     await expect(moving.dataset.subtree).toBe('1');
     await expect(text(moving.querySelector('small'))).toBe(`${VT.dur(5400)} in 24 h`);
-    // the sidebar's project row: the subtree's dot, its own state second, in the title
-    const side = sideRow(canvasElement, PROJECT);
+    // the sidebar's row for it, a track row like any other (PEP 0011 §14): the subtree's dot, its own state second
+    const side = sideRow(canvasElement, TOP);
+    await expect(side.getAttribute('aria-level')).toBe('1');
     await expect(side.dataset.dot).toBe('awaiting');
     await expect(side.dataset.ownDot).toBe('running');
-    await expect(side.getAttribute('title')).toMatch(/^Fixture Robotics · Needs you across its subtree \(.*\) · own state: Working: /);
+    await expect(side.getAttribute('title')).toMatch(/^Needs you across \d+ sub-tracks · subtree Needs you \(.*\) · own state Working: /);
     const dot = side.querySelector('.lead-slot > .sd');
     await expect(dot.className).toContain('awaiting');
     const r = dot.getBoundingClientRect();
@@ -78,9 +79,9 @@ export const OlderBundle = {
   }),
   play: async ({ canvasElement }) => {
     const VT = window.VT;
-    const t = VT.findTrack(PROJECT);
+    const t = VT.findTrack(TOP);
     await expect(t.rollup.waiting).toBeUndefined();
-    const row = await until(() => homeRow(canvasElement, PROJECT), 'the project row');
+    const row = await until(() => homeRow(canvasElement, TOP), 'the top-level row');
     await expect(text(row.querySelector('[data-testid="vt-home-subtree-state"]'))).toBe('Needs you');
     const waiting = row.querySelector('[data-testid="vt-home-waiting"]');
     await expect(waiting.dataset.subtree).toBeUndefined();
@@ -123,7 +124,7 @@ export const HeadlineFormat = {
     await expect(text(im)).not.toContain('fraction');
     if (im.querySelector('.chg')) await expect(text(im.querySelector('.chg'))).toBe('+1.2 pts · 7 d');
     // fixture-robotics' headline (14.271764440772177 picks/min) as its tile prints it
-    const p = homeRow(canvasElement, PROJECT).querySelector('[data-testid="vt-home-improving"] .imv');
+    const p = homeRow(canvasElement, TOP).querySelector('[data-testid="vt-home-improving"] .imv');
     await expect(text(p)).toBe('14.3 picks/min');
   },
 };

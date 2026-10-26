@@ -1,4 +1,5 @@
-/* Project and track pages (B2, 2026-10-09). Every class here starts pg- so it cannot collide with another area;
+/* Track pages (B2, 2026-10-09; one page for every track, PEP 0011 §14). Every class here starts pg- so it cannot
+   collide with another area;
    colours, type and radii come ONLY from tokens.css (light and dark both follow from them). B1's house rules hold:
    hairlines, colour only for exceptions, every table's columns on one grid so they align row to row. */
 
@@ -76,37 +77,8 @@
 .pg-aus { --cols: 18px 112px minmax(0, 1fr) 104px 150px 64px; }
 .pg-tr .wk > span, .pg-tr .wk small { overflow: hidden; text-overflow: ellipsis; }
 
-/* ================================================================== project: the lagging / leading chart */
-.pg-chart { padding: 14px 16px 10px; margin-bottom: 4px; }
-.pg-crow { display: grid; grid-template-columns: 260px minmax(0, 1fr); column-gap: 16px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
-.pg-crow.lag { padding: 0 0 10px; border-top: 0; }
-.pg-crow.head { padding: 12px 0 2px; }
-.pg-crow.axis { border-top: 0; padding: 0; }
-.pg-lab { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.pg-h { font-weight: 600; font-size: 13px; }
-.pg-h .faint { font-weight: 400; }
-.pg-sm { font-size: var(--fs-footnote); color: var(--ink-2); }
+/* a headline value, large (the Typography foundation's specimen) */
 .pg-big { font-size: 18px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; }
-.pg-k { font-size: var(--fs-footnote); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pg-k b { font-weight: 600; color: var(--ink); }
-.pg-lab small { font-size: var(--fs-footnote); }
-.pg-tn { display: flex; align-items: center; font-size: 13px; font-weight: 500; min-width: 0; }
-.pg-tn .sd { width: 16px; margin-left: -4px; }
-.pg-tn:hover .ell { text-decoration: underline; text-decoration-color: var(--alpha-3); }
-.pg-pc { min-width: 0; }
-.pg-plot { display: block; width: 100%; height: auto; overflow: visible; }
-.pg-plot .pg-wk { stroke: var(--line); stroke-width: 1; }
-.pg-plot .pg-today { stroke: var(--accent); stroke-width: 1; opacity: .75; }
-.pg-plot .pg-due { stroke: var(--ink-2); stroke-width: 1.5; }
-.pg-plot .pg-line { fill: none; stroke: var(--ink-2); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
-.pg-plot .pg-line.big { stroke: var(--ink); stroke-width: 2; }
-.pg-plot circle { fill: var(--ink-2); }
-.pg-plot .pg-target { stroke: var(--ink-3); stroke-dasharray: 3 3; stroke-width: 1; }
-.pg-plot .pg-none { stroke: var(--alpha-3); stroke-dasharray: 2 4; stroke-width: 1; }
-.pg-plot .pg-bar { fill: var(--ink-3); opacity: .55; }
-.pg-plot .pg-ax { fill: var(--ink-3); font: 11px var(--font); }
-.pg-plot .pg-ax.now { fill: var(--accent-ink); }
-.pg-plot .pg-ax.due { fill: var(--ink-2); font-weight: 600; }
 
 /* ================================================================== track: header + tabs */
 .pg-titlerow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -209,9 +181,6 @@
   .pg-th, .pg-tr, .pg-auh { column-gap: 8px; padding-left: 4px; padding-right: 4px; }
   .pg-tses .pg-open, .pg-tagents .pg-open { grid-column: 1 / -1; justify-content: flex-start; padding: 0 0 4px 20px; }
   .pg-tr .nm .chip { width: 64px; max-width: 64px; padding: 0 5px; }
-  .pg-crow { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
-  .pg-crow.axis .pg-lab, .pg-crow.head > div:last-child { display: none; }
-  .pg-chart { padding: 12px 12px 8px; }
   .pg-axis { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
   .pg-aw { text-align: left; }
   .pg-gate { grid-template-columns: 72px minmax(0, 1fr); row-gap: 2px; }
@@ -227,7 +196,23 @@
 }
 
 /* ================================================================== sub-tracks (docs/peps/0005): name, L0 KPI, state; phone keeps name + state */
-.pg-subtracks { --cols: minmax(0, 1fr) minmax(0, 170px) minmax(0, 150px); }
+/* a parent's sub-tracks (PEP 0011 §14): the Home's three answers per row, the subtree's roll-up above them */
+.pg-subtracks { --cols: minmax(0, 1fr) 118px 150px 112px 150px; }
 .pg-subtracks .nm .sd { width: 16px; margin: 0 -2px; flex: none; }
-@media (max-width: 760px) { .pg-subtracks { --cols: minmax(0, 1fr) auto; } }
+.pg-subtracks .st-c { min-width: 0; }
+.st-roll { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+@media (max-width: 760px) {
+  .pg-subtracks { --cols: minmax(0, 1fr) auto; }
+  .pg-subtracks .st-moving, .pg-subtracks .st-improving, .pg-subtracks .st-wait { display: none; }
+}
+/* WHY on the main area's width (as the old ledger's, polish W-02): beside the open side panel the main area is ~730 px;
+   the spin strip and Waiting drop out first, then Improving, so a sub-track's title always keeps room */
+@container main (max-width: 1000px) {
+  .pg-subtracks { --cols: minmax(0, 1fr) 150px 150px; }
+  .pg-subtracks .st-moving, .pg-subtracks .st-wait { display: none; }
+}
+@container main (max-width: 640px) {
+  .pg-subtracks { --cols: minmax(0, 1fr) auto; }
+  .pg-subtracks .st-improving { display: none; }
+}
 .pg-subtracks .sd.tgroup .badge { right: -2px; background: var(--page); }

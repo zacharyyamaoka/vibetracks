@@ -1,5 +1,5 @@
-// review.js: Review (docs/VIEWS.md, "Review"): the Oct 9 V1 default, Inbox -> Zen. The inbox is one line per project,
-// unfolding to one row per decision; Zen shows one decision at a time. Every need is a track file's (vt-state-track/1
+// review.js: Review (docs/VIEWS.md, "Review"): the Oct 9 V1 default, Inbox -> Zen. The inbox is one line per top-level
+// track (its tree of tracks; PEP 0011 §14), unfolding to one row per decision; Zen shows one decision at a time. Every need is a track file's (vt-state-track/1
 // needs[], in the group vt state gave it). The plays measure what is on screen against those files.
 import { expect, userEvent } from 'storybook/test';
 import { page, derive, clone, until, HOME } from '../_shared/page.js';
@@ -39,25 +39,27 @@ const render = ({ mode, track, open, share }, ctx) => page(ctx, (set) => {
 export default {
   title: 'Pages/Review',
   tags: ['autodocs'],
-  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'What waits on you. The inbox: one line per project (its waiting tracks, each with its own count and age), unfolding to one row per decision, what defaults without you folded into one optional line. '
+  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'What waits on you. The inbox: one line per top-level track (the tracks of its tree that wait, each with its own count and age), unfolding to one row per decision, what defaults without you folded into one optional line. '
     + 'Start review (Enter) runs Zen: one decision at a time, the one-line ask leading, media first, the full question below, "(Recommended)" first; Enter takes the recommendation, 1-9 an option, S skips, Esc returns. '
     + 'An answer is one record the loop reads with vt answers, only where the bundle grants `answer`; an export reads as a read-only list.' } } },
   argTypes: {
     mode: { control: 'inline-radio', options: ['inbox', 'zen'], description: 'The inbox, or Zen (`?zen=1`)' },
     track: { control: 'text', description: '`?track=`: one track\'s review' },
-    open: { control: 'text', description: '`?open=`: the projects unfolded (a project id, or all)' },
+    open: { control: 'text', description: '`?open=`: the lines unfolded (a top-level track id, or all)' },
     share: { control: 'boolean', description: 'Story only: the bundle as a share sees it (no answer capability)' },
   },
   args: { mode: 'inbox', track: '', open: '', share: false },
   render,
 };
 
-/** The first screen: one line per project, nothing unfolded; each project line names its waiting tracks. */
+/** The first screen: one line per top-level track, nothing unfolded; each line names its tree's waiting tracks. */
 export const Inbox = {
   play: async ({ canvasElement }) => {
     const VT = window.VT;
-    const lines = boxes(canvasElement, '[data-testid="vt-review-project-line"]');
-    await expect(lines.length).toBe(1);   // the fixture's one project holds every waiting track
+    const lines = boxes(canvasElement, '[data-testid="vt-review-top-line"]');
+    await expect(lines.length).toBe(1);   // the fixture's one tree holds every waiting track
+    // the line opens its top-level track's page, the page every track has (PEP 0011 §14)
+    await expect(lines[0].querySelector('.rpname').getAttribute('href')).toBe('#/track/fixture-robotics');
     await expect(boxes(canvasElement, '[data-testid="vt-review-row"]').length).toBe(0);
     const chips = boxes(canvasElement, '[data-testid="vt-review-chip"]').map((c) => c.dataset.trackId).sort();
     await expect(chips).toEqual(VT.doc.tracks.filter((t) => t.answer.waiting.count > 0).map((t) => t.id).sort());
@@ -113,14 +115,14 @@ export const StartReview = {
     await expect(zen.dataset.at).toBe('0');
   },
 };
-/** Per-track review is the same view with ?track=: only that track's decisions, its project unfolded. */
+/** Per-track review is the same view with ?track=: only that track's decisions, its line unfolded. */
 export const OneTrack = {
   name: 'One track (?track=)',
   args: { track: 't-needs' },
   play: async ({ canvasElement }) => {
     const rows = boxes(canvasElement, '[data-testid="vt-review-row"]');
     await expect(rows.length).toBe(needsOf('t-needs').filter((n) => WAITING.includes(n.group)).length);
-    await expect(canvasElement.querySelector('[data-testid="vt-review-project"]').dataset.open).toBe('true');
+    await expect(canvasElement.querySelector('[data-testid="vt-review-top"]').dataset.open).toBe('true');
   },
 };
 /** A share's viewer (online, an export): the same Zen, read-only: no answer control has a box. */

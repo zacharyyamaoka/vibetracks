@@ -33,7 +33,7 @@ FIXTURES = REPO / "fixtures"
 BUNDLE = FIXTURES / "expected" / "bundle"
 CONTEXT = json.loads((FIXTURES / "expected" / "context.json").read_text(encoding="utf-8"))
 STORED = REPO / "tests" / "fixtures" / "brief"
-#: a leaf with claims and memory; the project (memory of its own, a number read ` in t-claim`); a needs-only track
+#: a leaf with claims and memory; a top-level track (memory of its own, a number read ` in t-claim`); a needs-only track
 GOLDEN_TRACKS = ("t-claim", "fixture-robotics", "t-needs")
 
 
@@ -99,10 +99,11 @@ class StoredCopyTest(unittest.TestCase):
                       "How to report"):
             self.assertTrue(any(words in h for h in heads), words)
 
-    def test_the_project_memory_comes_first_and_superseded_is_not_a_rule(self) -> None:
+    def test_the_memory_of_the_tracks_above_comes_first_and_superseded_is_not_a_rule(self) -> None:
+        # PEP 0011 §14: a parent's memory is inherited by every track under it, each line naming where it is filed
         text = (STORED / "t-claim.txt").read_text(encoding="utf-8")
         road = text.split("## 4.")[1].split("## 5.")[0]
-        self.assertLess(road.index("[project · convention] Fixture tracks never point"),
+        self.assertLess(road.index("[from fixture-robotics · convention] Fixture tracks never point"),
                         road.index("[track · decision] The success floor reads success_rate at 55 %"))
         self.assertNotIn("gate reads success_rate, not sppm", road, "the superseded entry is not a rule of the road")
         self.assertIn("1 superseded not shown", road)

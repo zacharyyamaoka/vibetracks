@@ -1,12 +1,14 @@
 # 0011 — The file contracts: track, event, state; sharing, briefs and memory
 
 - **Status:** proposed 2026-10-20 (final after the verify pass). It fills in PEP 0010's interface table and corrects one row of it (§3).
+  **Amended 2026-10-25 (§14): one concept, a track.** There is no project any more: a track can have sub-tracks, and a
+  top-level track is a track like any other (its page, its row, its memory). Where the text below still says project, §14 governs.
 - **Builds on:**
   - 0010: the scope;
   - 0005 and its addenda: `vt-kpi/1`, kept, with five optional fields added;
   - 0006: tabs, the side peek, the README;
   - 0007 and 0009: the spec runner; the tree is the spec;
-  - 0008: projects are top-level rows;
+  - 0008: projects are top-level rows (superseded by §14: a top-level track is a row like any other);
   - 0003: another machine is "as of", never live.
 - **Zach's picks it implements (Oct 20):**
   - **Do now:** P1, P2, P3 with per-project memory, P4, P6 as display only, P7, P8. In his words for P3: "the agent is the engine, Vibe Tracks is the driver (and you the human set the destination)".
@@ -37,7 +39,7 @@
 
 - **Space:** a data folder that is one folder-sync project, for example `~/vt/work`.
 - **Writer host:** the one machine that writes a space's notes, `space.yaml`, shares and exports. Each machine pins it per space in `~/.vibetracks/config.toml`.
-- **Producer:** code in a project's own repo that writes a `vt-kpi/1` folder.
+- **Producer:** code in the tracked work's own repo that writes a `vt-kpi/1` folder.
 - **Adapter:** `vt-adapter-<agent>`, which turns one agent's logs into `vt-event/1` lines and a status line.
 - **Event:** a line recording what was observed. **Record:** a line recording what was said.
 - **Proposal:** an edit or new note made by an agent. It shows on the page and changes nothing until a person accepts it.
@@ -50,7 +52,7 @@
 ~/vt/<space>/                          one space = one folder-sync project
   .folder-sync.toml                    folder-sync's own (peers_dir = "hosts")
   space.yaml                           vt-space/1    writer host only
-  tracks/<id>.md                       vt-track/1    writer host only; a top-level track is a project
+  tracks/<id>.md                       vt-track/1    writer host only; vibe-parent makes it a sub-track (§14)
   tracks/<id>/…                        files a note points at: custom tabs, reports
   producers/<name>/                    vt-kpi/1 (+ needs.jsonl: vt-need/1); one writer host per folder
   events/<host>/<YYYY-MM-DD>.jsonl     vt-event/1    UTC day; only `vt ingest` on <host>
@@ -110,7 +112,7 @@
 vibe-track: 1                               # marker and major version (replaces worktrack | activity)
 vibe-id: arm                                # = the file name; never changes
 vibe-title: Arm tracking
-vibe-parent: robot                          # absent = a top-level track, shown as a project; same space only
+vibe-parent: robot                          # absent = a top-level track; same space only (§14: tracks have sub-tracks)
 vibe-priority: 2                            # row order on the home; not a ticket field
 vibe-goal: Pick up one real object          # the destination, set by a person
 vibe-done-when: ["gate:twin_gap", "kpi:rungs_green >= 22"]
@@ -137,13 +139,15 @@ README body (Markdown).
 - **Unknown keys.** An unknown `vibe-*` key is refused in strict mode and warned in read mode. Keys without the `vibe-` prefix are ignored (Obsidian's `tags`), and `x-*` keys are free.
 - **Retired keys.** `vt check` names these:
   - `vibe-adapter`, `vibe-sources`, `vibe-roadmap`, `vibe-children`, `vibe-heartbeat`, `vibe-loop-files`, `vibe-owner`;
-  - `vibe-project`: use `vibe-parent` pointing at a top-level track;
   - `vibe-audits`: use audit claims (§2.5);
   - the `<importer>:<path>` form of `vibe-kpi`;
   - a `repos` entry with a `:<path>` part. WHY: a session's cwd is almost always the repo or worktree root, so path rules never matched; a session that starts in a subfolder is joined by `cwds`.
+- **Deprecated keys** (amended 2026-10-25, §14). `vt check` warns and never refuses; read mode loads the note:
+  - `vibe-project` (retired until Oct 25): a note with no `vibe-parent` is read as a sub-track of the track in its space
+    whose id or title it names; beside a `vibe-parent` it is ignored. New notes never write it (`vt new` refuses it).
 - **Status.** `vibe-status` is a person's verdict only: `paused`, `done` or `archived`. "Running" is computed.
 - **The destination is the person's.** It is `vibe-goal`, `vibe-done-when`, `vibe-target` and `vibe-targets`. Any change an agent makes to a note is a proposal (§2.5).
-- **Reading from a descendant.** A `vibe-done-when` condition or `vibe-headline` may end in ` in <track>`, for example `kpi:real_picks >= 1 in arm`. It is read from that track's computed state. `vt check` refuses a track outside the note's subtree. WHY: a project's number usually lives in one of its tracks, and copying the track's producer folder onto the project counted its needs twice.
+- **Reading from a descendant.** A `vibe-done-when` condition or `vibe-headline` may end in ` in <track>`, for example `kpi:real_picks >= 1 in arm`. It is read from that track's computed state. `vt check` refuses a track outside the note's subtree. WHY: a parent's number usually lives in one of its sub-tracks, and copying the sub-track's producer folder onto the parent counted its needs twice.
 - **The due date** is `vibe-target`; else the earliest `due` of the gates the done-when names; else the earliest due of the destinations of the descendants it names.
 - **The headline** is `vibe-headline`, else the level-0 KPI of the first `vibe-kpi` folder. A track with neither has no headline: null, never 0.
 - **Several folders** in `vibe-kpi` merge: a KPI or gate id defined twice takes the first folder's entry; series and runs are unioned; a run is identified by `(folder, run_id)`.
@@ -236,7 +240,7 @@ The core does the joining and never names an agent. It tries these in order:
 4. The parent session's track. This covers subagents, and a Codex run launched from Claude (`parent` / `parent_hint`).
 5. `cwds`, longest prefix first.
 6. `titles`.
-7. `repos`: the project catch-all.
+7. `repos`: the catch-all.
 8. The adapter's `track_hint`.
 9. Otherwise, "Other sessions". They are a count only, never in an export.
 
@@ -380,12 +384,12 @@ Health is unchanged: needs_you is yellow; error and stale are red; working and i
 
 "The agent is the engine, Vibe Tracks is the driver, you set the destination." The agent reads one command and writes small, attributed lines. Vibe Tracks computes the position. The human owns the destination.
 
-**`vt brief <track> [--full] [--json]`** is a pure render of the track's state plus its project's memory. It merges `spec brief` with the Aug 25 `track_briefing`. Its sections, in order:
+**`vt brief <track> [--full] [--json]`** is a pure render of the track's state plus the memory of every track above it (§14). It merges `spec brief` with the Aug 25 `track_briefing`. Its sections, in order:
 
 1. **Destination:** the goal, each done-when condition (met, unmet or unknown), the due date, and open proposals. If none is set: "unset — ask <owner>".
 2. **Position:** the state word and its why; moving, improving and waiting; each L0 and L1 KPI against its gate; failing tests; open needs and asks.
 3. **Next leg:** the failing gate with the lowest order, else the first failing test, else the first unmet condition.
-4. **Rules of the road:** project memory first, then the track's (conventions, gotchas, decisions), newest first.
+4. **Rules of the road:** the memory of the tracks above it first (top-level first), then the track's own (conventions, gotchas, decisions), newest first.
 5. **Dead ends.**
 6. **How to verify:** `vt spec run <track>`, `vt check`.
 7. **How to report:** `vt claim`, `vt remember`; changes to the note go through `vt set`, as proposals.
@@ -398,7 +402,7 @@ It is about 80 lines by default, with "N more → --full" past the budget. It is
 - An opt-in Claude SessionStart hook prints a 3-line pointer when a session is bound (N6). It is the only hook that prints anything.
 - An MCP server, if one ever exists, mirrors the CLI one to one.
 
-**Per-project memory** is memory records on the project's top-level track. The brief shows it first. Memory never changes a computed number, and never holds prompts or transcripts: short lines plus links such as `session:<sid>` or `commit:<sha>`.
+**Memory flows down the tree** (§14; "per-project memory" until Oct 25): a track's brief and Overview show the memory records filed on every track above it, top-level first, then its own; `vt remember <track> … --top` files one on the top-level track. Memory never changes a computed number, and never holds prompts or transcripts: short lines plus links such as `session:<sid>` or `commit:<sha>`.
 
 **Reaching the destination.** When every done-when condition is met, the core raises a need: "destination reached — raise it or retire it?".
 
@@ -537,3 +541,38 @@ These wait until folder-sync has per-person, per-prefix credentials, or the firs
 - **Q8's allowlist** is replaced by shares and the export allowlist (§4).
 - **Q9's tripwire** pointed at P10, which is now a No. It becomes "stop and re-plan with Zach" (N9).
 - **Q4 and Q6 stand:** branches are listed and never deleted, and main stays unpushed until Zach says so.
+
+## 14. One concept, a track (amended 2026-10-25)
+
+Zach, Oct 25, verbatim: "Right now we have this concept of Projects. Let the BAM robotics page looks different from the
+other tracks. Please get rid of that. for me lets just have one concept. that of a track. tracks can have children
+tracks. that is all that is needed to know."
+
+This supersedes PEP 0008's "a project is its top-level row" and every place above that said project.
+
+- **There is one concept: a track.** A track can have sub-tracks (`vibe-parent`, any depth). A top-level track is a
+  track with no parent and nothing more: no other name, page, row or memory rule.
+- **One page.** A track with sub-tracks uses the track page every track has, its Overview in the same order (README,
+  Define, destination, KPIs, gates, rules of the road), plus a Sub-tracks section at the end. What the old project page
+  added lives there, for every parent at any depth: the subtree's roll-up in one line (vt state's word, its counts, what
+  waits on you, the newest activity), then each direct sub-track with the Home's moving, improving and waiting. A
+  headline read ` in <track>` is a tile in the KPIs section that names the sub-track it is read in. The Lead/Lag Ledger
+  page, `#/project/<id>` (an old link opens the track page) and project.js are gone; the lagging/leading chart that
+  project.js held went with it (its last version: `vibetracks/home/static/project.js` at `edacfda`).
+- **The sidebar is one tree of tracks.** A top-level track is a row like any other (same weight, same height). "New
+  track" prints `vt new <space> <id> --title … [--parent <id>]`; a row's ··· offers "New sub-track…". A leaf is simply a
+  row: no chevron and no "No sub-tracks" line. Home groups by "Tree"; Review has one line per top-level track (`?top=`).
+- **Memory flows down the tree.** A track's file holds the memory of every track above it, top-level first, then its
+  own; each entry names the track it is filed on (`track`) with `scope: ancestor` or `track`. WHY every ancestor and not
+  only the top-level one: a top-level track is no longer a second kind of thing, so a parent's rules of the road reach
+  every track under it. `vt remember … --top` files on the top-level track (`--project` still works, hidden).
+- **Old files still read; new files never write the old forms.** The schemas mark them `deprecated: true` and accept
+  them in both modes; `vt check` warns wherever one appears and never refuses it:
+  - a note's `vibe-project` (§2.1, "Deprecated keys") is read as its parent, by id or title, and `vt check` names the
+    track it is read under;
+  - a bundle's memory `scope: project` reads as an ancestor's (the page says "from its top-level track").
+- **What stays a different word.** folder-sync calls its sync unit a project (`folder-sync init --project`), and a
+  vitest suite may name a vitest project (`vibe-spec.suites.*.project`): those are other tools' names, kept.
+- **Proof.** `tests/test_tracks_only.py` (the page's own files and every `vt <command> --help` never say project outside a
+  comment; vt state writes no project scope; an old note and an old bundle still read) and the Storybook story
+  `Pages/Track · with sub-tracks` (a parent's sections measured against the same track with its sub-tracks cut off).

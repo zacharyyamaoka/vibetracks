@@ -2,18 +2,19 @@
    relearn a new sidebar"): Claude's row height, type, hover and selected fills, the same status dots (amber waits on
    you, grey blinking works, blue is new since you looked, a hollow ring is idle, a warning glyph is an error) and the
    account button bottom-left.
-   NOT Claude's grouping key: Claude groups chats by the repo folder they started in; this groups TRACKS by project.
-   A project's row opens the project page; its chevron folds it.
-   r3 (Zach, Oct 9: "Other sessions should not be collapsed … like in claude"): a session no track's rule matches is
-   its own row, a dot and its title like Claude's, under its project after the tracks (quieter: agents are detail),
-   or under "Other" when no project lists its folder. No account chip anywhere.
+   NOT Claude's grouping key: Claude groups chats by the repo folder they started in; this is ONE TREE OF TRACKS, a
+   top-level track at the first level and its sub-tracks under it (vibe-parent, any depth). A row's title opens the
+   track's page; its chevron folds its sub-tracks.
+   WHY one kind of row (Zach, Oct 25: "lets just have one concept. that of a track. tracks can have children tracks.
+   that is all that is needed to know"; PEP 0011 §14): a top-level track is a row like any other, never a heavier
+   "project" row with a page of its own, and "New track" makes a top-level track or a sub-track (vt new --parent).
    Notion rows (Zach, Oct 16: "on hover the chevron shows as a button … instead of an icon we show the status thing";
    Sources/Images/Pasted image 20261016112636.png): a tree row leads with its status dot, and on hover or focus that same
    slot shows the chevron that folds it; the title opens, the chevron folds, never the other way round; `···` on the right
-   holds the row's actions. Every row can be unfolded, like a Notion page (a track with nothing below says so).
-   ONE project model: every row is a track, and a project is a top-level row (PEP 0008).
-   WHY one and no switch: Zach picked this model, V1, from the Oct 16 prototype; V2 (projects as section headers) and V3
-   (V1 plus a "Needs you" shelf) and the bottom-right drop-down that switched them were cut at the bar (PEP 0011 §10.4,
+   holds the row's actions. A row with nothing below is simply a row: no chevron, no "nothing inside" line (Oct 25).
+   Sessions no track's rules join are a count only ("Other sessions", PEP 0011 §2.4), never listed. No account chip.
+   WHY one model and no switch: Zach picked the tree, V1, from the Oct 16 prototype; V2 (section headers) and V3 (V1
+   plus a "Needs you" shelf) and the bottom-right drop-down that switched them were cut at the bar (PEP 0011 §10.4,
    P8: one view per pick; docs/VIEWS.md, "Sidebar"). */
 (function () {
   'use strict';
@@ -28,34 +29,10 @@
   }
   const lead = (k) => `<span class="sd lead">${VT.ui.icon({ name: k })}</span>`;
 
-  /** Where a session row goes: the first link its adapter gave (open[], where the bundle grants open_links), like
-   *  Claude's sidebar opens a chat; without one, the project page that lists it. The page names no agent. */
-  const firstLink = (s) => (VT.B && VT.B.can('open_links') ? (Array.isArray(s.open) ? s.open : []).find((o) => o && o.href) : null);
-  function sessionHref(s, p) {
-    const o = firstLink(s);
-    return (o && o.href) || (p ? `#/project/${encodeURIComponent(p.id)}` : '#/');
-  }
-  /** `depth` steps the rows in under a project row; 0 or left out: flush. */
-  function sessionRows(list, p, cls, depth) {
-    const rank = { needs_you: 0, error: 1, working: 2 };
-    const ind = depth ? ` style="--depth:${depth}"` : '';
-    if (depth) cls = `${cls} sind`;
-    const at = (s) => Math.max(s.last_action ? Date.parse(s.last_action.ts) : 0, s.remote && s.remote.last_event_ts ? Date.parse(s.remote.last_event_ts) : 0);
-    return list.slice().sort((a, b) => (rank[a.state.word] ?? 3) - (rank[b.state.word] ?? 3) || at(b) - at(a)).map((s) => {
-      const title = s.title || s.branch || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
-      const host = s.remote ? `<span class="host" title="on ${esc(s.remote.host)}, as of ${esc(VT.ago(s.remote.as_of))}">${esc(s.remote.host)}</span>` : '';
-      const where = s.remote ? `on ${s.remote.host} · as of ${VT.ago(s.remote.as_of)}` : (s.live ? `live · ${s.status || 'unknown status'}` : 'ended');
-      const web = /^https?:/i.test((firstLink(s) || {}).href || '');
-      return row({ href: sessionHref(s, p), cls, testid: 'vt-side-session', extra: `${ind} data-session-id="${esc(s.id)}"${web ? ' target="_blank" rel="noopener"' : ''}`,
-        title: `${title} · ${VT.WORD[s.state.word] || s.state.word} · ${where} · no track rule matches${s.cwd ? ' · ' + s.cwd : ''}`,
-        lead: VT.ui.statusDot({ kind: VT.sessionDot(s) }), text: esc(title), meta: host });
-    }).join('');
-  }
-
   // ------------------------------------------------------------------ nested tracks (docs/peps/0005, VT-024)
   // A track's `tree` (compose.nest) names its checked parent; a refused one (unknown id, a cycle) is null there, so
   // it is simply a root here. Shared by the sidebar, views.js and track.js.
-  /** The tree over a project's flat track list: roots, each track's kids, its whole subtree. A track is shown when
+  /** The tree over a flat track list: roots, each track's kids, its whole subtree. A track is shown when
    *  keep(t) holds or a descendant is shown (an archived parent still holds its active children, muted). `seenAt`
    *  (optional, VT.trackDot's) rides along so every dot the tree derives reads the same viewer's "seen" times. */
   VT.treeOf = (list, keep, seenAt) => {
@@ -107,7 +84,7 @@
     return (DOTRANK[dot] ?? 9) < (DOTRANK[own] ?? 9) ? { dot, word: t.rollup.word, counts: t.rollup.counts || {} } : null;
   };
   // ------------------------------------------------------------------ a row with sub-tracks reads its subtree first (V-11)
-  // WHY (the fix round's needs_zach #3, default applied; display only and reversible): a company's project row read
+  // WHY (the fix round's needs_zach #3, default applied; display only and reversible): a company's top-level row read
   // "Stale" while vt state's roll-up of its subtree read needs_you, and another read "no activity in 7 d" beside a child
   // marked "moving · just now". A Home or sidebar row whose track has children leads with state.json's rollup (its word, its
   // waiting, its subtree's activity); the track's OWN word moves to the tooltip. Every field is vt state's rollup
@@ -159,7 +136,7 @@
   };
   /** The leading slot: the status dot (plus the roll-up pip when a sub-track is worse), or for a group (a parent with
    *  nothing of its own) the folder glyph wearing its subtree's dot as a badge, so a group's title lines up with every
-   *  other row's (Storybook's folder rows). `tree` is optional: without it a parent's project tree is built on demand. */
+   *  other row's (Storybook's folder rows). `tree` is optional: it only says when this viewer last looked (seenAt). */
   VT.treeLead = (t, dot, tree) => {
     if (t.tree && t.tree.group) {
       return `<span class="sd tgroup" data-dot="${dot}" data-testid="vt-tree-folder" title="A group: no KPIs or work of its own">${VT.ui.icon({ name: 'folder' })}<span class="badge">${VT.ui.statusDot({ kind: dot })}</span></span>`;
@@ -168,16 +145,13 @@
   };
 
   // ------------------------------------------------------------------ Notion's row (Zach, Oct 16)
-  /** Whether a tree row is unfolded. A parent starts open and remembers being folded (props.folded: VT.S.tree, by track
-   *  id; props.collapsed: VT.S.side, by project id); a row with nothing below starts folded and remembers being opened
-   *  (props.opened: VT.S.leaf), the way every Notion page can be unfolded. */
-  VT.nodeOpen = (kind, id, kids, ui) => (kind === 'project' ? !ui.collapsed[id] : kids ? !ui.folded[id] : !!ui.opened[id]);
-  VT.setNodeOpen = (kind, id, kids, open) => {
-    if (kind === 'project') { if (open) delete VT.S.side[id]; else VT.S.side[id] = true; }
-    else if (kids) VT.treeFold(id, !open);
-    else { const s = VT.S.leaf || (VT.S.leaf = {}); if (open) s[id] = true; else delete s[id]; }
-  };
-  const viewerFolds = () => ({ collapsed: VT.S.side || {}, folded: VT.S.tree || {}, opened: VT.S.leaf || {} });
+  /** Whether a tree row is unfolded: a row with sub-tracks starts open and remembers being folded (props.folded:
+   *  VT.S.tree, by track id), at any level, the top one included; a row with nothing below has nothing to unfold.
+   *  WHY no unfolding of a leaf any more (Zach, Oct 25: "Drop the 'No sub-tracks' placeholder rows, so a leaf track is
+   *  simply a row"; PEP 0011 §14). */
+  VT.nodeOpen = (id, kids, ui) => (kids ? !(ui.folded || {})[id] : false);
+  VT.setNodeOpen = (id, kids, open) => { if (kids) VT.treeFold(id, !open); };
+  const viewerFolds = () => ({ folded: VT.S.tree || {} });
 
   /** The leading slot: the row's status dot; on hover or keyboard focus the SAME slot (same x, same y) shows the chevron
    *  that folds or unfolds the row. The chevron is its own target and never follows the row's link. `fold` null: the row
@@ -194,12 +168,9 @@
   }
   /** `···`: the row's actions, shown on hover (Notion's). Only what works today is in it (rowMenu). */
   const more = (kind, id, name) => `<span class="more" role="button" tabindex="-1" data-pop data-act="rowmenu" data-kind="${kind}" data-id="${esc(id)}"`
-    + ` data-node="${esc(kind + ':' + id)}" data-testid="vt-side-more" aria-haspopup="menu" aria-label="${esc('More for ' + name)}" title="Rename, open, copy its path">${VT.ui.icon({ name: 'dots' })}</span>`;
-  /** What an unfolded row with nothing below says (Notion's "No pages inside"), one step in. */
-  const emptyLine = (text, depth) => `<div class="srow empty sub" role="none" style="--depth:${depth}" data-testid="vt-side-nothing"><span class="lead-slot"></span><span class="t">${esc(text)}</span></div>`;
+    + ` data-node="${esc(kind + ':' + id)}" data-testid="vt-side-more" aria-haspopup="menu" aria-label="${esc('More for ' + name)}" title="Rename, share, a new sub-track">${VT.ui.icon({ name: 'dots' })}</span>`;
 
   function trackRow(t, r, depth, nkids, open, tree, doc, ui) {
-    const off = ui.off || 0;    // levels above the track tree: 1 under a project row
     const own = tree.kept(t);
     // a row with sub-tracks wears its subtree's dot (V-11), its own state in the title
     const sub = nkids ? VT.subtree(t) : null;
@@ -211,8 +182,9 @@
     const n = VT.liveCount(t);
     const ages = members.filter((x) => x.state.word === 'needs_you').map((x) => VT.needAge(x, doc)).filter((x) => x != null);
     const age = dot === 'awaiting' && ages.length ? VT.ui.ageBadge({ seconds: Math.max(...ages) }) : '';
-    const up = t.tree && t.tree.parent ? `track:${t.tree.parent}` : off ? `project:${ui.pid}` : '';
-    const tree_ = ` role="treeitem" aria-level="${depth + off + 1}" aria-expanded="${open ? 'true' : 'false'}" style="--depth:${depth + off}"`
+    const up = t.tree && t.tree.parent ? `track:${t.tree.parent}` : '';
+    // WAI-ARIA tree view: aria-expanded only on a row that has rows under it; a leaf is simply a row (Oct 25)
+    const tree_ = ` role="treeitem" aria-level="${depth + 1}"${nkids ? ` aria-expanded="${open ? 'true' : 'false'}"` : ''} style="--depth:${depth}"`
       + ` data-depth="${depth}" data-node="${esc('track:' + t.id)}" data-up="${esc(up)}" data-kids="${nkids}"`
       + ` data-parent="${esc((t.tree && t.tree.parent) || '')}" data-own-dot="${VT.trackDot(t, tree.seenAt)}"`
       + `${roll ? ` data-rollup="${esc(roll.word)}"` : ''}${t.tree && t.tree.group ? ' data-group="1"' : ''}`;
@@ -225,90 +197,45 @@
     const sel = r.name === 'track' && r.id === t.id;
     const title = (nkids ? `${VT.WORD[(roll || {}).word] || VT.WORD[t.state.word]} across ${VT.treeWhy(t, tree)} · own state ${VT.dotTitle(t)}` : VT.dotTitle(t))
       + (n ? ` · ${n} live session${n === 1 ? '' : 's'}${folded ? ' in this subtree' : ''}` : '') + ' · double-click to rename';
-    const fold = { kind: 'track', id: t.id, kids: nkids, open, noun: 'sub-track', name: t.title };
+    const fold = nkids ? { kind: 'track', id: t.id, kids: nkids, open, noun: 'sub-track', name: t.title } : null;
     // WHY the full title on the text itself (truthful rendering): the row ellipsizes a long title, the text keeps it
     return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_} title="${esc(title)}">`
       + `${leadSlot(leadHtml, fold)}<span class="t" title="${esc(t.title)}">${esc(t.title)}</span>`
       + `<span class="meta">${age}${n ? `<span class="n" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>` : ''}</span>${more('track', t.id, t.title)}</a>`;
   }
 
-  /** A project's track rows, depth-first; an unfolded row with nothing below says so. `ui.off` and `ui.pid` place them. */
-  function trackRows(p, r, ui, tree) {
+  /** Every track as one tree, depth-first: a top-level track at level 1, its sub-tracks one level deeper each, an
+   *  unfolded row's sub-tracks right under it. A done or archived track is left out unless something under it is not
+   *  (VT.ACTIVE, as every level reads it). */
+  function trackRows(r, ui, tree) {
     let h = '';
     const walk = (t, depth) => {
       const kids = tree.kids(t);
-      const open = VT.nodeOpen('track', t.id, kids.length, ui);
+      const open = VT.nodeOpen(t.id, kids.length, ui);
       h += trackRow(t, r, depth, kids.length, open, tree, ui.doc, ui);
-      if (open && kids.length) kids.forEach((k) => walk(k, depth + 1));
-      else if (open) h += emptyLine('No sub-tracks', depth + ui.off + 1);
+      if (open) kids.forEach((k) => walk(k, depth + 1));
     };
     tree.roots.forEach((t) => walk(t, 0));
     return h;
   }
 
-  /** A project's tracks below its own row: a project IS its top-level track (PEP 0008), so its row is that track and
-   *  the tree under it is everything else in its subtree. */
-  const below = (p) => p.tracks.filter((t) => t !== p.track);
-  /** A project's dot: its subtree's (vt state's rollup word, V-11) when it has sub-tracks, its own state on hover; a
-   *  project with none wears its top-level track's own dot. Never a walk here. */
-  function projectRoll(p, seenAt) {
-    const t = p.track;
-    const sub = VT.subtree(t);
-    if (sub) return { dot: VT.subtreeDot(sub), own: VT.trackDot(t, seenAt), from: t, n: below(p).length, roll: null, sub };
-    return { dot: VT.trackDot(t, seenAt), own: VT.trackDot(t, seenAt), from: t, n: below(p).length, roll: VT.treeRoll(t, null), sub: null };
-  }
-
-  /** Every row is a track (Zach, Oct 16: "unify … to basically just have a Track … perhaps we call the top level
-   *  tracks 'projects'"): a project is a top-level tree row with a track's anatomy, a little heavier. Its title opens the
-   *  project page, its chevron folds it. View only: projects stay descriptors in workspace/projects/. */
-  function projectRow(p, r, ui) {
-    const open = !ui.collapsed[p.id];
-    const tree = VT.treeOf(below(p), VT.ACTIVE, ui.seenAt);
-    const roll = projectRoll(p, ui.seenAt);
-    const kids = tree.roots.length;
-    const item = ` role="treeitem" aria-level="1" aria-expanded="${open ? 'true' : 'false'}" style="--depth:0" data-node="${esc('project:' + p.id)}" data-up=""`
-      + ` data-kids="${kids}" data-dot="${roll.dot}" data-own-dot="${roll.own}"${p.track.rollup ? ` data-rollup="${esc(p.track.rollup.word)}"` : ''} data-testid="vt-side-project" data-project-id="${esc(p.id)}" data-track-id="${esc(p.id)}"`;
-    const leadDot = VT.withPip(VT.ui.statusDot({ kind: roll.dot }), roll.roll);
-    let head;
-    if (VT.isRenaming('project', p.id, 'side') || VT.isRenaming('track', p.id, 'side')) {
-      head = `<div class="srow tnode nrow prow sel editing"${item}>${leadSlot(leadDot, null)}${VT.rnInput()}</div>`;
-    } else {
-      const why = roll.sub ? VT.subtreeTitle(p.track) : `${VT.dotTitle(p.track)}${roll.roll ? ` · ${VT.pipTitle(roll.roll)}` : ''}`;
-      const sel = (r.name === 'project' || r.name === 'track') && r.id === p.id;
-      // WHY rename as a track: a project is its top-level track, renamed through act/set like any other (rename.js)
-      head = `<a class="srow tnode nrow prow${sel ? ' sel' : ''}${ui.menu === 'project:' + p.id ? ' menu-open' : ''}" href="#/project/${encodeURIComponent(p.id)}" data-rename="track:${encodeURIComponent(p.id)}:side"${item}`
-        + ` title="${esc(`${p.name} · ${why} · click to open the project page${VT.canRename() ? ', double-click to rename' : ''}`)}">`
-        + `${leadSlot(leadDot, { kind: 'project', id: p.id, kids, open, noun: 'track', name: p.name })}`
-        + `<span class="t nm" title="${esc(p.name)}">${esc(p.name)}</span>${more('project', p.id, p.name)}</a>`;
-    }
-    let body = '';
-    if (open) {
-      body = trackRows(p, r, Object.assign({}, ui, { off: 1, pid: p.id }), tree);
-      if (!kids) body += emptyLine('No sub-tracks', 1);
-    }
-    const loose = open ? sessionRows(p.sessions_unpinned || [], p, 'loose', 1) : '';
-    return `<div class="sgroup prj${open ? '' : ' closed'}" data-project="${esc(p.id)}"><div class="stree" role="tree" aria-label="${esc(p.name)}" data-testid="vt-side-tree">${head}${body}</div>${loose}</div>`;
-  }
-
   /**
    * @typedef {Object} SidebarProps
-   * @property {Object|null} doc     state.json (vt-state/1): its tracks, a top-level one being a project; null while it is
-   *   read (Home only)
+   * @property {Object|null} doc     state.json (vt-state/1): its tracks, each with its parent and children; null while
+   *   it is read (Home only)
    * @property {{name: string, id?: string|null}} route the open page: its row is selected
    * @property {number|null} [width] the viewer's dragged width, px (VT.S.sideW; null: Claude's 288). The handle reports
    *   it; the host applies it as --side-w on #vt-home (VT.applySideWidth), so a drag never waits for a render
-   * @property {Object<string, boolean>} [collapsed] folded project groups by project id, "__other" for Other (VT.S.side)
-   * @property {Object<string, boolean>} [folded]    folded tree rows by track id (VT.S.tree)
-   * @property {Object<string, boolean>} [opened]    unfolded rows with nothing below, by track id (VT.S.leaf): they say so
+   * @property {Object<string, boolean>} [folded]    folded rows by track id, at any level (VT.S.tree)
    * @property {function(string): (number|null)} [seenAt] when this viewer last opened a track (VT.seenAt when left out)
-   * @property {string|null} [menu]  the row whose `···` menu is open, "track:<id>" or "project:<id>" (it keeps its hover look)
+   * @property {string|null} [menu]  the row whose `···` menu is open, "track:<id>" (it keeps its hover look)
    */
-  /** Claude Desktop's sidebar, copied: Home, Review with its count and oldest age, each project's tracks as a tree with
-   *  their status dots, sessions no track claims, Other, the account button. A row being renamed reads VT.editing
-   *  (rename.js), the one piece of page state left inside.
+  /** Claude Desktop's sidebar, copied: Home, Review, New track, then every track as one tree with its status dots (a
+   *  top-level track first, its sub-tracks under it), the count of sessions no track claims, the account button. A row
+   *  being renamed reads VT.editing (rename.js), the one piece of page state left inside.
    *  @param {SidebarProps} props */
-  VT.ui.sidebar = ({ doc: d = null, route: r = { name: 'home' }, width = null, collapsed = {}, folded = {}, opened = {}, seenAt, menu = null } = {}) => {
-    const ui = { doc: d, collapsed: collapsed || {}, folded: folded || {}, opened: opened || {}, seenAt, menu };
+  VT.ui.sidebar = ({ doc: d = null, route: r = { name: 'home' }, width = null, folded = {}, seenAt, menu = null } = {}) => {
+    const ui = { doc: d, folded: folded || {}, seenAt, menu };
     const w = VT.clampSide(width || VT.SIDE.def);
     // WHY a handle on the edge and not a splitter control (Zach, Oct 9: "I should be able to resize the side bar"):
     // Claude Desktop's own sidebar resizes by dragging its right edge; double-click puts it back.
@@ -320,11 +247,16 @@
       h += row({ href: '#/review', sel: r.name === 'review', testid: 'vt-side-review', lead: lead('review'), text: 'Review',
         title: 'Everything waiting on you, track by track' });
     }
-    // WHY only with edit: a new track is a note the writer host writes (vt new); the dialog prints that command
-    if (VT.B && VT.B.can('edit')) h += row({ act: 'pop', id: 'newproject', testid: 'vt-side-newproject', lead: lead('plus'), text: 'New project' });
+    // WHY only with edit: a new track is a note the writer host writes (vt new); the dialog prints that command.
+    // WHY "New track" (Zach, Oct 25: "one concept. that of a track"): it makes a top-level track or, under a parent, a
+    // sub-track; the parent is chosen in the dialog, or by a row's ··· "New sub-track…".
+    if (VT.B && VT.B.can('edit')) h += row({ act: 'newtrack', id: '', testid: 'vt-side-newtrack', lead: lead('plus'), text: 'New track' });
     h += '</nav><div class="side-list">';
     if (d) {
-      for (const p of VT.B.projectsOf(d)) h += projectRow(p, r, ui);
+      // one tree, one kind of row: every track, a top-level track at the first level (PEP 0011 §14)
+      const tree = VT.treeOf(VT.B.viewsOf(d), VT.ACTIVE, seenAt);
+      const rows = trackRows(r, ui, tree);
+      if (rows) h += `<div class="stree" role="tree" aria-label="Tracks" data-testid="vt-side-tree">${rows}</div>`;
       const other = typeof d.other_sessions === 'number' ? d.other_sessions : 0;
       if (other) {
         // "Other sessions" (PEP 0011 §2.4, step 9): sessions no track's rules join, a count only, never listed.
@@ -339,13 +271,13 @@
 
   VT.page('sidebar', {
     render(r) {
-      return VT.ui.sidebar({ doc: VT.doc, route: r, width: VT.S.sideW, collapsed: VT.S.side, folded: VT.S.tree || {}, opened: VT.S.leaf || {},
+      return VT.ui.sidebar({ doc: VT.doc, route: r, width: VT.S.sideW, folded: VT.S.tree || {},
         menu: VT.pop === 'rowmenu' && VT.rowMenu ? VT.rowMenu.key : null });
     },
     overlay(pop) {
       if (pop === 'rowmenu') return rowMenu();
       if (pop === 'acct') return acctMenu();
-      if (pop === 'newproject') return newProject();
+      if (pop === 'newtrack') return newTrack();
       if (pop === 'share') return shareDialog();
       return '';
     },
@@ -361,17 +293,14 @@
     const act = (icon, text, attrs) => `<button class="mi" role="menuitem" ${attrs}>${ico(icon)}<span>${text}</span></button>`;
     let items = '';
     // WHY rename only when the bundle grants it, and through act/set: absent, never greyed (docs/VIEWS.md)
-    if (m.kind === 'track') {
-      const t = VT.findTrack(m.id);
-      if (!t) return '';
-      if (VT.canRename()) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
-      // Sharing (docs/VIEWS.md, "Sharing"): the owner's to see; a share's viewer gets no such item (absent, not greyed)
-      if (VT.B && VT.B.owner()) items += act('open', 'Share…', `data-act="share" data-id="${esc(t.id)}" data-testid="vt-rowmenu-share"`);
-    } else {
-      const p = VT.findProject(m.id);
-      if (!p) return '';
-      if (VT.canRename()) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
-    }
+    const t = m.kind === 'track' ? VT.findTrack(m.id) : null;
+    if (!t) return '';
+    if (VT.canRename()) items += act('pencil', 'Rename', 'data-act="rowrename" data-testid="vt-rowmenu-rename"');
+    // a sub-track under this one: the New track dialog with this track as its parent (vt new --parent), where the
+    // bundle grants edit, as the sidebar's own "New track" (absent, never greyed)
+    if (VT.B && VT.B.can('edit')) items += act('plus', 'New sub-track…', `data-act="newtrack" data-parent="${esc(t.id)}" data-testid="vt-rowmenu-newsub"`);
+    // Sharing (docs/VIEWS.md, "Sharing"): the owner's to see; a share's viewer gets no such item (absent, not greyed)
+    if (VT.B && VT.B.owner()) items += act('open', 'Share…', `data-act="share" data-id="${esc(t.id)}" data-testid="vt-rowmenu-share"`);
     if (!items) items = '<div class="mi faint">Nothing to do here yet</div>';
     const anchor = document.querySelector(`[data-testid="vt-side-more"][data-node="${CSS.escape(m.key)}"]`);
     const b = anchor ? anchor.getBoundingClientRect() : { left: m.left, bottom: m.bottom };
@@ -462,43 +391,69 @@
     return `<div class="mh">Sharing <span class="faint">· view-only</span></div>${rows}<div class="sep"></div>`;
   }
 
-  // ------------------------------------------------------------------ New project (a top-level track, PEP 0008)
+  // ------------------------------------------------------------------ New track: top-level, or a sub-track of a parent
   // WHY print and not write: a note is written by its space's writer host only (PEP 0011 §5), through `vt new` (lane F);
   // vt serve's writes are records, and a new note is never one of them. The dialog shows the command and copies it.
-  const NP = { name: '', folders: [], draft: '' };
-  function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63) || 'project'; }
+  // WHY "Under" (Zach, Oct 25: "one concept. that of a track. tracks can have children tracks"; PEP 0011 §14): a track
+  // is made where it sits in the tree, so the command carries --parent, and a parent fixes the space (vt-track-1: a
+  // parent is in the same space).
+  const NT = { name: '', space: null, parent: '' };
+  function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63) || 'track'; }
   /** The spaces this bundle was computed from (state.json inputs), the home space first when it names one. */
   function spaces() {
     const list = [...new Set(((VT.doc && VT.doc.inputs) || []).map((x) => x.space).filter(Boolean))];
     return list.length ? list : ['<space>'];
   }
-  function descriptorText() {
-    const name = NP.name.trim();
-    const space = NP.space || spaces()[0];
-    return `vt new ${space} ${slug(name || 'project')} --title ${JSON.stringify(name || 'New project')}\n`;
+  /** The tracks a new one can sit under, in the sidebar's tree order, each with its depth for the indent. */
+  function parentsList() {
+    const tree = VT.treeOf(VT.tracks(), VT.ACTIVE);
+    const out = [];
+    const walk = (t, depth) => { out.push({ t, depth }); tree.kids(t).forEach((k) => walk(k, depth + 1)); };
+    tree.roots.forEach((t) => walk(t, 0));
+    return out;
   }
-  function newProject() {
-    const name = NP.name.trim();
-    const ok = !!name;
-    const space = NP.space || spaces()[0];
-    return `<div class="dialog-scrim"><div class="dialog" data-pop data-testid="vt-newproject" role="dialog" aria-label="New project">
-      <div class="dh"><b>New project</b><button class="btn icon ghost" data-act="pop" data-id="newproject" aria-label="Close">${VT.ui.icon({ name: 'x' })}</button></div>
-      <p class="dsub">A project is a top-level track: a note in a space. Its id is the file name and never changes; a rename changes its title only.</p>
-      <label class="fl">Name<input data-np="name" value="${esc(NP.name)}" placeholder="What the project is called" autocomplete="off"></label>
-      <div class="fl">Space</div>
-      <div class="folders">${spaces().map((s) => `<button class="frow${s === space ? ' on' : ''}" data-act="npspace" data-id="${esc(s)}" aria-pressed="${s === space}">${VT.ui.icon({ name: 'folder' })}<span class="ell">${esc(s)}</span></button>`).join('')}</div>
+  const parentTrack = () => (NT.parent ? VT.findTrack(NT.parent) : null);
+  const spaceOf = () => { const p = parentTrack(); return p && p.space ? p.space : NT.space || spaces()[0]; };
+  function commandText() {
+    const name = NT.name.trim(), p = parentTrack();
+    return `vt new ${spaceOf()} ${slug(name || 'track')} --title ${JSON.stringify(name || 'New track')}${p ? ` --parent ${p.id}` : ''}\n`;
+  }
+  function newTrack() {
+    const ok = !!NT.name.trim(), p = parentTrack(), many = spaces().length > 1, space = spaceOf();
+    const options = [`<option value=""${p ? '' : ' selected'}>Nothing: a top-level track</option>`]
+      .concat(parentsList().map(({ t, depth }) => `<option value="${esc(t.id)}"${p && p.id === t.id ? ' selected' : ''}>${' '.repeat(depth)}${esc(t.title)}${many && t.space ? ` (${esc(t.space)})` : ''}</option>`)).join('');
+    const where = p ? `<p class="dnote" data-testid="vt-newtrack-space">In <b>${esc(space)}</b>, the space of ${esc(p.title)}: a sub-track sits in its parent's space.</p>`
+      : `<div class="fl">Space</div>
+      <div class="folders">${spaces().map((s) => `<button class="frow${s === space ? ' on' : ''}" data-act="ntspace" data-id="${esc(s)}" aria-pressed="${s === space}">${VT.ui.icon({ name: 'folder' })}<span class="ell">${esc(s)}</span></button>`).join('')}</div>`;
+    return `<div class="dialog-scrim"><div class="dialog" data-pop data-testid="vt-newtrack" role="dialog" aria-label="New track">
+      <div class="dh"><b>${p ? `New sub-track of ${esc(p.title)}` : 'New track'}</b><button class="btn icon ghost" data-act="pop" data-id="newtrack" aria-label="Close">${VT.ui.icon({ name: 'x' })}</button></div>
+      <p class="dsub">A track is a note in a space, and a track can have sub-tracks. Its id is the file name and never changes; a rename changes its title only.</p>
+      <label class="fl">Name<input data-nt="name" value="${esc(NT.name)}" placeholder="What the track is called" autocomplete="off"></label>
+      <label class="fl">Under<select data-nt="parent" data-testid="vt-newtrack-parent">${options}</select></label>
+      ${where}
       <div class="fl">Command <span class="faint">· run it on the space's writer machine</span></div>
-      <pre class="desc" data-testid="vt-newproject-descriptor">${esc(descriptorText())}</pre>
-      <p class="dnote">${ok ? '' : '<span class="warnword">Give it a name.</span> '}Nothing is written from here: the writer host writes notes. Copy the command, or ask an agent to run it (an agent's note is a proposal you accept).</p>
-      <div class="dfoot"><button class="btn" data-act="pop" data-id="newproject">Cancel</button><button class="btn primary" data-act="copy" data-what="the vt new command" data-text="${esc(descriptorText())}" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy command</button></div>
+      <pre class="desc" data-testid="vt-newtrack-command">${esc(commandText())}</pre>
+      <p class="dnote"><span class="warnword" data-testid="vt-newtrack-noname"${ok ? ' hidden' : ''}>Give it a name. </span>Nothing is written from here: the writer host writes notes. Copy the command, or ask an agent to run it (an agent's note is a proposal you accept).</p>
+      <div class="dfoot"><button class="btn" data-act="pop" data-id="newtrack">Cancel</button><button class="btn primary" data-act="copy" data-what="the vt new command" data-text="${esc(commandText())}" data-testid="vt-newtrack-copy" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy command</button></div>
     </div></div>`;
   }
+  /** Typing the name updates the command and the Copy button in place (no re-render takes the input from under the
+   *  cursor); choosing the parent re-renders the dialog, whose title and space follow it. */
   document.addEventListener('input', (ev) => {
-    const k = ev.target.dataset && ev.target.dataset.np;
-    if (!k) return;
-    if (k === 'name') NP.name = ev.target.value;
-    const pre = document.querySelector('[data-testid="vt-newproject-descriptor"]');
-    if (pre) pre.textContent = descriptorText();
+    if (!(ev.target.dataset && ev.target.dataset.nt === 'name')) return;
+    NT.name = ev.target.value;
+    const text = commandText();
+    const pre = document.querySelector('[data-testid="vt-newtrack-command"]');
+    if (pre) pre.textContent = text;
+    const copy = document.querySelector('[data-testid="vt-newtrack-copy"]');
+    if (copy) { copy.dataset.text = text; copy.disabled = !NT.name.trim(); }
+    const nameless = document.querySelector('[data-testid="vt-newtrack-noname"]');
+    if (nameless) nameless.hidden = !!NT.name.trim();
+  });
+  document.addEventListener('change', (ev) => {
+    if (!(ev.target.dataset && ev.target.dataset.nt === 'parent')) return;
+    NT.parent = ev.target.value;
+    VT.render();
   });
   Object.assign(VT.actions, {
     // The chevron sits inside the row's link: fold without following it. A Rows-view chevron (views.js) carries no
@@ -506,8 +461,8 @@
     treefold(el, ev) {
       if (ev) ev.preventDefault();
       if (ev && ev.detail > 1) return false;
-      const kind = el.dataset.kind || 'track', id = el.dataset.id, kids = el.dataset.kids == null ? 1 : +el.dataset.kids;
-      VT.setNodeOpen(kind, id, kids, !VT.nodeOpen(kind, id, kids, viewerFolds()));
+      const id = el.dataset.id, kids = el.dataset.kids == null ? 1 : +el.dataset.kids;
+      VT.setNodeOpen(id, kids, !VT.nodeOpen(id, kids, viewerFolds()));
     },
     rowmenu(el, ev) {
       if (ev) ev.preventDefault();
@@ -520,14 +475,16 @@
     rowrename() { const m = VT.rowMenu; VT.pop = null; if (!m) return; VT.startRename(m.kind, m.id, 'side'); return false; },
     rowcopy(el) { VT.pop = null; VT.copy(el.dataset.text, el.dataset.what); },
     theme(el) { VT.S.theme = el.dataset.id; VT.applyTheme(); },
-    npspace(el) { NP.space = el.dataset.id; },
+    /** Opens New track: the sidebar's button makes a top-level track; a row's ··· "New sub-track…" names its parent. */
+    newtrack(el) { NT.parent = (el.dataset && el.dataset.parent) || ''; VT.pop = 'newtrack'; },
+    ntspace(el) { NT.space = el.dataset.id; },
     /** Opens the Share dialog for a track (its ··· menu, or the track page's Share button). */
     share(el) { VT.shareFor = el.dataset.id; VT.pop = 'share'; },
   });
   // ------------------------------------------------------------------ the tree's keys (WAI-ARIA tree view pattern)
   // ← folds an open row, else moves to its parent; → unfolds a folded row, else moves to its first sub-row; ↑ ↓ move;
   // Enter follows the row's own link (it opens, never folds); the context-menu key (or Shift+F10) opens its `···`.
-  // A row is a track or a project: data-node says which ("track:<id>", "project:<id>").
+  // Every row is a track: data-node is "track:<id>".
   const NODE = '[data-testid="vt-home-sidebar"] [role="treeitem"][data-node]';
   const sideItem = (node) => document.querySelector(`[data-testid="vt-home-sidebar"] [role="treeitem"][data-node="${CSS.escape(node)}"]`);
   let treeFocus = null;   // the tree row that had focus, put back after a re-render replaced it (the 10 s poll)
@@ -556,8 +513,7 @@
     else return;
     ev.preventDefault();
     if (fold !== null) {
-      const [kind, ...rest] = node.split(':');
-      VT.setNodeOpen(kind, rest.join(':'), +item.dataset.kids || 0, !fold);
+      VT.setNodeOpen(node.split(':').slice(1).join(':'), +item.dataset.kids || 0, !fold);
       VT.save();
       VT.render();
       move = sideItem(node);

@@ -22,7 +22,7 @@ export const PART = {
 /** PART with more axe rules off, each for a stated reason (a story names why, beside the call). */
 export const partWithout = (...ids) => ({ ...PART, a11y: { test: 'error', config: { rules: ['color-contrast', ...ids].map((id) => ({ id, enabled: false })) } } });
 
-/** The page frame a part sits in on the home: `area` is main's data-area (track, project, review). */
+/** The page frame a part sits in on the home: `area` is main's data-area (home, track, review). */
 function shell(area) {
   const root = document.createElement('div');
   root.className = 'vlm sb-part';
@@ -129,7 +129,7 @@ export function fixtureTrack(ctx, want) {
     if (want && !want(d, t)) continue;
     const k = d.kpis || {};
     const s = (k.soft || []).length * 2 + (k.gates || []).length * 2 + Math.min(4, ((d.audits || {}).rounds || []).length) + Math.min(4, (d.timeline || []).length / 10) + t.sessions.length;
-    if (s > score) { score = s; best = { set, track: t, doc: d, project: VT.projectOf(t) }; }
+    if (s > score) { score = s; best = { set, track: t, doc: d, top: VT.topOf(t) }; }
   }
   return best;
 }

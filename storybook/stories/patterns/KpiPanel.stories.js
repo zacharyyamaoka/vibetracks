@@ -1,4 +1,4 @@
-// VT.ui.kpiPanel (vibetracks/home/static/kpi-panel.js): a project's trailing, outside-view KPIs. A pure part:
+// VT.ui.kpiPanel (vibetracks/home/static/kpi-panel.js): a top-level track's trailing, outside-view KPIs. A pure part:
 // spec in, HTML string out. Plays check the truthful states: not measured is words (never 0), modelled says so.
 import { expect } from 'storybook/test';
 import base from '../../fixtures/synthetic/project-kpis.bam-today.json';
@@ -24,17 +24,18 @@ const frame = (html, chip) => {
   el.innerHTML = html + (chip ? `<div class="sb-fixture">${chip}</div>` : '');
   return el;
 };
-/** The story's args are the panel's input: `spec` (vibetracks-project-kpis/0) and `head` (opts.head). */
+/** The story's args are the panel's input: `spec` (the KPI document; its fixture files keep their pre-Oct 25 names) and
+ *  `head` (opts.head). */
 const render = ({ spec, head }, ctx) => frame(window.VT.ui.kpiPanel(spec, { head }), ctx.parameters.chip);
 
 export default {
-  title: 'Patterns/Project KPI panel',
+  title: 'Patterns/KPI panel',
   tags: ['autodocs'],
-  parameters: { ...PATTERN.parameters, home: false, docs: { description: { component: 'A project\'s trailing, outside-view KPIs (Zach, Oct 10: "on the project page I want to see those"), grouped, north star first. '
+  parameters: { ...PATTERN.parameters, home: false, docs: { description: { component: 'A top-level track\'s trailing, outside-view KPIs (Zach, Oct 10, of BAM Robotics: "I want to see those"), grouped, north star first. '
     + 'Each tile says what kind of number it is: measured, modelled (with range, measured inputs and flags), known without an instrument, or not measured yet with what to record. '
     + '`VT.ui.kpiPanel(spec, { head })` returns an HTML string; see Components › KPI tile for one tile\'s states.' } } },
   argTypes: {
-    spec: { control: 'object', description: 'vibetracks-project-kpis/0: { title, subtitle?, as_of?, illustrative?, groups: [{ id, label, note?, kpis: [kpi] }], foot? }', table: { type: { summary: 'ProjectKpis' } } },
+    spec: { control: 'object', description: 'The KPI document: { title, subtitle?, as_of?, illustrative?, groups: [{ id, label, note?, kpis: [kpi] }], foot? }', table: { type: { summary: 'KpiPanelSpec' } } },
     head: { control: 'boolean', description: '`opts.head`: false drops the title row (when the host page already titles it)' },
   },
   args: { head: true },

@@ -1,4 +1,4 @@
-// review.js#VT.ui.reviewItem({ need, track, trackTitle, project, position, answer, openLinks, refUrl }): one decision as
+// review.js#VT.ui.reviewItem({ need, track, trackTitle, top, position, answer, openLinks, refUrl }): one decision as
 // Zen shows it (docs/VIEWS.md, "Review": the one-line ask leads, the full question opens below it; Oct 6: media first,
 // "(Recommended)" first). `need` is a track file's need (vt-state-track/1 needs[]), in the group vt state gave it.
 import { expect } from 'storybook/test';
@@ -25,7 +25,7 @@ export default {
     position: { control: 'object', description: '`props.position`: {i, n} in the Zen run' },
   },
   args: { need: NEED, canAnswer: true, position: { i: 2, n: 5 } },
-  render: ({ need, canAnswer, position }) => frame(window.VT.ui.reviewItem({ need, track: 't-needs', trackTitle: 'Needs fixture', project: { id: 'fixture-robotics', title: 'Fixture Robotics' },
+  render: ({ need, canAnswer, position }) => frame(window.VT.ui.reviewItem({ need, track: 't-needs', trackTitle: 'Needs fixture', top: { id: 'fixture-robotics', title: 'Fixture Robotics' },
     position, answer: canAnswer && need.source === 'producer' ? { kind: 'need', need: String(need.target).split('/').pop() } : null, refUrl: (ref) => ref }), { area: 'review', width: 760 }),
 };
 

@@ -15,7 +15,6 @@ import '@home/rename.js';
 import '@home/sidebar.js';
 import '@home/views.js';
 import '@home/review.js';
-import '@home/project.js';
 import '@home/track.js';
 // The shared viz parts (not loaded by the home yet): the map engine's CSS, the viz tokens and styles, <vt-map>.
 import 'maplibre-gl/dist/maplibre-gl.css';

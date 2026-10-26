@@ -16,6 +16,9 @@ bundles; with none, the current folder.
 - **Notes**: retired keys named with their replacement, ``vibe-id`` equal to the file name, refs that resolve on one
   host only (``{repo, path}``, ``{local}``) said so, and the tree: a parent in the same space, no cycles, ids unique
   across spaces, every `` in <track>`` inside the note's subtree.
+- **Deprecated forms** (a schema's ``deprecated: true``: an old note's ``vibe-project``, an old bundle's memory scope)
+  are warnings, never errors, in every mode: an old file still reads (PEP 0011 §14). A note's ``vibe-project`` is read
+  as its ``vibe-parent`` when it has none, and the warning names the track it is read under.
 - **Shares and bundles**: a share's tracks exist; a public or domain share with an unshared child is warned; a
   bundle's ``state.json`` points only at track files it holds, whose summaries match.
 - **A producer path held by two machines** is a warning (the core reads both, the writer host's first).
@@ -72,9 +75,36 @@ RETIRED_KEYS = {
     "vibe-heartbeat": "activity is computed from events and producer writes",
     "vibe-loop-files": "a loop writes a producer folder; list it in vibe-kpi",
     "vibe-owner": "the owner is the space's (space.yaml)",
-    "vibe-project": "use vibe-parent pointing at a top-level track",
     "vibe-audits": "use audit claims: vt claim <track> audit --verdict … --file …",
 }
+#: Deprecated note keys: still read, and ``vt check`` warns, never refuses (PEP 0011 §14, 2026-10-25). WHY not retired:
+#: Zach (Oct 25), "lets just have one concept. that of a track. tracks can have children tracks"; an old note that
+#: names its group in vibe-project loads as a sub-track of the track it names, so no old file stops reading.
+DEPRECATED_KEYS = {
+    "vibe-project": "there is one concept, a track: write vibe-parent: <the track it sits under>",
+}
+
+
+def legacy_parent(named: Any, track: str | None, titles: dict[str, Any]) -> tuple[str | None, str]:
+    """The parent a deprecated ``vibe-project`` value names among one space's tracks (``titles``: id -> vibe-title):
+    the track whose id it is, else whose title it is (case and spacing aside), else whose id its slug is. Returns
+    ``(id or None, why in words)``. WHY by title too: before PEP 0011 a note named its project by name ("BAM Robotics"),
+    and a name is all such a note carries."""
+
+    if not isinstance(named, str) or not named.strip():
+        return None, f"vibe-project {named!r} names nothing: shown at top level"
+    norm = lambda text: " ".join(str(text).split()).casefold()  # noqa: E731
+    slug = re.sub(r"[^a-z0-9]+", "-", named.casefold()).strip("-")
+    by_title = sorted(tid for tid, title in titles.items() if isinstance(title, str) and norm(title) == norm(named))
+    found = named if named in titles else by_title[0] if len(by_title) == 1 else slug if slug in titles else None
+    if found is None:
+        what = f"names {len(by_title)} tracks by title ({', '.join(by_title)})" if len(by_title) > 1 else \
+            "names no track in this space"
+        return None, f"vibe-project {named!r} (deprecated) {what}: shown at top level; write vibe-parent instead"
+    if found == track:
+        return None, f"vibe-project {named!r} (deprecated) names this track itself: it is a top-level track; remove it"
+    return found, (f"vibe-project {named!r} is deprecated and read as vibe-parent: {found}, so this track is a sub-track "
+                   f"of {found} (write vibe-parent: {found})")
 OLD_MARKERS = {"worktrack", "activity"}
 REF_KEYS = ("vibe-kpi", "vibe-readme", "vibe-tabs", "vibe-reports")
 
@@ -452,7 +482,8 @@ class Checker:
 
         return "strict" if self.strict else "own"
 
-    def _validate(self, data: Any, name: str, mode: str, where: str, skip: set[str] = frozenset()) -> bool:
+    def _validate(self, data: Any, name: str, mode: str, where: str, skip: set[str] = frozenset(),
+                  quiet: set[str] = frozenset()) -> bool:
         def found(which: str) -> list:
             return [e for e in schema.validator(name, which).errors(data) if e.path.split(".")[0].split("[")[0] not in skip]
 
@@ -464,6 +495,13 @@ class Checker:
         if mode == "own" and not errors:
             for error in found("strict")[:8]:
                 self.report.add("warning", where, f"{error} (--strict refuses it)")
+        # a form the schema marks deprecated (an old file's): read in every mode, so a warning, never an error (§14)
+        old = [d for d in schema.validator(name, "read").deprecations(data)
+               if d.path.split(".")[0].split("[")[0] not in skip | quiet]
+        for hit in old[:3]:
+            self.report.add("warning", where, f"{hit} (still read)")
+        if len(old) > 3:
+            self.report.add("warning", where, f"{len(old) - 3} more deprecated values (still read)")
         return not errors
 
     def _check_yaml(self, path: Path, where: str, name: str, expect: str, mode: str) -> dict | None:
@@ -521,7 +559,8 @@ class Checker:
                 named.add("vibe-sessions")
                 self.report.add(level, where, f"vibe-sessions.repos {repo!r}: a repos entry with a ':<path>' part is "
                                 "retired (a session's cwd is the repo root, so path rules never matched); use cwds")
-        self._validate(data, schema.TRACK, mode, where, skip=named)
+        # quiet: the tree check names a deprecated vibe-project once, with the parent it is read as (_check_tree)
+        self._validate(data, schema.TRACK, mode, where, skip=named, quiet=set(DEPRECATED_KEYS))
         if mode == "read":
             known = set(schema.load(schema.TRACK)["properties"])
             for key in sorted(k for k in data if k.startswith("vibe-") and k not in known and k not in named):
@@ -784,8 +823,26 @@ class Checker:
                     self.report.add("error", note.where, f"track id {track!r} is also used by {others}: ids are unique "
                                     "across spaces")
         index = {(n.space, n.data.get("vibe-id")): n for n in everything}
-        for note in self.notes:
+        titles: dict[Path, dict[str, Any]] = {}
+        for n in everything:
+            titles.setdefault(n.space, {})[n.data.get("vibe-id")] = n.data.get("vibe-title")
+        # Each note's parent as vt state reads it: vibe-parent, else what a deprecated vibe-project names (§14)
+        parents: dict[int, str | None] = {}
+        for note in everything:
             parent = note.data.get("vibe-parent")
+            if "vibe-project" in note.data:
+                mine = note in self.notes
+                if parent is not None:
+                    if mine:
+                        self.report.add("warning", note.where, f"vibe-project {note.data['vibe-project']!r} is deprecated "
+                                        f"and ignored: vibe-parent {parent} says where this track sits; remove it")
+                else:
+                    parent, why = legacy_parent(note.data["vibe-project"], note.data.get("vibe-id"), titles[note.space])
+                    if mine:
+                        self.report.add("warning", note.where, why)
+            parents[id(note)] = parent
+        for note in self.notes:
+            parent = parents[id(note)]
             if parent is not None and (note.space, parent) not in index:
                 elsewhere = [n.where for n in by_id.get(parent, [])]
                 self.report.add("error", note.where, f"vibe-parent {parent!r} is not a track in this space"
@@ -796,11 +853,11 @@ class Checker:
                     self.report.add("error", note.where, f"vibe-parent cycle: {' → '.join(chain + [cursor])}")
                     break
                 chain.append(cursor)
-                cursor = index[(note.space, cursor)].data.get("vibe-parent")
+                cursor = parents[id(index[(note.space, cursor)])]
         children: dict[tuple[Path, str], list[str]] = {}
         for note in everything:
-            if note.data.get("vibe-parent"):
-                children.setdefault((note.space, note.data["vibe-parent"]), []).append(note.data.get("vibe-id"))
+            if parents[id(note)]:
+                children.setdefault((note.space, parents[id(note)]), []).append(note.data.get("vibe-id"))
 
         def subtree(space: Path, track: str) -> set[str]:
             out, todo = set(), [track]
@@ -823,8 +880,9 @@ class Checker:
                 below = subtree(note.space, note.data.get("vibe-id")) if below is None else below
                 if match.group(1) not in below:
                     self.report.add("error", note.where, f"{ref!r}: {match.group(1)!r} is not inside this track's "
-                                    "subtree (a project reads a number from one of its own tracks)")
+                                    "subtree (a track reads a number from one of its own sub-tracks)")
         self._children = children
+        self._parents = parents
 
     def _check_shadowed_rules(self) -> None:
         """A ``vibe-sessions`` rule another track declares identically at the same depth can never join a session:
@@ -839,11 +897,15 @@ class Checker:
         everything = self.notes + self.context
         index = {(n.space, n.data.get("vibe-id")): n for n in everything}
 
+        # the parents _check_tree read (vibe-parent, or a deprecated vibe-project's), so a depth is vt state's depth
+        parents = getattr(self, "_parents", {})
+        parent_of = lambda note: parents.get(id(note), note.data.get("vibe-parent"))  # noqa: E731
+
         def depth(note: Note) -> int:
-            n, cursor, seen = 0, note.data.get("vibe-parent"), {note.data.get("vibe-id")}
+            n, cursor, seen = 0, parent_of(note), {note.data.get("vibe-id")}
             while cursor is not None and (note.space, cursor) in index and cursor not in seen:
                 seen.add(cursor)
-                n, cursor = n + 1, index[(note.space, cursor)].data.get("vibe-parent")
+                n, cursor = n + 1, parent_of(index[(note.space, cursor)])
             return n
 
         claims: dict[tuple[str, str, int], list[Note]] = {}

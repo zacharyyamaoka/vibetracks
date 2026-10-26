@@ -1,7 +1,7 @@
 vt brief · t-claim · Claim fixture (work)
 state computed on ws at 2026-10-09T19:00:00Z (read from --bundle) · track data as of 2026-10-09T16:00:00Z
 You are the engine, Vibe Tracks is the driver, and the person sets the destination.
-part of fixture-robotics; its project's memory comes first below
+a sub-track of fixture-robotics; the memory of the tracks above it comes first below
 
 ## 1. Destination (the person's; an agent changes it only with `vt set`, which proposes)
 goal: Hold the success floor
@@ -32,8 +32,8 @@ claimed (checked against what was measured, never trusted):
 ## 3. Next leg
 gate gate.success_floor (Success rate ≥ 55 %): failing (2026-10-07T09:33:06-07:00); the lowest-order failing gate (no order set, first in the catalog). Make it pass, then claim it: vt claim … done --target gate:gate.success_floor
 
-## 4. Rules of the road (the project's memory first, then this track's; newest first)
-  [project · convention] Fixture tracks never point at real loop data — the repo is public
+## 4. Rules of the road (the tracks above this one first, top-level first, then its own; newest first)
+  [from fixture-robotics · convention] Fixture tracks never point at real loop data — the repo is public
   [track · decision] The success floor reads success_rate at 55 %
   (1 superseded not shown → --full)
 
@@ -47,7 +47,7 @@ gate gate.success_floor (Success rate ≥ 55 %): failing (2026-10-07T09:33:06-07
 ## 7. How to report (small, attributed lines; vt stamps who said it)
   vt claim t-claim done "<what>" --target gate:<id>    checked against the measurement, never trusted
   vt claim t-claim note "<one line>"  ·  vt claim t-claim audit --verdict <v> --file <ref> (an audit you ran)
-  vt remember t-claim <convention|gotcha|decision|dead_end> "<one line>"    --project for the project's memory
+  vt remember t-claim <convention|gotcha|decision|dead_end> "<one line>"    --top: on the top-level track, so every brief under it shows it
   vt set t-claim <key> <value>    a proposal: it changes nothing until owner@example.com accepts it
   Work on a branch matching vt/t-claim-* so your session joins this track (or run vt bind t-claim).
   Reports go where vibe-reports points: tracks/t-claim/reports/*.html.

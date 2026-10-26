@@ -3,14 +3,15 @@
 "The agent is the engine, Vibe Tracks is the driver, and the human sets the destination" (Zach, Oct 20; PEP 0011 §5).
 The agent reads one command and writes small, attributed lines; Vibe Tracks computes the position; the person owns
 the destination. The brief is a **pure render of the track's computed state** (``tracks/<id>.json``, PEP 0011 §2.6),
-which already carries its project's memory first, in seven sections, in this order:
+which already carries the memory of every track above it first, in seven sections, in this order:
 
 1. **Destination**: the goal, each done-when condition (met, unmet or unknown), the due date, open proposals; when
    none is set, "unset — ask <owner>".
 2. **Position**: the state word and its why; moving, improving and waiting; each L0 and L1 KPI against its target;
    gates in order; tests; open needs and asks; what was claimed (checked, never trusted).
 3. **Next leg**: the failing gate with the lowest order, else the first failing test, else the first unmet condition.
-4. **Rules of the road**: project memory first, then the track's (conventions, gotchas, decisions), newest first.
+4. **Rules of the road**: the memory of the tracks above it first (top-level first), then its own (conventions,
+   gotchas, decisions), newest first.
 5. **Dead ends.**
 6. **How to verify**: ``vt spec run <track>`` when the note declares ``vibe-spec``, and ``vt check``.
 7. **How to report**: ``vt claim``, ``vt remember``; note changes go through ``vt set``, as proposals.
@@ -358,11 +359,15 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
     def mem_line(m: dict) -> str:
         stale = " [stale: a test or gate it cites now says otherwise]" if m.get("status") == "stale" else ""
         why = f" — {_clip(m['why'], 80)}" if m.get("why") else ""
-        return f"  [{m.get('scope')} · {m.get('kind')}] {_clip(m.get('text'), 130)}{why}{stale}"
+        # WHY "from <track>" (PEP 0011 §14): a rule comes from this track or from one above it, and an agent should
+        # know which; an older bundle's deprecated scope names no track, only that it was the top-level one's
+        source = "track" if m.get("scope") == "track" else f"from {m['track']}" if m.get("track") else \
+            "from the top-level track"
+        return f"  [{source} · {m.get('kind')}] {_clip(m.get('text'), 130)}{why}{stale}"
 
-    s4 = Section("4. Rules of the road (the project's memory first, then this track's; newest first)")
-    road = [mem_line(m) for scope in ("project", "track") for m in live
-            if m.get("scope") == scope and m.get("kind") in MEMORY_RULES]
+    s4 = Section("4. Rules of the road (the tracks above this one first, top-level first, then its own; newest first)")
+    # the order vt state wrote: every ancestor's, top-level first, then the track's own (state.memory)
+    road = [mem_line(m) for m in live if m.get("kind") in MEMORY_RULES]
     if road:
         s4.cap(road, keep or 12, "entries", full)
     else:
@@ -399,7 +404,8 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
     s7 = Section("7. How to report (small, attributed lines; vt stamps who said it)")
     s7.add(f"  vt claim {track} done \"<what>\" --target gate:<id>    checked against the measurement, never trusted")
     s7.add(f"  vt claim {track} note \"<one line>\"  ·  vt claim {track} audit --verdict <v> --file <ref> (an audit you ran)")
-    s7.add(f"  vt remember {track} <convention|gotcha|decision|dead_end> \"<one line>\"    --project for the project's memory")
+    s7.add(f"  vt remember {track} <convention|gotcha|decision|dead_end> \"<one line>\"    --top: on the top-level "
+           "track, so every brief under it shows it")
     s7.add(f"  vt set {track} <key> <value>    a proposal: it changes nothing until {owner} accepts it")
     branches = ((note.get("vibe-sessions") or {}).get("branches") if isinstance(note.get("vibe-sessions"), dict)
                 else None) or []
@@ -416,7 +422,7 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
             + (f" · track data as of {summary['as_of']}" if summary.get("as_of") else ""),
             ENGINE]
     if summary.get("parent"):
-        head.append(f"part of {summary['parent']}; its project's memory comes first below")
+        head.append(f"a sub-track of {summary['parent']}; the memory of the tracks above it comes first below")
     sections = [s1, s2, s3, s4, s5, s6, s7]
     lines = head[:]
     for section in sections:

@@ -1,17 +1,17 @@
 /* Vibe Tracks home · inline rename (r3, 2026-10-09). Zach: "I want to be able to double click to rename", like
    Claude's sidebar (Sources/Images/Pasted image 20261009111915.png: the name turns into its own text, selected).
 
-   Double-click a track or project name, in the sidebar or the page title: the name becomes an input holding the
-   name exactly, all of it selected. Enter or clicking away saves, Esc cancels and sends nothing. A save is one
-   record (PEP 0011 §2.5): POST act/set {track, key: "vibe-title", value, base}, where base is the sha256 of the
-   note's bytes as this page read them (refs.note), so the writer host applies it only to the note it was made
-   against. A project is its top-level track and is renamed the same way. The title on the page changes when the
-   writer host has applied the edit and the next bundle carries it, never before (truthful rendering).
+   Double-click a track's name, in the sidebar or the page title: the name becomes an input holding the name
+   exactly, all of it selected. Enter or clicking away saves, Esc cancels and sends nothing. A save is one record
+   (PEP 0011 §2.5): POST act/set {track, key: "vibe-title", value, base}, where base is the sha256 of the note's bytes
+   as this page read them (refs.note), so the writer host applies it only to the note it was made against. A top-level
+   track is renamed exactly like any other (one concept, a track: PEP 0011 §14). The title on the page changes when
+   the writer host has applied the edit and the next bundle carries it, never before (truthful rendering).
    What was typed is sent as typed, never trimmed (vt serve refuses only empty or multi-line text).
    Absent, never greyed, when the bundle grants no `rename`. Sessions are never renamed: their titles are the agent's.
 
-   Elements opt in with data-rename="<track|project>:<id>:<where>"; an area renders VT.rnInput() in place of the
-   name while VT.isRenaming(kind, id, where). While the input has focus, app.js holds the 10 s re-render back. */
+   Elements opt in with data-rename="track:<id>:<where>"; an area renders VT.rnInput() in place of the name while
+   VT.isRenaming(kind, id, where). While the input has focus, app.js holds the 10 s re-render back. */
 (function () {
   'use strict';
   const VT = window.VT;
@@ -22,10 +22,10 @@
   VT.rnInput = (cls) => `<input class="rn${cls ? ' ' + cls : ''}" data-testid="vt-rename" value="${esc(VT.editing.original)}" aria-label="Rename ${esc(VT.editing.kind)}" spellcheck="false" autocomplete="off">`;
   VT.canRename = () => !!(VT.B && VT.B.can('rename'));
 
-  // A project is its top-level track (PEP 0008): both rename the track's vibe-title.
+  // Every renamable name is a track's vibe-title (sessions keep their agent's titles).
   function current(kind, id) {
     const t = VT.findTrack(id);
-    return t && (kind === 'track' || kind === 'project') ? { name: t.title } : null;
+    return t && kind === 'track' ? { name: t.title } : null;
   }
 
   function end(rerender) {

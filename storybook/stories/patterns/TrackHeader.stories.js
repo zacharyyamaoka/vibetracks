@@ -12,7 +12,7 @@ function render({ title, purpose, word, why, health, mode, needs, ancestors, las
   const VT = window.VT;
   const dot = { needs_you: 'awaiting', error: 'error', working: 'running', done: 'done', archived: 'done' }[word] || 'idle';
   return frame(VT.ui.trackHeader({
-    id: 't-claim', title, purpose, mode: mode === 'none' ? null : { word: mode, why: `the loop says ${mode}` }, project: { id: 'fixture-robotics', name: 'Fixture Robotics' },
+    id: 't-claim', title, purpose, mode: mode === 'none' ? null : { word: mode, why: `the loop says ${mode}` },
     ancestors, state: { word, why, dot, needCount: needs ? 3 : 0, waitingSeconds: needs ? 10800 : null, href: '#/review?track=t-claim' }, health,
     lastAction: lastAction || null, needs: word === 'needs_you' && needs ? NEEDS : null, treeProblems, fileProblems, tabs: TABS,
   }) + `<div role="tabpanel" id="vt-tabpanel" aria-labelledby="vt-tab-overview"></div>`);
@@ -21,7 +21,7 @@ function render({ title, purpose, word, why, health, mode, needs, ancestors, las
 export default {
   title: 'Patterns/Track header',
   tags: ['autodocs'],
-  parameters: { ...PART, docs: { description: { component: 'The head of a track page: Home / project / parent tracks / this track; the title (double-click renames it) and its mode; '
+  parameters: { ...PART, docs: { description: { component: 'The head of a track page, the same on every track: Home / the tracks above it, top-level first / this track; the title (double-click renames it) and its mode; '
     + 'the state word, its reason, health and the last agent entry; the purpose; the amber "Needs you" callout when decisions wait (VT.ui.needsBanner: what waits, how long, one click to Review); then the tabs. '
     + 'A refused vibe-parent or vibe-readme / vibe-tabs entry is named in a banner, with the note to fix. `VT.ui.trackHeader(props)`.' } } },
   argTypes: {
@@ -32,19 +32,19 @@ export default {
     health: { control: 'inline-radio', options: ['green', 'yellow', 'red', 'none'], description: '`props.health`' },
     mode: { control: 'inline-radio', options: ['optimize', 'discover', 'none'], description: '`props.mode.word`; none: the backend reported no mode' },
     needs: { control: 'boolean', description: 'With needs_you: the callout (`props.needs`, VT.ui.needsBanner)' },
-    ancestors: { control: 'object', description: '`props.ancestors`: parent tracks, top-level first ({ id, title })' },
+    ancestors: { control: 'object', description: '`props.ancestors`: the tracks above it, top-level first ({ id, title })' },
     lastAction: { control: 'text', description: '`props.lastAction`: ISO time of vt state\'s last activity (agent or producer); empty: "no activity in 7 d"' },
     treeProblems: { control: 'object', description: '`props.treeProblems`: a refused vibe-parent, naming the note' },
     fileProblems: { control: 'object', description: '`props.fileProblems` (trackDoc.files.problems)' },
   },
   args: { title: 'Claim fixture', purpose: 'Prove the claim on a frozen ruler before the pilot.', word: 'needs_you', why: 'loop triage: 1 blocking · 2 open', health: 'yellow', mode: 'optimize',
-    needs: true, ancestors: [{ id: 't-busy', title: 'Busy fixture' }], lastAction: '2026-10-09T11:40:00-07:00', treeProblems: [], fileProblems: [] },
+    needs: true, ancestors: [{ id: 'fixture-robotics', title: 'Fixture Robotics' }, { id: 't-busy', title: 'Busy fixture' }], lastAction: '2026-10-09T11:40:00-07:00', treeProblems: [], fileProblems: [] },
   render,
 };
 
 export const Default = {
   tags: ['proves:VT-024'],
-  parameters: { proves: { 'VT-024': 'A sub-track\'s page header walks its ancestry: Home / project / parent track / the track' } },
+  parameters: { proves: { 'VT-024': 'A sub-track\'s page header walks its ancestry: Home / its top-level track / its parent / the track' } },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector('[data-testid="vt-track-crumb"]').textContent).toBe('Home / Fixture Robotics / Busy fixture / Claim fixture');
     const callout = canvasElement.querySelector('[data-testid="vt-track-needs"]');
@@ -92,10 +92,10 @@ export const FromFixture = {
     const VT = window.VT;
     const x = fixtureTrack(ctx, (d, t) => t.state.word === 'needs_you') || fixtureTrack(ctx);
     const t = x.track, n = t.needs_you || {};
-    // the page's own reading of the bundle (track.js#header): the top-level ancestor is the project, the rest the crumbs
+    // the page's own reading of the bundle (track.js#header): every track above it, top-level first, is a crumb
     const up = VT.B.ancestors(t.id);
-    return chip(frame(VT.ui.trackHeader({ id: t.id, title: t.title, purpose: null, mode: null, showMode: false, project: up[0] ? { id: up[0].id, name: up[0].title } : null,
-      topLevel: !up.length, ancestors: up.slice(1).map((a) => ({ id: a.id, title: a.title })), freshness: VT.B.freshness(),
+    return chip(frame(VT.ui.trackHeader({ id: t.id, title: t.title, purpose: null, mode: null, showMode: false,
+      ancestors: up.map((a) => ({ id: a.id, title: a.title })), freshness: VT.B.freshness(),
       state: VT.stateProps(t, x.set.doc), health: t.health.color, lastAction: t.last_action ? t.last_action.ts : null,
       needs: t.state.word === 'needs_you' ? { href: `#/review?track=${encodeURIComponent(t.id)}`, blocking: n.blocking, open: n.open, questions: (n.open_questions || []).length,
         waitingSessions: n.waiting_sessions, why: t.state.why, waitingSeconds: VT.needAge(t, x.set.doc), unknownAges: n.unknown_ages } : null,

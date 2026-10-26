@@ -1,7 +1,9 @@
 /* Vibe Tracks home · Home: the Linear ledger (Oct 6 mock, B1) over state.json, in four views behind Display: 1 Rows
-   (project -> track, and the track's live sessions when Display says so), 2 Table (a flat ledger), 3 Board (state x
-   project swimlanes), 4 Cards (one card per project; the first view to cut if P8 wants fewer). Keys 1-4 and the Display
-   popover switch views; the last view, grouping, ordering and columns are remembered per viewer.
+   (the tree of tracks, a top-level track first and its sub-tracks under it, and a track's live sessions when Display
+   says so), 2 Table (a flat ledger), 3 Board (state x top-level track swimlanes), 4 Cards (one card per top-level
+   track; the first view to cut if P8 wants fewer). Keys 1-4 and the Display popover switch views; the last view,
+   grouping, ordering and columns are remembered per viewer. One concept, a track (PEP 0011 §14): a top-level track
+   is a track with no parent, never a second kind of thing.
    THE FINAL SET (docs/VIEWS.md, "Home"): every row answers PEP 0010's one question in three parts, each read from the
    bundle and never worked out here (P6): MOVING (the 7-day spin strip: agent time per day from the track file's
    worked_daily, plus its last producer write), IMPROVING (the headline and its 7-day change, or vt state's reason
@@ -102,6 +104,9 @@
     const age = VT.ui.ageBadge({ seconds: VT.secondsSince(w.oldest) });
     return `<a class="wt" data-testid="vt-home-waiting" data-count="${esc(w.count)}" href="#/review?track=${encodeURIComponent(t.id)}" title="${esc((w.why || '') + ' · open Review')}"><span><b>${esc(w.count)}</b> waiting</span><small>${w.blocking ? `<span class="warnword">${esc(w.blocking)} blocking</span> ` : ''}${age}</small></a>`;
   }
+  /** The three answers' cells, as a Home row draws them: a track page's Sub-tracks table draws its rows with these
+   *  (track.js), so a sub-track reads there exactly as on the Home (PEP 0011 §14: one concept, one way to read it). */
+  VT.homeCells = { moving: (t, sub) => movingCell(t, sub), improving: (t) => improvingCell(t), waiting: (t, sub) => waitingCell(t, sub) };
   const COLS = [['moving', 'Moving · 7 d'], ['improving', 'Improving'], ['waiting', 'Waiting'], ['state', 'State'], ['agents', 'Agents'], ['target', 'Due'], ['health', 'Health']];
   const WIDTH = { moving: '118px', improving: '150px', waiting: '112px', state: '150px', agents: '112px', target: '60px', health: '94px' };
   /** The agents on a track now, as state.json counts them (sessions.live, .working): the rows are the track file's. */
@@ -173,7 +178,7 @@
   }
   function sessionRow(s, depth, trackId) {
     const title = s.title || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
-    const join = s.join.by ? `matched by ${s.join.by}: ${s.join.value}` : (s.projects && s.projects.length ? `in this project's folders · no track rule matches` : 'no track rule matches');
+    const join = s.join.by ? `matched by ${s.join.by}: ${s.join.value}` : 'no track rule matches';
     // WHY no account chip: which Claude account runs an agent is agent detail (the track page's Agents tab).
     const remote = s.remote;
     const status = remote ? VT.remoteTitle(s) : s.live ? 'live · ' + (s.status || 'unknown status') + (s.waiting_for ? ' (' + s.waiting_for + ')' : '') : 'ended (no live process)';
@@ -242,18 +247,17 @@
   };
   const topWord = (x) => (x.n && x.t.rollup ? x.t.rollup.word : x.t.state.word);
   const subChip = (x) => (x.n ? `<span class="subn" data-testid="vt-subtrack-chip" title="${esc(VT.treeWhy(x.t, x.tree))}">${x.n} sub-track${x.n === 1 ? '' : 's'}</span>` : '');
-  /** A project's row heading its lane or card: the top-level track's OWN state and its roll-up (vt state's), never a
-   *  tally made here (P6: the browser computes no state word or count; PEP 0011 §2.6: no totals across tracks). */
-  const projectState = (p) => {
-    const t = p.track;
-    return t ? VT.withPip(VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true })), VT.treeRoll(t, null)) : '';
-  };
+  /** A top-level track heading its lane or card: its OWN state and its roll-up (vt state's), never a tally made here
+   *  (P6: the browser computes no state word or count; PEP 0011 §2.6: no totals across tracks). */
+  const topState = (t) => (t ? VT.withPip(VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true })), VT.treeRoll(t, null)) : '');
+  /** A top-level track and everything under it, in state.json's order: a lane's or a card's tracks. */
+  const treeOf = (t) => [t].concat(VT.B.descendants(t.id));
   function tree() {
     let h = `<div class="tree" data-testid="vt-home-tree" style="${colStyle()}"><div class="thead"><div>Name</div>${COLS.filter(([k]) => S.props[k]).map(([k, l]) => `<div class="c-${k}">${l}</div>`).join('')}</div>`;
     const all = VT.tracks().filter(visible);
-    // WHY "Project" is the tree itself (PEP 0008: a project is a top-level track): its row is the top-level track's own
-    // row, with vt state's roll-up on its dot, and its tracks nest under it. The old project row summed its tracks.
-    if (S.view === 'table' || S.group === 'none' || S.group === 'project') {
+    // WHY "Tree" is the tree itself (PEP 0011 §14: one concept, a track): a top-level track's row is a track's row,
+    // with vt state's roll-up on its dot, and its sub-tracks nest under it, at any depth.
+    if (S.view === 'table' || S.group === 'none' || S.group === 'tree') {
       h += nested(VT.tracks(), 0);
     } else if (S.group === 'health' || S.group === 'state') {
       const key = S.group;
@@ -261,14 +265,14 @@
       for (const g of groups) {
         const list = all.filter((t) => (key === 'health' ? t.health.color : t.state.word) === g);
         if (!list.length) continue;
-        h += `<div class="tr proj" style="cursor:default"><div class="nm">${key === 'health' ? VT.ui.health({ color: g }) : `<span class="stw ${g}">${VT.WORD[g]}</span>`}<span class="faint">${list.length}</span></div>${cells({})}</div>` + sorted(list).map((t) => trackRow(t, 1)).join('');
+        h += `<div class="tr grp" style="cursor:default"><div class="nm">${key === 'health' ? VT.ui.health({ color: g }) : `<span class="stw ${g}">${VT.WORD[g]}</span>`}<span class="faint">${list.length}</span></div>${cells({})}</div>` + sorted(list).map((t) => trackRow(t, 1)).join('');
       }
     }
     if (!all.length) h += `<div class="tr" style="cursor:default"><div class="nm faint">No ${S.tabset === 'done' ? 'done or archived' : ''} tracks.</div></div>`;
     return h + '</div>';
   }
 
-  // ------------------------------------------------------------------ board: state x project swimlanes
+  // ------------------------------------------------------------------ board: state x top-level track swimlanes
   function card(x) {
     const t = x.t, p = t.progress, n = VT.liveCount(t);
     const dot = VT.treeDot(t, x.tree);
@@ -278,41 +282,41 @@
       <div class="cw">${esc(t.state.why)}</div>
       <div class="cm"><span class="prog">${prog}</span><span class="cmr">${subChip(x)}${parentChip(x)}${t.state.word === 'needs_you' ? VT.ui.ageBadge({ seconds: VT.needAge(t) }) : ''}${n ? `<span class="n" title="${n} live session${n === 1 ? '' : 's'}">${VT.ui.icon({ name: 'terminal' })}${n}</span>` : ''}</span></div></a>`;
   }
-  const pico = (p, sm) => `<span class="pico${sm ? ' sm' : ''}" style="background:var(--ink-3)">${esc((p.name || '?')[0].toUpperCase())}</span>`;
+  const pico = (t, sm) => `<span class="pico${sm ? ' sm' : ''}" style="background:var(--ink-3)">${esc((t.title || '?')[0].toUpperCase())}</span>`;
   function board() {
     const cols = ['needs_you', 'error', 'stale', 'working', 'idle', 'paused'].concat(S.tabset === 'active' ? [] : ['done', 'archived']);
-    const all = VT.B.projects();
-    const projects = all.filter((p) => p.tracks.some(visible));
+    const all = VT.B.tops();
+    const lanes = all.filter((t) => treeOf(t).some(visible));
     let h = `<div class="board" data-testid="vt-home-board" style="--bcols:${cols.length}"><div class="bh corner"></div>`;
-    const top = all.flatMap((p) => everyTrack(p.tracks));
+    const top = all.flatMap((t) => everyTrack(treeOf(t)));
     for (const c of cols) {
       const count = top.filter((x) => x.t.state.word === c).length;
       h += `<div class="bh" data-col="${c}"><span class="stw ${c}">${VT.ui.statusDot({ kind: c === 'needs_you' ? 'awaiting' : c === 'error' ? 'error' : c === 'working' ? 'running' : c === 'done' || c === 'archived' ? 'done' : 'idle' })}${VT.WORD[c]}</span><span class="faint">${count}</span></div>`;
     }
-    for (const p of projects) {
-      const live = p.sessions_live;
-      h += `<div class="lane" data-testid="vt-home-lane" data-project-id="${esc(p.id)}"><a href="#/project/${encodeURIComponent(p.id)}" class="lname">${pico(p, true)}<span class="ell">${esc(p.name)}</span></a><small>${live == null ? 'live unknown' : `${live} live`}</small></div>`;
+    for (const lane of lanes) {
+      const live = lane.sessions_live;
+      h += `<div class="lane" data-testid="vt-home-lane" data-track-id="${esc(lane.id)}"><a href="#/track/${encodeURIComponent(lane.id)}" class="lname">${pico(lane, true)}<span class="ell">${esc(lane.title)}</span></a><small>${live == null ? 'live unknown' : `${live} live`}</small></div>`;
       for (const c of cols) {
-        const mine = everyTrack(p.tracks).filter((x) => x.t.state.word === c);
+        const mine = everyTrack(treeOf(lane)).filter((x) => x.t.state.word === c);
         h += `<div class="cell" data-col="${c}">${sorted(mine.map((x) => x.t)).map((t) => card(mine.find((x) => x.t === t))).join('')}</div>`;
       }
     }
-    if (!projects.length) h += `<div class="cell empty" style="grid-column:1/-1">No tracks.</div>`;
+    if (!lanes.length) h += `<div class="cell empty" style="grid-column:1/-1">No tracks.</div>`;
     return h + '</div>';
   }
-  function cardList(p) {
-    const top = tops(p.tracks);
+  function cardList(list) {
+    const top = tops(list);
     return sorted(top.map((x) => x.t)).map((t) => {
       const x = top.find((y) => y.t === t), dot = VT.treeDot(t, x.tree);
       return `<a class="li" href="#/track/${encodeURIComponent(t.id)}" data-testid="vt-home-card" data-track-id="${esc(t.id)}" data-dot="${dot}"${x.n ? ` data-rollup="${esc(topWord(x))}"` : ''}>${VT.treeLead(t, dot, x.tree)}<span class="ell">${esc(t.title)}${subChip(x)}</span>${VT.ui.health({ color: t.health.color })}<span class="lis">${VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true }))}</span></a>`;
     }).join('');
   }
   function cards() {
-    return `<div class="pcards" data-testid="vt-home-cards">${VT.B.projects().map((p) => { const list = sorted(p.tracks.filter(visible)); if (!list.length) return '';
-      const live = p.sessions_live;
-      return `<div class="pcard"><h3>${pico(p)}<a class="ell" href="#/project/${encodeURIComponent(p.id)}">${esc(p.name)}</a><span class="faint num">${esc(VT.fmtDate(p.target))}</span></h3>
-        <div class="psub">${live == null ? 'live unknown' : `${live} live`} · ${projectState(p)}</div>
-        ${cardList(p)}</div>`; }).join('')}</div>`;
+    return `<div class="pcards" data-testid="vt-home-cards">${VT.B.tops().map((t) => { const all = treeOf(t); if (!all.some(visible)) return '';
+      const live = t.sessions_live;
+      return `<div class="pcard" data-track-id="${esc(t.id)}"><h3>${pico(t)}<a class="ell" href="#/track/${encodeURIComponent(t.id)}">${esc(t.title)}</a><span class="faint num">${esc(VT.fmtDate(t.target))}</span></h3>
+        <div class="psub">${live == null ? 'live unknown' : `${live} live`} · ${topState(t)}</div>
+        ${cardList(all)}</div>`; }).join('')}</div>`;
   }
   // ------------------------------------------------------------------ the decisions strip (Oct 9 V1's default)
   const WAITING_GROUPS = ['blocking', 'no_default', 'waiting'];
@@ -324,13 +328,14 @@
   }
   /**
    * @typedef {Object} DecisionsStripProps
-   * @property {{id: string, title: string, project: string|null, count: number, blocking: number, oldest: string|null,
+   * @property {{id: string, title: string, top: string|null, count: number, blocking: number, oldest: string|null,
    *   why: string, ask: {ask: string, group: string}|null}[]} rows the tracks waiting on you, each with vt state's OWN
    *   waiting count (answer.waiting) and its first ask from its track file (null while that file is read)
    * @property {number} [max=4] rows shown; the rest are named as "N more tracks", one click to Review
    */
-  /** What waits on you, one line per track: its first ask (the one-line question), which track and project asks, its
-   *  own waiting count and how long the oldest has waited. The header opens Review; a line opens that track's Review.
+  /** What waits on you, one line per track: its first ask (the one-line question), which track asks (and the top-level
+   *  track it sits under, `top`), its own waiting count and how long the oldest has waited. The header opens Review; a
+   *  line opens that track's Review.
    *  No total across tracks: vt state computes none (PEP 0011 §2.6) and the page sums none (P6).
    *  @param {DecisionsStripProps} props */
   VT.ui.decisionsStrip = ({ rows = [], max = 4 } = {}) => {
@@ -340,7 +345,7 @@
       const tag = { blocking: 'Blocks work', no_default: 'No default', waiting: 'Waiting' }[group] || 'Waiting';
       return `<a class="dsrow" data-testid="vt-decision" data-track-id="${esc(r.id)}" data-group="${esc(group)}" href="#/review?track=${encodeURIComponent(r.id)}" title="${esc(r.why || '')}">
         <span class="dstag ${esc(group)}">${tag}</span><span class="dsask ell">${esc(r.ask ? r.ask.ask : r.why || 'waiting on you')}</span>
-        <span class="dstrack ell">${esc(r.title)}${r.project ? ` <span class="faint">· ${esc(r.project)}</span>` : ''}</span>
+        <span class="dstrack ell">${esc(r.title)}${r.top ? ` <span class="faint">· ${esc(r.top)}</span>` : ''}</span>
         <span class="dscount num">${esc(r.count)}${r.blocking ? ` <span class="warnword">· ${esc(r.blocking)} blocking</span>` : ''}</span>
         <span class="dsage">${VT.ui.ageBadge({ seconds: VT.secondsSince(r.oldest) }) || '<span class="faint">age unknown</span>'}</span></a>`;
     };
@@ -355,7 +360,7 @@
   function decisionRows() {
     const rows = VT.tracks().filter((t) => VT.ACTIVE(t) && t.answer && t.answer.waiting && t.answer.waiting.count > 0).map((t) => {
       const w = t.answer.waiting, top = VT.B.ancestors(t.id)[0];
-      return { id: t.id, title: t.title, project: top ? top.title : null, count: w.count, blocking: w.blocking || 0, oldest: w.oldest || null, why: w.why, ask: firstAsk(t) };
+      return { id: t.id, title: t.title, top: top ? top.title : null, count: w.count, blocking: w.blocking || 0, oldest: w.oldest || null, why: w.why, ask: firstAsk(t) };
     });
     const at = (r) => (r.oldest ? Date.parse(r.oldest) : Infinity);
     return rows.sort((a, b) => (b.blocking > 0) - (a.blocking > 0) || at(a) - at(b));
@@ -370,7 +375,7 @@
     return parts.join(' · ');
   }
   function displayPop() {
-    const GROUPS = [['project', 'Project'], ['health', 'Health'], ['state', 'State'], ['none', 'No grouping']];
+    const GROUPS = [['tree', 'Tree'], ['health', 'Health'], ['state', 'State'], ['none', 'No grouping']];
     const ORDERS = [['attention', 'Needs you first'], ['recent', 'Last action'], ['name', 'Name']];
     const sel = (k, opts) => `<button class="sel" data-act="cycle" data-id="${k}">${opts.find((o) => o[0] === S[k])[1]}${VT.ui.icon({ name: 'chev' })}</button>`;
     const tog = (k, l) => `<div class="row"><span>${l}</span><button class="tog ${S[k] ? 'on' : ''}" data-act="toggle" data-id="${k}" aria-label="${l}" aria-pressed="${S[k] ? 'true' : 'false'}"></button></div>`;
@@ -413,7 +418,7 @@
     view(el) { S.view = el.dataset.id; },
     cycle(el) {
       const id = el.dataset.id;
-      const L = id === 'group' ? ['project', 'health', 'state', 'none'] : ['attention', 'recent', 'name'];
+      const L = id === 'group' ? ['tree', 'health', 'state', 'none'] : ['attention', 'recent', 'name'];
       S[id] = L[(L.indexOf(S[id]) + 1) % L.length];
     },
     toggle(el) { S[el.dataset.id] = !S[el.dataset.id]; },

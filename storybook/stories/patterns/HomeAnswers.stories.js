@@ -9,9 +9,9 @@ const H = 22, TOP = 5;   // the strip's drawn height and the room over the bars 
 const day = (i) => `2026-10-0${3 + i}`;
 const DAYS = [0, 300, 1800, 7200, 28800, 0, 3600].map((s, i) => ({ date: day(i), s }));
 const ROWS = [
-  { id: 't-needs', title: 'Needs fixture', project: 'Fixture Robotics', count: 3, blocking: 1, oldest: '2026-10-08T15:00:00Z', why: '3 needs (1 blocking)', ask: { ask: 'Which gripper for the first real pick?', group: 'blocking' } },
-  { id: 't-openask', title: 'Open question fixture', project: 'Fixture Robotics', count: 1, blocking: 0, oldest: '2026-10-09T18:10:00Z', why: '1 unanswered question (session ended)', ask: { ask: 'Which gripper should the bench use?', group: 'waiting' } },
-  { id: 't-waiting', title: 'Waiting fixture', project: 'Fixture Robotics', count: 1, blocking: 0, oldest: null, why: '1 live session waiting (input needed)', ask: null },
+  { id: 't-needs', title: 'Needs fixture', top: 'Fixture Robotics', count: 3, blocking: 1, oldest: '2026-10-08T15:00:00Z', why: '3 needs (1 blocking)', ask: { ask: 'Which gripper for the first real pick?', group: 'blocking' } },
+  { id: 't-openask', title: 'Open question fixture', top: 'Fixture Robotics', count: 1, blocking: 0, oldest: '2026-10-09T18:10:00Z', why: '1 unanswered question (session ended)', ask: { ask: 'Which gripper should the bench use?', group: 'waiting' } },
+  { id: 't-waiting', title: 'Waiting fixture', top: 'Fixture Robotics', count: 1, blocking: 0, oldest: null, why: '1 live session waiting (input needed)', ask: null },
 ];
 
 export default {

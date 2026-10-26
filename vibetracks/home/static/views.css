@@ -63,12 +63,12 @@ a.wt b { font-weight: 600; }
   .dsrow .dsage { grid-column: 3; grid-row: 1; }
 }
 
-/* ================================================================== Review: the inbox (one line per project) and Zen */
+/* ================================================================== Review: the inbox (one line per top-level track) and Zen */
 .rtop { display: flex; align-items: center; gap: 10px; }
 .rtop h1 { margin-bottom: 4px; }
 .rtop kbd, .zbar kbd, .zopt kbd { font: 11px var(--mono); padding: 0 4px; border-radius: 4px; background: var(--alpha-1); color: var(--ink-3); }
 .btn.primary kbd { background: color-mix(in srgb, var(--page) 20%, transparent); color: var(--page); }
-.rproject { margin: 10px 0; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.rtop { margin: 10px 0; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
 .rpline { display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-width: 0; }
 .rpname { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--ink); min-width: 0; max-width: 260px; }
 .rpname:hover .ell { text-decoration: underline; text-decoration-color: var(--alpha-3); }
@@ -166,26 +166,6 @@ button.zopt:hover { background: var(--hover); box-shadow: 0 0 0 1px var(--alpha-
 .gl-more { margin: 4px 0 0; }
 .gl-more > summary { cursor: pointer; padding: 6px 10px; font-size: var(--fs-footnote); color: var(--ink-2); }
 .gl-more > summary:hover { color: var(--ink); }
-/* a project's Lead/Lag Ledger */
-.lg-verdict { font-size: 13px; color: var(--ink-2); margin: 0 0 6px; padding: 6px 12px; border-left: 2px solid var(--alpha-3); overflow-wrap: anywhere; }
-.pg-ledger { --cols: minmax(0, 1fr) minmax(0, 170px) 96px 92px 84px 150px; }
-.lg-row.lag { background: var(--alpha-1); border-radius: 8px; border-bottom: 0; margin-bottom: 2px; }
-.pg-tag.lg-tag { background: var(--ink); color: var(--page); }
-.lg-c { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; font-size: 13px; }
-.lg-c small { font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lg-v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 760px) { .pg-ledger { --cols: minmax(0, 1fr) minmax(0, 120px) auto; } }
-/* WHY on the main area's width (polish W-02): beside the open side panel the main area is ~730 px, and the fixed columns
-   gave "Headline now" its full width first and every track title 0 px. The spin strip and Waiting drop out first, then
-   the 7-day change, so the title always keeps room. */
-@container main (max-width: 1000px) {
-  .pg-ledger { --cols: minmax(0, 1fr) minmax(0, 150px) 96px 150px; }
-  .pg-ledger .lg-spin, .pg-ledger .lg-wait { display: none; }
-}
-@container main (max-width: 640px) {
-  .pg-ledger { --cols: minmax(0, 1fr) minmax(0, 120px) auto; }
-  .pg-ledger .lg-chg { display: none; }
-}
 /* the track header's Share button */
 .pg-share { margin-left: auto; }
 

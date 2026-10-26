@@ -1,5 +1,5 @@
 // core.js#VT.ui.sparkline({ values, target, width, height, label, better, stale }): the trend line inside KPI cards,
-// KPI rows, the project KPI tiles and the KPI head's drivers.
+// KPI rows, the KPI panel's tiles and the KPI head's drivers.
 import { expect } from 'storybook/test';
 import { COMPONENT, PHONE, figure, key } from '../_shared/layers.js';
 
