@@ -455,7 +455,10 @@
     for (const g of groups) {
       // withUnit: the words with their unit ("target 1 mm"), for a label with room for them (the mini chart, W-12)
       const arrow = g.value > ymax ? '↑' : '↓';
-      if (inside(g.value)) out.marks.push({ value: g.value, kind: g.kind, text: g.texts.join(' · '), withUnit: g.edgeTexts.join(' · ') });
+      if (inside(g.value)) {
+        out.marks.push({ value: g.value, kind: g.kind, text: g.texts.join(' · '), withUnit: g.edgeTexts.join(' · '),
+          words: [...new Set([g.texts.join(' · ')].concat(g.texts, [fmt(g.value, p.kpi)]))] });
+      }
       else out.edges.push({ kind: g.kind, top: g.value > ymax, text: `${arrow} ${g.edgeTexts.join(' · ')}`, words: [`${arrow} ${g.edgeTexts.join(' · ')}`, `${arrow} ${g.texts.join(' · ')}`] });
     }
     const ref = p.refs[p.refs.length - 1];
@@ -643,7 +646,7 @@
     for (const g of fl.marks) {
       const y = Y(g.value);
       lines += `<g><title>${esc(g.text)}</title><line x1="${pad.l}" x2="${w - pad.r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="vtk-gate" data-line="${g.kind}"/></g>`;
-      put(g.withUnit, 11, 400, along(y, [g.withUnit, g.text]), false, `class="vtk-t3" data-label="${esc(g.kind)}"`);
+      put(g.withUnit, 11, 400, along(y, [g.withUnit].concat(g.words || [g.text])), false, `class="vtk-t3" data-label="${esc(g.kind)}"`);
     }
     // 5. the catalog's static reference lines: the same, its words first, the value alone if nothing else fits
     for (const l of fl.lines) {
@@ -1062,7 +1065,7 @@
           const gate = g.kind === 'gate';
           const datum = { name: g.kind, yAxis: g.value, lineStyle: { type: gate ? [4, 3] : [2, 3], color: gate ? th.ink2 : th.ink3, width: 1 },
             label: { show: true, position: where(g.value), formatter: g.text, color: gate ? th.ink2 : th.ink3, fontSize: 11, lineHeight: 13, distance: 5, fontFamily: th.font } };
-          lay.gates.push({ index: lines.length, datum, text: g.text, first: where(g.value) });
+          lay.gates.push({ index: lines.length, datum, text: g.text, words: g.words || [g.text], first: where(g.value) });
           lines.push(datum);
         }
         // a static reference line (catalog reference_lines): dash-dot, labelled at the end with fewer marks near it
@@ -1349,9 +1352,11 @@
           const ml = lay.frame.markLine.data.slice();
           for (const g of lay.gates) {
             const y = px([lay.firstX, g.datum.yAxis])[1];
-            const c = K.place(order(g.first).map((pos) => at(pos, g.text, y)), taken, bounds, true);
+            // the full words anywhere along the line first, then each line's own words, then the value alone (the legend
+            // says what a dashed line is); one of them must show
+            const c = K.place(g.words.flatMap((t) => order(g.first).map((pos) => at(pos, t, y))), taken, bounds, true);
             taken.push(c.box);
-            ml[g.index] = Object.assign({}, g.datum, { label: Object.assign({}, g.datum.label, { position: c.position }) });
+            ml[g.index] = Object.assign({}, g.datum, { label: Object.assign({}, g.datum.label, { position: c.position, formatter: c.text }) });
           }
           for (const l of lay.reflines) {
             const y = px([lay.firstX, l.datum.yAxis])[1];
