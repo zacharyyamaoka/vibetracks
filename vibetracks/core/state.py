@@ -2376,11 +2376,17 @@ def _history_grid(path: Path) -> dict | None:
 def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]]) -> dict:
     """One repo's commit ledger (PEP 0012 §3) from its child tracks ``(track id, {suite: title}, vibe-spec branch,
     grid or None)``: the commits of every grid by sha (oldest first, by commit time), a column per child suite, each
-    cell the suite's state at that commit (green, broken, flaky_only, undecided; no run, no cell), and ``first_bad``,
-    per column, the oldest commit of its newest run of broken states.
+    cell the suite's state at that commit (green, broken, flaky_only, undecided; no run, no cell), and per column:
+
+    - ``first_bad``: only while the column is broken NOW (its newest decided commit is broken), the oldest commit of
+      that run of broken states;
+    - ``broke_at`` and ``fixed_at``: when the newest broken run has ended, where it began and the decided commit that
+      ended it (green, or flaky_only: neither is broken).
 
     A commit with no state for a column, or an undecided one, does not end a run; green or flaky_only does (the rule of
-    vibetracks/spec/grid.py's first red). WHY a union and not one grid: each child records only its own suites, and
+    vibetracks/spec/grid.py's first red). WHY first_bad only for current breakage (coordinator, round 2): a "first bad
+    commit" on a column that is green again reads as a live alarm about something already fixed, which is not a
+    truthful rendering; the fixed run stays visible as broke_at / fixed_at, said quietly. WHY a union and not one grid: each child records only its own suites, and
     "if we already tracking the commits then that is just a view over that data" (Zach, 2026-10-25)."""
 
     commits: dict[str, dict] = {}
@@ -2403,18 +2409,25 @@ def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]
     order = sorted(seen, key=lambda sha: (_parse_or_none(commits[sha]["t"]) or datetime.min.replace(tzinfo=UTC),
                                           seen[sha]))
     first_bad: dict[str, str] = {}
+    broke_at: dict[str, str] = {}
+    fixed_at: dict[str, str] = {}
     for column in columns:
-        key, first = f"{column['track']}/{column['suite']}", None
-        for sha in reversed(order):
+        key, first, ended = f"{column['track']}/{column['suite']}", None, None
+        for sha in reversed(order):                     # newest first
             here = cells.get(sha, {}).get(key)
             if here == "broken":
                 first = sha
-            elif here in ("green", "flaky_only") and first is not None:
-                break
-        if first is not None:
+            elif here in ("green", "flaky_only"):
+                if first is not None:
+                    break
+                ended = sha                             # the oldest decided commit after the run seen so far
+        if first is not None and ended is None:
             first_bad[key] = first
+        elif first is not None:
+            broke_at[key], fixed_at[key] = first, ended
     return {"repo": repo, "branch": branch, "commits": [commits[sha] for sha in order], "columns": columns,
-            "cells": {sha: cells[sha] for sha in order if sha in cells}, "first_bad": first_bad}
+            "cells": {sha: cells[sha] for sha in order if sha in cells}, "first_bad": first_bad,
+            "broke_at": broke_at, "fixed_at": fixed_at}
 
 
 def _compare(value: Any, op: str, bound: float) -> bool | None:

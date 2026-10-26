@@ -1,6 +1,7 @@
 // commit-ledger.js#VT.ui.commitLedger(props): a parent track's Commits tab (docs/peps/0012 §4, V4). vt state's ledger
 // block, drawn as it is: per repo, the commits newest on top against each sub-track suite, and a "first bad commit"
-// chip where first_bad points. No bisect button in v1. The data is the golden fixture's t-history-parent (synthetic).
+// chip where first_bad points (broken now), a quiet "broke here" / "fixed here" pair where broke_at and fixed_at point
+// (broken once, fixed since). No bisect button in v1. The data is the golden fixture's t-history-parent (synthetic).
 import { expect } from 'storybook/test';
 import '@home/spec-history.css';
 import '@home/commit-ledger.js';
@@ -55,6 +56,27 @@ export const TwoSuites = {
   play: async ({ canvasElement }) => {
     const chips = [...canvasElement.querySelectorAll('[data-testid="vt-first-bad"]')].map((c) => c.textContent);
     await expect(chips).toEqual(['first bad commit · Browser', 'first bad commit · Tests']);
+  },
+};
+/** Broke at the 9th, fixed at the 11th: no red chip (nothing is broken now), the run's two ends marked quietly. The
+ *  marks are what vt state's rule gives these cells (tests/test_history_views_state.py pins it). */
+export const BrokeThenFixed = {
+  name: 'Broke then fixed',
+  args: {
+    ledger: [{ ...parent.ledger[0],
+      cells: { ...parent.ledger[0].cells, '11aaaaaaaaaa': { 't-history/tests': 'green' }, '12aaaaaaaaaa': { 't-history/tests': 'green' } },
+      first_bad: {}, broke_at: { 't-history/tests': '09aaaaaaaaaa' }, fixed_at: { 't-history/tests': '11aaaaaaaaaa' } }],
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelectorAll('[data-testid="vt-first-bad"]').length).toBe(0);
+    const row = (n) => rows(canvasElement).find((r) => r.dataset.sha.startsWith(n));
+    const broke = row('09').querySelector('[data-testid="vt-broke-at"]');
+    const fixed = row('11').querySelector('[data-testid="vt-fixed-at"]');
+    await expect(broke.textContent).toBe('broke here');
+    await expect(fixed.textContent).toBe('fixed here');
+    // quiet: neither mark wears the danger fill the first-bad chip has
+    for (const mark of [broke, fixed]) await expect(getComputedStyle(mark).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    await expect(canvasElement.querySelectorAll('[data-testid="vt-broke-at"], [data-testid="vt-fixed-at"]').length).toBe(2);
   },
 };
 export const Empty = { args: { ledger: [] } };

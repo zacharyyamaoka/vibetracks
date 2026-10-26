@@ -254,7 +254,9 @@
    },
    "first_bad": {
     "t-history/tests": "09aaaaaaaaaa"
-   }
+   },
+   "broke_at": {},
+   "fixed_at": {}
   }
  ],
  "refs": {

@@ -85,8 +85,9 @@ HAND = {
     "t-history": ("stale", "stale", "still", None, 0),
 }
 #: The commit ledger's verdicts entered by hand from PEP 0012 §1 and §3 for the frozen view grid
-#: (tests/fixtures/history/history_grid.json): the suite is broken from the 9th commit on, the 8th never ran.
-HAND_LEDGER = {"t-history-parent": {"t-history/tests": "09aaaaaaaaaa"}}
+#: (tests/fixtures/history/history_grid.json): the suite is broken from the 9th commit on, the 8th never ran, and it is
+#: still broken at the newest commit, so first_bad names the 9th and no run has been fixed (no broke_at / fixed_at).
+HAND_LEDGER = {"t-history-parent": {"first_bad": {"t-history/tests": "09aaaaaaaaaa"}, "broke_at": {}, "fixed_at": {}}}
 #: The frozen view grid (PEP 0012 §5, views), copied byte for byte into t-history's spec folder.
 HISTORY_SOURCE = REPO / "tests" / "fixtures" / "history" / "history_grid.json"
 
@@ -1068,9 +1069,10 @@ def spec_of(track: Track, spaces: dict[str, Path]) -> dict | None:
 def ledger_of(tid: str, children: dict[str, list[str]], tracks: dict[str, Track], spaces: dict[str, Path],
               priority: Any) -> list[dict]:
     """PEP 0012 §3, applied as written: per repo the children's vibe-spec names, their grids' commits by sha (oldest
-    first), a column per child suite, each cell the suite's state at the commit, and first_bad, the start of each
-    column's newest run of broken states (walked oldest to newest: green or flaky_only ends a run; undecided or no
-    run does not)."""
+    first), a column per child suite, each cell the suite's state at the commit, and of each column's newest run of
+    broken states (walked oldest to newest: green or flaky_only ends a run; undecided or no run does not) its start as
+    first_bad while no decided commit came after it, else its start as broke_at and the commit that ended it as
+    fixed_at."""
 
     blocks: dict[str, dict] = {}
     for cid in sorted(children.get(tid, []), key=priority):
@@ -1080,7 +1082,8 @@ def ledger_of(tid: str, children: dict[str, list[str]], tracks: dict[str, Track]
         path = spaces[tracks[cid].space] / f"producers/spec-{spec.get('slug') or cid}" / "history_grid.json"
         grid = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"commits": []}
         block = blocks.setdefault(spec["repo"], {"repo": spec["repo"], "branch": grid.get("branch") or spec.get("branch"),
-                                                 "commits": [], "columns": [], "cells": {}, "first_bad": {}})
+                                                 "commits": [], "columns": [], "cells": {}, "first_bad": {},
+                                                 "broke_at": {}, "fixed_at": {}})
         for suite, decl in spec["suites"].items():
             block["columns"].append({"track": cid, "suite": suite, "title": decl.get("title") or suite})
         for commit in grid["commits"]:
@@ -1092,16 +1095,20 @@ def ledger_of(tid: str, children: dict[str, list[str]], tracks: dict[str, Track]
         block["commits"].sort(key=lambda c: parse(c["t"]))
         block["cells"] = {c["sha"]: block["cells"][c["sha"]] for c in block["commits"] if c["sha"] in block["cells"]}
         for column in block["columns"]:
-            key, run, newest = f"{column['track']}/{column['suite']}", None, None
+            key, run, newest, ender = f"{column['track']}/{column['suite']}", None, None, None
             for commit in block["commits"]:
                 state = block["cells"].get(commit["sha"], {}).get(key)
-                if state == "broken":
-                    run = run or commit["sha"]
-                    newest = run
+                if state == "broken" and run is None:
+                    run = newest = commit["sha"]
+                    ender = None
                 elif state in ("green", "flaky_only"):
+                    if run is not None:
+                        ender = commit["sha"]
                     run = None
-            if newest:
+            if newest and ender is None:
                 block["first_bad"][key] = newest
+            elif newest:
+                block["broke_at"][key], block["fixed_at"][key] = newest, ender
     return [blocks[repo] for repo in sorted(blocks)]
 
 
@@ -1241,9 +1248,10 @@ def main() -> None:
         if got != hand:
             raise SystemExit(f"{summary['id']}: computed {got} but the hand table says {hand}; nothing written")
     for tid, detail in expected["details"].items():
-        got = {k: v for block in detail.get("ledger") or [] for k, v in block["first_bad"].items()}
+        got = {name: {k: v for block in detail["ledger"] for k, v in block[name].items()}
+               for name in ("first_bad", "broke_at", "fixed_at")} if detail.get("ledger") else {}
         if got != HAND_LEDGER.get(tid, {}):
-            raise SystemExit(f"{tid}: computed first_bad {got} but the hand table says {HAND_LEDGER.get(tid, {})}; "
+            raise SystemExit(f"{tid}: computed ledger marks {got} but the hand table says {HAND_LEDGER.get(tid, {})}; "
                              "nothing written")
     bundle = EXPECTED / "bundle"
     # K-12: the newest data time among the lines read (events, records, producer lines; never a live file)

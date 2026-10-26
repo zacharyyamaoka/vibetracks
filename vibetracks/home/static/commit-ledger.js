@@ -8,14 +8,18 @@
    DATA (the bundle, PEP 0011 §6)
      the track file's ledger   one entry per repo the children's vibe-spec names: {repo, branch, commits (oldest
                                first), columns [{track, suite, title}], cells {sha: {"<track>/<suite>": state}},
-                               first_bad {"<track>/<suite>": sha}}; absent on a track with no such child
+                               first_bad {"<track>/<suite>": sha} (only while that column is broken now), broke_at
+                               and fixed_at (where a column's newest broken run began and the commit that ended it,
+                               once it has ended)}; absent on a track with no such child
 
    PARTS
      VT.ui.commitLedger(props) -> HTML   a pure part (Storybook: Patterns/Commit ledger). One section per repo; rows are
                                          the commits, newest on top (short sha, title, time); a column per child track
                                          and suite, each cell the suite's state at that commit (green, broken, red only
-                                         by a flake, undecided, or no run); a "first bad commit" chip on the row
-                                         first_bad names. A column's header opens that track.
+                                         by a flake, undecided, or no run); a red "first bad commit" chip on the row
+                                         first_bad names (broken now), and a quiet "broke here" / "fixed here" pair on
+                                         the rows broke_at and fixed_at name (broken once, fixed since). A column's
+                                         header opens that track.
    The tab registers in track.js's slot (VT.trackTabs), present when the track file carries a ledger. */
 (function () {
   'use strict';
@@ -55,6 +59,8 @@
     const columns = b.columns || [];
     const commits = (b.commits || []).slice().reverse();          // newest on top
     const firstBad = b.first_bad || {};
+    const brokeAt = b.broke_at || {};
+    const fixedAt = b.fixed_at || {};
     const head = `<tr><th scope="col" class="vcl-sha">Commit</th><th scope="col" class="vcl-title">Title</th><th scope="col" class="vcl-when">When</th>${columns.map((c) =>
       `<th scope="col" class="vcl-col"><a href="#/track/${encodeURIComponent(c.track)}?tab=spec" data-testid="vt-ledger-col" title="${esc(`${titles[c.track] || c.track} · ${c.title}: open the track`)}"><span class="vcl-tk">${esc(titles[c.track] || c.track)}</span><span class="vcl-su">${esc(c.title)}</span></a></th>`).join('')}</tr>`;
     const rows = commits.map((commit) => {
@@ -62,10 +68,17 @@
       const bad = columns.filter((c) => firstBad[`${c.track}/${c.suite}`] === commit.sha);
       // WHY the chip names its columns when there are several: two suites can go bad at different commits
       const chip = bad.length ? `<span class="vcl-first" data-testid="vt-first-bad" title="${esc(`The first bad commit of ${bad.map((c) => `${titles[c.track] || c.track} · ${c.title}`).join(', ')}: the oldest of its newest run of broken commits`)}">first bad commit${columns.length > 1 ? ` · ${esc(bad.map((c) => c.title).join(', '))}` : ''}</span>` : '';
+      // WHY quiet and never red (coordinator, round 2; Zach's "render truthfully"): a run that is fixed is history, not an
+      // alarm, so its two ends are marked in the ink of the page
+      const quiet = (marks, word, testid) => {
+        const on = columns.filter((c) => marks[`${c.track}/${c.suite}`] === commit.sha);
+        return on.length ? `<span class="vcl-mark" data-testid="${testid}" title="${esc(`${word} for ${on.map((c) => `${titles[c.track] || c.track} · ${c.title}`).join(', ')}`)}">${word}${columns.length > 1 ? ` · ${esc(on.map((c) => c.title).join(', '))}` : ''}</span>` : '';
+      };
+      const marks = quiet(brokeAt, 'broke here', 'vt-broke-at') + quiet(fixedAt, 'fixed here', 'vt-fixed-at');
       const broken = Object.values(cells).includes('broken');
       return `<tr class="vcl-row${broken ? ' bad' : ''}${bad.length ? ' first' : ''}" data-testid="vt-ledger-row" data-sha="${esc(commit.sha)}">`
         + `<td class="vcl-sha"><code title="${esc(commit.sha)}">${esc(short(commit.sha))}</code></td>`
-        + `<td class="vcl-title"><div class="vcl-tw"><span class="vcl-tt" title="${esc(commit.title || '')}">${esc(commit.title || '')}</span>${chip}</div></td>`
+        + `<td class="vcl-title"><div class="vcl-tw"><span class="vcl-tt" title="${esc(commit.title || '')}">${esc(commit.title || '')}</span>${chip}${marks}</div></td>`
         + `<td class="vcl-when" title="${esc(commit.t || '')}">${esc(when(commit.t))}</td>`
         + columns.map((c) => {
           const state = cells[`${c.track}/${c.suite}`] || 'none';

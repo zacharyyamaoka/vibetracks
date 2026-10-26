@@ -57,6 +57,7 @@ class GoldenHistoryTest(unittest.TestCase):
         self.assertEqual(block["columns"], [{"track": "t-history", "suite": "tests", "title": "Tests"}])
         self.assertEqual(block["cells"], {SHA[i - 1]: {"t-history/tests": s} for i, s in SUITE_STATE.items()})
         self.assertEqual(block["first_bad"], {"t-history/tests": SHA[8]}, "the 9th commit: broken from there on")
+        self.assertEqual((block["broke_at"], block["fixed_at"]), ({}, {}), "still broken at the newest commit")
 
     def test_no_other_track_gains_a_ledger_or_a_history(self) -> None:
         for tid, doc in self.result["tracks"].items():
@@ -90,11 +91,33 @@ class LedgerRuleTest(unittest.TestCase):
         block = state.ledger("local/r", [("k", {"u": "Unit", "v": "Views"}, None, g)])
         self.assertEqual(block["first_bad"], {"k/u": "c"})
 
-    def test_a_fixed_regression_still_names_its_newest_run(self) -> None:
-        # PEP 0012 §3 as written: the newest run of broken states, even when a later commit is green again
-        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "green"}), ("b", "2026-10-02T00:00:00Z", {"u": "broken"}),
-                 ("c", "2026-10-03T00:00:00Z", {"u": "green"}))
-        self.assertEqual(state.ledger("local/r", [("k", {"u": "U"}, None, g)])["first_bad"], {"k/u": "b"})
+    def test_first_bad_is_current_breakage_only(self) -> None:
+        # round 2: a column whose newest decided commit is green or flaky_only has no first_bad, however it got there
+        for last in ("green", "flaky_only"):
+            with self.subTest(last):
+                g = grid(("a", "2026-10-01T00:00:00Z", {"u": "green"}), ("b", "2026-10-02T00:00:00Z", {"u": "broken"}),
+                         ("c", "2026-10-03T00:00:00Z", {"u": last}), ("d", "2026-10-04T00:00:00Z", {"u": "undecided"}))
+                self.assertEqual(state.ledger("local/r", [("k", {"u": "U"}, None, g)])["first_bad"], {})
+        # broken at the newest decided commit, with an undecided and an unrun commit after it: still broken now
+        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "broken"}), ("b", "2026-10-02T00:00:00Z", {"u": "undecided"}),
+                 ("c", "2026-10-03T00:00:00Z", {}))
+        block = state.ledger("local/r", [("k", {"u": "U"}, None, g)])
+        self.assertEqual((block["first_bad"], block["broke_at"], block["fixed_at"]), ({"k/u": "a"}, {}, {}))
+
+    def test_a_fixed_run_is_marked_where_it_broke_and_where_it_was_fixed(self) -> None:
+        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "broken"}), ("b", "2026-10-02T00:00:00Z", {"u": "green"}),
+                 ("c", "2026-10-03T00:00:00Z", {"u": "broken"}), ("d", "2026-10-04T00:00:00Z", {}),
+                 ("e", "2026-10-05T00:00:00Z", {"u": "broken"}), ("f", "2026-10-06T00:00:00Z", {"u": "undecided"}),
+                 ("g", "2026-10-07T00:00:00Z", {"u": "green"}), ("h", "2026-10-08T00:00:00Z", {"u": "green"}))
+        block = state.ledger("local/r", [("k", {"u": "U"}, None, g)])
+        # the newest run is c..e (d never ran, f undecided: neither ends it); g, the first decided commit after it, fixed it
+        self.assertEqual((block["first_bad"], block["broke_at"], block["fixed_at"]), ({}, {"k/u": "c"}, {"k/u": "g"}))
+        flake = grid(("a", "2026-10-01T00:00:00Z", {"u": "broken"}), ("b", "2026-10-02T00:00:00Z", {"u": "flaky_only"}))
+        block = state.ledger("local/r", [("k", {"u": "U"}, None, flake)])
+        self.assertEqual((block["broke_at"], block["fixed_at"]), ({"k/u": "a"}, {"k/u": "b"}), "a flake is not broken")
+        never = grid(("a", "2026-10-01T00:00:00Z", {"u": "green"}), ("b", "2026-10-02T00:00:00Z", {"u": "flaky_only"}))
+        block = state.ledger("local/r", [("k", {"u": "U"}, None, never)])
+        self.assertEqual((block["first_bad"], block["broke_at"], block["fixed_at"]), ({}, {}, {}))
 
     def test_two_children_union_by_sha_in_commit_time(self) -> None:
         one = grid(("b", "2026-10-02T00:00:00Z", {"u": "green"}), ("c", "2026-10-03T00:00:00Z", {"u": "broken"}))
@@ -110,6 +133,7 @@ class LedgerRuleTest(unittest.TestCase):
     def test_a_child_with_no_grid_yet_still_has_its_columns(self) -> None:
         block = state.ledger("local/r", [("k", {"u": "Unit"}, "release", None)])
         self.assertEqual(block, {"repo": "local/r", "branch": "release", "commits": [], "cells": {}, "first_bad": {},
+                                 "broke_at": {}, "fixed_at": {},
                                  "columns": [{"track": "k", "suite": "u", "title": "Unit"}]})
 
 

@@ -46,8 +46,8 @@ bundle by applying PEP 0011's rules as written (§2.2 needs, §2.4 join, §2.6 s
 
 - `HAND` in `make_spaces.py` holds every track's verdicts, entered by hand from the PEP: state word, rule, moving,
   improving and waiting count. If the computed bundle disagrees, the script writes nothing. `HAND_LEDGER` does the same
-  for the commit ledger's `first_bad` (PEP 0012 §3): `t-history-parent`'s column `t-history/tests` goes bad at the 9th
-  commit.
+  for the commit ledger's marks (PEP 0012 §3): `t-history-parent`'s column `t-history/tests` goes bad at the 9th commit
+  and is still broken at the newest, so `first_bad` names the 9th and `broke_at` / `fixed_at` are empty.
 - `tests/test_fixture_spaces.py` holds the bundle against today's computed home
   (`storybook/fixtures/synthetic/home.json`) and allows only the named differences below.
 

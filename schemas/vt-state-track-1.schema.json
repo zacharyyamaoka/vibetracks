@@ -1007,7 +1007,9 @@
           "commits",
           "columns",
           "cells",
-          "first_bad"
+          "first_bad",
+          "broke_at",
+          "fixed_at"
         ],
         "additionalProperties": false,
         "properties": {
@@ -1104,7 +1106,23 @@
           },
           "first_bad": {
             "type": "object",
-            "description": "\"<track>/<suite>\" -> the oldest commit of that column's newest run of broken states.",
+            "description": "\"<track>/<suite>\" -> only while the column is broken now (its newest decided commit is broken): the oldest commit of that run of broken states.",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "broke_at": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> when the column's newest broken run has ended: the commit it began at.",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "fixed_at": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> when the column's newest broken run has ended: the decided commit (green or flaky_only) that ended it.",
             "additionalProperties": {
               "type": "string",
               "minLength": 1
