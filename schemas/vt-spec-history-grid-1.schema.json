@@ -135,7 +135,7 @@
         },
         "first_run_t": {
           "$ref": "#/$defs/ts_or_null",
-          "description": "Start of the first counted run at this commit (time to signal)."
+          "description": "Start of the first LIVE counted run at this commit (time to signal); null when its counted runs are all historical replays (facets.run_t) or it has none."
         }
       }
     },

@@ -278,6 +278,27 @@ class HistoryProducerTest(unittest.TestCase):
         self.assertEqual([r["facets"]["sha"] for r in read_jsonl(self.out / "runs_table.jsonl")],
                          [self.sha["m3"][:12], self.sha["c4"][:12]])
 
+    def test_a_backfill_alone_gives_no_time_to_signal_for_the_replayed_commits(self) -> None:
+        # WHY (found on bam_ruckig, 2026-10-25): replays days later read as 14,965 min; a replay is history, not signal
+        env = {**os.environ, "PYTHONPATH": str(REPO)}
+        done = subprocess.run([sys.executable, "-m", "vibetracks", "spec", "backfill", "robot"],
+                              cwd=str(self.tmp), env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        doc = json.loads((self.out / grid_mod.GRID_FILE).read_text())
+        replayed, tip = doc["commits"][:-1], doc["commits"][-1]
+        self.assertEqual([c["sha"] for c in replayed], [self.sha[name][:12] for name in ("c1", "c2", "m3")])
+        self.assertEqual({c["state"] for c in replayed}, {"green"}, "a replay still decides the commit's state")
+        self.assertEqual([c["first_run_t"] for c in replayed], [None] * 3, "no live run, no signal time")
+        self.assertIsNotNone(tip["first_run_t"], "the tip's run is live")
+        only_replays = next(p for p in grid_mod.health_points({**doc, "commits": replayed}, "2026-10-25T12:00:00+00:00")
+                            if p["kpi"] == "time_to_signal_min")
+        self.assertEqual((only_replays["value"], only_replays["status"]), (None, "not_measured"))
+        flaky = next(p for p in grid_mod.health_points({**doc, "commits": replayed}, "2026-10-25T12:00:00+00:00")
+                     if p["kpi"] == "flaky_tests")
+        self.assertEqual(flaky["value"], 0, "a window of replays is still tested")
+        whole = next(p for p in read_jsonl(self.out / "kpi_series.jsonl") if p["kpi"] == "time_to_signal_min")
+        self.assertEqual(whole["n"], 1, "only the tip's live run is a signal")
+
     # -- §6.2: the grid file
     def test_the_grid_file_is_not_rewritten_when_only_generated_at_changes(self) -> None:
         config = self.config()
