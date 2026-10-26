@@ -1202,7 +1202,7 @@ def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url:
            "artifacts": f"artifacts/{run_id}" if art.is_dir() else None}
     # red first (docs/peps/0007): a bug test's first red and first green, before the row joins the table
     history.update(out, config.root, row, ordered, read_jsonl(out / "runs_table.jsonl"),
-                   lambda run: run_items(out, run))
+                   lambda run: run_items(out, run), release_branch=config.branch)
     _append(out / "runs_table.jsonl", [row])
     for key in ("passed", "failed", "skipped", "run"):
         progress[key] += int(metrics[key])
