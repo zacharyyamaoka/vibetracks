@@ -39,7 +39,19 @@ never claimed. The results directory (``SpecConfig.out``) is a vt-kpi/1 producer
 - ``tree.json``: the feature tree (vt-spec-tree/1, vibetracks/spec/tree.py ``write_tree``), rewritten at the end of
   every run when its bytes change: the file the bundle's ``spec.tree`` refs (PEP 0011 contract C(3)). Its spec is the
   release checkout's at the release branch's tip, whichever checkout ran (``release_tree``, Q-03); this run is one of
-  its runs.
+  its runs;
+- ``history_grid.json``: the test history (vt-spec-history-grid/1, vibetracks/spec/grid.py), each test at each of the
+  release branch's newest 30 first-parent commits over the release runs, rewritten at the end of every run when its
+  content changes (``generated_at`` aside), and the health KPIs over it (L0 ``main_green``, docs/peps/0012 §2.2) as one
+  point each per run.
+
+Which runs count (docs/peps/0012 §6.1): a clean tree whose commit is on the release branch's first-parent line
+(``git rev-list --first-parent``: membership, not ancestry), so a detached clean checkout of a landed commit is a
+release run. A release run of a commit that is not the branch's tip is *historical*: its row and points carry ``t`` =
+the commit's committer time and the run's own start in ``facets.run_t`` (``source.run_t`` on a point), so an old commit
+run today never becomes the KPI's latest. ``vt spec backfill`` (``run_backfill``) runs the suites at each first-parent
+commit of the window that has no release run, each in a throwaway ``git worktree add --detach`` under
+``~/.cache/vibetracks/backfill/<repo id>/``, and writes the health points once, at the end of the batch.
 
 Item rows, the tree and a run's problem name paths relative to the checkout, never a host's absolute path
 (vibetracks/spec/paths.py); every file written whole takes the umask's mode (vibetracks/spec/files.py).
@@ -62,6 +74,7 @@ would hide the tests it never reached), and the record says ``cancelled``.
 
 from __future__ import annotations
 
+import dataclasses
 import fcntl
 import json
 import os
@@ -82,6 +95,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import artifacts, history, registry
+from . import grid as grid_mod
 from .collect import harness_features, harness_marks, story_marks, story_name
 from .config import SpecConfig, SpecError, Suite
 from .files import write_atomic
@@ -177,21 +191,50 @@ def head_line(sha: str | None, dirty: bool) -> str:
     return f"HEAD {sha or 'unknown'}{' + dirty' if dirty else ''};"
 
 
-def channel_of(head: Mapping[str, Any], release_branch: str | None) -> tuple[str, str]:
-    """``("release" | "lane", why)`` for a run at ``head`` (PEP 0011 §2.1).
+def channel_of(head: Mapping[str, Any], release_branch: str | None, root: Path | None = None) -> tuple[str, str]:
+    """``("release" | "lane", why)`` for a run at ``head`` (PEP 0011 §2.1, PEP 0012 §6.1).
 
-    Only a clean tree on the release branch is a release run, and only release runs count toward the headline. WHY
-    (Zach's Oct 20 pick, P8): a lane worktree or a dirty tree is work in progress; its results are shown, never
-    counted, so a half-done change can't move the number a track is judged by."""
+    Only a clean tree whose commit is on the release branch's first-parent line is a release run (with ``root``, the
+    line is read there: ``git rev-list --first-parent``, membership, not ancestry; without it, only the branch itself),
+    and only release runs count toward the headline. WHY (Zach's Oct 20 pick, P8): a lane worktree or a dirty tree is
+    work in progress; its results are shown, never counted, so a half-done change can't move the number a track is
+    judged by. WHY membership (PEP 0012 §6.1): a detached clean checkout of a landed commit is what a backfill or a
+    post-merge run is, and a commit only reachable through a merge's second parent was never a landing."""
 
     if not release_branch:
         return "lane", "lane run (shown, never counted): this repo has no release branch (vibe-spec.branch)"
-    if head.get("branch") != release_branch:
-        return "lane", (f"lane run (shown, never counted): on {head.get('branch') or 'a detached HEAD'}, "
-                        f"not {release_branch}")
+    branch = head.get("branch")
+    on_branch = branch == release_branch
+    sha = head.get("sha")
+    member = on_branch or bool(root is not None and sha and sha in grid_mod.first_parent_shas(root, release_branch))
+    detached = branch in (None, "HEAD")
+    where = f"at {str(sha or 'an unknown commit')[:12]} (detached)" if detached else f"on {branch}"
+    if not member:
+        if detached:
+            return "lane", (f"lane run (shown, never counted): {where}, not on {release_branch}'s first-parent line")
+        return "lane", f"lane run (shown, never counted): {where}, not {release_branch}"
     if head.get("dirty"):
-        return "lane", f"lane run (shown, never counted): {release_branch} with uncommitted changes"
-    return "release", f"release run: a clean checkout of {release_branch}"
+        if on_branch:
+            return "lane", f"lane run (shown, never counted): {release_branch} with uncommitted changes"
+        return "lane", f"lane run (shown, never counted): {where} with uncommitted changes"
+    if on_branch:
+        return "release", f"release run: a clean checkout of {release_branch}"
+    return "release", (f"release run: a clean checkout of {str(sha)[:12]} ({'detached' if detached else where}), on "
+                       f"{release_branch}'s first-parent line")
+
+
+def historical_t(root: Path, head: Mapping[str, Any], release_branch: str | None) -> str | None:
+    """The committer time of a release run's commit when that commit is not the release branch's tip, else None.
+
+    WHY (PEP 0012 §6.1): a run of an old commit is a point at that commit's time, so it never becomes the KPI's latest;
+    a live run of the tip keeps its own time."""
+
+    if head.get("channel") != "release" or not head.get("sha"):
+        return None
+    tip = grid_mod.branch_tip(root, release_branch)
+    if not tip or tip == head["sha"]:
+        return None
+    return grid_mod.commit_time(root, head["sha"])
 
 
 # ------------------------------------------------------------------------------------------------ the lock
@@ -445,7 +488,8 @@ def _features(pairs: Iterable[Any]) -> tuple[list[str], dict[str, str], dict[str
 
 def _item(suite: Suite, native: str, title: str, file: str | None, line: int | None, pairs: Iterable[Any],
           status: str, duration: float | None, message: str | None, holder: bool = False,
-          kept: Mapping[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+          kept: Mapping[str, list[dict[str, Any]]] | None = None,
+          retry: Mapping[str, Any] | None = None) -> dict[str, Any]:
     features, purposes, bugs = _features(pairs)
     kept = kept or {}
     row = {"schema": ITEM_SCHEMA, "item_id": f"{suite.id}:{native}", "title": title, "suite": suite.id,
@@ -464,6 +508,10 @@ def _item(suite: Suite, native: str, title: str, file: str | None, line: int | N
            "media": list(kept.get("media") or [])}
     if holder:
         row["holder"] = True
+    # the pytest plugin's attempt (pytest-rerunfailures) and failure hash, additive fields (docs/peps/0012 §6.4)
+    for key in ("attempt", "failure_hash"):
+        if retry and retry.get(key) is not None:
+            row[key] = retry[key]
     return row
 
 
@@ -588,7 +636,7 @@ def run_pytest(suite: Suite, root: Path, log: Path, scratch: Path, art: Path,
         problem = problem or f"pytest collected no tests under {suite.start}"
     items = [_item(suite, row["id"], row.get("title") or row["id"], row.get("file"), row.get("line"),
                    row.get("features") or [], row.get("status") or "error", row.get("duration_s"), row.get("message"),
-                   holder=bool(row.get("holder")), kept=_kept(art, artifacts.folder_for(row["id"])))
+                   holder=bool(row.get("holder")), kept=_kept(art, artifacts.folder_for(row["id"])), retry=row)
              for row in result.get("checks") or []]
     return items, (result.get("summary") or {}).get("tests_run"), code, problem
 
@@ -817,19 +865,64 @@ def _write_atomic(path: Path, text: str) -> None:
     write_atomic(path, text)
 
 
-def catalog(config: SpecConfig) -> dict[str, Any]:
-    """The producer's catalog: L0 ``checks_passing``; L1 each suite's passing share, and ``checks_with_purpose``."""
+def health_kpis(config: SpecConfig) -> list[dict[str, Any]]:
+    """The health KPIs over the test history (docs/peps/0012 §2.2): L0 ``main_green``, four L1s beside the old L0.
 
-    kpis = [{
-        "id": "checks_passing", "title": "Checks passing", "unit": "", "direction": "higher", "level": 0,
-        "parent": None, "target": 1.0, "computed_from": "runs", "scale": "linear", "format": "percent",
+    WHY ``aggregate: null``: each is a share of commits, a median or a count of tests over the history grid, never a
+    sum over runs, so no slice can recompute it (PEP 0005: shown only on the points the producer writes). WHY a target
+    line and no gate on ``main_green`` (Zach, Oct 25: "working towards like 100% green at all times"): a gate would be
+    red most days; the line shows the way."""
+
+    branch = config.branch or "the release branch"
+    window = f"the newest {grid_mod.WINDOW} first-parent commits of {branch}"
+    decided = "a decided commit is green, broken or red only because of a flake (docs/peps/0012 §1)"
+    rows = [
+        ("main_green", "Main commits green", 0, None, "higher", 1.0, "percent",
+         f"Of the decided commits among {window}, the share that is green: every declared suite ran there on a clean "
+         "checkout and no test failed or flaked. Only release runs count; a lane run never moves it.",
+         f"green / (green + broken + flaky_only) over {window}"),
+        ("red_broken", "Red because broken", 1, "main_green", "lower", 0, "percent",
+         f"Of the decided commits among {window}, the share where a test failed in every release run at that commit.",
+         f"broken / decided over {window}; {decided}"),
+        ("red_flaky_only", "Red only because of a flake", 1, "main_green", "lower", 0, "percent",
+         f"Of the decided commits among {window}, the share red only because a test both passed and failed there.",
+         f"flaky_only / decided over {window}"),
+        ("time_to_signal_min", "Time to signal, median", 1, "main_green", "lower", None, None,
+         f"Minutes from a commit to the start of its first release run, the median over the decided commits among "
+         f"{window}.", "median over decided commits of (first release run's start − commit time), minutes"),
+        ("flaky_tests", "Flaky tests", 1, "main_green", "lower", 0, None,
+         f"Tests that both passed and failed at one commit, among {window}.",
+         f"tests with at least one flaky cell over {window}"),
+    ]
+    out = []
+    for kpi_id, title, level, parent, direction, target, fmt, description, formula in rows:
+        entry = {"id": kpi_id, "title": title, "unit": "min" if kpi_id == "time_to_signal_min" else "",
+                 "direction": direction, "level": level, "parent": parent, "target": target, "computed_from": "runs",
+                 "scale": "linear", "description": description, "formula": formula, "facets": [], "aggregate": None}
+        if fmt:
+            entry["format"] = fmt
+        out.append(entry)
+    return out
+
+
+def catalog(config: SpecConfig) -> dict[str, Any]:
+    """The producer's catalog: L0 ``main_green`` and the health KPIs (docs/peps/0012 §2.2); L1 ``checks_passing``,
+    each suite's passing share and ``checks_with_purpose``.
+
+    WHY ``checks_passing`` is L1 now (PEP 0012 §6.3): the headline is whether main's commits are green, a target line
+    at 100%; the share of the latest run's checks that pass is one of the reasons beneath it."""
+
+    health = health_kpis(config)
+    kpis = [health[0], {
+        "id": "checks_passing", "title": "Checks passing", "unit": "", "direction": "higher", "level": 1,
+        "parent": "main_green", "target": 1.0, "computed_from": "runs", "scale": "linear", "format": "percent",
         "description": f"Of the tests that ran in each suite's latest run, the share that passed. Every test is "
                        f"{config.track}'s own; a test proves the features its marker names, for the purpose it says "
                        "(docs/peps/0007).",
         "formula": "Σ passed / Σ run over the latest run of each suite (a skipped test is not run)",
         "facets": ["suite", "area", "feature"],
         "aggregate": {"op": "ratio", "num": "passed", "den": "run", "times": 1, "stratify_by": None},
-    }]
+    }, *health[1:]]
     for suite in config.suites.values():
         kpis.append({
             "id": f"passing_{suite.id}", "title": f"{suite.title} passing", "unit": "", "direction": "higher",
@@ -863,17 +956,22 @@ def _ratio(good: int, total: int) -> float | None:
 
 
 def series_points(config: SpecConfig, out: Path, t: str, target: str,
-                  fresh: Iterable[str] | None = None, channel: str = "lane") -> list[dict[str, Any]]:
+                  fresh: Iterable[str] | None = None, channel: str = "lane",
+                  runs: Mapping[str, dict[str, Any]] | None = None, run_t: str | None = None) -> list[dict[str, Any]]:
     """The L0 point, the L1 points (tests with a purpose, and each suite run in this invocation: ``fresh`` run ids,
     default all) and the L0 sliced by feature and area, all over each suite's latest run.
 
     Every point carries ``labels.role``: the invocation's channel. A ``release`` invocation's points are computed over
     each suite's latest *release* run only, so a lane run never leaks into a number that counts; a lane invocation's
     are over the latest runs of either kind, and the catalog's ``headline_role: release`` keeps them out of the
-    headline (PEP 0011 §2.2, "Which points count")."""
+    headline (PEP 0011 §2.2, "Which points count").
 
-    latest = latest_runs(out, config.suites, channel="release" if channel == "release" else None,
-                         release_branch=config.branch)
+    A historical invocation (PEP 0012 §6.1) passes ``runs``, its own rows by suite, so its points are about its commit
+    alone, and ``run_t``, the run's own time, kept in each point's ``source`` beside ``t`` = the commit's time."""
+
+    latest = dict(runs) if runs is not None else latest_runs(out, config.suites,
+                                                             channel="release" if channel == "release" else None,
+                                                             release_branch=config.branch)
     if not latest:
         return []
     index = feature_index(config)
@@ -901,7 +999,8 @@ def series_points(config: SpecConfig, out: Path, t: str, target: str,
                                  "status": "estimate" if facets.get("dirty") else "measured",
                                  "labels": {"lane": suite_id, "target": facets.get("target"),
                                             "role": run_channel(run, config.branch)},
-                                 "source": {"code_sha": facets.get("sha"), "run_ids": [run.get("run_id")]}})
+                                 "source": {"code_sha": facets.get("sha"), "run_ids": [run.get("run_id")],
+                                            **({"run_t": facets["run_t"]} if facets.get("run_t") else {})}})
         for item in run_items(out, run):
             if not item.get("ran"):
                 continue
@@ -914,6 +1013,8 @@ def series_points(config: SpecConfig, out: Path, t: str, target: str,
                 cell[1] += 1
     source = {"code_sha": ",".join(sorted(s for s in shas if s)) or None,
               "run_ids": [run.get("run_id") for run in latest.values()], "dirty": dirty}
+    if run_t:
+        source["run_t"] = run_t
     labels = {"lane": "spec", "target": target, "role": channel}
     status = "estimate" if dirty else "measured"
 
@@ -935,8 +1036,11 @@ def series_points(config: SpecConfig, out: Path, t: str, target: str,
 # ------------------------------------------------------------------------------------------------ the run
 
 def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=print,
-             mode: str = "headless") -> dict[str, Any]:
-    """Run ``suites`` of ``config`` and write the producer files; returns ``{run_ids, rows, head, cancelled}``."""
+             mode: str = "headless", history: bool = True) -> dict[str, Any]:
+    """Run ``suites`` of ``config`` and write the producer files; returns ``{run_ids, rows, head, cancelled}``.
+
+    ``history=False`` (``run_backfill``, per commit) leaves the history grid and its health points to the caller, which
+    writes them once for the whole batch (PEP 0012 §6.1)."""
 
     if mode not in artifacts.MODES:
         raise ValueError(f"mode must be one of {', '.join(artifacts.MODES)}, not {mode!r}")
@@ -945,8 +1049,12 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
         (out / sub).mkdir(parents=True, exist_ok=True)
     with held(out, f"spec run {' '.join(suites)} --target {target} --mode {mode} in {config.root}"):
         head = head_of(config.root)
-        head["channel"], why = channel_of(head, config.branch)
+        head["channel"], why = channel_of(head, config.branch, config.root)
         say(why)
+        commit_t = historical_t(config.root, head, config.branch)
+        if commit_t:
+            say(f"historical run: {head['sha'][:12]} is not {config.branch}'s tip, so its rows and points carry the "
+                f"commit's time ({commit_t}) and the run's own time as run_t")
         stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S")
         invocation = f"spec-{stamp}-{(head['sha'] or 'nohead')[:8]}"
         line = head_line(head["sha"], head["dirty"])
@@ -973,7 +1081,7 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
                     if CONTROL.cancelled:
                         break
                     row = _run_suite(config, suite_id, mode, Path(scratch_dir), url, line, invocation, target_name,
-                                     head, progress, say)
+                                     head, progress, say, commit_t=commit_t)
                     if row is None:
                         break
                     rows.append(row)
@@ -985,9 +1093,13 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
         _write_atomic(out / "kpi_catalog.json", json.dumps(catalog(config), ensure_ascii=False, indent=1))
         artifacts.prune(out / "artifacts", keep=[run.get("run_id") for run in latest_runs(out, config.suites).values()])
         if rows or not CONTROL.cancelled:
-            _append(out / "kpi_series.jsonl", series_points(config, out, now_iso(), target_name,
+            own = {row["facets"]["suite"]: row for row in rows} if commit_t else None
+            _append(out / "kpi_series.jsonl", series_points(config, out, commit_t or now_iso(), target_name,
                                                             fresh=[row["run_id"] for row in rows],
-                                                            channel=head["channel"]))
+                                                            channel=head["channel"], runs=own,
+                                                            run_t=rows[0]["facets"].get("run_t") if own else None))
+        if history:
+            write_health(config, say)
         # WHY here, after every run: the bundle's spec.tree is a ref to this file, and vt serve never computes a tree
         # (PEP 0011 §6, contract C(3)); without it the Spec tab has nothing to show (P-01)
         # WHY the release's spec even after a lane run (Q-03): the tree is the track's spec, and a lane's results are
@@ -1007,8 +1119,10 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
 
 def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url: str | None, line: str,
                invocation: str, target_name: str, head: Mapping[str, Any], progress: dict[str, Any],
-               say) -> dict[str, Any] | None:
-    """One suite run: its log, items and row (appended to the table). None when it was cancelled part way."""
+               say, commit_t: str | None = None) -> dict[str, Any] | None:
+    """One suite run: its log, items and row (appended to the table). None when it was cancelled part way.
+
+    ``commit_t``: a historical run's commit time, the row's ``t``; the run's own start goes in ``facets.run_t``."""
 
     debug = mode == "debug"
     out = config.out
@@ -1063,11 +1177,12 @@ def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url:
                "skipped": sum(1 for i in items if i["skipped"]), "checks": len(items),
                "linked": sum(1 for i in items if i["linked"]),
                "with_purpose": sum(1 for i in items if i["with_purpose"]), "duration_s": duration}
-    row = {"schema": "vt-run/1", "run_id": run_id, "t": t,
+    row = {"schema": "vt-run/1", "run_id": run_id, "t": commit_t or t,
            "facets": {"suite": suite_id, "channel": head["channel"],
                       "target": target_name if suite.needs_target else "headless",
                       "sha": (head["sha"] or "")[:12] or None, "dirty": head["dirty"],
-                      "branch": head["branch"], "lane": suite_id, "mode": mode},
+                      "branch": head["branch"], "lane": suite_id, "mode": mode,
+                      **({"run_t": t} if commit_t else {})},
            "metrics": metrics,
            "items": {"path": f"items/{run_id}.jsonl", "schema": ITEM_SCHEMA, "n": len(items)},
            "head": head["sha"], "head_line": line, "log": f"logs/{run_id}.txt",
@@ -1089,5 +1204,184 @@ def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url:
     return row
 
 
+# ------------------------------------------------------------------------------------------------ the test history
+
+def history_grid(config: SpecConfig, generated_at: str | None = None) -> dict[str, Any] | None:
+    """vt-spec-history-grid/1 for ``config``: its runs table and the release runs' items over the release branch's
+    newest first-parent commits (read in ``config.root``: a lane worktree shares its refs). None without a release
+    branch: then no run counts."""
+
+    if not config.branch:
+        return None
+    out = config.out
+    commits = grid_mod.first_parent(config.root, config.branch, grid_mod.WINDOW)
+    shas = {commit["sha"][:grid_mod.SHA_LEN] for commit in commits}
+    runs = read_jsonl(out / "runs_table.jsonl")
+    items = {run["run_id"]: run_items(out, run) for run in runs
+             if isinstance(run.get("run_id"), str) and run_channel(run, config.branch) == "release"
+             and str((run.get("facets") or {}).get("sha") or "")[:grid_mod.SHA_LEN] in shas}
+    # WHY each row's own channel facet: a row written before runs carried one is read as tree.py run_channel reads it
+    rows = [{**run, "facets": {**(run.get("facets") or {}), "channel": run_channel(run, config.branch)}} for run in runs]
+    return grid_mod.build_grid(commits, rows, items, grid_mod.WINDOW, suites=list(config.suites),
+                               branch=config.branch, generated_at=generated_at)
+
+
+def write_history(config: SpecConfig, generated_at: str | None = None) -> tuple[Path, bool, dict[str, Any]] | None:
+    """Write ``<results>/history_grid.json`` atomically, only when its content changes (``generated_at`` aside: PEP
+    0012 §6.2, so folder-sync uploads only real changes); ``(path, written, grid)``, None without a release branch."""
+
+    grid = history_grid(config, generated_at)
+    if grid is None:
+        return None
+    path = config.out / grid_mod.GRID_FILE
+    text = json.dumps(grid, ensure_ascii=False, separators=(",", ":")) + "\n"
+    try:
+        before = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        before = None
+    content = (lambda doc: {k: v for k, v in doc.items() if k != "generated_at"} if isinstance(doc, dict) else doc)
+    if before is not None and content(before) == content(json.loads(text)):
+        return path, False, grid
+    config.out.mkdir(parents=True, exist_ok=True)
+    _write_atomic(path, text)
+    return path, True, grid
+
+
+def write_health(config: SpecConfig, say=print) -> list[dict[str, Any]]:
+    """Rewrite the history grid when it changed and append one batch of health points (PEP 0012 §2.2); the points."""
+
+    try:
+        written = write_history(config)
+    except Exception as error:  # noqa: BLE001 - history that cannot be built never costs a run its results
+        say(f"test history not written: {type(error).__name__}: {error}")
+        return []
+    if written is None:
+        say("test history not written: this repo has no release branch (vibe-spec.branch), so no run counts")
+        return []
+    path, changed, grid = written
+    points = grid_mod.health_points(grid, now_iso())
+    _append(config.out / "kpi_series.jsonl", points)
+    green = next(p for p in points if p["kpi"] == "main_green")
+    share = "not measured" if green["value"] is None else format(green["value"], ".0%")
+    say(f"test history {'written' if changed else 'unchanged'}: {path.name}, {len(grid['commits'])} commits of "
+        f"{config.branch}; main green {share} over {green['n']} decided")
+    return points
+
+
+# ------------------------------------------------------------------------------------------------ backfill
+
+#: The GPU lock the machine's GPU jobs share (bam_ws grasp_bench, ``GPU_LOCK_PATH``).
+GPU_LOCK = Path(".local") / "state" / "bam-gpu.lock"
+
+
+def backfill_home() -> Path:
+    """Where backfill worktrees live: ``~/.cache/vibetracks/backfill`` (PEP 0012 §6.7), never inside the repo."""
+
+    return Path.home() / ".cache" / "vibetracks" / "backfill"
+
+
+@contextmanager
+def gpu_held(say=print) -> Iterator[None]:
+    """``~/.local/state/bam-gpu.lock`` held (``flock``, waiting) for a suite that uses the GPU."""
+
+    path = Path.home() / GPU_LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+", encoding="utf-8") as handle:
+        say(f"waiting for {path}…")
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _git_run(root: Path, *args: str) -> subprocess.CompletedProcess:
+    # WHY GIT_OPTIONAL_LOCKS=0 and no hooks: a backfill must never take the main checkout's index.lock, and a
+    # post-checkout hook must never run in a throwaway worktree (PEP 0012 §6.7)
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    return subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(root), *args], capture_output=True,
+                          text=True, timeout=600, env=env)
+
+
+def backfill_plan(config: SpecConfig, commits: int | None = None) -> list[tuple[dict[str, Any], list[str]]]:
+    """``[(commit, suites with no release run there), ...]``, oldest first, over the newest ``commits`` first-parent
+    commits (default the history window). A commit every suite already has a release run at is left out (idempotent)."""
+
+    line = grid_mod.first_parent(config.root, config.branch, commits or grid_mod.WINDOW)
+    have = {(str((row.get("facets") or {}).get("sha") or "")[:grid_mod.SHA_LEN], (row.get("facets") or {}).get("suite"))
+            for row in read_jsonl(config.out / "runs_table.jsonl") if run_channel(row, config.branch) == "release"}
+    plan = []
+    for commit in line:
+        missing = [suite for suite in config.suites if (commit["sha"][:grid_mod.SHA_LEN], suite) not in have]
+        if missing:
+            plan.append((commit, missing))
+    return plan
+
+
+def _repo_id(config: SpecConfig) -> str:
+    from ..core import config as core_config  # noqa: PLC0415
+
+    if config.repo:
+        return config.repo
+    identity = core_config.repo_identity(config.root)
+    return identity[0] if identity else f"local/{config.root.name}"
+
+
+def run_backfill(config: SpecConfig, commits: int | None = None, target: str = "lane", say=print) -> dict[str, Any]:
+    """``vt spec backfill``: each declared suite at each first-parent commit of the window that has no release run,
+    oldest first, each in a throwaway detached worktree, then the history grid and ONE batch of health points.
+
+    Every worktree is ``~/.cache/vibetracks/backfill/<repo id>/<sha>``, removed in ``finally`` and followed by ``git
+    worktree prune``; the main checkout's HEAD and index are never touched (stock git, ``GIT_OPTIONAL_LOCKS=0``). Each
+    run is an ordinary ``run_spec`` under the results directory's busy lock, so a live run is never interleaved; a
+    busy lock stops the batch (the commits done stay done). A suite marked ``gpu`` holds ``bam-gpu.lock``."""
+
+    if not config.branch:
+        raise SpecError(f"{config.track}: no release branch (vibe-spec.branch), so no run would count")
+    plan = backfill_plan(config, commits)
+    base = backfill_home() / _repo_id(config)
+    rows: list[dict[str, Any]] = []
+    stopped = None
+    say(f"backfill {config.track}: {len(plan)} commit(s) of {config.branch} to run "
+        f"({sum(len(s) for _c, s in plan)} suite run(s)); worktrees under {base}")
+    for commit, suites in plan:
+        if CONTROL.cancelled:
+            break
+        sha = commit["sha"]
+        path = base / sha[:grid_mod.SHA_LEN]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():                       # a crashed earlier backfill's leftover
+            _git_run(config.root, "worktree", "remove", "--force", str(path))
+            shutil.rmtree(path, ignore_errors=True)
+            _git_run(config.root, "worktree", "prune")
+        say(f"{sha[:12]} {commit.get('title') or ''}: {', '.join(suites)}")
+        try:
+            added = _git_run(config.root, "worktree", "add", "--detach", "--quiet", str(path), sha)
+            if added.returncode != 0:
+                say(f"{sha[:12]}: git worktree add failed: {added.stderr.strip() or added.returncode}; skipped")
+                continue
+            features = (path / config.features.relative_to(config.root)) if config.features is not None else None
+            at = dataclasses.replace(config, root=path, features=features)
+            with ExitStack() as stack:
+                # WHY getattr: vibe-spec has no gpu mark yet; when a suite carries one, its runs share the GPU lock
+                if any(getattr(config.suites[s], "gpu", False) for s in suites):
+                    stack.enter_context(gpu_held(say))
+                done = run_spec(at, suites, target, say=say, history=False)
+            rows.extend(done["rows"])
+        except Busy as error:
+            stopped = str(error)
+            say(f"backfill stopped: {error}")
+            break
+        finally:
+            _git_run(config.root, "worktree", "remove", "--force", str(path))
+            shutil.rmtree(path, ignore_errors=True)
+            _git_run(config.root, "worktree", "prune")
+    # WHY once, at the end (PEP 0012 §6.1): a batch of old commits is one change to the history, not N
+    points = write_health(config, say) if rows else []
+    return {"rows": rows, "plan": [(c["sha"], s) for c, s in plan], "points": points, "stopped": stopped,
+            "cancelled": CONTROL.cancelled}
+
+
 __all__ = ["BUSY_EXIT", "Busy", "CANCEL_EXIT", "CONTROL", "Cancelled", "LANE_PORT", "PREVIEW_URL", "catalog",
-           "head_line", "held", "is_busy", "lane_server", "read_jsonl", "run_spec", "series_points"]
+           "channel_of", "head_line", "held", "history_grid", "is_busy", "lane_server", "read_jsonl", "run_backfill",
+           "run_spec", "series_points", "write_health", "write_history"]

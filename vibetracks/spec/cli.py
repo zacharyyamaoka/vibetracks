@@ -7,6 +7,9 @@
                                                      release checkout's spec, whatever --checkout says)
     python3 -m vibetracks spec brief VT-012
     vt spec run bernini3d [--checkout <path>] [--space <name|path>]
+    vt spec backfill bernini3d [--commits N]       (docs/peps/0012 §2.3: each suite at each first-parent commit of the
+                                                     history window with no release run, oldest first, each in a
+                                                     throwaway worktree under ~/.cache/vibetracks/backfill/)
 
 The track is ``vt spec run <id>`` (or ``--track <id>``): its note is found in this host's spaces (config.toml, writer
 copies; ``--space`` names one), and its suites run in the checkout ``vibe-spec.repo`` maps to in ``[repos]``, or in
@@ -31,7 +34,7 @@ from .api import PROCESS_ENV, label, log_url, results_url, spec_notes
 from .artifacts import MODES
 from .brief import brief
 from .config import SpecConfig, SpecError, find_note, read_spec, select
-from .run import BUSY_EXIT, CANCEL_EXIT, CONTROL, Busy, check_url, run_spec
+from .run import BUSY_EXIT, CANCEL_EXIT, CONTROL, Busy, check_url, run_backfill, run_spec
 from .tree import build_tree, format_gaps, gaps, write_tree
 
 
@@ -41,7 +44,9 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     for name, text in (("run", "Run suites headless and write the results (a vt-kpi/1 producer)"),
                        ("gaps", "Features with no checks, unlinked checks, done features without a green"),
                        ("tree", "Print the feature tree (vt-spec-tree/1) as JSON"),
-                       ("brief", "One feature's words, tests with purposes and last results, open bugs, and PEPs")):
+                       ("brief", "One feature's words, tests with purposes and last results, open bugs, and PEPs"),
+                       ("backfill", "Run the suites at each first-parent commit of the history window that has no "
+                                    "release run (docs/peps/0012)")):
         verb = verbs.add_parser(name, help=text)
         if name == "brief":
             verb.add_argument("feature", help="A feature id, such as VT-012")
@@ -61,6 +66,12 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                                    "harnesses), preview, or a loopback URL")
             verb.add_argument("--mode", default="headless", choices=MODES,
                               help="headless (the results), or debug: also screenshots, video and traces per test")
+        if name == "backfill":
+            verb.add_argument("--commits", type=int, default=None, metavar="N",
+                              help="The newest N first-parent commits of the release branch (default: the history "
+                                   "window, 30)")
+            verb.add_argument("--target", default="lane",
+                              help="As for run: lane, preview, or a loopback URL (the .py browser harnesses)")
         if name == "gaps":
             verb.add_argument("-v", "--verbose", action="store_true", help="List every unlinked check")
             verb.add_argument("--json", action="store_true")
@@ -204,6 +215,38 @@ def run(args: argparse.Namespace) -> None:
             finish("cancelled", CANCEL_EXIT, None)
             raise SystemExit(CANCEL_EXIT)
         finish("failed" if failed or problems else "passed", 0, None)
+        return
+    if args.spec_command == "backfill":
+        try:
+            if args.commits is not None and args.commits < 1:
+                raise ValueError("--commits takes a positive number")
+            if args.target not in ("lane", "preview"):
+                check_url(args.target)
+        except ValueError as error:
+            raise VibeTracksError(str(error)) from error
+        print(f"{config.track}: backfill · results {config.out}", flush=True)
+        print(f"checkout {config.root}" + (f" ({config.repo}, release branch {config.branch or 'none'})"
+                                           if config.repo else ""), flush=True)
+        say, finish = _process(config, list(config.suites), args.target, "headless")
+        try:
+            done = run_backfill(config, args.commits, args.target, say=say)
+        except SpecError as error:
+            finish("failed", 1, str(error))
+            raise VibeTracksError(str(error)) from error
+        except BaseException as error:
+            finish("cancelled" if CONTROL.cancelled else "failed", None, f"{type(error).__name__}: {error}")
+            raise
+        failed = sum(int((row.get("metrics") or {}).get("failed") or 0) for row in done["rows"])
+        print(f"backfill: {len(done['rows'])} suite run(s) at {len({r['facets']['sha'] for r in done['rows']})} "
+              f"commit(s), {failed} failing check(s)", flush=True)
+        if done["stopped"]:
+            finish("failed", BUSY_EXIT, done["stopped"])
+            print(f"vibetracks: {done['stopped']}", file=sys.stderr)
+            raise SystemExit(BUSY_EXIT)
+        if done["cancelled"]:
+            finish("cancelled", CANCEL_EXIT, None)
+            raise SystemExit(CANCEL_EXIT)
+        finish("failed" if failed else "passed", 0, None)
         return
     if args.spec_command == "tree" and args.write:
         try:

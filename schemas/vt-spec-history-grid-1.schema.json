@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-spec-history-grid-1.schema.json",
+  "title": "vt-spec-history-grid/1 — producers/spec-<slug>/history_grid.json (PEP 0012 §2.1)",
+  "description": "Test history over the release branch's first-parent line: one column per commit (oldest first, the newest window), one row per test with a cell per commit that had a counted (release) run. Written by vibetracks/spec (grid.py build_grid) after every spec run and by vt spec backfill, atomically and only when its content changes (generated_at ignored). Lane runs are listed apart and never enter a cell, a commit state or a KPI. Paths are relative to the checkout.",
+  "type": "object",
+  "required": [
+    "schema",
+    "branch",
+    "window",
+    "commits",
+    "tests",
+    "lane_runs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "vt-spec-history-grid/1"
+    },
+    "branch": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The release branch (vibe-spec.branch)."
+    },
+    "window": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "generated_at": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Display only; never compared."
+    },
+    "commits": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/commit"
+      }
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/test"
+      }
+    },
+    "lane_runs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/lane_run"
+      }
+    }
+  },
+  "$defs": {
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset."
+    },
+    "ts_or_null": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ts"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{4,40}$"
+    },
+    "sha_or_null": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/sha"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "commit_state": {
+      "enum": [
+        "green",
+        "broken",
+        "flaky_only",
+        "undecided"
+      ]
+    },
+    "commit": {
+      "type": "object",
+      "required": [
+        "sha",
+        "state",
+        "suites"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "t": {
+          "$ref": "#/$defs/ts_or_null"
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Dropped from exports unless the share includes run details."
+        },
+        "state": {
+          "$ref": "#/$defs/commit_state"
+        },
+        "suites": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/suite"
+          }
+        },
+        "first_run_t": {
+          "$ref": "#/$defs/ts_or_null",
+          "description": "Start of the first counted run at this commit (time to signal)."
+        }
+      }
+    },
+    "suite": {
+      "type": "object",
+      "required": [
+        "state",
+        "run_ids"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/commit_state"
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "flaky": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "run_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "test": {
+      "type": "object",
+      "required": [
+        "id",
+        "cells"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "suite": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "area": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cells": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "pass",
+              "fail",
+              "flaky",
+              "skip",
+              "infra"
+            ]
+          },
+          "description": "Sparse: a commit with no counted run has no key."
+        },
+        "first_red": {
+          "$ref": "#/$defs/sha_or_null"
+        },
+        "last_green": {
+          "$ref": "#/$defs/sha_or_null"
+        },
+        "gap": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sha"
+          }
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The latest failure, capped; dropped from exports unless the share includes run details."
+        }
+      }
+    },
+    "lane_run": {
+      "type": "object",
+      "required": [
+        "run_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha": {
+          "$ref": "#/$defs/sha_or_null"
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dirty": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "t": {
+          "$ref": "#/$defs/ts_or_null"
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

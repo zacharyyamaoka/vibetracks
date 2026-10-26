@@ -38,6 +38,7 @@ CONTRACTS = {
     "vt-state-track/1": "vt-state-track-1",
     "vt-bundle/1": "vt-bundle-1",
     "vt-adapter/1": "vt-adapter-1",
+    "vt-spec-history-grid/1": "vt-spec-history-grid-1",
 }
 TRACK = "vt-track-1"
 #: Contract families this vt knows, by name, at the major version it reads.
