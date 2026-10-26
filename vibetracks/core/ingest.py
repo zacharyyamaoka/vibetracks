@@ -13,7 +13,8 @@ the process dies, so a stale ``ingest.lock`` file never blocks):
    its lines are appended and fsynced. WHY crash-safe: every id was minted when the spool file was written, and
    every append skips ids the file already holds, so a kill between append and delete adds 0 lines on the next drain.
    A failed append leaves the file for the next pass; repeated failures show in the live file (an ``ingest`` entry).
-   A file with a bad line is moved to ``bad/`` beside it after its good lines are taken.
+   A file with a bad line is moved to ``bad/`` beside it after its good lines are taken. The pytest plugin's spool
+   (``spool/pytest/*.json``, docs/peps/0012 §2.4) is filed under tracks by vibetracks/spec/spool.py.
 2. **Poll the adapters.** Each ``vt-adapter-<agent>`` executable on PATH (on Windows through PATHEXT; config.toml's
    ``[ingest] adapters`` may name the ones to run) is run as ``vt-adapter-<agent> poll`` with ``VT_HOST_ID``,
    ``VT_HOST`` (the name the adapters read) and ``VT_HOME`` set. Every stdout line but the last is a ``vt-event/1`` line (into ``pending.jsonl``); the last is its
@@ -783,6 +784,10 @@ def run_once(config: cfg.Config | None = None, now: datetime | None = None, flus
         state_path = local / "cursors" / "ingest.json"
         state = _read_state(state_path)
         run.drain()
+        # ad-hoc pytest runs the vt_pytest_json plugin spooled, filed under the track whose suite they ran (PEP 0012
+        # §2.4); best-effort, it never raises
+        from ..spec.spool import drain as drain_pytest  # noqa: PLC0415 - spec code loads only here
+        run.result.notes.extend(drain_pytest(config, now))
         # WHY no live file without a poll: a live file's ts says "this is what runs now"; rewriting it from old statuses
         # would make stale open lists look fresh.
         statuses = run.poll(adapters) if poll else None

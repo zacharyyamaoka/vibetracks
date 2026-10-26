@@ -310,16 +310,46 @@ def run_channel(row: Mapping[str, Any], release_branch: str | None = None) -> st
 
 
 def latest_runs(out: Path, suites: Iterable[str], channel: str | None = None,
-                release_branch: str | None = None) -> dict[str, dict[str, Any]]:
-    """The last row of ``runs_table.jsonl`` for each suite (the order the runner appended them); with ``channel``,
-    the last row of that channel only (``release``: the runs that count)."""
+                release_branch: str | None = None, root: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Each suite's latest row of ``runs_table.jsonl``; with ``channel``, of that channel only (``release``: the runs
+    that count).
 
-    wanted = set(suites)
+    Latest is by recency on the release line, never by file order (PEP 0012 §6.1): among the suite's release rows whose
+    commit is on ``release_branch``'s first-parent line (read in ``root``), the one at the newest commit (then the newest
+    ``t``); that one against every other row by ``t``, where a historical run's ``t`` is its commit's time; on a tie the
+    row appended last. WHY: ``vt spec backfill`` appends old commits' runs after the live one, and file order made the
+    oldest commit backfilled last the suite's latest run. Without ``root`` or a release branch, by ``t`` alone."""
+
+    from .grid import SHA_LEN, line_positions  # noqa: PLC0415
+
+    order = list(dict.fromkeys(suites))
+    wanted = set(order)
+    positions = line_positions(root, release_branch)
+    on_line: dict[str, tuple[tuple, dict[str, Any]]] = {}
+    others: dict[str, tuple[tuple, dict[str, Any]]] = {}
+    for index, row in enumerate(read_jsonl(out / "runs_table.jsonl")):
+        facets = row.get("facets") or {}
+        suite = facets.get("suite")
+        if suite not in wanted:
+            continue
+        kind = run_channel(row, release_branch)
+        if channel is not None and kind != channel:
+            continue
+        stamp = _epoch(row.get("t"))
+        recency = (stamp if stamp is not None else float("-inf"), index)
+        position = positions.get(str(facets.get("sha") or "")[:SHA_LEN]) if kind == "release" else None
+        if position is not None:
+            key = (position, *recency)
+            if suite not in on_line or key > on_line[suite][0]:
+                on_line[suite] = (key, row)
+        elif suite not in others or recency > others[suite][0]:
+            others[suite] = (recency, row)
     latest: dict[str, dict[str, Any]] = {}
-    for row in read_jsonl(out / "runs_table.jsonl"):
-        suite = (row.get("facets") or {}).get("suite")
-        if suite in wanted and (channel is None or run_channel(row, release_branch) == channel):
-            latest[suite] = row
+    for suite in order:
+        candidates = ([(on_line[suite][0][1:], on_line[suite][1])] if suite in on_line else []) + \
+            ([others[suite]] if suite in others else [])
+        if candidates:
+            latest[suite] = max(candidates, key=lambda pair: pair[0])[1]
     return latest
 
 
@@ -500,7 +530,7 @@ def build_tree(config: SpecConfig, now: str | None = None, at: tuple[str, str] |
         def changes(sha: str | None) -> set[str] | None:
             return changed_between(config.root, sha, tip)
     features = index["features"]
-    runs = latest_runs(out, config.suites)
+    runs = latest_runs(out, config.suites, release_branch=config.branch, root=config.root)
     red_first = load_history(out)["checks"]
     checks: dict[str, dict[str, Any]] = {}
     suites = []
