@@ -556,9 +556,17 @@ This supersedes PEP 0008's "a project is its top-level row" and every place abov
   Define, destination, KPIs, gates, rules of the road), plus a Sub-tracks section at the end. What the old project page
   added lives there, for every parent at any depth: the subtree's roll-up in one line (vt state's word, its counts, what
   waits on you, the newest activity), then each direct sub-track with the Home's moving, improving and waiting. A
-  headline read ` in <track>` is a tile in the KPIs section that names the sub-track it is read in. The Lead/Lag Ledger
-  page, `#/project/<id>` (an old link opens the track page) and project.js are gone; the lagging/leading chart that
+  headline read ` in <track>` is a tile in the KPIs section that names the sub-track it is read in; a click on it opens
+  that KPI's drill-down on the sub-track's page, the one its own tile opens (the runs, items, model pages and hover cards
+  under it are that track's). The Lead/Lag Ledger page and project.js are gone; the lagging/leading chart that
   project.js held went with it (its last version: `vibetracks/home/static/project.js` at `edacfda`).
+- **One route.** A track's page is `#/track/<id>`, with or without sub-tracks; no other route names one. A link written
+  before Oct 25, `#/project/<id>` (or Review's `&project=<id>`), is rewritten in place to `#/track/<id>` (`&top=<id>`),
+  its query kept, on load and on every hash change (core.js `VT.canonicalHash`, `VT.redirectOld`), so the address bar,
+  a copied link and Back name the one page. WHY rewritten, not routed (the coordinator's re-check, Oct 25, measured on
+  claudeparty, objectdb and pyblocks): on the old route a top-level track's KPI tiles, features and tests opened no
+  drill-down, because the side peek's views open on a track page; with one route every peek works on a parent exactly
+  as on a leaf.
 - **The sidebar is one tree of tracks.** A top-level track is a row like any other (same weight, same height). "New
   track" prints `vt new <space> <id> --title … [--parent <id>]`; a row's ··· offers "New sub-track…". A leaf is simply a
   row: no chevron and no "No sub-tracks" line. Home groups by "Tree"; Review has one line per top-level track (`?top=`).
@@ -574,5 +582,8 @@ This supersedes PEP 0008's "a project is its top-level row" and every place abov
 - **What stays a different word.** folder-sync calls its sync unit a project (`folder-sync init --project`), and a
   vitest suite may name a vitest project (`vibe-spec.suites.*.project`): those are other tools' names, kept.
 - **Proof.** `tests/test_tracks_only.py` (the page's own files and every `vt <command> --help` never say project outside a
-  comment; vt state writes no project scope; an old note and an old bundle still read) and the Storybook story
-  `Pages/Track · with sub-tracks` (a parent's sections measured against the same track with its sub-tracks cut off).
+  comment, the one constant old links are read with aside; vt state writes no project scope; an old note and an old
+  bundle still read); the Storybook story `Pages/Track · with sub-tracks` (a parent's sections measured against the same
+  track with its sub-tracks cut off; a top-level parent's KPI tile, feature and test opening the same peek, at the same
+  place, as the same track's do as a leaf; old links rewritten); and the live-page ruler
+  `node tests/browser/one_page_per_track.mjs` (app.js's own rewrite on load and on a hash change, Back, the drill-downs).

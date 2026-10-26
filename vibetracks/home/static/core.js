@@ -10,6 +10,8 @@
      #/review[?track=]  review: the inbox, one line per top-level track (?open=<id>|all unfolds; ?track= one track)
      #/review?zen=1     Zen: one decision at a time (&top= or &track= narrows it, &i= is the position)
      #/track/<id>       a track's page (tracks/<id>.json), the same page with or without sub-tracks
+   A link written before Oct 25 for a top-level track's page, or Review's one-tree run under its old key, is rewritten
+   to these in place (VT.redirectOld), so no other route exists.
    Hooks for checks: window.__vtHomeDoc (state.json), #vt-home[data-ready="1"], #vt-home[data-route]. */
 (function () {
   'use strict';
@@ -395,19 +397,53 @@
   VT.pages = {};
   VT.page = (name, spec) => { VT.pages[name] = spec; };
   VT.actions = {};
-  VT.parseRoute = () => {
-    const raw = (location.hash || '#/').slice(1);
+  // A link written before Oct 25 named a top-level track's page "#/<word>/<id>" and Review's one-tree run
+  // "&<word>=<id>" with this word. Deprecated (PEP 0011 §14): it is read in an old link and rewritten, never written
+  // or shown (tests/test_tracks_only.py allows it on this one line).
+  const OLD_WORD = 'project';
+  /** An old link as the page names it now: "#/track/<id>" for a top-level track's old page, "&top=<id>" for Review's
+   *  old one-tree run, every other part kept as written; null when the hash is already the page's own.
+   *  WHY rewritten rather than routed (Zach, Oct 25: "lets just have one concept. that of a track"): there is one
+   *  page per track, so the address bar, a copied link and every part that reads the route (the side peek's KPI,
+   *  feature and test views ask for a track page) see "#/track/<id>", never a second route. */
+  VT.canonicalHash = (hash) => {
+    const raw = String(hash || '').replace(/^#/, '');
+    const at = raw.indexOf('?');
+    const path = at < 0 ? raw : raw.slice(0, at);
+    let qs = at < 0 ? '' : raw.slice(at + 1);
+    const parts = path.split('/').filter(Boolean);
+    const to = parts[0] === OLD_WORD && parts[1] ? `/track/${parts[1]}` : path;
+    if (parts[0] === 'review' && qs) {
+      const params = new URLSearchParams(qs);
+      if (params.has(OLD_WORD)) {
+        if (!params.has('top')) params.set('top', params.get(OLD_WORD));
+        params.delete(OLD_WORD);
+        qs = params.toString();
+      }
+    }
+    const out = `#${to}${qs ? `?${qs}` : ''}`;
+    return out === `#${raw}` ? null : out;
+  };
+  /** The route a hash names: Home, Review, or a track's page (the one page every track has). */
+  VT.routeOf = (hash) => {
+    const raw = (VT.canonicalHash(hash) || hash || '#/').replace(/^#/, '');
     const [path, qs] = raw.split('?');
     const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
     const query = {};
     new URLSearchParams(qs || '').forEach((v, k) => { query[k] = v; });
-    if (!parts.length) return { name: 'home', id: null, query };
     if (parts[0] === 'review') return { name: 'review', id: null, query };
-    // WHY any "#/<word>/<id>" opens the track page: there is one page per track (PEP 0011 §14), and a link written
-    // before Oct 25 that named a top-level track's page "#/project/<id>" must still open that track
-    if (parts[1]) return { name: 'track', id: parts[1], query };
+    if (parts[0] === 'track' && parts[1]) return { name: 'track', id: parts[1], query };
     return { name: 'home', id: null, query };
   };
+  VT.parseRoute = () => VT.routeOf(location.hash);
+  /** Rewrites an old link in the address bar in place (replaceState: no history entry, no hashchange); app.js calls it
+   *  on every hash change, before it reads the route. Returns whether it rewrote. */
+  VT.redirectOld = () => {
+    const to = VT.canonicalHash(location.hash);
+    if (!to) return false;
+    try { history.replaceState(history.state, '', `${location.pathname}${location.search}${to}`); return true; } catch (e) { return false; }
+  };
+  VT.redirectOld();
   VT.route = VT.parseRoute();
   VT.go = (hash) => { if (location.hash !== hash) location.hash = hash; else VT.render(); };
 

@@ -37,6 +37,10 @@ CONTEXT = json.loads((FIXTURES / "expected" / "context.json").read_text(encoding
 #: "project" in any case, alone or inside a longer name (newproject, projectOf, data-project-id, is_project); never
 #: the other words that start with it (a roadmap projector, a projection, data projected), which name other things
 WORD = re.compile(r"project(?!or|ion|ed\b|ing)", re.I)
+#: The one line of the page's code that may name the old word: the constant old links are read with (core.js rewrites
+#: a "#/project/<id>" link written before Oct 25 to "#/track/<id>", and Review's old one-tree key to "top"). Deprecated,
+#: never written or shown; pinned by its exact text, so a second use anywhere fails.
+OLD_LINKS = {"vibetracks/home/static/core.js": ["const OLD_WORD = 'project';"]}
 #: what a regex literal may follow (anything else before a "/" is a division)
 REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
 REGEX_WORDS = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do", "yield", "await"}
@@ -188,7 +192,10 @@ class AppWordingTest(unittest.TestCase):
                  and p.suffix in (".js", ".css", ".html", ".json", ".svg", ".md", ".txt")]
         self.assertGreater(len(files), 25)
         found = {str(p.relative_to(REPO)): hits(code_of(p)) for p in files}
-        self.assertEqual({k: v for k, v in found.items() if v}, {})
+        pinned = {k: [h for h in v if h[1] in OLD_LINKS.get(k, [])] for k, v in found.items()}
+        self.assertEqual({k: [h for h in v if h not in pinned[k]] for k, v in found.items() if v and v != pinned[k]}, {})
+        # the pinned line is there exactly once: old links are still read, by that one constant
+        self.assertEqual({k: [h[1] for h in v] for k, v in pinned.items() if v}, OLD_LINKS)
         self.assertFalse((STATIC / "project.js").exists(), "the project page's file is gone")
 
     def test_the_cli_help_never_says_project(self) -> None:

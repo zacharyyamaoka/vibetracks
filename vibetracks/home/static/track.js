@@ -241,20 +241,25 @@
    * @property {{id: string, title: string}|null} [from] that sub-track (null: not in this bundle)
    */
   /** A headline read in a sub-track: the number as the tiles print it (VT.fmtKpi, V-12), vt state's 7-day change and
-   *  why, and the sub-track it is read in, one click away (its chart and runs are that track's). WHY a tile of the KPI
-   *  head (PEP 0011 §14): the old project page showed it as its ledger's row 0; any track reading a sub-track's number
-   *  shows it here, in its own KPIs section. @param {ReadInTileProps} props */
+   *  why, and the sub-track it is read in. A click opens its drill-down, as any KPI tile's does, on that sub-track's
+   *  page. WHY a tile of the KPI head (PEP 0011 §14): the old project page showed it as its ledger's row 0; any track
+   *  reading a sub-track's number shows it here, in its own KPIs section.
+   *  WHY the sub-track's page under the peek, not this one: the KPI's runs, items, model pages and hover cards are that
+   *  track's, and the peek reads its drill-down from the page's track (kpi-chart.js; track.js sets the peek's
+   *  data-entity-track), so there every level works as it does for that track's own tiles. @param {ReadInTileProps} props */
   VT.ui.readInTile = ({ headline: h = null, improving: im = null, from = null } = {}) => {
     if (!h || !h.track) return '';
     const kpi = { format: h.format || null };
     const where = from && from.title ? from.title : h.track;
+    // the hash vt-peek.js writes for this stack (VT.peek.hashFor), on the sub-track's page
+    const href = `#/track/${encodeURIComponent(h.track)}?${new URLSearchParams({ peek: `kpi:${encodeURIComponent(h.kpi)}` })}`;
     const value = typeof h.value === 'number' ? `<b>${esc(VT.fmtKpi(h.value, kpi))}</b>${h.unit && h.format !== 'percent' ? `<span class="vtk-unit">${esc(h.unit)}</span>` : ''}`
       : '<span class="unk-big">not measured</span>';
     const lower = h.direction === 'lower' || h.direction === 'min';
     const change = typeof h.delta_7d === 'number' && im && im.word
       ? `<span class="vtk-delta${h.delta_7d === 0 ? '' : (h.delta_7d > 0) !== lower ? ' up' : ' down'}">${esc(h.delta_7d === 0 ? 'no change' : VT.signedKpi(h.delta_7d, kpi))} <small>· 7 d · ${esc(im.word)}</small></span>` : '';
     return `<div class="vtk-head vtk-readin" data-testid="vt-headline-readin" data-kpi-id="${esc(h.kpi)}" data-track-id="${esc(h.track)}">
-      <a class="vtk-tile vtk-l0" href="#/track/${encodeURIComponent(h.track)}" title="${esc(`${h.title || h.kpi}, read in ${where}: its chart and runs are that track's`)}">
+      <a class="vtk-tile vtk-l0" href="${esc(href)}" data-testid="vt-headline-readin-tile" title="${esc(`${h.title || h.kpi}, read in ${where}\nClick: open its drill-down, on ${where}'s page (its chart and runs are that track's)`)}">
         <span class="vtk-tl"><span class="ell">${esc(h.title || h.kpi)}</span><span class="pg-tag">headline · read in ${esc(where)}</span></span>
         <span class="vtk-tv">${value} ${change}</span>
         <span class="vtk-tf"><span>${esc((im && im.why) || 'no change known')}</span>${h.t ? `<span>${esc(VT.fmtDate(h.t))}</span>` : ''}</span></a></div>`;
