@@ -23,7 +23,7 @@
   const openAudits = new Set();             // audit rounds expanded on this visit (by file name)
 
   const fmtNum = (v) => (typeof v === 'number' ? String(+v.toPrecision(6)) : String(v));
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const plural = (n, word, many) => `${n} ${n === 1 ? word : many || word + 's'}`;
 
   // The audit body is text/plain, which VT.load (JSON) cannot read: the same cache shape, one level down.
   const texts = {};
@@ -365,12 +365,13 @@
 
   // ------------------------------------------------------------------ activity
   // vt state's timeline kinds (core/state.py timeline()) and the older documents' (action, iteration, loop, audit)
-  const KIND = { session: 'session', kpi: 'KPI', gate: 'gate', need: 'needs you', claim: 'claimed', memory: 'memory', answer: 'answered',
+  const KIND = { session: 'session', kpi: 'KPI', gate: 'gate', need: 'needs you', run: 'run', claim: 'claimed', memory: 'memory', answer: 'answered',
     proposal: 'proposed', edit: 'edit', accept: 'accepted', reject: 'rejected', ack: 'dismissed', create: 'created',
     action: 'agent', error: 'error', iteration: 'iteration', loop: 'loop', audit: 'audit' };
   // The Activity tab's filter chips (Oct 9 V5's splice): each a set of kinds; a chip's count is the list's own length.
+  // WHY a Runs chip (round 3): vt state lists producer and test runs (kind "run"), the activity a why names
   const FILTERS = [['all', 'All', null], ['session', 'Sessions', ['session', 'action', 'error']], ['kpi', 'KPI moves', ['kpi', 'iteration', 'loop']],
-    ['gate', 'Gates', ['gate']], ['need', 'Needs', ['need']], ['claim', 'Claimed', ['claim', 'audit']], ['memory', 'Memory', ['memory']],
+    ['run', 'Runs', ['run']], ['gate', 'Gates', ['gate']], ['need', 'Needs', ['need']], ['claim', 'Claimed', ['claim', 'audit']], ['memory', 'Memory', ['memory']],
     ['decision', 'Decisions', ['answer', 'accept', 'reject', 'ack', 'proposal', 'edit', 'create']]];
   const DAYMAX = 86400;
   /**
@@ -469,8 +470,12 @@
    *  `parent`, contract F), one indent in. @param {AgentsTableProps} props */
   VT.ui.agentsTable = ({ sessions, agents, ingested = null, notShared = false, open = {}, liveWhy = null } = {}) => {
     const at = (s) => Math.max(s.last_action ? Date.parse(s.last_action.ts) : 0, s.remote && s.remote.last_event_ts ? Date.parse(s.remote.last_event_ts) : 0);
-    const now = (s) => s.live || (s.remote && s.remote.current);
-    const order = (a, b) => (now(b) ? 1 : 0) - (now(a) ? 1 : 0) || at(b) - at(a);
+    const now = (s) => s.live === true || !!(s.remote && s.remote.current);
+    // a family (an original and its copies) sorts by its most alive member, so a live copy is never buried
+    const copiesOf = new Map();
+    for (const s of sessions || []) if (s.copy_of && s.copy_of !== s.id) (copiesOf.get(s.copy_of) || copiesOf.set(s.copy_of, []).get(s.copy_of)).push(s);
+    const best = (s) => [s].concat(copiesOf.get(s.id) || []).reduce((b, x) => (now(x) && !now(b)) || (now(x) === now(b) && at(x) > at(b)) ? x : b, s);
+    const order = (a, b) => (now(best(b)) ? 1 : 0) - (now(best(a)) ? 1 : 0) || at(best(b)) - at(best(a));
     const all = (sessions || []).slice().sort(order);
     // WHY three empty states (V-10): ruckig said "No agent matched" while nothing had been ingested on this machine,
     // and a share that leaves sessions out has none to show; each says which it is (null is "not observed", never 0)
@@ -480,10 +485,15 @@
       return '<div class="empty-state" data-testid="vt-agents-empty" data-why="none">No agent matched this track in the last 7 days.</div>';
     }
     // WHY by the row's parent and never by parsing a sid (contract F; a sid is opaque): a track listed two dozen rows
-    // titled with one orchestrator's id, every one its subagent, side by side with it
+    // titled with one orchestrator's id, every one its subagent, side by side with it.
+    // WHY a copy folds under its original too (round 3, claudeparty): a K-06 copy (a fork or an account move, state's
+    // copy_of) was a top-level row reading "Ended · 0s in 7 d" with nothing saying what it was
     const ids = new Set(all.map((s) => s.id));
+    const byId = new Map(all.map((s) => [s.id, s]));
     const kids = new Map();
-    const parentOf = (s) => (s.parent && s.parent !== s.id && ids.has(s.parent) ? s.parent : null);
+    const parentOf = (s) => (s.parent && s.parent !== s.id && ids.has(s.parent) ? s.parent
+      : s.copy_of && s.copy_of !== s.id && ids.has(s.copy_of) ? s.copy_of : null);
+    const isCopy = (s) => !(s.parent && s.parent !== s.id && ids.has(s.parent)) && !!(s.copy_of && ids.has(s.copy_of));
     for (const s of all) { const p = parentOf(s); if (p) (kids.get(p) || kids.set(p, []).get(p)).push(s); }
     const reach = new Set();
     const mark = (s) => { if (reach.has(s.id)) return; reach.add(s.id); (kids.get(s.id) || []).forEach(mark); };
@@ -498,7 +508,8 @@
       placed.add(s.id);
       const children = (kids.get(s.id) || []).filter((c) => !placed.has(c.id));
       const unfolded = !!open[s.id];
-      rows.push({ s, depth, n: children.length, unfolded });
+      const copies = children.filter(isCopy).length;
+      rows.push({ s, depth, n: children.length, subs: children.length - copies, copies, live: children.filter((c) => isCopy(c) && now(c)).length, unfolded });
       if (unfolded) children.forEach((c) => walk(c, depth + 1));
       else children.forEach(function skip(c) { placed.add(c.id); (kids.get(c.id) || []).forEach(skip); });
     };
@@ -508,15 +519,21 @@
     // state's why says which machine's file and from when, once
     const unknown = liveWhy ? `<p class="pg-note" data-testid="vt-agents-live-why">${esc(liveWhy)}</p>` : '';
     return `${unknown}<div class="pg-tbl pg-tagents" data-testid="vt-track-agents"><div class="pg-th"><div>Agent · branch / folder</div><div class="pg-x ag-prov">Provider</div><div class="pg-x ag-model">Model</div><div class="pg-x ag-acct">Account</div><div class="pg-x ag-join">Joined by</div><div>State</div><div class="pg-x ag-work">Worked</div><div class="pg-x ag-open">Open</div></div>
-      ${rows.map(({ s, depth, n, unfolded }) => {
-        // no title: the first 8 characters of the agent's own id (a sid reads "<agent>:<native id>")
-        const title = s.title || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
+      ${rows.map(({ s, depth, n, subs, copies, live: liveCopies, unfolded }) => {
+        // its own title; an untitled subagent "subagent of <its parent>", never its parent's id (VT.sessionName)
+        const title = VT.sessionName(s, byId);
         const i = info[s.id] || {};
         const model = i.model || (s.remote && s.remote.model) || null;
         const join = s.join && s.join.by ? `<span>${esc(s.join.by)}</span><small title="${esc(s.join.value || '')}">${esc(s.join.value || '')}</small>` : '<span class="unk">no rule matched</span>';
         const status = s.remote ? `on ${s.remote.host}, reported by its session hook · as of ${VT.ago(s.remote.as_of)} (not observed live from here)`
-          : s.live ? `live · ${s.status || 'unknown status'}${s.waiting_for ? ' (' + s.waiting_for + ')' : ''}` : 'ended (no live process)';
+          : VT.liveTitle(s);
         const where = [s.branch || 'no branch', s.cwd || null].filter(Boolean).join(' · ');
+        const copy = isCopy(s) ? `<small class="pg-blk ag-copy" data-testid="vt-agent-copy-of" title="a fork or an account move of ${esc(VT.sessionName(byId.get(s.copy_of), byId))}: the work it repeats counts once, on the original">copy of ${esc(VT.sessionName(byId.get(s.copy_of), byId))}</small>` : '';
+        const folded = (s.copies || []).length ? ` · ${plural(s.copies.length, 'copy', 'copies')} counted once` : '';
+        // the account on a phone, where its column has no room (docs/VIEWS.md: accounts show here and nowhere else)
+        // WHY "unknown" for a null account (round 3, aruco-studio): the codex row's Account cell was blank
+        const account = s.remote ? esc(s.remote.host + ' · ' + (s.account || 'unknown')) : s.account ? esc(s.account) : '<span class="unk">unknown</span>';
+        const acctIn = `<span class="ag-acct-in" data-testid="vt-agent-account-inline"> · ${s.account || s.remote ? account : 'account unknown'}</span>`;
         const w = s.worked || {};
         const worked = s.remote ? `<span class="wk"><span>on ${esc(s.remote.host)}</span><small>${s.remote.last_event_ts ? 'last event ' + VT.ago(s.remote.last_event_ts) : 'no event time'}</small></span>`
           : `<span class="wk" title="${esc(`worked ${VT.dur(w.h24_s)} in 24 h, ${VT.dur(w.d7_s)} in 7 d${s.last_action ? '; last action ' + VT.ago(s.last_action.ts) : ''}`)}"><span>${w.h24_s ? VT.dur(w.h24_s) + ' in 24 h' : 'none in 24 h'}</span><small>${VT.dur(w.d7_s)} in 7 d · ${s.last_action ? VT.ago(s.last_action.ts) : 'no entry'}</small></span>`;
@@ -524,13 +541,16 @@
         // UNKNOWN when the file is stale, the pid unproven or the adapter blind (PEP 0011 §2.3): never "idle" for that
         const live = s.live === true ? 'yes' : s.live === false ? 'no' : 'unknown';
         const asof = `<small class="faint pg-blk" data-testid="vt-agent-live">live ${live}${s.remote ? ` · as of ${esc(VT.ago(s.remote.as_of))}` : ''}</small>`;
-        // the fold: "N subagents" under a parent's title, folded until clicked (calm: subagents are detail)
-        const fold = n ? `<button class="ag-fold" data-act="agfold" data-id="${esc(s.id)}" data-testid="vt-agent-fold" aria-expanded="${unfolded}" title="${unfolded ? 'Fold' : 'Show'} its ${plural(n, 'subagent')}">${VT.ui.icon({ name: 'caret' })}${plural(n, 'subagent')}</button>` : '';
-        return `<div class="pg-tr${now(s) ? '' : ' ended'}${depth ? ' ag-sub' : ''}" data-testid="vt-track-agent" data-session-id="${esc(s.id)}" data-depth="${depth}"${s.parent ? ` data-parent="${esc(s.parent)}"` : ''} data-live="${s.live === true ? 'true' : s.live === false ? 'false' : 'unknown'}" style="--depth:${depth}">
-          <div class="nm">${VT.ui.statusDot({ kind: VT.sessionDot(s), title: status })}<span class="t2"><span class="t" title="${esc(title + ' · ' + (s.cwd || ''))}">${esc(title)}</span><small title="${esc(where)}">${esc(where)}${s.subagent_files ? ' · ' + plural(s.subagent_files, 'subagent file') : ''}</small>${fold}</span></div>
+        // the fold: "N subagents" (and "N copies") under a parent's title, folded until clicked (calm: they are detail)
+        const what = [subs ? plural(subs, 'subagent') : '', copies ? plural(copies, 'copy', 'copies') + (liveCopies ? ` (${liveCopies} live)` : '') : ''].filter(Boolean).join(' · ');
+        const fold = n ? `<button class="ag-fold" data-act="agfold" data-id="${esc(s.id)}" data-testid="vt-agent-fold" aria-expanded="${unfolded}" title="${unfolded ? 'Fold' : 'Show'} its ${esc(what)}">${VT.ui.icon({ name: 'caret' })}${esc(what)}</button>` : '';
+        // WHY "ended" only for live false (round 3, rig): an unknown liveness was dimmed and titled like an ended session
+        const ended = s.remote ? !s.remote.current : s.live === false;
+        return `<div class="pg-tr${ended ? ' ended' : ''}${s.live == null && !s.remote ? ' unknown' : ''}${depth ? ' ag-sub' : ''}" data-testid="vt-track-agent" data-session-id="${esc(s.id)}" data-depth="${depth}"${s.parent ? ` data-parent="${esc(s.parent)}"` : ''}${isCopy(s) ? ` data-copy-of="${esc(s.copy_of)}"` : ''} data-live="${s.live === true ? 'true' : s.live === false ? 'false' : 'unknown'}" style="--depth:${depth}">
+          <div class="nm">${VT.ui.statusDot({ kind: VT.sessionDot(s), title: status })}<span class="t2"><span class="t" title="${esc(title + ' · ' + s.id + (s.cwd ? ' · ' + s.cwd : ''))}">${esc(title)}</span>${copy}<small title="${esc(where)}">${esc(where)}${s.subagent_files ? ' · ' + plural(s.subagent_files, 'subagent file') : ''}${esc(folded)}${acctIn}</small>${fold}</span></div>
           <div class="pg-x wk ag-prov">${provider(s, i)}</div>
           <div class="pg-x wk ag-model"><span title="${esc(i.model_source || '')}">${model ? esc(model) : '<span class="unk">unknown</span>'}</span></div>
-          <div class="pg-x wk ag-acct"><span>${esc(s.remote ? s.remote.host + ' · ' + (s.account || 'unknown') : s.account)}</span></div>
+          <div class="pg-x wk ag-acct"><span>${account}</span></div>
           <div class="pg-x wk ag-join">${join}</div>
           <div><span class="stw ${esc(s.state.word)}" title="${esc(status)}">${esc(VT.WORD[s.state.word] || s.state.word)}</span>${asof}</div>
           <div class="pg-x ag-work">${worked}</div>
@@ -981,12 +1001,8 @@
       if (refocusTab) { refocusTab = false; const b = main.querySelector('.pg-tabs [aria-selected="true"]'); if (b) b.focus({ preventScroll: true }); }
       const peek = document.querySelector('vt-peek');
       if (peek) peek.setAttribute('data-entity-track', r.id);   // entity names in the drill-down get this track's cards
-      for (const key of ['kcard', 'vtkmini']) {
-        const el = main.querySelector(`[data-pgw="${key}"]`);
-        if (!el) continue;
-        const w = Math.floor(el.clientWidth);
-        if (w > 40 && Math.abs(w - W[key]) > 1) { W[key] = w; requestAnimationFrame(() => VT.render()); }
-      }
+      measure(main);
+      watch(main);
       // The side peek (vt-peek.js) lives outside the page; it takes the fresh documents after each render.
       if (VT.peek) VT.peek.sync();
     },
@@ -1038,6 +1054,27 @@
     },
   });
 
+  /** The measured parts' widths (the KPI card sparkline, the L0 mini chart): a part drawn at another width is drawn
+   *  again at this one. */
+  function measure(main) {
+    for (const key of ['kcard', 'vtkmini']) {
+      const el = main.querySelector(`[data-pgw="${key}"]`);
+      if (!el) continue;
+      const w = Math.floor(el.clientWidth);
+      if (w > 40 && Math.abs(w - W[key]) > 1) { W[key] = w; requestAnimationFrame(() => VT.render()); }
+    }
+  }
+  // WHY a ResizeObserver on the measured parts (round 3, kinsim): the L0 mini chart is drawn at a measured width, and
+  // only a window resize redrew it; opening the V2 side panel narrows the main area without one, so the chart kept its
+  // old viewBox (scaled to 0.66, labels 11 px) until the next poll. Each render replaces the parts, so it re-observes.
+  let observer = null, watched = null;
+  function watch(main) {
+    if (typeof ResizeObserver !== 'function') return;
+    watched = main;
+    if (!observer) observer = new ResizeObserver(() => { if (watched && watched.isConnected) measure(watched); });
+    observer.disconnect();
+    for (const el of main.querySelectorAll('[data-pgw]')) observer.observe(el);
+  }
   let resizeTimer = null;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);

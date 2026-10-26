@@ -181,7 +181,10 @@ vt-kpi-progress { display: block; min-width: 0; margin: 4px 0 6px; }
 .vtk-mv.on { color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink-3); }
 .vtk-mv .num { font-variant-numeric: tabular-nums; color: var(--ink); }
 .vtk-mv-more { display: inline; }
-.vtk-mv-more[open] { display: block; flex-basis: 100%; }
+/* WHY min-width 0 (round 3, aruco-studio): a flex item keeps its min-content width by default, so the open fold took
+   the width of its widest nowrap button and pushed buttons to 1593–1642 px against a 1420 px box; at 0 it is the row's
+   width and each button ellipsizes inside it, the full text in its title */
+.vtk-mv-more[open] { display: block; flex-basis: 100%; min-width: 0; max-width: 100%; }
 .vtk-mv-more[open] > .vtk-mv { margin: 4px 8px 0 0; }
 .vtk-mv-more > summary { cursor: pointer; color: var(--ink-3); list-style: none; padding: 1px 4px; }
 .vtk-mv-more[open] > summary { color: var(--ink-2); }

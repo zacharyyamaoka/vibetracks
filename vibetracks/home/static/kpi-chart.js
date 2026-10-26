@@ -804,7 +804,10 @@
     // the 7-day base vt state gives for the headline KPI (answer.improving.from), for the L0 tile's change label
     const im = (t.answer && t.answer.improving) || {};
     const leadFrom = t.headline && t.headline.kpi === lead.id && !t.headline.track ? im.from : null;
-    const w = Math.max(220, Math.min(560, Math.round(width || 420)));
+    // WHY a floor of 140 px (round 3, kinsim): the chart is laid out at its tile's measured width so its labels keep
+    // their pixel size; a 220 px floor above a narrower tile (beside the side panel at 1024 px) scaled the whole chart,
+    // labels too, down to 0.62. Below 140 px the right margin the latest label needs would leave no plot.
+    const w = Math.max(140, Math.min(560, Math.round(width || 420)));
     // VT-076: a lines KPI's tile answers with each line's latest (its legend) where a whole KPI shows one number; a
     // whole latest, when the producer also writes one, stays beside it
     const leadLines = K.linesOf(doc, lead.id);
@@ -1866,6 +1869,9 @@
     }
     _table() {
       const host = this.querySelector('.vtk-table');
+      // WHY "not measured" for a point that names no run (round 3, kinsim; P6): every rungs_green row read "runs 0"
+      // because its points carry no run_ids; absent is not zero. A list's length is shown as the producer gave it.
+      const runsCell = (p) => { const ids = (p.source || {}).run_ids; return Array.isArray(ids) && ids.length ? esc(ids.length) : '<span class="unk">not measured</span>'; };
       const m = this.progress.model;
       const h = K.headline(this.doc), byId = K.byId(this.doc);
       const open = host.querySelector('details') && host.querySelector('details').open;
@@ -1875,7 +1881,7 @@
         // a sliced-only KPI: one row per producer point, its slice beside it (nothing summed)
         const rows = drawnPts.points.slice().sort((a, b) => (ms(b.t) || 0) - (ms(a.t) || 0));
         host.innerHTML = `<details class="pg-detail"${open ? ' open' : ''}><summary>Table view: every point (${rows.length})</summary><div class="vtk-scroll"><table class="vtk-tbl"><thead><tr><th>when</th><th>slice</th><th>status</th><th class="r">${esc(focus.title || focus.id)}</th><th class="r">runs</th></tr></thead><tbody>
-          ${rows.map((p) => `<tr><td class="num">${esc(when(p.t))}</td><td>${esc(sliceName(p.slice))}</td><td>${esc(p.status || '')}</td><td class="r num">${esc(withUnit(p.value, focus))}</td><td class="r num">${esc(((p.source || {}).run_ids || []).length)}</td></tr>`).join('')}</tbody></table></div></details>`;
+          ${rows.map((p) => `<tr><td class="num">${esc(when(p.t))}</td><td>${esc(sliceName(p.slice))}</td><td>${esc(p.status || '')}</td><td class="r num">${esc(withUnit(p.value, focus))}</td><td class="r num">${runsCell(p)}</td></tr>`).join('')}</tbody></table></div></details>`;
         return;
       }
       const ids = [this.stack[0].id].concat(h.panels.filter((id) => id !== this.stack[0].id));
@@ -1883,7 +1889,7 @@
       const cell = (p, id) => (!p ? '<span class="faint">—</span>' : num(p.value) ? esc(fmt(p.value, byId[id])) : '<span class="unk">not measured</span>');
       host.innerHTML = `<details class="pg-detail"${open ? ' open' : ''}><summary>Table view: every point (${rows.length})</summary><div class="vtk-scroll"><table class="vtk-tbl"><thead><tr><th>when</th><th>lane</th><th>status</th>${ids.map((id) => `<th class="r">${esc((byId[id] || {}).title || id)}</th>`).join('')}<th class="r">runs</th><th>event</th></tr></thead><tbody>
         ${rows.map((row) => { const p = row[ids[0]] || ids.map((id) => row[id]).find(Boolean) || {}; const lab = p.labels || {};
-          return `<tr><td class="num">${esc(when(p.t))}</td><td>${esc(lab.lane || '')}</td><td>${esc(p.status || '')}${lab.tier ? ' · ' + esc(lab.tier) : ''}${lab.role ? ' · ' + esc(lab.role) : ''}</td>${ids.map((id) => `<td class="r num">${cell(row[id], id)}</td>`).join('')}<td class="r num">${esc(((p.source || {}).run_ids || []).length)}</td><td>${esc(lab.event || '')}</td></tr>`; }).join('')}</tbody></table></div></details>`;
+          return `<tr><td class="num">${esc(when(p.t))}</td><td>${esc(lab.lane || '')}</td><td>${esc(p.status || '')}${lab.tier ? ' · ' + esc(lab.tier) : ''}${lab.role ? ' · ' + esc(lab.role) : ''}</td>${ids.map((id) => `<td class="r num">${cell(row[id], id)}</td>`).join('')}<td class="r num">${runsCell(p)}</td><td>${esc(lab.event || '')}</td></tr>`; }).join('')}</tbody></table></div></details>`;
       void m;
     }
     // ---------------------------------------------------------------- the deeper levels

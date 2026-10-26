@@ -181,22 +181,17 @@
   {
    "ts": "2026-10-09T18:29:00Z",
    "kind": "session",
-   "text": "session started: Open question fixture session"
+   "text": "Open question fixture session: started"
   },
   {
    "ts": "2026-10-09T18:10:00Z",
    "kind": "session",
-   "text": "session ended: claude-code:11111111-0000-4000-8000-000000000005"
+   "text": "claude-code:11111111-0000-4000-8000-000000000005: started, ended"
   },
   {
    "ts": "2026-10-09T18:10:00Z",
    "kind": "session",
    "text": "asked: Decide"
-  },
-  {
-   "ts": "2026-10-09T18:00:00Z",
-   "kind": "session",
-   "text": "session started: claude-code:11111111-0000-4000-8000-000000000005"
   }
  ],
  "memory": [

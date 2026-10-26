@@ -52,21 +52,30 @@
 .pg-tagents .pg-open { justify-content: flex-end; }
 /* WHY tiers on the main area's width, never the window's (polish W-02): with the V2 side panel open beside a 1440 px
    window the main area is ~730 px, and the six fixed columns squeezed "Agent · branch / folder" and "Joined by" to 0 px
-   while Open sat under the panel. As main narrows the lowest-priority columns drop out, Account and Provider first,
-   then Model (Open moves under the row, as on a phone), then Joined by and Worked; .main is the container (home.css). */
-@container main (max-width: 1180px) {
-  .pg-tagents { --cols: minmax(0, 1.4fr) 118px minmax(0, 1fr) 84px 150px 118px; }
-  .pg-tagents .ag-prov, .pg-tagents .ag-acct { display: none; }
+   while Open sat under the panel. As main narrows the lowest-priority columns drop out; .main is the container
+   (home.css).
+   WHY these tiers (round 3, rig, scantunnel and vibetracks at 1440 x 900): the track page is at most 1080 px wide
+   (.page), so from a main area of 1080 px up the table is the same 1008 px it is at 1920, where all eight columns fit;
+   the old first tier (1180) fired at 1152 px (1440 beside the 288 px sidebar) and hid Account, which shows here and
+   nowhere else (docs/VIEWS.md). Provider drops first (the model says whose it is), then Model (Open moves under the
+   row); Account stays beside the panel, and on a phone it rides in the row's second line. */
+.pg-tagents .ag-acct-in { display: none; }
+.pg-tagents .ag-copy { color: var(--ink-3); }
+@container main (max-width: 1079px) {
+  .pg-tagents { --cols: minmax(0, 1.4fr) 118px 76px minmax(0, 1fr) 84px 150px 118px; }
+  .pg-tagents .ag-prov { display: none; }
 }
 @container main (max-width: 980px) {
-  .pg-tagents { --cols: minmax(0, 1.4fr) minmax(0, 1fr) 84px 140px; }
+  .pg-tagents { --cols: minmax(0, 1.4fr) 76px minmax(0, 1fr) 84px 140px; }
   .pg-tagents .ag-model, .pg-tagents .pg-th .ag-open { display: none; }
   .pg-tagents .pg-open { grid-column: 1 / -1; justify-content: flex-start; padding: 0 0 4px 20px; }
 }
 @container main (max-width: 640px) {
   .pg-tagents { --cols: minmax(0, 1fr) auto; }
-  .pg-tagents .ag-join, .pg-tagents .ag-work { display: none; }
+  .pg-tagents .ag-acct, .pg-tagents .ag-join, .pg-tagents .ag-work { display: none; }
+  .pg-tagents .ag-acct-in { display: inline; }
 }
+
 /* a subagent's row, one indent in under its parent's (V-10: by the row's parent field); the parent's "N subagents" folds them */
 .pg-tagents .pg-tr.ag-sub > .nm { padding-left: calc(var(--depth, 0) * 20px); }
 .ag-fold { display: inline-flex; align-items: center; gap: 2px; align-self: flex-start; margin: 2px 0 0; padding: 0 6px 0 2px; border: 0; border-radius: 6px;

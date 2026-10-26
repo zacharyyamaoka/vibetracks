@@ -384,7 +384,7 @@
   {
    "ts": "2026-10-08T11:00:00Z",
    "kind": "session",
-   "text": "session ended: claude-code:11111111-0000-4000-8000-00000000000b"
+   "text": "claude-code:11111111-0000-4000-8000-00000000000b: started, ended"
   },
   {
    "ts": "2026-10-08T11:00:00Z",
@@ -392,14 +392,24 @@
    "text": "The success floor gate reads success_rate, not sppm"
   },
   {
-   "ts": "2026-10-08T10:59:00Z",
-   "kind": "session",
-   "text": "session started: claude-code:11111111-0000-4000-8000-00000000000b"
-  },
-  {
    "ts": "2026-10-07T09:33:06-07:00",
    "kind": "kpi",
    "text": "sppm = 14.2718"
+  },
+  {
+   "ts": "2026-10-07T09:29:06-07:00",
+   "kind": "run",
+   "text": "producer run r26-clutter6d-hard in producers/syn"
+  },
+  {
+   "ts": "2026-10-07T09:25:06-07:00",
+   "kind": "run",
+   "text": "producer run r26-graspnet1b-novel in producers/syn"
+  },
+  {
+   "ts": "2026-10-07T09:21:06-07:00",
+   "kind": "run",
+   "text": "producer run r26-graspnet1b-seen in producers/syn"
   },
   {
    "ts": "2026-10-06T20:39:23-07:00",
@@ -407,9 +417,39 @@
    "text": "sppm = 14.7487"
   },
   {
+   "ts": "2026-10-06T20:35:23-07:00",
+   "kind": "run",
+   "text": "producer run r25-clutter6d-hard in producers/syn"
+  },
+  {
+   "ts": "2026-10-06T20:31:23-07:00",
+   "kind": "run",
+   "text": "producer run r25-graspnet1b-novel in producers/syn"
+  },
+  {
+   "ts": "2026-10-06T20:27:23-07:00",
+   "kind": "run",
+   "text": "producer run r25-graspnet1b-seen in producers/syn"
+  },
+  {
    "ts": "2026-10-06T03:04:42-07:00",
    "kind": "kpi",
    "text": "sppm = 14.0488"
+  },
+  {
+   "ts": "2026-10-06T03:00:42-07:00",
+   "kind": "run",
+   "text": "producer run r24-clutter6d-hard in producers/syn"
+  },
+  {
+   "ts": "2026-10-06T02:56:42-07:00",
+   "kind": "run",
+   "text": "producer run r24-graspnet1b-novel in producers/syn"
+  },
+  {
+   "ts": "2026-10-06T02:52:42-07:00",
+   "kind": "run",
+   "text": "producer run r24-graspnet1b-seen in producers/syn"
   },
   {
    "ts": "2026-10-05T13:47:04-07:00",
@@ -417,9 +457,39 @@
    "text": "sppm = 14.3234"
   },
   {
+   "ts": "2026-10-05T13:43:04-07:00",
+   "kind": "run",
+   "text": "producer run r23-clutter6d-hard in producers/syn"
+  },
+  {
+   "ts": "2026-10-05T13:39:04-07:00",
+   "kind": "run",
+   "text": "producer run r23-graspnet1b-novel in producers/syn"
+  },
+  {
+   "ts": "2026-10-05T13:35:04-07:00",
+   "kind": "run",
+   "text": "producer run r23-graspnet1b-seen in producers/syn"
+  },
+  {
    "ts": "2026-10-05T02:26:20-07:00",
    "kind": "kpi",
    "text": "sppm = 12.0745"
+  },
+  {
+   "ts": "2026-10-05T02:22:20-07:00",
+   "kind": "run",
+   "text": "producer run r22-clutter6d-hard in producers/syn"
+  },
+  {
+   "ts": "2026-10-05T02:18:20-07:00",
+   "kind": "run",
+   "text": "producer run r22-graspnet1b-novel in producers/syn"
+  },
+  {
+   "ts": "2026-10-05T02:14:20-07:00",
+   "kind": "run",
+   "text": "producer run r22-graspnet1b-seen in producers/syn"
   },
   {
    "ts": "2026-10-04T12:36:48-07:00",
@@ -427,9 +497,34 @@
    "text": "sppm = 12.9275"
   },
   {
+   "ts": "2026-10-04T12:32:48-07:00",
+   "kind": "run",
+   "text": "producer run r21-clutter6d-hard in producers/syn"
+  },
+  {
+   "ts": "2026-10-04T12:28:48-07:00",
+   "kind": "run",
+   "text": "producer run r21-graspnet1b-novel in producers/syn"
+  },
+  {
+   "ts": "2026-10-04T12:24:48-07:00",
+   "kind": "run",
+   "text": "producer run r21-graspnet1b-seen in producers/syn"
+  },
+  {
    "ts": "2026-10-03T21:53:41-07:00",
    "kind": "kpi",
    "text": "sppm = 11.4512"
+  },
+  {
+   "ts": "2026-10-03T21:49:41-07:00",
+   "kind": "run",
+   "text": "producer run r20-clutter6d-hard in producers/syn"
+  },
+  {
+   "ts": "2026-10-03T21:45:41-07:00",
+   "kind": "run",
+   "text": "producer run r20-graspnet1b-novel in producers/syn"
   },
   {
    "ts": "2026-10-03T08:04:09-07:00",
