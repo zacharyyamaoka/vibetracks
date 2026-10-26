@@ -470,6 +470,39 @@
   /** Re-opens the <details data-keep> whose key was open before the re-render. */
   VT.reopen = (root, kept) => { if (root && kept && kept.size) for (const d of root.querySelectorAll('details[data-keep]')) if (kept.has(d.dataset.keep)) d.open = true; };
 
+  // ------------------------------------------------------------------ the focused field across the whole-page re-render
+  /* WHY: the page re-renders whole every 10 s (app.js) and on any late answer, and replacing the node under a typist drops
+     the focus, so the rest of a name typed in two halves goes nowhere (the New track dialog). One guard here instead of one
+     per dialog. A field is found again by its data-testid or id, and only when that is unique on both sides of the render.
+     Not for the inline rename input: its Enter / Esc / blur listeners live on the node itself, so app.js holds the whole
+     render back while it has focus (rename.js) and a fresh node could not take over. */
+  const FIELD = 'input, textarea, select';
+  const NO_TEXT = new Set(['checkbox', 'radio', 'range', 'file', 'button', 'submit', 'reset', 'image', 'color', 'hidden']);
+  const fieldKey = (el) => (el.dataset.testid && el.dataset.testid !== 'vt-rename' ? `[data-testid="${CSS.escape(el.dataset.testid)}"]` : el.id ? `#${CSS.escape(el.id)}` : null);
+  /** The focused field under root (before a re-render replaces it): how to find it again, and what the person had done to it. */
+  VT.keptFocus = (root) => {
+    const el = document.activeElement;
+    if (!root || !el || !el.matches || !el.matches(FIELD) || !root.contains(el)) return null;
+    const key = fieldKey(el);
+    if (!key || root.querySelectorAll(key).length !== 1) return null;
+    const kept = { key, value: el.value, scrollTop: el.scrollTop };
+    if (el.matches('textarea, input') && !NO_TEXT.has(el.type)) {
+      try { kept.range = [el.selectionStart, el.selectionEnd, el.selectionDirection]; } catch (err) { /* a type with no caret (number, email) */ }
+    }
+    return kept;
+  };
+  /** Puts focus, value, caret and selection back on the field that replaced the focused one. */
+  VT.refocus = (root, kept) => {
+    if (!root || !kept) return;
+    const els = root.querySelectorAll(kept.key);
+    if (els.length !== 1 || !els[0].matches(FIELD) || els[0] === document.activeElement) return;
+    const el = els[0];
+    if (el.value !== kept.value) el.value = kept.value;
+    el.focus({ preventScroll: true });
+    if (kept.range) { try { el.setSelectionRange(kept.range[0], kept.range[1], kept.range[2] || 'none'); } catch (err) { /* ok */ } }
+    el.scrollTop = kept.scrollTop;
+  };
+
   // ------------------------------------------------------------------ routing + areas
   VT.pages = {};
   VT.page = (name, spec) => { VT.pages[name] = spec; };

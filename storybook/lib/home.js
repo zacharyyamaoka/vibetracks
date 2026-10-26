@@ -157,13 +157,14 @@ function render() {
   root.className = 'vlm' + (VT.drawer ? ' drawer' : '');
   root.dataset.route = r.name;
   root.dataset.audience = VT.B.bundle && VT.B.bundle.audience ? VT.B.bundle.audience.kind : '';
-  const kept = VT.keptOpen ? VT.keptOpen(root) : null;
+  const kept = VT.keptOpen ? VT.keptOpen(root) : null, held = VT.keptFocus ? VT.keptFocus(root) : null;
   root.innerHTML =`${sidebar}<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
     + `<div class="topbar"><button class="btn icon" data-testid="vt-home-menu" data-act="drawer" aria-label="Open the sidebar">${VT.ui.icon({ name: 'menu' })}</button><b class="ell">${VT.esc(title)}</b></div>`
     + `${area.render(r)}${VT.doc && VT.pop && area.popover ? area.popover(VT.pop, r) : ''}</main>`
     + `${VT.doc && VT.pages.sidebar && VT.pages.sidebar.overlay ? VT.pages.sidebar.overlay(VT.pop) : ''}`
     + `${VT.toastMsg ? `<div class="toast" role="status">${VT.esc(VT.toastMsg)}</div>` : ''}`;
   if (VT.reopen) VT.reopen(root, kept);
+  if (VT.refocus) VT.refocus(root, held);
   root.dataset.ready = '1';
   if (area.after) area.after(root.querySelector('main'), r);
 }
