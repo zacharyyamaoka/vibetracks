@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from vibetracks.core import check, config as cfg, ingest, init as vt_init, rules, schema
-from vibetracks.spec import config as spec_config, grid as grid_mod, run as run_mod, spool
+from vibetracks.spec import config as spec_config, grid as grid_mod, history, run as run_mod, spool
 from vibetracks.spec.tree import head_of, read_jsonl
 
 REPO = Path(__file__).resolve().parents[1]
@@ -411,6 +411,113 @@ class HistoryProducerTest(unittest.TestCase):
         self.assertNotIn(str(self.tmp), json.dumps(row) + json.dumps(items), "no absolute path is filed")
         self.assertTrue((out / grid_mod.GRID_FILE).is_file())
         self.assertFalse((self.out / "runs_table.jsonl").exists(), "the unittest track takes no pytest run")
+
+
+
+BUG_TEST = '''import unittest
+from pathlib import Path
+
+from vibetracks.spec.marks import proves
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Gripper(unittest.TestCase):
+    @proves("GR-1", purpose="The gripper lets go of the part when told", bug="the gripper never lets go",
+            reported="2026-10-20", source="chat")
+    def test_release(self):
+        self.assertEqual((ROOT / "STATE.txt").read_text().strip(), "green")
+'''
+
+GRIPPER_NOTE = """---
+vibe-track: 1
+vibe-id: gripper
+vibe-title: Gripper
+vibe-kpi: [producers/spec-gripper]
+vibe-spec:
+  repo: github.com/example/gripper
+  branch: main
+  suites:
+    unit: {runner: unittest, start: tests, title: Unit tests}
+---
+The gripper.
+"""
+
+
+class RedFirstOrderTest(unittest.TestCase):
+    """history.json's red-first stamps after a backfill (docs/peps/0007 addendum "Views and debug runs" §6; PEP 0012
+    §6.1). The definition: a bug test's first red is its first failing run, its first green the first passing run
+    after that red, and "never seen red" means no run has seen it fail. "First" is ambiguous once old commits are run
+    late; read in code order (the release line), it stays truthful: any red seen anywhere is a red, and the fix is
+    compared with the commit that first showed the bug, never with a later one.
+
+        m1 green ── m2 green ── m3 RED ── m4 RED ── m5 green       (main, first parent)
+        recorded:  m4 (live, red) → m5 (live, green) → backfill m2 (green), m3 (red)
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = Path(tempfile.mkdtemp(prefix="vt-redfirst-")).resolve()
+        cls.home = cls.tmp / "home"
+        cls.home.mkdir()
+        cls.patch = mock.patch.dict(os.environ, {"HOME": str(cls.home), "VT_HOME": str(cls.home / ".vibetracks"),
+                                                 "PYTHONDONTWRITEBYTECODE": "1"})
+        cls.patch.start()
+        for name in ("VIBETRACKS_SPEC_HOME", "VIBETRACKS_WORKSPACE", "VT_PROCESS_ID", "VT_SPOOL", "PYTEST_PLUGINS"):
+            os.environ.pop(name, None)
+        cls.code = cls.tmp / "code"
+        cls.repo = cls.code / "gripper"
+        (cls.repo / "tests").mkdir(parents=True)
+        git(cls.repo, "init", "-q", "-b", "main")
+        git(cls.repo, "remote", "add", "origin", "https://github.com/example/gripper.git")
+        (cls.repo / ".gitignore").write_text("__pycache__/\n")
+        (cls.repo / "tests" / "test_gripper.py").write_text(BUG_TEST)
+        cls.sha: dict[str, str] = {}
+        for day, (name, state) in enumerate((("m1", "green"), ("m2", "green"), ("m3", "red"), ("m4", "red")), start=1):
+            cls.commit(name, state, day)
+        vt_init.init(person="owner@example.com", scan=[str(cls.code)])
+        cls.space = cls.home / "vt" / "home"
+        (cls.space / "tracks" / "gripper.md").write_text(GRIPPER_NOTE)
+        cls.out = cls.space / "producers" / "spec-gripper"
+
+    @classmethod
+    def commit(cls, name: str, state: str, day: int) -> None:
+        (cls.repo / "STATE.txt").write_text(state + "\n")
+        (cls.repo / "LOG.txt").write_text(name + "\n")
+        git(cls.repo, "add", "-A")
+        git(cls.repo, "commit", "-q", "-m", name, when=f"2026-10-{10 + day:02d}T09:00:00+00:00")
+        cls.sha[name] = git(cls.repo, "rev-parse", "HEAD")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.patch.stop()
+        subprocess.run(["git", "-C", str(cls.repo), "worktree", "prune"], capture_output=True)
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_a_backfilled_older_red_is_the_first_red_and_the_fix_stays_the_first_green(self) -> None:
+        config = spec_config.read_spec(self.space / "tracks" / "gripper.md")
+        quiet = lambda _text: None  # noqa: E731
+        red = run_mod.run_spec(config, ["unit"], say=quiet)["rows"][0]                 # live at m4: red
+        self.assertEqual((red["facets"]["sha"], red["metrics"]["failed"]), (self.sha["m4"][:12], 1))
+        self.commit("m5", "green", 5)
+        green = run_mod.run_spec(config, ["unit"], say=quiet)["rows"][0]               # live at m5: green
+        self.assertEqual((green["facets"]["sha"], green["metrics"]["passed"]), (self.sha["m5"][:12], 1))
+        done = run_mod.run_backfill(config, commits=4, say=quiet)                      # m2 green, then m3 red
+        self.assertEqual([sha for sha, _suites in done["plan"]], [self.sha["m2"], self.sha["m3"]])
+        held = json.loads((self.out / "history.json").read_text())
+        entry, = held["checks"].values()
+        sha_of = (lambda stamp: stamp["sha"] if stamp else None)
+        self.assertEqual(sha_of(entry["first_red"]), self.sha["m3"][:12], "the earliest red on the line, not the first "
+                         "red recorded (m4)")
+        self.assertEqual(sha_of(entry["first_green"]), self.sha["m5"][:12], "the fix: the first pass after that red")
+        self.assertEqual(sha_of(entry["first_seen_green"]), self.sha["m2"][:12], "the earliest pass on the line")
+        verdict = history.verdict(entry)
+        self.assertFalse(verdict["never_red"])
+        line = grid_mod.line_positions(self.repo, "main")
+        self.assertLess(line[entry["first_red"]["sha"]], line[entry["first_green"]["sha"]], "never green before red")
+        self.assertIs(verdict["changed_with_fix"], False, "both stamps hashed the test file as it ran; it never changed")
+        tree = json.loads((self.out / "tree.json").read_text())
+        self.assertEqual(tree["suites"][0]["run"]["run_id"], green["run_id"], "m5's run is still the latest")
 
 
 if __name__ == "__main__":
