@@ -88,11 +88,21 @@ try {
   check(peekText.includes('09aaaaa') && peekText.includes('07aaaaa'), 'the peek names the first red (09aaaaa) and the last green (07aaaaa)')
   await page.keyboard.press('Escape')
 
-  // 3. flaky has its own colour
-  const colour = (sel) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundColor).catch(() => null)
+  // 3. flaky has its own colour. WHY a settle loop: the page re-renders after Escape, and a read mid-render returned an
+  // empty colour (lane V report, Oct 25), which made "differs from pass" trivially true; all three must be real colours
+  await page.waitForTimeout(400)
+  const colour = async (sel) => {
+    for (let i = 0; i < 20; i++) {
+      const c = await page.locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundColor).catch(() => null)
+      if (c && c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c
+      await page.waitForTimeout(100)
+    }
+    return null
+  }
   const flaky = await colour('[data-testid="vt-history-cell"][data-state="flaky"]')
   const fail = await colour('[data-testid="vt-history-cell"][data-state="fail"]')
   const pass = await colour('[data-testid="vt-history-cell"][data-state="pass"]')
+  check(!!flaky && !!fail && !!pass, `pass, fail and flaky cells all have a real background colour (${pass}, ${fail}, ${flaky})`)
   check(!!flaky && flaky !== fail && flaky !== pass, `flaky (${flaky}) differs from fail (${fail}) and pass (${pass})`)
 
   // 5a. every cell click opens the peek (no dead cell)

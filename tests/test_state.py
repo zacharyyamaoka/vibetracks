@@ -679,7 +679,7 @@ class CommandTest(unittest.TestCase):
                 with redirect_stderr(io.StringIO()):
                     state.main(["--config", str(config), "--now", CONTEXT["now"], "--out", str(bundle)])
                 first = {p: p.stat().st_mtime_ns for p in bundle.rglob("*.json")}
-                self.assertEqual(len(first), 13)
+                self.assertEqual(len(first), 15)
                 with redirect_stderr(io.StringIO()):
                     state.main(["--config", str(config), "--now", CONTEXT["now"], "--out", str(bundle)])
                 self.assertEqual({p: p.stat().st_mtime_ns for p in bundle.rglob("*.json")}, first,
