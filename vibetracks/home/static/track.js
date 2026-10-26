@@ -445,11 +445,12 @@
    *   inputs); false makes an empty list say "not ingested", never "no agent matched"
    * @property {boolean} [notShared] this bundle is a share that leaves session rows out
    * @property {Object<string, boolean>} [open] sids whose subagent rows are unfolded (VT.S.agOpen)
+   * @property {string|null} [liveWhy] vt state's why when the track's live count is unknown (sessions.why, K-07)
    */
   /** Every agent session matched to a track in the last 7 days, live ones first: provider, model, account, the rule
    *  that joined it, its state, hours worked and how to open it. A subagent's row folds under its parent's (the row's
    *  `parent`, contract F), one indent in. @param {AgentsTableProps} props */
-  VT.ui.agentsTable = ({ sessions, agents, ingested = null, notShared = false, open = {} } = {}) => {
+  VT.ui.agentsTable = ({ sessions, agents, ingested = null, notShared = false, open = {}, liveWhy = null } = {}) => {
     const at = (s) => Math.max(s.last_action ? Date.parse(s.last_action.ts) : 0, s.remote && s.remote.last_event_ts ? Date.parse(s.remote.last_event_ts) : 0);
     const now = (s) => s.live || (s.remote && s.remote.current);
     const order = (a, b) => (now(b) ? 1 : 0) - (now(a) ? 1 : 0) || at(b) - at(a);
@@ -486,7 +487,10 @@
     };
     roots.forEach((s) => walk(s, 0));
     const info = agents || {};
-    return `<div class="pg-tbl pg-tagents" data-testid="vt-track-agents"><div class="pg-th"><div>Agent · branch / folder</div><div class="pg-x">Provider</div><div class="pg-x">Model</div><div class="pg-x">Account</div><div class="pg-x">Joined by</div><div>State</div><div class="pg-x">Worked</div><div class="pg-x">Open</div></div>
+    // WHY a line above the rows (polish W-10): every row reads "live unknown" when the live file is past its ttl; vt
+    // state's why says which machine's file and from when, once
+    const unknown = liveWhy ? `<p class="pg-note" data-testid="vt-agents-live-why">${esc(liveWhy)}</p>` : '';
+    return `${unknown}<div class="pg-tbl pg-tagents" data-testid="vt-track-agents"><div class="pg-th"><div>Agent · branch / folder</div><div class="pg-x">Provider</div><div class="pg-x">Model</div><div class="pg-x">Account</div><div class="pg-x">Joined by</div><div>State</div><div class="pg-x">Worked</div><div class="pg-x">Open</div></div>
       ${rows.map(({ s, depth, n, unfolded }) => {
         // no title: the first 8 characters of the agent's own id (a sid reads "<agent>:<native id>")
         const title = s.title || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
@@ -812,7 +816,10 @@
     const covering = VT.B.owner() ? VT.B.sharesOf(t.id) : null;   // the shares vt serve says cover it (owner only)
     const rounds = d && d.audits ? (d.audits.rounds || []).length : null;
     const reports = d && d.refs ? (d.refs.reports || []).length : null;
-    const note = { agents: live == null ? null : `${live} live`, auditor: rounds == null ? '' : plural(rounds, 'round'), spec: VT.spec ? VT.spec.note(t.id) : null,
+    // WHY (polish W-10, K-07): a null live count is unknown (nothing ingested, or a live file past its ttl), said so;
+    // "0 live" would claim no agent runs. A share that drops sessions has no summary to say it: no note.
+    const agentsNote = live != null ? `${live} live` : VT.B.notIngested(t) ? 'not ingested' : VT.B.liveWhy(t) ? 'live unknown' : null;
+    const note = { agents: agentsNote, auditor: rounds == null ? '' : plural(rounds, 'round'), spec: VT.spec ? VT.spec.note(t.id) : null,
       reports: reports ? String(reports) : null };
     const tabs = tabsFor(d).map((k) => {
       const custom = customOf(d, k);
@@ -822,7 +829,7 @@
     const ancestors = ancestorsAll.slice(1).map((a) => ({ id: a.id, title: a.title }));
     return VT.ui.trackHeader({
       id: t.id, title: t.title, purpose: null, mode: null, showMode: false, project: p ? { id: p.id, name: p.name } : null, ancestors,
-      topLevel: !p, canRename: VT.canRename ? VT.canRename() : false, freshness: VT.B.freshness(), ingested: VT.B.ingested(),
+      topLevel: !p, canRename: VT.canRename ? VT.canRename() : false, freshness: VT.B.freshness(), ingested: VT.B.notIngested(t) ? false : VT.B.ingested(),
       state: VT.stateProps(t), health: t.health.color, lastAction: t.last_action ? t.last_action.ts : null, clankHref: null,
       needs: t.state.word === 'needs_you' ? { href: `#/review?track=${encodeURIComponent(t.id)}`, blocking: n.blocking, open: n.open,
         questions: 0, waitingSessions: 0, why: n.why || t.state.why, waitingSeconds: VT.needAge(t), unknownAges: 0 } : null,
@@ -919,7 +926,8 @@
       else if (tab === 'activity') body = activity(t, d, r);
       else if (tab === 'reports') body = reportsTab(t, d, r);
       else if (tab === 'agents') {
-        body = VT.ui.agentsTable({ sessions: t.sessions, agents: d.agents, ingested: VT.B.ingested(), open: S.agOpen || {},
+        body = VT.ui.agentsTable({ sessions: t.sessions, agents: d.agents, ingested: VT.B.notIngested(t) ? false : VT.B.ingested(), open: S.agOpen || {},
+          liveWhy: VT.B.liveWhy(t),
           // a share that leaves session rows out carries no sessions key in the track file (PEP 0011 §4)
           notShared: !VT.B.owner() && !Object.prototype.hasOwnProperty.call(d.file, 'sessions') });
       }

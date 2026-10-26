@@ -186,6 +186,20 @@
     const s = state && state.schema ? state : B.state;
     return s && Array.isArray(s.inputs) ? s.inputs.length > 0 : null;
   };
+  /** Whether a track's agent sessions were never observed here: state.json's inputs [] (above), or the track summary's
+   *  own word for it, sessions.total_7d null (contract F: null only when nothing was ingested). WHY the summary too
+   *  (polish W-10): an export, or a state.json without its inputs list, still carries the summary's null, and the page
+   *  said "No agent matched this track" for agents nobody observed. */
+  B.notIngested = (t) => {
+    if (B.ingested() === false) return true;
+    const s = t && (t.summary || t).sessions;
+    return !!(s && typeof s === 'object' && Object.prototype.hasOwnProperty.call(s, 'total_7d') && s.total_7d === null);
+  };
+  /** Why a track's live count is unknown, in vt state's words (sessions.why, K-07), or null when it is known. */
+  B.liveWhy = (t) => {
+    const s = t && (t.summary || t).sessions;
+    return s && typeof s === 'object' && s.live === null ? (s.why || 'live unknown') : null;
+  };
 
   // ------------------------------------------------------------------ track files
   const tracks = new Map();   // id -> {data, error, inflight, at, status, stale}
