@@ -13,7 +13,8 @@
    "t-openask",
    "t-claim",
    "t-needs",
-   "t-paused"
+   "t-paused",
+   "t-history-parent"
   ],
   "status": null,
   "priority": 0,
@@ -29,7 +30,7 @@
    "counts": {
     "needs_you": 3,
     "error": 1,
-    "stale": 1,
+    "stale": 3,
     "working": 3,
     "idle": 1,
     "paused": 1

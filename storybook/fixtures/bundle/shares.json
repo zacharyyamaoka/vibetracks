@@ -37,7 +37,9 @@
     "t-claim",
     "t-needs",
     "t-paused",
+    "t-history-parent",
     "t-subagent",
+    "t-history",
     "t-waiting"
    ],
    "command": "vt serve --as me"

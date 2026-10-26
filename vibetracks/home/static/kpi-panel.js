@@ -34,7 +34,12 @@
       return { n: `${sign}$${s}`, u: unit === 'USD/month' ? '/ month' : '' };
     }
     if (unit === 'USD/t') return { n: `${sign}$${num(a, 2)}`, u: '/ t' };
-    if (unit === '%') return { n: `${sign}${num(a, 1)}%`, u: '' };
+    if (unit === '%') {
+      // a percent strictly between 0 and 100 never prints as 0 or 100 (round 5: render truthfully)
+      let d = 1;
+      while (d < 6 && a !== 0 && a !== 100 && [0, 100].includes(Number(a.toFixed(d)))) d += 1;
+      return { n: `${sign}${num(a, d)}%`, u: '' };
+    }
     if (unit === 'bool') return { n: v ? 'yes' : 'no', u: '' };
     const d = Number.isInteger(v) ? 0 : a >= 100 ? 0 : 1;
     return { n: `${sign}${num(a, d)}`, u: unit === 'count' ? '' : unit || '' };

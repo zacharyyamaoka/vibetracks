@@ -76,6 +76,10 @@ NO_ROLE: dict[str, Any] = {"role": None, "uncounted": 0}
 SID = re.compile(r"^[a-z0-9][a-z0-9-]*:.+$")
 #: More gate verdict changes than this at one time fold into one timeline entry (fix round C-10)
 GATE_FOLD = 8
+#: The spec producer's test history (vt-spec-history-grid/1, PEP 0012 §2.1), beside its tree.json
+HISTORY_GRID = "history_grid.json"
+#: A suite's state at a commit (PEP 0012 §1), the ledger's cell values
+LEDGER_STATES = ("green", "broken", "flaky_only", "undecided")
 
 
 # ---------------------------------------------------------------- context: where the spaces are, who this host is
@@ -919,7 +923,28 @@ class State:
         if tree is not None:
             out["notests"] = _features_without_tests(tree[1])
             out["tree"] = f"f/{track.space}/{tree[0].get('owner', 'self')}/{tree[0]['ref']}/tree.json"
+        # PEP 0012 §3: the test history is a ref like the tree; the History view reads the grid, never a copy of it
+        grid = next((f for f in folders if (f["path"] / HISTORY_GRID).is_file()), None)
+        if grid is not None:
+            out["history"] = f"f/{track.space}/{grid.get('owner', 'self')}/{grid['ref']}/{HISTORY_GRID}"
         return out
+
+    def ledger_of(self, track: Track) -> list[dict]:
+        """The commit ledger (PEP 0012 §3): one block per repo the track's children name in ``vibe-spec``, each the
+        union of those children's history grids by sha. Empty when no child declares vibe-spec."""
+
+        members: dict[str, list[tuple]] = {}
+        for cid in self.children(track.id):
+            child = self.tracks[cid]
+            spec = child.data.get("vibe-spec")
+            if not isinstance(spec, dict) or not isinstance(spec.get("repo"), str):
+                continue
+            grid = next((g for g in (_history_grid(f["path"] / HISTORY_GRID) for f in child.spec_folders) if g), None)
+            suites = spec.get("suites") if isinstance(spec.get("suites"), dict) else {}
+            titles = {s: v["title"] if isinstance(v, dict) and isinstance(v.get("title"), str) else s
+                      for s, v in suites.items()}
+            members.setdefault(spec["repo"], []).append((cid, titles, spec.get("branch"), grid))
+        return [ledger(repo, rows) for repo, rows in sorted(members.items())]
 
     @staticmethod
     def failing_tests(latest: list[tuple[dict, dict]]) -> list[dict]:
@@ -1542,7 +1567,12 @@ class State:
                 return {**source["headline"], "track": other}, source["points"], source["role"]
             head, points, role = self.headline_for(self.tracks[other].folders, kpi, track)
             return ({**head, "track": other} if head else None), points, role
-        return self.headline_for(track.folders, name if isinstance(name, str) else None, track)
+        head = self.headline_for(track.folders, name if isinstance(name, str) else None, track)
+        # a spec producer's KPI is the headline only when vibe-headline names it (PEP 0012 §2.2)
+        extra = [f for f in track.spec_extra if f["catalog"]]
+        if head[0] is None and isinstance(name, str) and extra:
+            return self.headline_for(extra, name, track)
+        return head
 
     def headline_for(self, folders: list[dict], name: str | None, track: Track) -> tuple[dict | None, list[dict], dict]:
         """The headline (PEP 0011 §2.1): ``vibe-headline``, else the first folder's level-0 KPI; none: null, never 0."""
@@ -1574,12 +1604,27 @@ class State:
         return own.get("value") if isinstance(own, dict) else entry.get("target")
 
     def kpis_of(self, track: Track) -> list[dict]:
-        kpis, _gates, series = self.merged(track.folders)
+        """The note's vibe-kpi rows, then the KPIs of its spec producer (producers/spec-<slug>) when vibe-kpi does not
+        list that folder; a spec producer's rows carry ``group: "Tests"`` either way.
+
+        WHY implicit (PEP 0012 §2.2; Zach, 2026-10-25, picking V2: "100% we likely want to be working towards like 100%
+        green at all times"): on bam_ruckig main_green never reached the track, because its vibe-kpi named only the
+        bench. Never the headline unless vibe-headline names one (headline_of reads track.folders first)."""
+
+        own = self.kpi_rows(track, track.folders)
+        extra = [f for f in track.spec_extra if f["catalog"]]
+        ids = {row["id"] for row in own}
+        rows = own + [row for row in (self.kpi_rows(track, extra) if extra else []) if row["id"] not in ids]
+        spec = {f["ref"] for f in track.spec_folders}
+        return [{**row, "group": "Tests"} if row["folder"] in spec else row for row in rows]
+
+    def kpi_rows(self, track: Track, folders: list[dict]) -> list[dict]:
+        kpis, _gates, series = self.merged(folders)
         out = []
         for entry, folder in kpis:
             if entry.get("level") is None:
                 continue
-            points = self.headline_points(track.folders, entry["id"], entry.get("headline_role"))
+            points = self.headline_points(folders, entry["id"], entry.get("headline_role"))
             latest = points[-1] if points else None
             change = rules.improving(points, self.now, entry.get("direction"))
             values = [p["value"] for p in points]
@@ -1591,13 +1636,13 @@ class State:
                    "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
                    "trend": change["word"], "target": self.target(track, entry),
                    "headline_role": entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None}
-            slices, omitted = self.slices(entry, kpis, track.folders, latest)
+            slices, omitted = self.slices(entry, kpis, folders, latest)
             if slices:
                 row["slices"] = slices
             if omitted:
                 row["omitted"] = omitted
             role = entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None
-            cuts = rules.slice_points(self._points.get(id(track.folders), {}).get(entry["id"], []), entry["id"], role) \
+            cuts = rules.slice_points(self._points.get(id(folders), {}).get(entry["id"], []), entry["id"], role) \
                 if not rules.lines_facet(entry) else []
             if cuts:
                 # K-08: the drill's "Moving slices", ranked here from counted points (P6: the page only shows them);
@@ -1605,7 +1650,7 @@ class State:
                 row["moving"] = rules.moving_slices(cuts, self.now, entry.get("direction"), cap=SLICE_CAP)
             if rules.lines_facet(entry):
                 row["lines_by"] = rules.lines_facet(entry)
-                row["lines"], more = self.lines_of(entry, track.folders)
+                row["lines"], more = self.lines_of(entry, folders)
                 if more:
                     row["lines_omitted"] = more
             out.append(row)
@@ -2133,7 +2178,8 @@ class State:
                 "kpis": self.kpis_of(track), "gates": list(info["gates"].values()),
                 "needs": need_rows, "sessions": session_rows, "worked_daily": worked_daily,
                 "timeline": self.timeline(track, info), "memory": self.memory(track, info), "claims": self.claims(track, info),
-                "spec": self.spec_of(track), "refs": self.refs(track), "problems": list(track.problems)}
+                "spec": self.spec_of(track), **({"ledger": rows} if (rows := self.ledger_of(track)) else {}),
+                "refs": self.refs(track), "problems": list(track.problems)}
 
     def memory(self, track: Track, info: dict) -> list[dict]:
         """Every track above this one first, top-level first, then the track's own; each one's newest first. Each entry
@@ -2230,6 +2276,11 @@ class State:
         kpi_refs = []
         for folder in track.folders:
             kpi_refs.append({"folder": folder["ref"], **folder["refs"], "local_only": folder["local_only"]})
+        # the spec producer's catalog and series, for its implicit Tests KPIs (kpis_of); its runs stay the Spec tab's
+        for folder in track.spec_extra:
+            if folder["catalog"]:
+                kpi_refs.append({"folder": folder["ref"], **{k: v for k, v in folder["refs"].items() if k in ("catalog", "series")},
+                                 "local_only": folder["local_only"]})
         reports = [ref for pattern in data.get("vibe-reports") or [] for ref in self.report_refs(track, pattern)]
         tabs = [{"title": t["title"], "ref": self.file_ref(track, t.get("path"), "vibe-tabs")}
                 for t in data.get("vibe-tabs") or [] if isinstance(t, dict) and isinstance(t.get("title"), str)]
@@ -2492,6 +2543,88 @@ def run_count(point: dict) -> int | None:
 
     ids = (point.get("source") or {}).get("run_ids") if isinstance(point.get("source"), dict) else None
     return len(ids) if isinstance(ids, list) and ids else None
+
+
+def _history_grid(path: Path) -> dict | None:
+    """A ``vt-spec-history-grid/1`` file as read, or None when it is absent, unreadable or another schema."""
+
+    try:
+        grid = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except (OSError, ValueError):
+        return None
+    return grid if isinstance(grid, dict) and grid.get("schema") == "vt-spec-history-grid/1" else None
+
+
+def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]]) -> dict:
+    """One repo's commit ledger (PEP 0012 §3) from its child tracks ``(track id, {suite: title}, vibe-spec branch,
+    grid or None)``: the commits of every grid by sha (oldest first, by commit time), a column per child suite, each
+    cell the suite's state at that commit (green, broken, flaky_only, undecided; no run, no cell), and per column:
+
+    - ``first_bad``: only while the column is broken NOW (its newest decided commit is broken), the oldest commit of
+      that run of broken states; ``first_bad_bounded`` says whether a decided green or flaky_only commit precedes it in
+      the window. WHY (coordinator, round 3, on bam_ruckig's real replay): a run already red at the window's oldest
+      commit has no known start, and "first bad commit" there would claim one;
+    - ``broke_at`` and ``fixed_at``: when the newest broken run has ended, where it began and the decided commit that
+      ended it (green, or flaky_only: neither is broken); ``broke_at_bounded``, the same rule as first_bad_bounded.
+
+    A cell is a suite's state at a commit where it had a counted run; a commit with no run in that suite has no cell.
+
+    A commit with no state for a column, or an undecided one, does not end a run; green or flaky_only does (the rule of
+    vibetracks/spec/grid.py's first red). WHY first_bad only for current breakage (coordinator, round 2): a "first bad
+    commit" on a column that is green again reads as a live alarm about something already fixed, which is not a
+    truthful rendering; the fixed run stays visible as broke_at / fixed_at, said quietly. WHY a union and not one grid: each child records only its own suites, and
+    "if we already tracking the commits then that is just a view over that data" (Zach, 2026-10-25)."""
+
+    commits: dict[str, dict] = {}
+    columns: list[dict] = []
+    cells: dict[str, dict[str, str]] = {}
+    branch = None
+    for track_id, titles, declared, grid in members:
+        rows = [c for c in (grid or {}).get("commits") or [] if isinstance(c, dict) and isinstance(c.get("sha"), str)]
+        branch = branch or (grid or {}).get("branch") or (declared if isinstance(declared, str) else None)
+        suites = list(titles) + sorted({s for c in rows for s in c.get("suites") or {}} - set(titles))
+        columns += [{"track": track_id, "suite": s, "title": titles.get(s, s)} for s in suites]
+        for c in rows:
+            text = lambda key: c.get(key) if isinstance(c.get(key), str) else None  # noqa: E731
+            commits.setdefault(c["sha"], {"sha": c["sha"], "title": text("title"),
+                                          "t": text("t") if _parse_or_none(c.get("t")) else None, "author": text("author")})
+            for suite, entry in (c.get("suites") or {}).items():
+                # WHY no cell without a counted run (round 4, rig's real ledger): the producer writes every declared
+                # suite at every commit, "undecided" with no run_ids where none ran, which drew "?" (infra) on commits
+                # never tested; no run is an empty cell, as the fixture's untested commit is
+                ran = bool(entry.get("run_ids")) or entry.get("state") in ("green", "broken", "flaky_only") \
+                    if isinstance(entry, dict) else False
+                if ran and entry.get("state") in LEDGER_STATES:
+                    cells.setdefault(c["sha"], {})[f"{track_id}/{suite}"] = entry["state"]
+    seen = {sha: i for i, sha in enumerate(commits)}
+    order = sorted(seen, key=lambda sha: (_parse_or_none(commits[sha]["t"]) or datetime.min.replace(tzinfo=UTC),
+                                          seen[sha]))
+    first_bad: dict[str, str] = {}
+    bounded: dict[str, bool] = {}
+    broke_at: dict[str, str] = {}
+    broke_bounded: dict[str, bool] = {}
+    fixed_at: dict[str, str] = {}
+    for column in columns:
+        key, first, ended = f"{column['track']}/{column['suite']}", None, None
+        for sha in reversed(order):                     # newest first
+            here = cells.get(sha, {}).get(key)
+            if here == "broken":
+                first = sha
+            elif here in ("green", "flaky_only"):
+                if first is not None:
+                    break                               # a decided commit before the run: its start is known
+                ended = sha                             # the oldest decided commit after the run seen so far
+        else:
+            sha = None                                  # the window ran out inside the run (or never met one)
+        if first is not None and ended is None:
+            first_bad[key] = first
+            bounded[key] = sha is not None
+        elif first is not None:
+            broke_at[key], fixed_at[key] = first, ended
+            broke_bounded[key] = sha is not None
+    return {"repo": repo, "branch": branch, "commits": [commits[sha] for sha in order], "columns": columns,
+            "cells": {sha: cells[sha] for sha in order if sha in cells}, "first_bad": first_bad,
+            "first_bad_bounded": bounded, "broke_at": broke_at, "broke_at_bounded": broke_bounded, "fixed_at": fixed_at}
 
 
 def _compare(value: Any, op: str, bound: float) -> bool | None:

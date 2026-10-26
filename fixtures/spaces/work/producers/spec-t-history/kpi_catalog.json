@@ -1,0 +1,70 @@
+{
+ "schema": "vt-kpi-catalog/1",
+ "unit_of_iteration": "run",
+ "gates": [],
+ "kpis": [
+  {
+   "id": "main_green",
+   "title": "Main commits green",
+   "unit": "",
+   "direction": "higher",
+   "level": 0,
+   "parent": null,
+   "target": 1.0,
+   "headline_role": "release",
+   "aggregate": null,
+   "format": "percent",
+   "description": "green / (green + broken + flaky_only) over the newest first-parent commits"
+  },
+  {
+   "id": "red_broken",
+   "title": "Red because broken",
+   "unit": "",
+   "direction": "lower",
+   "level": 1,
+   "parent": "main_green",
+   "target": 0,
+   "headline_role": "release",
+   "aggregate": null,
+   "format": "percent",
+   "description": "broken / decided commits"
+  },
+  {
+   "id": "red_flaky_only",
+   "title": "Red only because of a flake",
+   "unit": "",
+   "direction": "lower",
+   "level": 1,
+   "parent": "main_green",
+   "target": 0,
+   "headline_role": "release",
+   "aggregate": null,
+   "format": "percent",
+   "description": "flaky_only / decided commits"
+  },
+  {
+   "id": "time_to_signal_min",
+   "title": "Time to signal, median",
+   "unit": "min",
+   "direction": "lower",
+   "level": 1,
+   "parent": "main_green",
+   "target": null,
+   "headline_role": "release",
+   "aggregate": null,
+   "description": "median of (first live counted run start - commit time) over decided commits"
+  },
+  {
+   "id": "flaky_tests",
+   "title": "Flaky tests",
+   "unit": "",
+   "direction": "lower",
+   "level": 1,
+   "parent": "main_green",
+   "target": 0,
+   "headline_role": "release",
+   "aggregate": null,
+   "description": "tests with at least one flaky cell in the window"
+  }
+ ]
+}

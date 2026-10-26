@@ -68,6 +68,7 @@ All five declare `aggregate: null`: a share of commits, a median or a count of t
 - One point per KPI per spec invocation, `source.code_sha` = the newest decided commit.
 - Missing is null, never 0.
 - `main_green` is a **target line at 100%**, not a gate. Zach wants to work toward it; a gate would be red most days.
+- A note that declares `vibe-spec` contributes its spec producer's KPIs implicitly: `vt state` adds `producers/spec-<slug>`'s KPIs to the track's `kpis` as their own group (`group: "Tests"`, the folder named), counted points only, never twice when `vibe-kpi` already lists the folder, and never the headline unless `vibe-headline` names one. WHY: Zach picked V2 ("we can also have v2 as a KPI. 100% we likely want to be working towards like 100% green at all times"), and on bam_ruckig `main_green` never reached the track because its `vibe-kpi` named only the bench.
 
 ### 2.3 `vt spec backfill <track> [--commits N]`, new command
 

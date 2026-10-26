@@ -143,17 +143,45 @@
    *  three-digit value. */
   VT.fmtKpi = (v, kpi) => {
     if (typeof v !== 'number' || !isFinite(v)) return 'not measured';
-    if (kpi && kpi.format === 'percent') return (v * 100).toFixed(Math.abs(v) >= 0.995 ? 0 : 1) + ' %';
+    if (kpi && kpi.format === 'percent') return (v * 100).toFixed(VT.pctDigits(v, Math.abs(v) >= 1 || v === 0 ? 0 : 1)) + ' %';
     const a = Math.abs(v);
     const d = a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : a >= 0.01 ? 3 : 4;
-    return v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: d });
+    const text = v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: d });
+    // a value that is not 0 never prints as 0
+    return v !== 0 && Number(text.replace(/,/g, '')) === 0 ? String(+v.toPrecision(2)) : text;
   };
-  /** A change as the tiles print it: "+1.2", "−0.03", a percent KPI's in points ("+1.2 pts"); '' when not a number. */
+  /** How many decimals a share needs as a percent so it never reads as a bound it is not: a share strictly between 0
+   *  and 1 never prints "100" or "0" (0.998 -> 99.8, 0.0004 -> 0.04), and only exactly 1 and 0 do.
+   *  WHY (round 5, Zach's "render truthfully"): ruckig's Checks passing, 489 of 490, read "100 %" and hid a red test. */
+  VT.pctDigits = (share, base) => {
+    const p = Math.abs(share) * 100;
+    let d = base;
+    while (d < 6 && p !== 0 && p !== 100 && [0, 100].includes(Number(p.toFixed(d)))) d += 1;
+    return d;
+  };
+  /** A change as the tiles print it: "+1.2", "−0.03", a percent KPI's in points ("+1.2 pts"); '' when not a number. A
+   *  change that is not 0 never prints as "+0.0" (exactly 0 is the caller's "no change"). */
   VT.signedKpi = (v, kpi) => {
     if (typeof v !== 'number' || !isFinite(v)) return '';
-    if (kpi && kpi.format === 'percent') return (v >= 0 ? '+' : '−') + (Math.abs(v) * 100).toFixed(1) + ' pts';
+    if (kpi && kpi.format === 'percent') {
+      const p = Math.abs(v) * 100;
+      let d = 1;
+      while (d < 6 && p !== 0 && Number(p.toFixed(d)) === 0) d += 1;
+      return (v >= 0 ? '+' : '−') + p.toFixed(d) + ' pts';
+    }
     return (v >= 0 ? '+' : '−') + VT.fmtKpi(Math.abs(v), kpi);
   };
+  /** A duration in minutes in its largest sensible unit: "14 min", "3.2 h", "4.5 d" (the exact minutes belong in a
+   *  title beside it). WHY (round 5): ruckig's time to signal read "6,508 min". */
+  VT.fmtMinutes = (m) => {
+    if (typeof m !== 'number' || !isFinite(m)) return 'not measured';
+    const a = Math.abs(m), sign = m < 0 ? '−' : '';
+    if (a < 60) return `${sign}${VT.fmtKpi(a, {})} min`;
+    if (a < 1440) return `${sign}${(a / 60).toFixed(1)} h`;
+    return `${sign}${(a / 1440).toFixed(1)} d`;
+  };
+  /** The exact minutes, for that title: "6,508 min". */
+  VT.exactMinutes = (m) => `${(m < 0 ? '−' : '')}${Math.abs(m).toLocaleString('en-US', { maximumFractionDigits: 3 })} min`;
   VT.fmtDate = (value) => {
     if (!value) return '';
     const d = new Date(String(value).length <= 10 ? value + 'T12:00:00' : value);

@@ -30,8 +30,10 @@ them. Everything here is synthetic, so this public repo can hold it.
 | `spaces/home/events/<ws>/` | this host's `vt-event/1` day files and `live.json` | `tests/fixtures/home/claude-fixa` + `proc` |
 | `spaces/home/hosts/<laptop>/events/<laptop>/` | the laptop's synced copy, with one beat carrying a field this vt doesn't know (kept) and one line of a type it doesn't know (skipped) | written here |
 | `spaces/home/shares/me.yaml` | the owner's own share (`subtree: true`) | written here |
-| `spaces/work/tracks/` | `fixture-robotics` (the project) and its tracks: the seven rule cases, migrated, plus `t-needs` and `t-paused` | `tests/fixtures/home/workspace`, with storybook's nesting |
+| `spaces/work/tracks/` | `fixture-robotics` (the project) and its tracks: the seven rule cases, migrated, plus `t-needs` and `t-paused`, and `t-history-parent` with its child `t-history` (PEP 0012) | `tests/fixtures/home/workspace`, with storybook's nesting |
 | `spaces/work/producers/syn/` | the synthetic bench, cut at `2026-10-08T10:00:00Z` (03:00 PDT, when today's t-claim projection last wrote); its catalog's `generated_at` is after the cut and must never count | `tests/fixtures/kpi/synthetic`, without the per-run items |
+| `spaces/work/producers/spec-t-history/history_grid.json` | `t-history`'s spec folder: the test history grid, byte for byte the frozen view fixture (12 first-parent commits, the suite broken from the 9th, the 8th never run); no runs, so its spec counts read not measured | `tests/fixtures/history/history_grid.json` |
+| `spaces/work/producers/spec-t-history/kpi_catalog.json`, `kpi_series.jsonl` | the five health KPIs for that scenario (main_green 0.5, red_broken 0.4, red_flaky_only 0.1, time_to_signal_min 19.0, flaky_tests 1), one release point each at `2026-10-08T12:00:00Z`: the track's implicit "Tests" group (PEP 0012 §2.2), held by `HAND_TESTS` | written here |
 | `spaces/work/producers/needs-loop/needs.jsonl` | a needs-only producer: one need in each of the six groups, and a superseded line | written here |
 | `spaces/work/records/<ws>/` | memory (one superseded), a done claim that the gate contradicts, two audit claims, a note claim, a person's answer, an agent's proposal | written here |
 | `spaces/work/shares/public.yaml` | a public share of one leaf track | written here |
@@ -44,7 +46,10 @@ bundle by applying PEP 0011's rules as written (§2.2 needs, §2.4 join, §2.6 s
 `vibetracks/core/rules.py`. Two rulers check it:
 
 - `HAND` in `make_spaces.py` holds every track's verdicts, entered by hand from the PEP: state word, rule, moving,
-  improving and waiting count. If the computed bundle disagrees, the script writes nothing.
+  improving and waiting count. If the computed bundle disagrees, the script writes nothing. `HAND_LEDGER` does the same
+  for the commit ledger's marks (PEP 0012 §3): `t-history-parent`'s column `t-history/tests` goes bad at the 9th commit
+  and is still broken at the newest, so `first_bad` names the 9th (bounded: the 7th was green) and `broke_at` /
+  `fixed_at` are empty.
 - `tests/test_fixture_spaces.py` holds the bundle against today's computed home
   (`storybook/fixtures/synthetic/home.json`) and allows only the named differences below.
 
@@ -141,6 +146,7 @@ Lane A may challenge any of these. Changing one is a reviewed diff to this golde
 5. **The Open links** are the adapter's ("Open in Claude", "Remote control", "Resume"), not compose's.
 6. **Other sessions.** Today's "Prusa input shaper" session joins the project by cwd, the catch-all, instead of being
    listed as unpinned. The one Other session is the laptop's scratch session.
-7. **New tracks** with no counterpart today: fixture-robotics (the project, now a track), t-needs, t-paused and
-   side-project.
+7. **New tracks** with no counterpart today: fixture-robotics (the project, now a track), t-needs, t-paused,
+   side-project, and t-history-parent with t-history (PEP 0012's test history: both read stale, nothing observed; a
+   spec folder is a producer, so t-history is "still", and the parent's join rules make it "still" too).
 8. **t-claim's KPIs** come from `producers/syn` instead of an injected projection. It still reads stale for 32 h.

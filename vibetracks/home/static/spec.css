@@ -15,6 +15,12 @@
   border-radius: 8px; color: var(--ink-2); font-size: var(--fs-footnote); }
 .vst-lane b { font-weight: 500; font-style: italic; color: var(--ink-2); }
 .pg-tag.vst-lane-tag { background: none; box-shadow: inset 0 0 0 1px var(--alpha-3); color: var(--ink-2); font-style: italic; }
+/* the health chips (PEP 0012 §2.2): vt state's counted Tests rows, one quiet pill each */
+.vst-health { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 2px 0 2px; font-size: var(--fs-footnote); }
+.vst-hchip { display: inline-flex; align-items: baseline; gap: 5px; padding: 1px 9px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--surface); white-space: nowrap; }
+.vst-hchip b { font-weight: 600; color: var(--ink); }
+.vst-hchip.unk i { color: var(--ink-3); }
 .vst-failing { font-size: var(--fs-footnote); min-width: 0; }
 .vst-failing > summary { cursor: pointer; color: var(--danger-ink); }
 .vst-failing ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }

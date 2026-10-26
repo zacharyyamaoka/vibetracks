@@ -75,7 +75,7 @@ class ValidTest(unittest.TestCase):
     def test_every_bundle_file_validates_with_both_validators(self) -> None:
         files = [(BUNDLE / "bundle.json", "vt-bundle-1"), (BUNDLE / "state.json", "vt-state-1")]
         files += [(path, "vt-state-track-1") for path in sorted((BUNDLE / "tracks").glob("*.json"))]
-        self.assertEqual(len(files), 2 + 11)
+        self.assertEqual(len(files), 2 + 13)
         for path, name in files:
             with self.subTest(path.name):
                 data = load(path)

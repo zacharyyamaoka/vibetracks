@@ -234,6 +234,10 @@
             ],
             "description": "The catalog's headline_role: only points with labels.role equal to it count; views draw the others hollow, 'not counted (<role>)'."
           },
+          "group": {
+            "type": "string",
+            "description": "PEP 0012 §2.2: \"Tests\" on a row from the note's spec producer (producers/spec-<slug>), which a declared vibe-spec contributes without a vibe-kpi entry; absent on the note's own KPIs."
+          },
           "lines_by": {
             "type": "string",
             "description": "VT-076: the catalog's lines_by, present only when it declares one."
@@ -987,10 +991,165 @@
             },
             "tree": {
               "$ref": "#/$defs/bundle_ref"
+            },
+            "history": {
+              "$ref": "#/$defs/bundle_ref",
+              "description": "The spec producer's history_grid.json (vt-spec-history-grid/1, PEP 0012 §2.1), a ref like tree; absent until the producer writes one."
             }
           }
         }
       ]
+    },
+    "ledger": {
+      "type": "array",
+      "description": "The commit ledger (PEP 0012 §3): present only on a track whose children declare vibe-spec, one entry per repo they name, the union of those children's history grids by sha. Computed by vt state; the Commits tab only displays it.",
+      "items": {
+        "type": "object",
+        "required": [
+          "repo",
+          "branch",
+          "commits",
+          "columns",
+          "cells",
+          "first_bad",
+          "first_bad_bounded",
+          "broke_at",
+          "broke_at_bounded",
+          "fixed_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The vibe-spec.repo the children name."
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The release branch whose first-parent line the commits are."
+          },
+          "commits": {
+            "type": "array",
+            "description": "Oldest first, by commit time.",
+            "items": {
+              "type": "object",
+              "required": [
+                "sha"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sha": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "t": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ts"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "author": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Owner bundle only; an export carries it only when the share includes run details (§6.2)."
+                }
+              }
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "track",
+                "suite",
+                "title"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "track": {
+                  "$ref": "#/$defs/id"
+                },
+                "suite": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "cells": {
+            "type": "object",
+            "description": "sha -> {\"<track>/<suite>\": the suite's state at that commit, where it had a counted run}; no counted run in that suite there, no key (an empty cell, never undecided).",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "enum": [
+                  "green",
+                  "broken",
+                  "flaky_only",
+                  "undecided"
+                ]
+              }
+            }
+          },
+          "first_bad": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> only while the column is broken now (its newest decided commit is broken): the oldest commit of that run of broken states.",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "first_bad_bounded": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> for each first_bad entry: true when a decided green or flaky_only commit precedes it in the window (its start is known), false when the window's oldest decided commit is already broken (red since at least there).",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "broke_at": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> when the column's newest broken run has ended: the commit it began at.",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "broke_at_bounded": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> for each broke_at entry: true when a decided green or flaky_only commit precedes it in the window, false when the run was already broken at the window's oldest decided commit.",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "fixed_at": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> when the column's newest broken run has ended: the decided commit (green or flaky_only) that ended it.",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
     },
     "refs": {
       "type": "object",

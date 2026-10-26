@@ -225,7 +225,12 @@
   function format(kpi, value) {
     if (value == null || !Number.isFinite(value)) return '—';
     if (kpi.count) return Math.round(value).toLocaleString('en-US');
-    return kpi.percent ? `${(value * 100).toFixed(kpi.decimals)}%` : value.toFixed(kpi.decimals);
+    if (!kpi.percent) return value.toFixed(kpi.decimals);
+    // a share strictly between 0 and 1 never prints as 0 % or 100 % (round 5: render truthfully)
+    let d = kpi.decimals;
+    const p = Math.abs(value) * 100;
+    while (d < 6 && p !== 0 && p !== 100 && [0, 100].includes(Number(p.toFixed(d)))) d += 1;
+    return `${(value * 100).toFixed(d)}%`;
   }
   /** A cell's text: format(), but a count-like value past 10,000 is written with an SI suffix to 3 significant digits
       ("3.05 M", "12.8 k") and one below it with grouping ("1,234.5"). Percentages and times stay as format() writes them.
