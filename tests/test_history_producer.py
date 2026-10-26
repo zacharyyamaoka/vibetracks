@@ -25,7 +25,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from vibetracks.core import check, config as cfg, ingest, init as vt_init, schema
+from vibetracks.core import check, config as cfg, ingest, init as vt_init, rules, schema
 from vibetracks.spec import config as spec_config, grid as grid_mod, run as run_mod, spool
 from vibetracks.spec.tree import head_of, read_jsonl
 
@@ -174,6 +174,24 @@ class HistoryProducerTest(unittest.TestCase):
         self.assertEqual(run_mod.channel_of(head_of(on_line), "main", on_line)[0], "lane", "a dirty tree never counts")
         self.assertEqual(run_mod.channel_of(head_of(self.repo), "main", self.repo)[0], "release", "main itself")
 
+    def test_a_lane_branch_at_mains_tip_is_lane_and_a_detached_checkout_there_is_release(self) -> None:
+        # WHY (P8 and the round-2 rule): only the release branch itself or a detached HEAD can be release
+        lane = self.tmp / "wt-lane-at-tip"
+        git(self.repo, "worktree", "add", "-q", "-b", "lane/at-tip", str(lane), "main")
+        self.addCleanup(lambda: (subprocess.run(["git", "-C", str(self.repo), "worktree", "remove", "--force",
+                                                 str(lane)], capture_output=True),
+                                 subprocess.run(["git", "-C", str(self.repo), "worktree", "prune"], capture_output=True),
+                                 subprocess.run(["git", "-C", str(self.repo), "branch", "-q", "-D", "lane/at-tip"],
+                                                capture_output=True)))
+        head = head_of(lane)
+        self.assertEqual((head["sha"], head["branch"], head["dirty"]), (self.sha["c4"], "lane/at-tip", False))
+        channel, why = run_mod.channel_of(head, "main", lane)
+        self.assertEqual(channel, "lane", "a clean lane branch at main's tip is still a lane")
+        self.assertEqual(why, "lane run (shown, never counted): on lane/at-tip, not main")
+        detached = self.detached("c4")
+        self.assertEqual(head_of(detached)["sha"], self.sha["c4"], "the same sha")
+        self.assertEqual(run_mod.channel_of(head_of(detached), "main", detached)[0], "release")
+
     # -- §6.1: a historical release point is at its commit's time
     def test_a_historical_release_run_carries_the_commit_time_and_run_t(self) -> None:
         old = self.detached("c2")
@@ -228,6 +246,28 @@ class HistoryProducerTest(unittest.TestCase):
         self.assertEqual((again["rows"], again["plan"]), ([], []))
         self.assertEqual(read_jsonl(self.out / "kpi_series.jsonl"), series, "a second backfill adds no batch")
         self.assertEqual(snapshot(self.repo), before)
+
+    def test_a_backfill_after_a_live_tip_run_never_becomes_the_latest(self) -> None:
+        config = self.config()
+        live = run_mod.run_spec(config, ["unit"], say=lambda _text: None)["rows"][0]
+        said: list[str] = []
+        done = run_mod.run_backfill(config, commits=3, say=said.append)
+        self.assertEqual([sha for sha, _suites in done["plan"]], [self.sha["c2"], self.sha["m3"]], "two old commits")
+        runs = read_jsonl(self.out / "runs_table.jsonl")
+        self.assertEqual(runs[-1]["facets"]["sha"], self.sha["m3"][:12], "file order alone would pick the backfill")
+        self.assertEqual(sum(1 for line in said if line.startswith("feature tree")), 1, "one tree write per batch")
+        tree = json.loads((self.out / "tree.json").read_text())
+        self.assertEqual(tree["suites"][0]["run"]["run_id"], live["run_id"], "the tip run stays the suite's latest")
+        point = next(p for p in run_mod.series_points(config, self.out, run_mod.now_iso(), "lane", channel="release")
+                     if p["kpi"] == "checks_passing" and not p.get("slice"))
+        self.assertEqual(point["source"]["run_ids"], [live["run_id"]], "the next checks_passing point is over it")
+        headline = rules.headline_points(read_jsonl(self.out / "kpi_series.jsonl"), "checks_passing", "release")
+        self.assertEqual(headline[-1]["source"]["run_ids"], [live["run_id"]], "and the headline's latest point too")
+        # the files that carry run_t (source.run_t on points, facets.run_t on runs) are the contracts, strictly
+        self.assertTrue(any("run_t" in (p.get("source") or {}) for p in read_jsonl(self.out / "kpi_series.jsonl")))
+        self.assertTrue(any("run_t" in r["facets"] for r in runs))
+        code, report, _args = check.run([str(self.space), "--strict"])
+        self.assertEqual((code, report.count("error")), (0, 0), [p.as_dict() for p in report.problems])
 
     def test_the_cli_backfill_runs_and_says_what_it_did(self) -> None:
         env = {**os.environ, "PYTHONPATH": str(REPO)}
