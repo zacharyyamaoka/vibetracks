@@ -1,34 +1,43 @@
-# worker/: vibetracks.dev (PEP 0011a accounts, PEP 0011 §4 shares)
+# worker/: vibetracks.dev (PEP 0011b sign-in and sync, PEP 0011 §4 shares)
 
-A Cloudflare Worker on `vibetracks.dev`: your own tracks after you sign in, and view-only shares behind Cloudflare
-Access. It holds nobody's data.
+A Cloudflare Worker on `vibetracks.dev`: Vibe Tracks' own sign-in, the short-lived storage keys a signed-in machine
+syncs with, your own tracks online, and view-only shares behind Cloudflare Access. It binds no bucket and stores no
+tracks: each person's files live under `users/<their account id>/` in folder-sync's bucket, and everything the Worker
+hands out or reads with is a temporary credential R2 scopes to one person's prefix.
 
 | Path | Answer |
 |---|---|
-| `/` | the account page: the same `index.html` `vt serve` shows, plus `account/account.js`, which signs you in with Simple Hosted Files (Google) and shows the share your machines published into your own account (`vt login`, `vt publish`; PEP 0011a) |
-| `/s/<space>/<id>/` | a share's page, its code at `/app/<version>/` |
-| `/s/<space>/<id>/<path>` | `exports/<id>/<path>`, an exact key in the writer host's manifest, sha256-checked (needs the R2 binding, added only when a share goes live) |
-| `/app/<version>/…`, `/app/vendor/…` | the page's code and vendored engines (Workers assets; no data, Access Bypass) |
+| `/` | the same page `vt serve` shows, plus `site/signin.js` and `site/account.js`: sign in with Google, then the exports your machines synced (`/me/…`), your Devices, Sign out |
+| `/device?user_code=…` | approve a machine that ran `vt login` (or pressed Sign in in Vibe Tracks): RFC 8628 device authorization |
+| `/api/auth/*` | Better Auth (`src/auth.ts`): Google sign-in, sessions in D1, the device grant, the bearer plugin |
+| `POST /api/sync/credentials` | a machine's bearer session → R2 keys for `users/<its person>/`, 15 min (`src/creds.ts`); the shape folder-sync's credential process prints |
+| `GET /api/me`, `POST /api/devices/revoke` | your account, your synced exports, your devices; sign one device out |
+| `/me/<space>/<host>/<share>/<path>` | one file of one of your exports, read with a read-only key for your prefix (`src/me.ts`, `src/s3-bucket.ts`) |
+| `/app/<version>/…`, `/dl/…`, `/install.sh`, `/install.cmd` | the page's code, the installers and the pinned sync engine: no data |
+| `/s/<space>/<id>/…` | a share's export behind its own Access app (`src/access.ts`; needs the R2 binding, added only when a share goes live) |
 
-- **The account page** reads each person's pack in their own browser with their own session; the Worker reads nothing.
-  It carries a strict Content-Security-Policy and is never framed. A pack is drawn only for the account it names and
-  only when its share admits that person (the display check).
-- Every non-public share needs a valid `Cf-Access-Jwt-Assertion` for that share's own Access app: RS256 against the
-  team's keys, its issuer and the share's AUD (`src/access.ts`).
-- GET and HEAD only. The path is decoded once; an empty, `.`, `..` or `%2e%2e` segment, a backslash or an encoded
-  slash is refused.
-- Range requests, the manifest sha256 as the ETag, `Cache-Control: private, no-store` for a non-public share,
-  `Referrer-Policy: no-referrer` always. `workers_dev` and `preview_urls` are off; the one route is the custom domain.
-- `src/folder-sync-read.ts` is folder-sync's reference reader, vendored unchanged.
+- **Signed out, nothing.** `/api/me` and `/me/*` answer 401, the credentials endpoint 401 without a machine's bearer
+  token, and every account route 503 until the secrets and the database exist.
+- The pages that hold a session carry a strict Content-Security-Policy (this site's own code only, never framed). An
+  export's `.html`, `.htm` and `.svg` are never served on this origin.
+- `workers_dev` and `preview_urls` are off; the one route is the custom domain.
+- `src/folder-sync-read.ts` is folder-sync's reference reader (with account roots) and `src/vendor/aws4fetch.js` the
+  stock SigV4 signer, both vendored unchanged.
 
-**Test** (no network, no login, no ports): `node --test worker/test/worker.test.ts`. It runs against an in-memory
-stand-in for the R2 bucket and a test key pair for Access, and includes two mutations that must turn their boundary
-tests red: dropping the token check, and dropping the account page's display check. `tests/test_worker.py` runs it in
-the Python gate.
+**Test** (no network, no login, no ports, no npm modules): `node --test worker/test/worker.test.ts`. The two-people
+boundary, revocation, the signed-out shape and shares, and the mutations that must turn them red (the prefix scope, the
+root's trailing slash, a cookie getting keys, a page reading by a URL's root, the Access token check). `tests/test_worker.py`
+runs it in the Python gate.
 
-**Prove accounts end to end** (local, headless, fixture data, ports 4891-4894; stops what it starts):
-`SHF_REPO=<simple-hosted-files checkout> PROOF_DIR=<scratch> node worker/test/accounts-proof.mjs`.
+**Prove sync end to end** (local, headless, fixture data, test keys, ports 4901-4911; stops what it starts):
+`SYNC_PROOF_DIR=<scratch> FOLDER_SYNC_REPO=<folder-sync checkout> ENGINE_DIR=<build_sync_engine --out> RCLONE=<pinned rclone> node worker/test/sync-proof.mjs`.
 
-**Deploy:** `python3 worker/build_app.py --version <v>`, then
-`npx wrangler deploy --config worker/wrangler.toml --var APP_VERSION:<v>`. Shares also need their Access apps and the
-R2 binding first; `vt share apply` prints those steps.
+**Check real R2 once** (the operator, with the parent token): `node worker/test/check-r2.mjs` (its header says which
+variables it reads). It proves R2 scopes the minted keys the way the Worker relies on.
+
+**Deploy:** `npm install --prefix worker`, `python3 worker/build_app.py --version <v> [--engine <dir>] [--wheel <whl>]`,
+then `npx --prefix worker wrangler deploy --config worker/wrangler.toml --var APP_VERSION:<v>`. The secrets
+(`BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `R2_PARENT_ACCESS_KEY_ID`,
+`R2_PARENT_SECRET_ACCESS_KEY`, and `SIGN_UP_EMAILS`, the invite list: only those emails can create an account, since an
+account is storage) are `wrangler secret put` values, never in `wrangler.toml`; the D1 tables:
+`npx --prefix worker wrangler d1 migrations apply DB --remote --config worker/wrangler.toml`.

@@ -1,24 +1,30 @@
-"""Copy the page into the Worker's assets: the same page vt serve shows, versioned (PEP 0011 §4, §6).
+"""Copy the page into the Worker's assets: the same page vt serve shows, versioned (PEP 0011 §4, §6; PEP 0011b).
 
-    python3 worker/build_app.py --version 0.4.0 [--out worker/public]
+    python3 worker/build_app.py --version 0.4.0 [--out worker/public] [--wheel DIST.whl] [--engine DIR]
 
-Writes, from ``vibetracks/home/static``:
+Writes, from ``vibetracks/home/static`` and ``worker/site``:
 
     public/app/<version>/index.html        the page, unchanged (the Worker points its static/ links here)
     public/app/<version>/static/<file>     its CSS and JS, and static/vendor/<lib>/** (what vt serve's /static/ serves)
-    public/app/<version>/account/<file>    worker/account/: the account page's script and style (PEP 0011a), which the
-                                            Worker adds to the page at / only
+    public/app/<version>/site/<file>       worker/site/: the sign-in card, the account script and the /device page
+                                            (PEP 0011b), which the Worker adds to its own pages only
     public/app/vendor/**                    the vendored engines laid out as shipped, where the pivot's
                                             ``../../vendor/`` resolves from /app/<version>/static/pivot.js
+    public/dl/install.sh, install.cmd       the one-line installers, served at /install.sh and /install.cmd
+    public/dl/<wheel>                       with --wheel: that wheel, and the installers default to it
+    public/dl/folder-sync/<v>/<os>-<arch>/  with --engine DIR: the sync engine binaries built by
+                                            scripts/build_sync_engine.py into DIR (their pins are in
+                                            vibetracks/sync_engine.json, checked by vt sync engine --install)
 
 WHY a copy, not a second page: "the same look everywhere: the same code and page locally, in an export, online and
-on a phone" (§6). The page holds no data, so /app/* is an Access Bypass. Only the files vt serve itself would answer
-are copied (its suffix allowlists), never a font (Anthropic Sans is a local copy only; the page falls back).
+on a phone" (§6). The page holds no data. Only the files vt serve itself would answer are copied (its suffix
+allowlists), never a font (Anthropic Sans is a local copy only; the page falls back).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import sys
@@ -26,30 +32,36 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 STATIC = REPO / "vibetracks" / "home" / "static"
-ACCOUNT = Path(__file__).resolve().parent / "account"
+SITE = Path(__file__).resolve().parent / "site"
+INSTALL = REPO / "install"
+PINS = REPO / "vibetracks" / "sync_engine.json"
 PAGE_TYPES = {".html", ".css", ".js", ".svg", ".json"}
 VENDOR_TYPES = {".js", ".mjs", ".css", ".wasm", ".json", ".md", ".txt"}
 VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,40}$")
+WHEEL = re.compile(r"^vibetracks-[A-Za-z0-9._+]+-py3-none-any\.whl$")
+DEFAULT_FROM = 'from="${VT_INSTALL_FROM:-vibetracks}"'
+DEFAULT_FROM_CMD = 'if not defined VT_INSTALL_FROM set "VT_INSTALL_FROM=vibetracks"'
 
 
-def build(version: str, out: Path) -> dict[str, int]:
+def build(version: str, out: Path, wheel: Path | None = None, engine: Path | None = None,
+          public_url: str = "https://vibetracks.dev") -> dict[str, int]:
     if not VERSION.match(version):
         raise SystemExit(f"--version {version!r}: letters, digits and . _ + - only")
     app = out / "app" / version
     if app.exists():
         shutil.rmtree(app)
     (app / "static").mkdir(parents=True)
-    counts = {"page": 0, "vendor": 0, "account": 0}
+    counts = {"page": 0, "vendor": 0, "site": 0, "dl": 0}
     shutil.copyfile(STATIC / "index.html", app / "index.html")
     for path in sorted(STATIC.iterdir()):
         if path.is_file() and path.suffix in PAGE_TYPES and path.name != "index.html":
             shutil.copyfile(path, app / "static" / path.name)
             counts["page"] += 1
-    (app / "account").mkdir()
-    for path in sorted(ACCOUNT.iterdir()):
+    (app / "site").mkdir()
+    for path in sorted(SITE.iterdir()):
         if path.is_file() and path.suffix in {".js", ".css"}:
-            shutil.copyfile(path, app / "account" / path.name)
-            counts["account"] += 1
+            shutil.copyfile(path, app / "site" / path.name)
+            counts["site"] += 1
     vendor = STATIC / "vendor"
     for target in (app / "static" / "vendor", out / "app" / "vendor"):
         if target.exists():
@@ -60,6 +72,36 @@ def build(version: str, out: Path) -> dict[str, int]:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, dest)
                 counts["vendor"] += 1
+    dl = out / "dl"
+    dl.mkdir(parents=True, exist_ok=True)
+    source = None
+    if wheel is not None:
+        if not WHEEL.match(wheel.name) or not wheel.is_file():
+            raise SystemExit(f"--wheel {wheel}: a vibetracks-<version>-py3-none-any.whl file")
+        shutil.copyfile(wheel, dl / wheel.name)
+        source = f"{public_url.rstrip('/')}/dl/{wheel.name}"
+        counts["dl"] += 1
+    for name, default in (("install.sh", DEFAULT_FROM), ("install.cmd", DEFAULT_FROM_CMD)):
+        text = (INSTALL / name).read_text(encoding="utf-8")
+        if source is not None:
+            # WHY rewritten here, not in the repo: the default stays PyPI's name until a wheel is published; the
+            # copy this site serves installs the wheel it serves beside it
+            if default not in text:
+                raise SystemExit(f"install/{name} no longer holds {default!r}: update build_app.py")
+            text = text.replace(default, default.replace("vibetracks}", f"{source}}}").replace("=vibetracks\"", f"={source}\""))
+        (dl / name).write_text(text, encoding="utf-8", newline="\n" if name.endswith(".sh") else "\r\n")
+        counts["dl"] += 1
+    if engine is not None:
+        pins = json.loads(PINS.read_text(encoding="utf-8"))
+        built = engine / "folder-sync" / pins["version"]
+        if not built.is_dir():
+            raise SystemExit(f"--engine {engine}: no folder-sync/{pins['version']}/ (the pinned version); run "
+                             "scripts/build_sync_engine.py --pin first")
+        target = dl / "folder-sync" / pins["version"]
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(built, target)
+        counts["dl"] += sum(1 for p in target.rglob("*") if p.is_file())
     return counts
 
 
@@ -67,10 +109,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--version", required=True, help="the vt version the page is (vt share apply prints it)")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "public")
+    parser.add_argument("--wheel", type=Path, help="publish this vibetracks wheel at /dl/ and make the installers use it")
+    parser.add_argument("--engine", type=Path, help="the folder scripts/build_sync_engine.py wrote the engine into")
+    parser.add_argument("--public-url", default="https://vibetracks.dev")
     args = parser.parse_args(argv)
-    counts = build(args.version, args.out.resolve())
-    print(f"build_app: {counts['page']} page files, {counts['account']} account files and {counts['vendor']} vendored "
-          f"files -> {args.out / 'app' / args.version}")
+    counts = build(args.version, args.out.resolve(), args.wheel, args.engine, args.public_url)
+    print(f"build_app: {counts['page']} page files, {counts['site']} site files, {counts['vendor']} vendored files and "
+          f"{counts['dl']} downloads -> {args.out}")
     return 0
 
 

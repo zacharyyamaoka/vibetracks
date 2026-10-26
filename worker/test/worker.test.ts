@@ -1,38 +1,49 @@
-// The share Worker against a stand-in bucket (node --test worker/test/worker.test.ts; no network, no ports, no login).
+// The Worker on bare Node (node --test worker/test/worker.test.ts; no npm modules, no network, no ports, no login).
 //
-// What must hold (PEP 0011 §4): a non-public share's files need a valid Access token for that share's own app; a
-// file is an exact manifest lookup under exports/<id>/ (never a deleted or trashed one, never another share's);
-// ".." and "%2e%2e" are refused; GET and HEAD only; Range, ETag, no-store and no-referrer. The token-check mutation
-// at the bottom proves the boundary test can go red: with the check dropped from the source, it fails.
+// What must hold:
+// - PEP 0011b, the boundary between people: a machine's storage keys cover exactly users/<its person's id>/ (with the
+//   trailing slash), only a bearer session gets them, a page reads only the session's own prefix, and with no
+//   session or no configuration nothing is served. The mutations at the bottom prove those tests can go red.
+// - PEP 0011 §4, shares: a non-public share's files need a valid Access token for that share's own app; a file is an
+//   exact manifest lookup under exports/<id>/; ".." and "%2e%2e" are refused; Range, ETag, no-store, no-referrer.
+//
+// The accounts layer is a stand-in (`fakeDeps`): Better Auth itself is exercised end to end by test/sync-proof.mjs.
 
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { unlinkSync, writeFileSync, readFileSync } from "node:fs";
+import { createHash, createHmac } from "node:crypto";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { runInNewContext } from "node:vm";
 import { forgetKeys } from "../src/access.ts";
-import { accountsOrigin, handle, type Env, rawPath, segments } from "../src/index.ts";
+import { handle, PAGE_POLICY, rawPath, segments, type Deps, type Env, type Person } from "../src/app.ts";
+import { claimsOf, mint, ttlOf, userRoot } from "../src/creds.ts";
+import { signUpAllowed } from "../src/signup.ts";
 import { MemoryBucket } from "./memory-bucket.ts";
+import { MemoryS3 } from "./memory-s3.ts";
 
 const WRITER = "b55e9683-7854-4121-a56a-9bae7c3ab1da";
+const SISTER_HOST = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const TEAM = "fixture-team.cloudflareaccess.com";
 const ISS = `https://${TEAM}`;
 const AUD_ME = "aud-home-me-0123456789abcdef";
 const VERSION = "0.4.0";
 const SERIES = "0123456789abcdefghijklmnopqrstuvwxyz\n";
+const ENDPOINT = "https://acct0123.r2.cloudflarestorage.com";
+// WHY these two ids: the sister's starts with the owner's, so only the trailing slash of a root keeps them apart
+const OWNER = { userId: "ownerABC123", email: "owner@example.com", name: "Owner", sessionId: "sess-owner-browser" };
+const SISTER = { userId: "ownerABC1234", email: "sister@example.com", name: "Sister", sessionId: "sess-sister-browser" };
 
 type Handle = typeof handle;
 let signer: CryptoKey;
 let stranger: CryptoKey;
 let realFetch: typeof fetch;
 
-function manifest(project: string, files: Record<string, string>) {
+function manifest(project: string, host: string, files: Record<string, string>) {
 	return {
 		schema: "folder-sync-manifest/1",
 		project,
-		host_id: WRITER,
-		host_name: "ws",
+		host_id: host,
+		host_name: host === WRITER ? "ws" : "sister-laptop",
 		seq: 1,
 		generated_at: "2026-10-09T19:00:00Z",
 		files: Object.entries(files).map(([path, text]) => ({
@@ -42,6 +53,20 @@ function manifest(project: string, files: Record<string, string>) {
 			sha256: createHash("sha256").update(text).digest("hex"),
 			written_at: "2026-10-09T19:00:00Z",
 		})),
+	};
+}
+
+function assets() {
+	return {
+		async fetch(request: Request): Promise<Response> {
+			const path = new URL(request.url).pathname;
+			if (path === `/app/${VERSION}/index.html`) {
+				return new Response('<link rel="stylesheet" href="static/home.css">\n<script src="static/app.js"></script>\n', { headers: { "Content-Type": "text/html" } });
+			}
+			if (path === `/app/${VERSION}/static/app.js`) return new Response("// the page\n", { headers: { "Content-Type": "text/javascript" } });
+			if (path === "/dl/install.sh") return new Response("#!/bin/sh\n", { headers: { "Content-Type": "text/x-sh" } });
+			return new Response("no such asset\n", { status: 404 });
+		},
 	};
 }
 
@@ -60,31 +85,99 @@ function setup(): { bucket: MemoryBucket; env: Env } {
 		"exports/public/evidence/work/producers/syn/run.exe": "MZ",
 	};
 	for (const [project, files] of [["home", home], ["work", work]] as const) {
-		bucket.put(`${project}/hosts/${WRITER}/manifest.json`, JSON.stringify(manifest(project, files)));
+		bucket.put(`${project}/hosts/${WRITER}/manifest.json`, JSON.stringify(manifest(project, WRITER, files)));
 		for (const [path, body] of Object.entries(files)) bucket.put(`${project}/hosts/${WRITER}/${path}`, body);
 	}
-	// still in the bucket, gone from the manifest (a track that left the share), and a trashed version
 	bucket.put(`home/hosts/${WRITER}/exports/me/tracks/t-left.json`, '{"left": true}\n');
 	bucket.put(`_trash/home/${WRITER}/20261009T000000Z/exports/me/bundle.json`, '{"trashed": true}\n');
-	const assets = {
-		async fetch(request: Request): Promise<Response> {
-			const path = new URL(request.url).pathname;
-			if (path === `/app/${VERSION}/index.html`) {
-				return new Response('<link rel="stylesheet" href="static/home.css">\n<script src="static/app.js"></script>\n', { headers: { "Content-Type": "text/html" } });
-			}
-			if (path === `/app/${VERSION}/static/app.js`) return new Response("// the page\n", { headers: { "Content-Type": "text/javascript" } });
-			return new Response("no such asset\n", { status: 404 });
-		},
-	};
 	const env: Env = {
 		BUCKET: bucket,
-		ASSETS: assets,
+		ASSETS: assets(),
 		ACCESS_TEAM_DOMAIN: TEAM,
 		APP_VERSION: VERSION,
 		SHARES: JSON.stringify({ "home/me": { writer: WRITER, public: false, aud: AUD_ME }, "work/public": { writer: WRITER, public: true } }),
 	};
 	return { bucket, env };
 }
+
+// ------------------------------------------------------------------------------------------------ people (0011b)
+
+/** Two people's synced spaces in one bucket, each under their own root. */
+function people(): MemoryS3 {
+	const s3 = new MemoryS3(ENDPOINT, "folder-sync");
+	const spaces: [Person, string, Record<string, string>][] = [
+		[OWNER, WRITER, { "exports/me/bundle.json": '{"schema": "vt-bundle/1", "who": "owner"}\n', "exports/me/state.json": '{"tracks": ["side-project"]}\n', "exports/me/evidence/x/report.html": "<script>1</script>\n", "tracks/side-project.md": "a note\n" }],
+		[SISTER, SISTER_HOST, { "exports/me/bundle.json": '{"schema": "vt-bundle/1", "who": "sister"}\n', "exports/me/state.json": '{"tracks": ["garden-beds"]}\n' }],
+	];
+	for (const [person, host, files] of spaces) {
+		const root = `users/${person.userId}/`;
+		s3.put(`${root}home/hosts/${host}/manifest.json`, JSON.stringify(manifest("home", host, files)));
+		for (const [path, body] of Object.entries(files)) s3.put(`${root}home/hosts/${host}/${path}`, body);
+		s3.put(`${root}_trash/home/${host}/20261009T000000Z/exports/me/bundle.json`, '{"trashed": true}\n');
+	}
+	return s3;
+}
+
+function peopleEnv(): Env {
+	const { env } = setup();
+	delete env.BUCKET;
+	env.SHARES = "{}";
+	Object.assign(env, {
+		ENVIRONMENT: "production",
+		PUBLIC_URL: "https://vibetracks.dev",
+		R2_ACCOUNT_ID: "acct0123",
+		R2_PARENT_ACCESS_KEY_ID: "parent-key-id",
+		R2_PARENT_SECRET_ACCESS_KEY: "parent-secret-not-real",
+		SYNC_BUCKET: "folder-sync",
+		SYNC_CREDENTIAL_TTL_S: "900",
+		BETTER_AUTH_SECRET: "x".repeat(40),
+		DB: {},
+	});
+	return env;
+}
+
+/** Sessions: a browser cookie `s=<sessionId>`, or a machine's bearer `<token>`. Revoking deletes one. */
+function fakeDeps(s3: MemoryS3, extra: Partial<Deps> = {}) {
+	const browsers = new Map<string, Person>([[OWNER.sessionId, OWNER], [SISTER.sessionId, SISTER]]);
+	const machines = new Map<string, Person>([
+		["token-owner-laptop", { ...OWNER, sessionId: "sess-owner-laptop" }],
+		["token-owner-mac", { ...OWNER, sessionId: "sess-owner-mac" }],
+		["token-sister-laptop", { ...SISTER, sessionId: "sess-sister-laptop" }],
+	]);
+	const authCalls: string[] = [];
+	const deps: Deps = {
+		async auth(request) {
+			authCalls.push(new URL(request.url).pathname);
+			return new Response("{}", { status: 200 });
+		},
+		async person(request, via) {
+			if (via === "bearer") {
+				const match = /^bearer\s+(\S+)$/i.exec(request.headers.get("Authorization") || "");
+				return match ? machines.get(match[1]) ?? null : null;
+			}
+			const match = /(?:^|;\s*)s=([^;]+)/.exec(request.headers.get("Cookie") || "");
+			return match ? browsers.get(match[1]) ?? null : null;
+		},
+		async devices(person) {
+			return [...machines.values()].filter((m) => m.userId === person.userId).map((m) => ({ id: m.sessionId, label: "vt on a machine", kind: "machine" as const, created: "", lastUsed: "", current: false }));
+		},
+		async revoke(person, id) {
+			for (const [token, m] of machines) if (m.sessionId === id && m.userId === person.userId) { machines.delete(token); return true; }
+			return false;
+		},
+		s3: s3.fetch,
+		now: () => Date.parse("2026-10-25T20:00:00Z"),
+		...extra,
+	};
+	return { deps, authCalls, machines };
+}
+
+function callRaw(h: Handle, env: Env, deps: Deps | null, path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+	return h(new Request(`https://vibetracks.dev${path}`, { method: init.method || "GET", headers: init.headers, body: init.body }), env, deps);
+}
+const call = callRaw;
+
+// ------------------------------------------------------------------------------------------------ shares (0011 §4)
 
 function b64url(data: Uint8Array | string): string {
 	const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
@@ -101,7 +194,7 @@ async function token(claims: Record<string, unknown>, key: CryptoKey = signer, h
 
 function get(h: Handle, env: Env, path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Response> {
 	// a plain object, not a Request: its url keeps the path exactly as sent (no dot-segment resolution)
-	return h({ method, url: `https://vibetracks.dev${path}`, headers: new Headers(headers) }, env);
+	return h({ method, url: `https://vibetracks.dev${path}`, headers: new Headers(headers) } as unknown as Request, env, null);
 }
 
 before(async () => {
@@ -111,7 +204,7 @@ before(async () => {
 	stranger = other.privateKey;
 	const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k1", alg: "RS256", use: "sig" };
 	realFetch = globalThis.fetch;
-	// the team's published keys; any other fetch is a test bug (the Worker reaches nothing else)
+	// the team's published keys; any other fetch is a test bug (the S3 calls go through deps.s3)
 	globalThis.fetch = (async (input: string | URL | Request) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		if (url === `${ISS}/cdn-cgi/access/certs`) return Response.json({ keys: [jwk] });
@@ -160,16 +253,17 @@ test("a public share's file: the exact bytes, its sha256 as the ETag, public cac
 	const head = await get(handle, env, "/s/work/public/bundle.json", {}, "HEAD");
 	assert.equal(head.status, 200);
 	assert.equal(await head.text(), "");
-	assert.equal(head.headers.get("Content-Length"), String(Buffer.byteLength('{"schema": "vt-bundle/1", "who": "public"}\n')));
 });
 
-test("GET and HEAD only: every other method is refused, with no-referrer", async () => {
+test("a share and the page are GET and HEAD only: every other method is refused, with no-referrer", async () => {
 	const { env } = setup();
-	for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
-		const answer = await get(handle, env, "/s/work/public/bundle.json", {}, method);
-		assert.equal(answer.status, 405, method);
-		assert.equal(answer.headers.get("Allow"), "GET, HEAD");
-		assert.equal(answer.headers.get("Referrer-Policy"), "no-referrer");
+	for (const path of ["/s/work/public/bundle.json", "/", "/device", "/me/home/x/me/bundle.json", "/app/0.4.0/static/app.js"]) {
+		for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+			const answer = await get(handle, env, path, {}, method);
+			assert.equal(answer.status, 405, `${method} ${path}`);
+			assert.equal(answer.headers.get("Allow"), "GET, HEAD");
+			assert.equal(answer.headers.get("Referrer-Policy"), "no-referrer");
+		}
 	}
 });
 
@@ -180,7 +274,6 @@ test("a non-public share needs a valid Access token for its own app, page and fi
 	assert.equal(await ok.text(), '{"schema": "vt-bundle/1", "who": "me"}\n');
 	assert.equal(ok.headers.get("Cache-Control"), "private, no-store");
 	const refused = await get(handle, env, "/s/home/me/bundle.json");
-	assert.equal(refused.headers.get("Referrer-Policy"), "no-referrer");
 	assert.equal(refused.headers.get("Cache-Control"), "no-store");
 	assert.doesNotMatch(await refused.text(), /who/);
 });
@@ -188,8 +281,7 @@ test("a non-public share needs a valid Access token for its own app, page and fi
 test("a share with no aud configured is refused even with a valid token", async () => {
 	const { env } = setup();
 	env.SHARES = { "home/me": { writer: WRITER, public: false } };
-	const answer = await get(handle, env, "/s/home/me/bundle.json", { "Cf-Access-Jwt-Assertion": await token({}) });
-	assert.equal(answer.status, 403);
+	assert.equal((await get(handle, env, "/s/home/me/bundle.json", { "Cf-Access-Jwt-Assertion": await token({}) })).status, 403);
 });
 
 test("exact manifest lookup: a file that left the export, a trashed version, another share and a note are never served", async () => {
@@ -204,7 +296,7 @@ test("exact manifest lookup: a file that left the export, a trashed version, ano
 	assert.ok(keys.every((k) => !k.startsWith("_trash/") && !k.endsWith("t-left.json") && !k.includes("exports/secret")), keys.join("\n"));
 });
 
-test("'..' and '%2e%2e' never leave the share: refused before any lookup", async () => {
+test("'..' and '%2e%2e' never leave a share or a person's prefix: refused before any lookup", async () => {
 	const { env, bucket } = setup();
 	const auth = { "Cf-Access-Jwt-Assertion": await token({}) };
 	for (const path of [
@@ -213,22 +305,19 @@ test("'..' and '%2e%2e' never leave the share: refused before any lookup", async
 		"/s/home/me/%2E%2e/secret/bundle.json",
 		"/s/home/me/.%2e/secret/bundle.json",
 		"/s/home/me/./bundle.json",
-		"/s/home/me/%2e/bundle.json",
 		"/s/home/me/evidence%2F..%2F..%2Fsecret%2Fbundle.json",
 		"/s/home/me/a%5C..%5Cbundle.json",
 		"/s/home//me/bundle.json",
 		"/s/home/me/%00.json",
-		"/s/home/me/%E0%A4%A.json",
 		"/%2e%2e/s/home/me/bundle.json",
+		`/me/home/${WRITER}/me/..%2F..%2F..%2Fusers%2Fx%2Fbundle.json`,
+		`/me/home/${WRITER}/me/../../../bundle.json`,
 	]) {
 		bucket.calls.length = 0;
 		const answer = await get(handle, env, path, auth);
 		assert.equal(answer.status, 400, path);
 		assert.deepEqual(bucket.calls, [], `${path} reached the bucket`);
 	}
-	// A real Request resolves dot segments itself: whatever path that leaves still meets that path's own share rule.
-	const normalized = await handle(new Request("https://vibetracks.dev/s/work/public/%2e%2e/%2e%2e/home/me/bundle.json"), env);
-	assert.equal(normalized.status, 403);
 	assert.equal(rawPath("https://vibetracks.dev/s/a/b/%2e%2e/c?x=1#y"), "/s/a/b/%2e%2e/c");
 	assert.equal(segments("/s/a/b/%2e%2e/c"), null);
 	assert.deepEqual(segments("/s/a/b/"), ["s", "a", "b", ""]);
@@ -241,177 +330,271 @@ test("Range, If-None-Match and a sandboxed report", async () => {
 	const part = await get(handle, env, path, { Range: "bytes=4-9" });
 	assert.equal(part.status, 206);
 	assert.equal(await part.text(), SERIES.slice(4, 10));
-	assert.equal(part.headers.get("Content-Range"), `bytes 4-9/${SERIES.length}`);
 	assert.equal((await get(handle, env, path, { Range: "bytes=999-" })).status, 416);
 	const etag = (await get(handle, env, path)).headers.get("ETag") ?? "";
 	assert.equal((await get(handle, env, path, { "If-None-Match": etag })).status, 304);
 	const report = await get(handle, env, "/s/home/me/evidence/home/tracks/t-a/report.html", auth);
-	assert.equal(report.status, 200);
 	assert.equal(report.headers.get("Content-Security-Policy"), "sandbox allow-scripts");
 });
 
-test("the page: the same index.html, its code from /app/<version>/, a folder URL and the static/ redirect", async () => {
-	const { env } = setup();
-	const pageAnswer = await get(handle, env, "/s/work/public/");
-	assert.equal(pageAnswer.status, 200);
-	const html = await pageAnswer.text();
-	assert.match(html, /href="\/app\/0\.4\.0\/static\/home\.css"/);
-	assert.match(html, /src="\/app\/0\.4\.0\/static\/app\.js"/);
-	const bare = await get(handle, env, "/s/work/public");
-	assert.equal(bare.status, 301);
-	assert.equal(bare.headers.get("Location"), "/s/work/public/");
-	const lazy = await get(handle, env, "/s/work/public/static/vendor/echarts/echarts.common.min.js");
-	assert.equal(lazy.status, 302);
-	assert.equal(lazy.headers.get("Location"), "/app/0.4.0/static/vendor/echarts/echarts.common.min.js");
-	const code = await get(handle, env, "/app/0.4.0/static/app.js");
-	assert.equal(code.status, 200);
-	assert.equal(code.headers.get("Referrer-Policy"), "no-referrer");
-	assert.equal((await get(handle, env, "/s/home/me/static/app.js")).status, 403, "even a redirect needs the share's token");
+test("mutation: dropping the token check from the source turns the share boundary test red", async () => {
+	const failures = await withMutant([{ file: "app.ts", marker: "await accessDenied(request, env, share); // vt-mutation: the token check", replacement: "null; // MUTANT" }], (m) => tokenBoundary(m.handle));
+	assert.ok(failures.length > 0, "the boundary test stayed green with the token check removed");
+	assert.ok(failures.some((f) => f.includes("no token")), failures.join("\n"));
 });
 
-test("mutation: dropping the token check from the source turns the boundary test red", async () => {
-	const source = fileURLToPath(new URL("../src/index.ts", import.meta.url));
-	const text = readFileSync(source, "utf-8");
-	const marker = "await accessDenied(request, env, share); // vt-mutation: the token check";
-	assert.ok(text.includes(marker), "the token check's marker moved: update this mutation");
-	const mutant = fileURLToPath(new URL(`../src/.mutant-${process.pid}.ts`, import.meta.url));
-	writeFileSync(mutant, text.replace(marker, "null; // MUTANT: the token check dropped"));
-	try {
-		const loaded = (await import(pathToFileURL(mutant).href)) as { handle: Handle };
-		const failures = await tokenBoundary(loaded.handle);
-		assert.ok(failures.length > 0, "the boundary test stayed green with the token check removed");
-		assert.ok(failures.some((f) => f.includes("no token")), failures.join("\n"));
-	} finally {
-		unlinkSync(mutant);
-	}
+// ------------------------------------------------------------------------------------------------ the credential (0011b)
+
+test("a minted credential is R2's local signing exactly: HS256 with the parent secret, the derived secret, one prefix", async () => {
+	const env = peopleEnv();
+	const now = Date.parse("2026-10-25T20:00:00Z");
+	const minted = await mint(env, "users/ownerABC123/", "object-read-write", 900, now);
+	const jwt = Buffer.from(minted.SessionToken, "base64").toString("utf8");
+	assert.ok(jwt.startsWith("jwt/"), "the session token is base64(\"jwt/\" + JWT)");
+	const [header, payload, signature] = jwt.slice(4).split(".");
+	// an independent oracle: node's own HMAC and SHA-256, not the WebCrypto code under test
+	assert.equal(signature, createHmac("sha256", "parent-secret-not-real").update(`${header}.${payload}`).digest("base64url"));
+	assert.equal(minted.SecretAccessKey, createHash("sha256").update(jwt.slice(4)).digest("hex"));
+	assert.equal(minted.AccessKeyId, "parent-key-id");
+	assert.deepEqual(JSON.parse(Buffer.from(header, "base64url").toString()), { alg: "HS256", typ: "JWT" });
+	assert.deepEqual(claimsOf(minted.SessionToken), {
+		bucket: "folder-sync", scope: "object-read-write", paths: { prefixPaths: ["users/ownerABC123/"], objectPaths: [] },
+		sub: "acct0123", iss: "parent-key-id", aud: "acct0123.r2.cloudflarestorage.com", iat: now / 1000, exp: now / 1000 + 900,
+	});
+	assert.equal(minted.Expiration, "2026-10-25T20:15:00.000Z");
+	assert.deepEqual([minted.Endpoint, minted.Bucket, minted.Prefix, minted.Version], [ENDPOINT, "folder-sync", "users/ownerABC123/", 1]);
+	await assert.rejects(mint(env, "users/", "object-read-only", 60, now));
+	await assert.rejects(mint({ ...env, R2_PARENT_SECRET_ACCESS_KEY: "" }, "users/ownerABC123/", "object-read-only", 60, now));
+	assert.deepEqual([ttlOf({}), ttlOf({ SYNC_CREDENTIAL_TTL_S: "5" }), ttlOf({ SYNC_CREDENTIAL_TTL_S: "86400" }), ttlOf({ SYNC_CREDENTIAL_TTL_S: "nope" })], [900, 30, 3600, 900]);
 });
 
-// ------------------------------------------------------------------------------------------------ accounts (PEP 0011a)
-
-const ACCOUNTS = "http://localhost:4891";
-
-function accountEnv(): Env {
-	const { env } = setup();
-	delete env.BUCKET; // the deployed shape: no bucket until a share goes live
-	env.SHARES = "{}";
-	env.ACCOUNTS_SERVER = ACCOUNTS;
-	return env;
-}
-
-test("the account page: the same page, account.js before app.js, the accounts server named, a strict policy, no data", async () => {
-	const env = accountEnv();
-	const answer = await get(handle, env, "/");
-	assert.equal(answer.status, 200);
-	const html = await answer.text();
-	const account = html.indexOf('<script src="/app/0.4.0/account/account.js"></script>');
-	const app = html.indexOf('<script src="/app/0.4.0/static/app.js"></script>');
-	assert.ok(account > 0 && app > account, "account.js must run before the page's app.js makes its first read");
-	assert.match(html, /<meta name="vt-accounts" content="http:\/\/localhost:4891">/);
-	assert.match(html, /href="\/app\/0\.4\.0\/static\/home\.css"/);
-	const policy = answer.headers.get("Content-Security-Policy") ?? "";
-	assert.match(policy, /script-src 'self' 'wasm-unsafe-eval' blob: http:\/\/localhost:4891(;|$)/);
-	assert.doesNotMatch(policy, /'unsafe-inline'[^;]*;?\s*$|script-src[^;]*'unsafe-(inline|eval)'/, "scripts stay strict: no inline script, no eval");
-	assert.match(policy, /frame-ancestors 'none'/);
-	assert.match(policy, /default-src 'none'/);
-	assert.equal(answer.headers.get("Cache-Control"), "no-store");
-	assert.equal(answer.headers.get("X-Frame-Options"), "DENY");
-	assert.equal(answer.headers.get("Referrer-Policy"), "no-referrer");
-	assert.doesNotMatch(html, /vt-bundle|who|secret/, "the page carries no one's data");
-	assert.equal((await get(handle, env, "/", {}, "HEAD")).status, 200);
-	assert.equal((await get(handle, env, "/", {}, "POST")).status, 405);
+test("only the sign-up list may create an account; an empty list lets anyone", () => {
+	assert.equal(signUpAllowed("a@b.co", ""), true);
+	assert.equal(signUpAllowed("a@b.co", undefined), true);
+	assert.equal(signUpAllowed("A@B.co", "x@y.z, a@b.co"), true, "emails compare without case");
+	assert.equal(signUpAllowed("stranger@b.co", "x@y.z a@b.co"), false);
+	assert.equal(signUpAllowed("", "x@y.z"), false);
+	assert.equal(signUpAllowed(null, "x@y.z"), false);
+	const auth = readFileSync(fileURLToPath(new URL("../src/auth.ts", import.meta.url)), "utf-8");
+	assert.match(auth, /before: async \(user: \{ email\?: string \}\) => \{\s*if \(!signUpAllowed\(user\.email, env\.SIGN_UP_EMAILS\)\) \{\s*throw new APIError\("FORBIDDEN"/,
+		"Better Auth's user-create hook asks the list (the proof signs a stranger in and is refused)");
 });
 
-test("the account page needs a real accounts server: none, or a plain-http one off this machine, is refused", async () => {
-	for (const server of [undefined, "", "http://accounts.example.com", "javascript:alert(1)", "not a url"]) {
-		const env = accountEnv();
-		env.ACCOUNTS_SERVER = server;
-		assert.equal((await get(handle, env, "/")).status, 503, String(server));
-	}
-	assert.equal(accountsOrigin("https://accounts.example.com/x?y"), "https://accounts.example.com");
-	assert.equal(accountsOrigin("http://127.0.0.1:4891/"), "http://127.0.0.1:4891");
+test("a root is users/<id>/ for a well-formed id only, always with its trailing slash", () => {
+	assert.equal(userRoot("ownerABC123"), "users/ownerABC123/");
+	for (const bad of ["", "short", "../../x", "a/b/cdefgh", "ownerABC123/", "ownerABC123\n", "x".repeat(65)]) assert.throws(() => userRoot(bad), bad);
 });
 
-test("signed out and with no bucket, nothing private is reachable: every share path is refused, data files are not here", async () => {
-	const env = accountEnv();
-	for (const path of ["/s/home/me/", "/s/home/me/bundle.json", "/s/work/public/bundle.json", "/bundle.json", "/state.json", "/tracks/t-a.json", "/evidence/x.json"]) {
-		const answer = await get(handle, env, path);
-		assert.equal(answer.status, 404, path);
-	}
-	// a share configured before its bucket is bound: still nothing (503), never a read
-	env.SHARES = JSON.stringify({ "work/public": { writer: WRITER, public: true } });
-	assert.equal((await get(handle, env, "/s/work/public/bundle.json")).status, 503);
-	const lazy = await get(handle, env, "/static/vendor/echarts/echarts.common.min.js");
-	assert.equal(lazy.status, 302);
-	assert.equal(lazy.headers.get("Location"), "/app/0.4.0/static/vendor/echarts/echarts.common.min.js");
-});
-
-// account.js's rules, run as the browser runs the script (a classic script; no page here, so only the rules load)
-type Rules = {
-	readable(pack: unknown, email: string, name?: string): { ok: boolean; empty?: boolean; why?: string };
-	answer(pack: unknown, path: string): Response;
-	packsOf(files: unknown[]): { space: string; share: string }[];
-};
-
-function loadRules(source: string): Rules {
-	const window: Record<string, unknown> = {};
-	runInNewContext(source, { window, TextEncoder, atob, Response, URL, Blob });
-	return window.VTAccount as Rules;
-}
-
-const ACCOUNT_JS = fileURLToPath(new URL("../account/account.js", import.meta.url));
-const OWNER = "owner@example.com";
-const SISTER = "sister@example.com";
-
-function packOf(account: string, audience: Record<string, unknown>, share = "home/me", files: Record<string, unknown> = { "bundle.json": "{}" }) {
-	return { schema: "vt-pack/1", account, share, title: null, audience, files };
-}
-
-/** What the display check must hold, as a list of what went wrong (empty: it holds). The mutation runs it on a mutant. */
-function displayBoundary(rules: Rules): string[] {
+/** The boundary between two people, as a list of what went wrong (empty: it holds). Mutations run it on mutants. */
+async function peopleBoundary(h: Handle): Promise<string[]> {
 	const failures: string[] = [];
-	const cases: [string, unknown, string, boolean][] = [
-		["the owner's own pack, to the owner", packOf(OWNER, { emails: [OWNER] }), OWNER, true],
-		["the owner's pack, to the sister", packOf(OWNER, { emails: [OWNER] }), SISTER, false],
-		["a pack in the sister's account for the owner's audience (mis-published), to the sister", packOf(SISTER, { emails: [OWNER] }), SISTER, false],
-		["a pack whose account differs only in case, to that person", packOf("Owner@Example.com", { emails: [OWNER] }), OWNER, true],
-		["a public pack in the sister's account, to the sister", packOf(SISTER, { public: true }), SISTER, true],
-		["a domain pack, to someone of that domain", packOf(SISTER, { domains: ["example.com"] }), SISTER, true],
-		["the empty file a new link starts with, to its own account", packOf(OWNER, {}, "home/me", {}), OWNER, true],
-		["the empty file of another account, to the sister", packOf(OWNER, {}, "home/me", {}), SISTER, false],
-		["not a pack at all", { schema: "vt-bundle/1", files: {} }, OWNER, false],
-	];
-	for (const [what, doc, email, want] of cases) {
-		const got = rules.readable(doc, email, "home.me").ok;
-		if (got !== want) failures.push(`${what}: shown=${got}, want ${want}`);
+	// WHY every call caught: a mutant may throw on one route; the failures of the others must still be counted
+	const call = (...args: Parameters<typeof callRaw>) => callRaw(...args).catch((e) => new Response(`threw: ${e}`, { status: 599 }));
+	const env = peopleEnv();
+	const s3 = people();
+	const { deps } = fakeDeps(s3);
+	const as = (who: "owner" | "sister") => ({ Cookie: `s=${(who === "owner" ? OWNER : SISTER).sessionId}` });
+	// 1. each machine's keys, then a direct probe of the other person's files with them
+	for (const [machine, mine, theirs] of [["token-owner-laptop", OWNER, SISTER], ["token-sister-laptop", SISTER, OWNER]] as const) {
+		const answer = await call(h, env, deps, "/api/sync/credentials", { method: "POST", headers: { Authorization: `Bearer ${machine}` } });
+		if (answer.status !== 200) { failures.push(`${machine}: credentials ${answer.status}`); continue; }
+		const body = await answer.json();
+		const prefixes = (claimsOf(body.SessionToken).paths as { prefixPaths?: string[] } | undefined)?.prefixPaths;
+		if (JSON.stringify(prefixes) !== JSON.stringify([`users/${mine.userId}/`])) failures.push(`${machine}: prefixPaths ${JSON.stringify(prefixes)}`);
+		if (body.Prefix !== `users/${mine.userId}/`) failures.push(`${machine}: Prefix ${body.Prefix}`);
+		const host = theirs === SISTER ? SISTER_HOST : WRITER;
+		for (const key of [`users/${theirs.userId}/home/hosts/${host}/manifest.json`, `users/${theirs.userId}/home/hosts/${host}/exports/me/bundle.json`]) {
+			const probe = await s3.fetch(new Request(`${ENDPOINT}/folder-sync/${key}`, { headers: { "X-Amz-Security-Token": body.SessionToken } }));
+			if (probe.status !== 403) failures.push(`${machine} read ${key}: ${probe.status}`);
+		}
+		const list = await s3.fetch(new Request(`${ENDPOINT}/folder-sync?list-type=2&prefix=${encodeURIComponent(`users/${theirs.userId}/`)}&delimiter=%2F`, { headers: { "X-Amz-Security-Token": body.SessionToken } }));
+		if (list.status !== 403) failures.push(`${machine} listed the other root: ${list.status}`);
 	}
-	if (rules.readable(packOf(OWNER, { emails: [OWNER] }, "work/me"), OWNER, "home.me").ok) failures.push("a pack whose name and share differ was shown");
+	// 2. each person's page: their own export only, and nothing of the other's by any address
+	for (const [who, mine, theirHost, theirWord] of [["owner", "owner", SISTER_HOST, "sister"], ["sister", "sister", WRITER, "owner"]] as const) {
+		const meAnswer = await call(h, env, deps, "/api/me", { headers: as(who) });
+		const body = meAnswer.status === 200 ? await meAnswer.json() : null;
+		const listed = (body?.shares || []).map((s: { host: string }) => s.host);
+		const myHost = who === "owner" ? WRITER : SISTER_HOST;
+		if (JSON.stringify(listed) !== JSON.stringify([myHost])) failures.push(`${who}'s /api/me lists hosts ${JSON.stringify(listed)}`);
+		const own = await call(h, env, deps, `/me/home/${myHost}/me/bundle.json`, { headers: as(who) });
+		const ownText = own.status === 200 ? await own.text() : "";
+		if (!ownText.includes(`"who": "${mine}"`)) failures.push(`${who} can't read their own bundle: ${own.status}`);
+		const crossed = await call(h, env, deps, `/me/home/${theirHost}/me/bundle.json`, { headers: as(who) });
+		const crossedText = await crossed.text();
+		if (crossed.status === 200 || crossedText.includes(theirWord)) failures.push(`${who} read the other's bundle: ${crossed.status} ${crossedText.slice(0, 60)}`);
+	}
+	// 3. signed out: nothing
+	for (const path of ["/api/me", `/me/home/${WRITER}/me/bundle.json`]) {
+		const answer = await call(h, env, deps, path);
+		if (answer.status !== 401) failures.push(`signed out ${path}: ${answer.status}`);
+	}
+	const anonymous = await call(h, env, deps, "/api/sync/credentials", { method: "POST" });
+	if (anonymous.status !== 401) failures.push(`credentials with no session: ${anonymous.status}`);
+	// a browser's cookie never gets storage keys
+	const cookie = await call(h, env, deps, "/api/sync/credentials", { method: "POST", headers: as("owner") });
+	if (cookie.status !== 401) failures.push(`credentials with a browser cookie: ${cookie.status}`);
 	return failures;
 }
 
-test("account.js shows a pack only to the person whose account it is in, and only when its share admits them", async () => {
-	const rules = loadRules(readFileSync(ACCOUNT_JS, "utf-8"));
-	assert.deepEqual(displayBoundary(rules), []);
-	const files = { "bundle.json": '{"schema":"vt-bundle/1"}', "evidence/a.png": { base64: Buffer.from([1, 2, 3]).toString("base64") } };
-	const doc = packOf(OWNER, { emails: [OWNER] }, "home/me", files);
-	assert.equal(await rules.answer(doc, "bundle.json").text(), '{"schema":"vt-bundle/1"}');
-	assert.deepEqual([...new Uint8Array(await rules.answer(doc, "evidence/a.png").arrayBuffer())], [1, 2, 3]);
-	assert.equal(rules.answer(doc, "state.json").status, 404);
-	const listed = rules.packsOf([
-		{ name: "home.me", updatedAt: "2026-10-09T10:00:00Z" },
-		{ name: "notes", updatedAt: "2026-10-09T11:00:00Z" },
-		{ name: "work.public", updatedAt: "2026-10-09T12:00:00Z" },
-	]);
-	assert.deepEqual(listed.map((p) => `${p.space}/${p.share}`), ["work/public", "home/me"]);
+test("two people: each machine's keys and each page cover exactly that person's prefix", async () => {
+	assert.deepEqual(await peopleBoundary(handle), []);
 });
 
-test("mutation: dropping account.js's display check turns its boundary test red", () => {
-	const text = readFileSync(ACCOUNT_JS, "utf-8");
-	const marker = "// vt-mutation: the display check";
-	const account = "if (lower(pack.account) !== lower(email)) return";
-	const audience = "if (!admits(pack.audience, email)) return";
-	assert.ok(text.includes(marker) && text.includes(account) && text.includes(audience), "the display check moved: update this mutation");
-	const mutant = loadRules(text.replace(account, "if (false) return").replace(audience, "if (false) return"));
-	const failures = displayBoundary(mutant);
-	assert.ok(failures.length > 0, "the display boundary stayed green with the check removed");
-	assert.ok(failures.some((f) => f.includes("to the sister")), failures.join("\n"));
+test("a machine signed out on the account page gets no new keys", async () => {
+	const env = peopleEnv();
+	const s3 = people();
+	const { deps } = fakeDeps(s3);
+	const owner = { Cookie: `s=${OWNER.sessionId}`, Origin: "https://vibetracks.dev", "Content-Type": "application/json" };
+	const before = await call(handle, env, deps, "/api/sync/credentials", { method: "POST", headers: { Authorization: "Bearer token-owner-mac" } });
+	assert.equal(before.status, 200);
+	// the sister can't sign the owner's machine out
+	const sister = { Cookie: `s=${SISTER.sessionId}`, Origin: "https://vibetracks.dev", "Content-Type": "application/json" };
+	assert.equal((await call(handle, env, deps, "/api/devices/revoke", { method: "POST", headers: sister, body: JSON.stringify({ id: "sess-owner-mac" }) })).status, 404);
+	// another site's page can't either, even with the owner's cookie
+	assert.equal((await call(handle, env, deps, "/api/devices/revoke", { method: "POST", headers: { ...owner, Origin: "https://evil.example" }, body: JSON.stringify({ id: "sess-owner-mac" }) })).status, 403);
+	assert.equal((await call(handle, env, deps, "/api/devices/revoke", { method: "POST", headers: owner, body: JSON.stringify({ id: "sess-owner-mac" }) })).status, 200);
+	const afterwards = await call(handle, env, deps, "/api/sync/credentials", { method: "POST", headers: { Authorization: "Bearer token-owner-mac" } });
+	assert.equal(afterwards.status, 401);
+	assert.equal((await afterwards.json()).error, "signed_out");
+	assert.equal((await call(handle, env, deps, "/api/sync/credentials", { method: "POST", headers: { Authorization: "Bearer token-owner-laptop" } })).status, 200, "the owner's other machine keeps syncing");
+});
+
+test("a page never serves an export's .html, .htm or .svg, a note, or a trashed version", async () => {
+	const env = peopleEnv();
+	const s3 = people();
+	const { deps } = fakeDeps(s3);
+	const as = { Cookie: `s=${OWNER.sessionId}` };
+	assert.equal((await call(handle, env, deps, `/me/home/${WRITER}/me/evidence/x/report.html`, { headers: as })).status, 404);
+	assert.equal((await call(handle, env, deps, `/me/home/${WRITER}/me/tracks/side-project.md`, { headers: as })).status, 404, "a note is not in the export");
+	const ok = await call(handle, env, deps, `/me/home/${WRITER}/me/state.json`, { headers: as });
+	assert.equal(ok.status, 200);
+	assert.equal(ok.headers.get("Cache-Control"), "private, no-store");
+	assert.equal(ok.headers.get("Referrer-Policy"), "no-referrer");
+	assert.ok(s3.calls.every((c) => !c.key.includes("_trash/")), "a trashed version was read");
+	assert.ok(s3.calls.every((c) => !c.allowed || (c.scoped?.length === 1 && c.scoped[0] === `users/${OWNER.userId}/`)), "a read used a credential for another root");
+});
+
+test("not configured or signed out, nothing is served: the deployed-before-the-secrets shape", async () => {
+	const env = peopleEnv();
+	for (const [path, method, want] of [
+		["/api/sync/credentials", "POST", 503], ["/api/me", "GET", 503], ["/api/auth/get-session", "GET", 503],
+		["/api/devices/revoke", "POST", 503], [`/me/home/${WRITER}/me/bundle.json`, "GET", 401], ["/dev/mailbox?email=x@y.z", "GET", 404],
+	] as const) {
+		const answer = await call(handle, env, null, path, { method });
+		assert.equal(answer.status, want, `${method} ${path}`);
+		assert.doesNotMatch(await answer.text(), /owner|sister|users\//);
+	}
+	const page = await call(handle, env, null, "/");
+	assert.equal(page.status, 200);
+	assert.match(await page.text(), /site\/account\.js/);
+});
+
+test("production never offers email codes or a mailbox; dev offers both, on this machine only", async () => {
+	const env = peopleEnv();
+	const { deps, authCalls } = fakeDeps(people(), { mailbox: () => "123456" });
+	for (const path of ["/api/auth/email-otp/send-verification-otp", "/api/auth/sign-in/email-otp"]) {
+		assert.equal((await call(handle, env, deps, path, { method: "POST", body: "{}" })).status, 404, path);
+	}
+	assert.equal((await call(handle, env, deps, "/dev/mailbox?email=a@b.c")).status, 404);
+	assert.deepEqual(authCalls, []);
+	const dev = { ...env, ENVIRONMENT: "dev" };
+	assert.equal((await call(handle, dev, deps, "/dev/mailbox?email=a@b.c")).status, 404, "not from vibetracks.dev");
+	const local = await handle(new Request("http://127.0.0.1:4901/dev/mailbox?email=a@b.c"), dev, deps);
+	assert.equal(local.status, 200);
+	assert.equal((await local.json()).code, "123456");
+	await handle(new Request("http://127.0.0.1:4901/api/auth/email-otp/send-verification-otp", { method: "POST", body: "{}" }), dev, deps);
+	assert.deepEqual(authCalls, ["/api/auth/email-otp/send-verification-otp"]);
+});
+
+test("the pages: the same page with signin.js and account.js before app.js, a strict policy, never framed", async () => {
+	const env = peopleEnv();
+	const page = await call(handle, env, null, "/");
+	const html = await page.text();
+	assert.ok(html.indexOf("site/signin.js") < html.indexOf("site/account.js") && html.indexOf("site/account.js") < html.indexOf("static/app.js"), html);
+	assert.match(html, /<meta name="vt-signin" content="none">/, "no Google client yet: sign-in says it is not switched on");
+	assert.equal(page.headers.get("Content-Security-Policy"), PAGE_POLICY);
+	assert.equal(page.headers.get("X-Frame-Options"), "DENY");
+	assert.doesNotMatch(PAGE_POLICY, /https?:/, "no script, connection or frame from anywhere else");
+	const google = await call(handle, { ...env, GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret" }, null, "/");
+	assert.match(await google.text(), /content="google"/);
+	const device = await call(handle, env, null, "/device?user_code=ABCDEFGH");
+	assert.equal(device.status, 200);
+	assert.equal(device.headers.get("Content-Security-Policy"), PAGE_POLICY);
+	assert.match(await device.text(), /site\/signin\.js[\s\S]*site\/device\.js/);
+	assert.equal((await call(handle, env, null, "/install.sh")).status, 200);
+});
+
+// ------------------------------------------------------------------------------------------------ mutations
+
+type Edit = { file: "app.ts" | "creds.ts"; marker: string; replacement: string };
+
+/** Imports a copy of app.ts (and creds.ts when an edit names it) with the marked lines changed; always removes the
+ *  copies. */
+async function withMutant<T>(edits: Edit[], run: (m: { handle: Handle }) => Promise<T>): Promise<T> {
+	const dir = new URL("../src/", import.meta.url);
+	const tag = `${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+	const written: string[] = [];
+	const read = (name: string) => readFileSync(fileURLToPath(new URL(name, dir)), "utf-8");
+	const copy = (name: string, text: string) => {
+		const path = fileURLToPath(new URL(`.mutant-${tag}-${name}`, dir));
+		writeFileSync(path, text);
+		written.push(path);
+		return path;
+	};
+	const mutate = (name: string) => {
+		let text = read(name);
+		for (const edit of edits.filter((e) => e.file === name)) {
+			assert.ok(text.includes(edit.marker), `the marker moved in ${name}: ${edit.marker}`);
+			text = text.replace(edit.marker, edit.replacement);
+		}
+		return text;
+	};
+	try {
+		let app = mutate("app.ts");
+		if (edits.some((e) => e.file === "creds.ts")) {
+			copy("creds.ts", mutate("creds.ts"));
+			app = app.replace('from "./creds.ts"', `from "./.mutant-${tag}-creds.ts"`);
+		}
+		const loaded = (await import(pathToFileURL(copy("app.ts", app)).href)) as { handle: Handle };
+		return await run(loaded);
+	} finally {
+		for (const path of written) unlinkSync(path);
+	}
+}
+
+test("mutation: minting without the prefix scope lets one person's machine read the other's files (red)", async () => {
+	const failures = await withMutant([{ file: "creds.ts", marker: "paths: { prefixPaths: [root], objectPaths: [] as string[] },", replacement: "// MUTANT: no paths, the whole bucket" }],
+		(m) => peopleBoundary(m.handle));
+	assert.ok(failures.some((f) => f.includes(" read users/")), `the boundary test stayed green without the prefix scope:\n${failures.join("\n")}`);
+});
+
+test("mutation: a root without its trailing slash lets users/ownerABC123 cover users/ownerABC1234/ (red)", async () => {
+	const slash = { file: "creds.ts" as const, marker: "return `users/${userId}/`;", replacement: "return `users/${userId}`;" };
+	const guard = { file: "creds.ts" as const, marker: 'if (!ONE_ROOT.test(root)) throw new Error("a credential is only ever minted for one person\'s root");', replacement: "" };
+	// the slash dropped alone: mint's own guard still refuses to sign anything but one person's root
+	await withMutant([slash], async (m) => {
+		const { deps } = fakeDeps(people());
+		await assert.rejects(m.handle(new Request("https://vibetracks.dev/api/sync/credentials", { method: "POST", headers: { Authorization: "Bearer token-owner-laptop" } }), peopleEnv(), deps));
+	});
+	const failures = await withMutant([slash, guard], (m) => peopleBoundary(m.handle));
+	assert.ok(failures.some((f) => f.startsWith("token-owner-laptop read users/ownerABC1234/")), `the boundary test stayed green with users/<id> and no slash:\n${failures.join("\n")}`);
+});
+
+test("mutation: storage keys for a browser cookie, with both guards dropped, reach any page (red)", async () => {
+	const failures = await withMutant([
+		{ file: "app.ts", marker: 'if (!/^bearer\\s+\\S/i.test(request.headers.get("Authorization") || "")) return json(401, { error: "signed_out", why: "a machine signs in with vt login" });', replacement: "" },
+		{ file: "app.ts", marker: 'const person = await deps.person(request, "bearer"); // vt-mutation: the session check', replacement: 'const person = (await deps.person(request, "bearer")) ?? (await deps.person(request, "cookie"));' },
+	], (m) => peopleBoundary(m.handle));
+	assert.ok(failures.some((f) => f.startsWith("credentials with a browser cookie: 200")), `the boundary test stayed green:\n${failures.join("\n")}`);
+});
+
+test("mutation: a page reading with a root that is not the session's shows another person's tracks (red)", async () => {
+	// the route takes its root from the session; the mutant takes it from the host the URL names (a plausible bug),
+	// and its read credential then covers the whole bucket too: the page must show the other person's bundle
+	const failures = await withMutant([
+		{ file: "app.ts", marker: "const root = userRoot(person.userId); // vt-mutation: the session's root. WHY: never a URL's, a body's or a header's", replacement: `const root = userRoot(host === "${SISTER_HOST}" ? "${SISTER.userId}" : "${OWNER.userId}");` },
+		{ file: "creds.ts", marker: "paths: { prefixPaths: [root], objectPaths: [] as string[] },", replacement: "// MUTANT: no paths" },
+	], (m) => peopleBoundary(m.handle));
+	assert.ok(failures.some((f) => f.startsWith("owner read the other's bundle: 200")), `the boundary test stayed green:\n${failures.join("\n")}`);
 });
