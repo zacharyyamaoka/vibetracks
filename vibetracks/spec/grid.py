@@ -15,6 +15,8 @@ Semantics (PEP 0012 §1, pinned by tests/test_history_grid_acceptance.py):
   or errored in every one), ``flaky`` (a pass and a failure at the same sha, across runs or attempts), ``skip`` (only
   skips), ``infra`` (it ran only in runs that never ran a test: every check errored with no pass, the run's problem
   says no test could import, or the run has no checks). No counted run, no cell.
+- Time to signal is a commit's time to its first LIVE counted run (``first_run_t``); a replay (``facets.run_t``) is
+  history and never a signal, so a commit with only replays has none and the KPI is null with no live run at all.
 - A commit is ``broken`` when any test is ``fail``, else ``flaky_only`` when any is ``flaky``, else ``green`` when
   every declared suite has a counted run that is not infra, else ``undecided``.
 - A test's ``first_red`` is the oldest commit of its newest run of consecutive ``fail`` cells (a commit with no cell,
@@ -194,8 +196,10 @@ def build_grid(commits: Iterable[Mapping[str, Any]], runs: Iterable[Mapping[str,
                  else "undecided")
         rows.append({"sha": sha, "title": commit.get("title"), "t": commit.get("t"), "author": commit.get("author"),
                      "state": state, "suites": by_suite,
-                     # WHY: time to signal (PEP 0012 §2.2) is first counted run's start minus the commit's time
-                     "first_run_t": run_start(data["runs"][0]) if data["runs"] else None})
+                     # WHY: time to signal (PEP 0012 §2.2) is the first LIVE counted run's start minus the commit's
+                     # time; a replay (facets.run_t, written by ``vt spec backfill``) is history, not signal
+                     "first_run_t": next((run_start(run) for run in data["runs"]
+                                          if not (run.get("facets") or {}).get("run_t")), None)})
 
     newest = next((data["cells"] for data in reversed(per_commit) if data["cells"]), {})
     listed: list[dict[str, Any]] = []
@@ -243,7 +247,8 @@ def health_points(grid: Mapping[str, Any], t: str) -> list[dict[str, Any]]:
         ran, made = _epoch(commit.get("first_run_t")), _epoch(commit.get("t"))
         if ran is not None and made is not None:
             delays.append((ran - made) / 60.0)
-    tested = any(commit.get("first_run_t") for commit in commits)
+    # WHY run_ids, not first_run_t: first_run_t is the first live run, and a window of replays is still tested
+    tested = any(suite.get("run_ids") for commit in commits for suite in (commit.get("suites") or {}).values())
     tests = list(grid.get("tests") or [])
     flaky = sum(1 for test in tests if "flaky" in (test.get("cells") or {}).values()) if tested else None
     newest = decided[-1] if decided else None

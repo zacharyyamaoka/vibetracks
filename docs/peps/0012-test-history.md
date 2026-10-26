@@ -58,8 +58,10 @@ Architecture: `claude/vibetracks-contracts` (PEPs 0010/0011). Producers and `vt 
 | `checks_passing` | 1 | (today's L0, kept, demoted to L1) | higher | — | unchanged |
 | `red_broken` | 1 | Red because broken | lower | 0 | broken / decided |
 | `red_flaky_only` | 1 | Red only because of a flake | lower | 0 | flaky_only / decided |
-| `time_to_signal_min` | 1 | Time to signal, median | lower | — | median over decided commits of (first counted run's start − commit time), minutes |
+| `time_to_signal_min` | 1 | Time to signal, median | lower | — | median over decided commits that have a live counted run of (that run's start − commit time), minutes; null with none |
 | `flaky_tests` | 1 | Flaky tests | lower | 0 | tests with ≥1 `flaky` cell in the window |
+
+A live run is a release run with no `facets.run_t`; a historical run (`vt spec backfill`) still decides a commit's state but is a replay, not a signal, so it is left out of `time_to_signal_min` (on bam_ruckig, 2026-10-25, replaying 19 old landings read 14,965 min).
 
 All five declare `aggregate: null`: a share of commits, a median or a count of tests over the grid is not a ratio of run metrics, so no slice can recompute it (PEP 0005: shown only on the points the producer writes).
 
