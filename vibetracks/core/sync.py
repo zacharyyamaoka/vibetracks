@@ -272,8 +272,9 @@ def check_server(url: str) -> str:
 
 
 def user_agent() -> str:
-    """``vibetracks/<version> (<host name>; <os>)``. WHY: Better Auth stores the device-token request's User-Agent on
-    the session it creates, so the account page can name each machine."""
+    """``vibetracks/<version> (<host name>; <os>)``, on every request vt makes to the server. WHY: Better Auth stores
+    the device-token request's User-Agent on the session it creates, so the account page can name each machine; and
+    vibetracks.dev's Cloudflare zone answers Python-urllib's default User-Agent with 403 (measured 2026-10-25)."""
 
     from .. import __version__  # noqa: PLC0415
 

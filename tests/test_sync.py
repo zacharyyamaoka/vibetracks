@@ -678,6 +678,7 @@ class EngineServer:
 
     def __init__(self, payload: bytes, version: str, key: str) -> None:
         self.hits = 0
+        self.agents: list[str | None] = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -685,6 +686,7 @@ class EngineServer:
                 pass
 
             def do_GET(self) -> None:
+                outer.agents.append(self.headers.get("User-Agent"))
                 if self.path != f"/folder-sync/{version}/{key}/{sync.engine_name()}":
                     self.send_response(404)
                     self.send_header("Content-Length", "0")
@@ -738,6 +740,15 @@ class EngineTest(SyncCase):
         self.assertIn("folder-sync 0.0.0-test", out)
         self.assertEqual(sync.engine_path(), target, "found without $VT_FOLDER_SYNC or PATH")
         self.assertEqual([p.name for p in target.parent.iterdir() if p.name.startswith(".")], [], "no temp file left")
+
+    def test_the_download_names_vt_in_its_user_agent(self) -> None:
+        """WHY: vibetracks.dev's Cloudflare zone answers Python-urllib's default User-Agent with 403 (measured
+        2026-10-25), so a download without vt's own would pass here and fail on the real site."""
+
+        code, _, err = self.install()
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self.downloads.agents, "nothing was downloaded")
+        self.assertTrue(all((a or "").startswith("vibetracks/") for a in self.downloads.agents), self.downloads.agents)
 
     def test_a_mismatch_is_refused_and_an_engine_already_there_is_untouched(self) -> None:
         target = sync.installed_engine()
