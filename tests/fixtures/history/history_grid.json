@@ -1,0 +1,303 @@
+{
+ "schema": "vt-spec-history-grid/1",
+ "branch": "main",
+ "window": 30,
+ "generated_at": "2026-10-25T12:00:00+00:00",
+ "commits": [
+  {
+   "sha": "01aaaaaaaaaa",
+   "title": "grasp_bench views: status refreshes on every poll",
+   "t": "2026-10-20T15:00:00+00:00",
+   "author": "agent",
+   "state": "green",
+   "suites": {
+    "tests": {
+     "state": "green",
+     "passed": 3,
+     "failed": 0,
+     "flaky": 0,
+     "run_ids": [
+      "r01"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "02aaaaaaaaaa",
+   "title": "grasp_bench: CUDA eval holds bam-gpu.lock",
+   "t": "2026-10-20T21:00:00+00:00",
+   "author": "agent",
+   "state": "green",
+   "suites": {
+    "tests": {
+     "state": "green",
+     "passed": 3,
+     "failed": 0,
+     "flaky": 0,
+     "run_ids": [
+      "r02"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "03aaaaaaaaaa",
+   "title": "grasp_bench Log.md: correct Integrate's counts",
+   "t": "2026-10-21T03:00:00+00:00",
+   "author": "agent",
+   "state": "undecided",
+   "suites": {
+    "tests": {
+     "state": "undecided",
+     "passed": 0,
+     "failed": 0,
+     "flaky": 0,
+     "run_ids": [
+      "r03"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "04aaaaaaaaaa",
+   "title": "grasp_bench tests: gallery and matrix_view",
+   "t": "2026-10-21T09:00:00+00:00",
+   "author": "agent",
+   "state": "green",
+   "suites": {
+    "tests": {
+     "state": "green",
+     "passed": 3,
+     "failed": 0,
+     "flaky": 0,
+     "run_ids": [
+      "r04"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "05aaaaaaaaaa",
+   "title": "docs: work order v5",
+   "t": "2026-10-21T15:00:00+00:00",
+   "author": "agent",
+   "state": "flaky_only",
+   "suites": {
+    "tests": {
+     "state": "flaky_only",
+     "passed": 2,
+     "failed": 0,
+     "flaky": 1,
+     "run_ids": [
+      "r05",
+      "r05b"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "06aaaaaaaaaa",
+   "title": "decision records at merge",
+   "t": "2026-10-21T21:00:00+00:00",
+   "author": "agent",
+   "state": "green",
+   "suites": {
+    "tests": {
+     "state": "green",
+     "passed": 3,
+     "failed": 0,
+     "flaky": 0,
+     "run_ids": [
+      "r06"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "07aaaaaaaaaa",
+   "title": "Merge: grasp_bench package",
+   "t": "2026-10-22T03:00:00+00:00",
+   "author": "agent",
+   "state": "green",
+   "suites": {
+    "tests": {
+     "state": "green",
+     "passed": 3,
+     "failed": 0,
+     "flaky": 0,
+     "run_ids": [
+      "r07"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "08aaaaaaaaaa",
+   "title": "kinsim: catalog joint limits as Value(...)",
+   "t": "2026-10-22T09:00:00+00:00",
+   "author": "agent",
+   "state": "undecided",
+   "suites": {}
+  },
+  {
+   "sha": "09aaaaaaaaaa",
+   "title": "kinematic_pick: joint-limit margin from the catalog",
+   "t": "2026-10-22T15:00:00+00:00",
+   "author": "agent",
+   "state": "broken",
+   "suites": {
+    "tests": {
+     "state": "broken",
+     "passed": 2,
+     "failed": 1,
+     "flaky": 0,
+     "run_ids": [
+      "r09"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "10aaaaaaaaaa",
+   "title": "grasp_bench viz: why-it-fails panel",
+   "t": "2026-10-22T21:00:00+00:00",
+   "author": "agent",
+   "state": "broken",
+   "suites": {
+    "tests": {
+     "state": "broken",
+     "passed": 1,
+     "failed": 1,
+     "flaky": 1,
+     "run_ids": [
+      "r10",
+      "r10b"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "11aaaaaaaaaa",
+   "title": "grasp_bench viz: GC6D frames on a z-up table",
+   "t": "2026-10-23T03:00:00+00:00",
+   "author": "agent",
+   "state": "broken",
+   "suites": {
+    "tests": {
+     "state": "broken",
+     "passed": 2,
+     "failed": 1,
+     "flaky": 0,
+     "run_ids": [
+      "r11"
+     ]
+    }
+   }
+  },
+  {
+   "sha": "12aaaaaaaaaa",
+   "title": "Merge: grasp_bench visualization",
+   "t": "2026-10-23T09:00:00+00:00",
+   "author": "agent",
+   "state": "broken",
+   "suites": {
+    "tests": {
+     "state": "broken",
+     "passed": 2,
+     "failed": 1,
+     "flaky": 0,
+     "run_ids": [
+      "r12"
+     ]
+    }
+   }
+  }
+ ],
+ "tests": [
+  {
+   "id": "tests/test_kinematic_pick.py::test_kinematic_pick_contract",
+   "title": "test_kinematic_pick_contract",
+   "file": "tests/test_kinematic_pick.py",
+   "suite": "tests",
+   "area": "Kinematic pick",
+   "cells": {
+    "01aaaaaaaaaa": "pass",
+    "02aaaaaaaaaa": "pass",
+    "03aaaaaaaaaa": "infra",
+    "04aaaaaaaaaa": "pass",
+    "05aaaaaaaaaa": "pass",
+    "06aaaaaaaaaa": "pass",
+    "07aaaaaaaaaa": "pass",
+    "09aaaaaaaaaa": "pass",
+    "10aaaaaaaaaa": "pass",
+    "11aaaaaaaaaa": "pass",
+    "12aaaaaaaaaa": "pass"
+   },
+   "first_red": null,
+   "last_green": "12aaaaaaaaaa",
+   "gap": [],
+   "message": null
+  },
+  {
+   "id": "tests/test_kinematic_pick.py::test_configured_kinematic_pick",
+   "title": "test_configured_kinematic_pick",
+   "file": "tests/test_kinematic_pick.py",
+   "suite": "tests",
+   "area": "Kinematic pick",
+   "cells": {
+    "01aaaaaaaaaa": "pass",
+    "02aaaaaaaaaa": "pass",
+    "03aaaaaaaaaa": "infra",
+    "04aaaaaaaaaa": "pass",
+    "05aaaaaaaaaa": "pass",
+    "06aaaaaaaaaa": "pass",
+    "07aaaaaaaaaa": "pass",
+    "09aaaaaaaaaa": "fail",
+    "10aaaaaaaaaa": "fail",
+    "11aaaaaaaaaa": "fail",
+    "12aaaaaaaaaa": "fail"
+   },
+   "first_red": "09aaaaaaaaaa",
+   "last_green": "07aaaaaaaaaa",
+   "gap": [
+    "08aaaaaaaaaa"
+   ],
+   "message": "AssertionError: joint 3 exceeds limit by 0.042 rad (margin 0.05 from catalog; expected 0.00)"
+  },
+  {
+   "id": "tests/test_collision.py::test_collision_batch_integration",
+   "title": "test_collision_batch_integration",
+   "file": "tests/test_collision.py",
+   "suite": "tests",
+   "area": "Sim",
+   "cells": {
+    "01aaaaaaaaaa": "pass",
+    "02aaaaaaaaaa": "pass",
+    "03aaaaaaaaaa": "infra",
+    "04aaaaaaaaaa": "pass",
+    "05aaaaaaaaaa": "flaky",
+    "06aaaaaaaaaa": "pass",
+    "07aaaaaaaaaa": "pass",
+    "09aaaaaaaaaa": "pass",
+    "10aaaaaaaaaa": "flaky",
+    "11aaaaaaaaaa": "pass",
+    "12aaaaaaaaaa": "pass"
+   },
+   "first_red": null,
+   "last_green": "12aaaaaaaaaa",
+   "gap": [],
+   "message": "TimeoutError: batch collision check took 31.2 s (> 30 s budget)"
+  }
+ ],
+ "lane_runs": [
+  {
+   "run_id": "lane06",
+   "sha": "06aaaaaaaaaa",
+   "branch": "claude/lane",
+   "dirty": true,
+   "t": "2026-10-21T21:05:00+00:00",
+   "passed": 0,
+   "failed": 3
+  }
+ ]
+}
