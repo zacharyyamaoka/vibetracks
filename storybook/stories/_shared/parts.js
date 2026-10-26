@@ -64,7 +64,11 @@ export function live(render, opts) {
   let last = null;
   const draw = () => {
     const html = render();
-    if (html !== last) { slot.innerHTML = html; last = html; }
+    if (html !== last) {
+      const held = VT.keptFocus ? VT.keptFocus(slot) : null;   // as app.js's render: the field being typed in keeps focus
+      slot.innerHTML = html; last = html;
+      if (VT.refocus) VT.refocus(slot, held);
+    }
     if (opts && opts.after) opts.after(slot);
   };
   root.addEventListener('click', (ev) => {

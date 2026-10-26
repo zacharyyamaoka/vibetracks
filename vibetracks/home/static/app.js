@@ -35,13 +35,14 @@
     const area = VT.pages[r.name] || VT.pages.home;
     const sidebar = VT.pages.sidebar ? VT.pages.sidebar.render(r) : '';
     // WHY: the page is re-rendered whole every 10 s; a <details data-keep="key"> the reader opened stays open
-    const kept = VT.keptOpen(root);
+    const kept = VT.keptOpen(root), held = VT.keptFocus(root);
     root.innerHTML =`${sidebar}<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
       + `<div class="topbar"><button class="btn icon" data-testid="vt-home-menu" data-act="drawer" aria-label="Open the sidebar">${VT.ui.icon({ name: 'menu' })}</button><b class="ell">${VT.esc(title())}</b></div>`
       + `${main()}${VT.doc && VT.pop && area.popover ? area.popover(VT.pop, r) : ''}</main>`
       + `${VT.doc && VT.pages.sidebar && VT.pages.sidebar.overlay ? VT.pages.sidebar.overlay(VT.pop) : ''}`
       + `${VT.toastMsg ? `<div class="toast" role="status">${VT.esc(VT.toastMsg)}</div>` : ''}`;
     VT.reopen(root, kept);
+    VT.refocus(root, held);   // a field being typed in keeps focus, value and caret across the 10 s re-render (core.js)
     if (!VT._keepScroll) window.scrollTo(0, y);
     VT._keepScroll = false;
     if (VT.doc) {

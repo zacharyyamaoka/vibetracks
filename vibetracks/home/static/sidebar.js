@@ -436,7 +436,7 @@
     return `<div class="dialog-scrim"><div class="dialog" data-pop data-testid="vt-newtrack" role="dialog" aria-label="New track">
       <div class="dh"><b>${p ? `New sub-track of ${esc(p.title)}` : 'New track'}</b><button class="btn icon ghost" data-act="pop" data-id="newtrack" aria-label="Close">${VT.ui.icon({ name: 'x' })}</button></div>
       <p class="dsub">A track is a note in a space, and a track can have sub-tracks. Its id is the file name and never changes; a rename changes its title only.</p>
-      <label class="fl">Name<input data-nt="name" value="${esc(NT.name)}" placeholder="What the track is called" autocomplete="off"></label>
+      <label class="fl">Name<input data-nt="name" data-testid="vt-newtrack-name" value="${esc(NT.name)}" placeholder="What the track is called" autocomplete="off"></label>
       <label class="fl">Under<select data-nt="parent" data-testid="vt-newtrack-parent">${options}</select></label>
       ${where}
       <div class="fl">Command <span class="faint">· run it on the space's writer machine</span></div>

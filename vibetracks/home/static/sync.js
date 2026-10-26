@@ -35,6 +35,10 @@
   let timer = null;
 
   const waiting = () => !!(signin && signin.user_code && (!doc || doc.state === 'signed_out'));
+  // WHY an answer re-renders only while the Sync section is on screen: the fetch outlives the menu that asked for it, and
+  // a late answer's whole-page render would replace the New track dialog's name input under the cursor (the
+  // "New track" story lost "rist-camera" of "Wrist camera" to it, 1 full run in 4). doc / failed are kept either way,
+  // so the next time the menu opens it draws from them.
   const wanted = () => VT.pop === 'acct' || waiting();
   function load(force) {
     if (inflight || !VT.B.owner() || (!force && Date.now() - at < EVERY_MS)) return;
@@ -47,9 +51,9 @@
         doc = next;
         failed = null;
         if (doc.state !== 'signed_out') signin = null;
-        if (!same) VT.render();
+        if (!same && wanted()) VT.render();
       })
-      .catch((err) => { const same = failed === err.message; failed = err.message; if (!same) VT.render(); })
+      .catch((err) => { const same = failed === err.message; failed = err.message; if (!same && wanted()) VT.render(); })
       .finally(() => { inflight = false; });
   }
   function watch() {

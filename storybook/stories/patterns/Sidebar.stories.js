@@ -128,6 +128,43 @@ export const NewTrack = {
     await expect(canvasElement.querySelector('[data-testid="vt-newtrack"] .dh').textContent).toMatch(/New sub-track of Busy fixture/);
   },
 };
+/** The page re-renders whole every 10 s (app.js's poll) and on any late answer: `VT.render()` called directly is the same
+ *  thing. An input or select that has focus keeps focus, value, caret and selection across it (core.js VT.keptFocus), so
+ *  a name typed in two halves, a poll apart, arrives whole. */
+export const NewTrackPoll = {
+  name: 'New track (a poll re-renders mid-typing)',
+  parameters: { a11y: { test: 'error', config: { rules: [{ id: 'color-contrast', enabled: false }, { id: 'aria-required-children', enabled: false }] } } },
+  play: async ({ canvasElement, globals }) => {
+    const VT = window.VT;
+    await userEvent.click(canvasElement.querySelector('[data-testid="vt-side-newtrack"]'));
+    await until(() => canvasElement.querySelector('[data-testid="vt-newtrack"]'), 'the New track dialog');
+    const name = () => canvasElement.querySelector('[data-nt="name"]');
+    const command = () => canvasElement.querySelector('[data-testid="vt-newtrack-command"]').textContent;
+    await userEvent.clear(name());
+    await userEvent.type(name(), 'Wrist ');
+    // a selection, not just a caret, survives
+    name().setSelectionRange(1, 3);
+    VT.render();
+    await expect(document.activeElement).toBe(name());
+    await expect(name().value).toBe('Wrist ');
+    await expect([name().selectionStart, name().selectionEnd]).toEqual([1, 3]);
+    name().setSelectionRange(6, 6);
+    VT.render();
+    await userEvent.keyboard('camera');   // into whatever has focus: the render must not have taken it
+    await expect(name().value).toBe('Wrist camera');
+    await expect(document.activeElement).toBe(name());
+    await expect(command()).toMatch(/^vt new \S+ wrist-camera --title "Wrist camera"\n?$/);
+    if (fixtureSet(globals).name !== 'synthetic') return;
+    // a select keeps focus the same way: choosing a parent re-renders the dialog (sidebar.js's change handler)
+    const select = canvasElement.querySelector('[data-testid="vt-newtrack-parent"]');
+    select.focus();
+    select.value = 't-busy';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    const after = canvasElement.querySelector('[data-testid="vt-newtrack-parent"]');
+    await expect(document.activeElement).toBe(after);
+    await expect(after.value).toBe('t-busy');
+  },
+};
 /** A row's ··· holds "New sub-track…": the New track dialog with that row as the parent. */
 export const NewSubTrack = {
   name: 'New sub-track (a row\'s ···)',
