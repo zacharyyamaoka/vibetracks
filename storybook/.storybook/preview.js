@@ -13,6 +13,7 @@ import '@home/core.js';
 import '@home/bundle.js';
 import '@home/rename.js';
 import '@home/sidebar.js';
+import '@home/sync.js';
 import '@home/views.js';
 import '@home/review.js';
 import '@home/project.js';

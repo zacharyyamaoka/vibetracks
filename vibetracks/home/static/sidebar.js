@@ -385,6 +385,7 @@
     const d = VT.doc, t = VT.S.theme;
     const seg = (k, l) => `<button class="${t === k ? 'on' : ''}" data-act="theme" data-id="${k}" aria-pressed="${t === k}">${l}</button>`;
     return `<div class="menu acctmenu" data-pop data-testid="vt-home-settings" role="menu">
+      ${VT.ui.syncSection ? VT.ui.syncSection() : ''}
       ${machines(d)}${adapters(d)}${sharing()}
       <div class="mh">Settings</div>
       <div class="mi"><span class="sd">${VT.ui.icon({ name: 'sun' })}</span><span>Theme</span><span class="seg r">${seg('system', 'System')}${seg('light', 'Light')}${seg('dark', 'Dark')}</span></div>

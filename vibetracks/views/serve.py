@@ -6,9 +6,10 @@
 
 **It keeps the owner bundle current while it is open** (contract A3; Zach: "runs with the app or headless"). Serving the
 owner bundle at ``<vt home>/bundle``, it starts one daemon thread that runs ``core.service.loop`` with the steps ingest,
-apply and state: the adapters and the spool every 10 s, then apply and state when the ingest changed anything or a
-minute has passed. WHY here: without a ``vt service`` installed, nothing ingested or recomputed and every track read 0
-sessions. It never exports (that stays the writer's ``vt tick`` or ``vt service``) and never installs a service. A pass
+apply, state and sync: the adapters and the spool every 10 s, then apply and state when the ingest changed anything or a
+minute has passed, and the built-in sync (core/sync.py) at most every 30 s. WHY here: without a ``vt service``
+installed, nothing ingested or recomputed and every track read 0 sessions. It never exports (that stays the writer's
+``vt tick`` or ``vt service``) and never installs a service. A pass
 that finds the ingest lock held (a ``vt service`` or ``vt tick`` is running) is skipped and writes nothing. No thread
 for ``--as``, nor for a custom ``--bundle`` unless ``--tick`` is given; ``--no-tick`` turns it off. On shutdown it stops
 the loop and waits up to 15 s for the pass in flight.
@@ -30,6 +31,8 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /f/<space>/<self|host>/<p>   a ref of the owner bundle, mapped to the file in that space (refs.py)
     /f/local/<key>[/<p>]         a host-local file or folder a note declares ({local}, {repo, path}), owner bundle only
     /shares.json                 which shares cover which track (shares.py), owner bundle only: the Sharing part
+    /sync.json                   this machine's sync status (core/sync.py: state, text, spaces; never the token), owner
+                                 bundle only: the settings menu's Sync line
     /processes                   the process registry (vt-process/1), local only     (capability processes)
     /spec/log /spec/results /spec/artifact   a running suite's output, local only     (capability processes)
     /health                      {ok, audience, capabilities, cleared_env, tick: {running, last_pass, last}}
@@ -39,6 +42,9 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
 POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack (act.py). Each needs ALL of: a loopback Host (a DNS
 rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
 bundle's capability for that verb. Each writes one spool file or starts or stops a declared suite, nothing else.
+POST /act/signin is the one more: the same four checks, the owner bundle only (a share's page signs nobody in), 409
+when this machine is signed in already, and 202 ``{user_code, url, expires_in}`` while a background thread waits for the
+person to approve the code on vibetracks.dev (core/sync.py). It is not a record verb: it writes no spool file.
 POST /__sps/* is the runtime's (Make Stable, open a channel): after the same Host check it goes to ``sps api``, whose
 own Origin and Content-Type guard decide; it never reaches act/*, the spool or the token.
 
@@ -82,11 +88,15 @@ LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 MAX_BODY = 64 * 1024
 CHUNK = 1 << 16
 DEFAULT_PORT = 4815
+#: The one write that is not a record verb or a suite (``Handler._signin``).
+SIGNIN = "signin"
 #: The capabilities this page knows (vt-bundle-1); one the bundle omits is false: its controls are absent.
 CAPABILITIES = ("rerun", "stop", "rename", "answer", "edit", "open_links", "processes")
-#: The tick's passes (contract A3). WHY no "export": an export is published by folder-sync, so it stays the writer
-#: host's vt tick or vt service; opening the page must never publish anything.
-TICK_STEPS = ("ingest", "apply", "state")
+#: The tick's passes (contract A3). WHY "sync": sync is built in, like Obsidian Sync, so it runs while the page is open
+#: too, on every machine, and only moves what folder-sync is already set up to move. WHY still no "export": an export
+#: is what a share's audience will see, so it stays the writer host's vt tick or vt service; opening the page must never
+#: publish anything.
+TICK_STEPS = ("ingest", "apply", "state", "sync")
 TICK_INTERVAL_S = 10.0
 TICK_JOIN_S = 15.0
 
@@ -358,6 +368,12 @@ def make_handler(served: Served):
                     # WHY: a share bundle carries its evidence as copies (evidence/…), never a path into a space
                     return self._json(404, {"error": "this bundle is a share: it reads evidence/, never f/"})
                 return self._ref(lambda: refs.space_file(config, path[len("/f/"):]), head)
+            if path == "/sync.json":
+                if not served.owner():
+                    # WHY: sync belongs to this machine's person; a share's viewer has nothing to sync
+                    return self._json(404, {"error": "a share bundle has no sync status"})
+                from ..core import sync  # noqa: PLC0415 - read only when the settings menu asks
+                return self._json(200, sync.status())
             if path == "/shares.json":
                 if not served.owner():
                     # WHY: sharing is the owner's to see and set up; a share's viewer sees only what it carries (§4)
@@ -499,9 +515,9 @@ def make_handler(served: Served):
             if release_channels.is_sps_path(path):
                 return self._sps()
             match = re.fullmatch(r"/act/([a-z]+)", path)
-            if match is None or match.group(1) not in act.VERBS:
+            if match is None or match.group(1) not in (*act.VERBS, SIGNIN):
                 return self._json(404, {"error": f"no write at {path!r}: the writes are POST /act/<"
-                                                 f"{'|'.join(act.VERBS)}>"}, close=True)
+                                                 f"{'|'.join((*act.VERBS, SIGNIN))}>"}, close=True)
             verb = match.group(1)
             origin = self.headers.get("Origin")
             if origin not in served.origins():
@@ -514,6 +530,8 @@ def make_handler(served: Served):
             payload, failure = self._body()
             if failure is not None:
                 return self._json(failure[0], {"error": failure[1]}, close=True)
+            if verb == SIGNIN:
+                return self._signin()
             cap = act.capability_for(verb, payload)
             if not served.capabilities().get(cap):
                 return self._json(403, {"error": f"this bundle grants no {cap!r}: act/{verb} is not available here"})
@@ -532,6 +550,20 @@ def make_handler(served: Served):
                 return self._json(error.status, {"error": str(error), **error.extra})
             return self._json(202, {"ok": True, "record": record["id"], "type": record["type"], "track": record["track"],
                                     "by": record["by"]})
+
+        def _signin(self) -> None:
+            """``act/signin``: the device flow, started here and finished by a background thread (core/sync.py)."""
+
+            if not served.owner():
+                # WHY not a capability: sign-in is not a record the page writes; it is the owner's page, or nothing
+                return self._json(403, {"error": "act/signin is available on the owner's page only"})
+            from ..core import sync  # noqa: PLC0415
+            try:
+                return self._json(202, sync.start_signin())
+            except sync.AlreadySignedIn as error:
+                return self._json(409, {"error": str(error)})
+            except sync.SyncError as error:
+                return self._json(502, {"error": str(error)})
 
         def _body(self) -> tuple[dict, None] | tuple[None, tuple[int, str]]:
             raw = self.headers.get("Content-Length")
@@ -686,9 +718,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--now", help=argparse.SUPPRESS)       # with --as: compute as of this time (tests, replays)
     ticking = parser.add_mutually_exclusive_group()
     ticking.add_argument("--tick", dest="tick", action="store_const", const=True, default=None,
-                         help="keep <vt home>/bundle current (ingest, apply, state) even with a custom --bundle")
+                         help="keep <vt home>/bundle current (ingest, apply, state, sync) even with a custom --bundle")
     ticking.add_argument("--no-tick", dest="tick", action="store_const", const=False,
-                         help="only serve: no ingest, apply or state while open (on by default for the owner bundle)")
+                         help="only serve: no ingest, apply, state or sync while open (on by default for the owner bundle)")
     return parser
 
 
@@ -757,7 +789,7 @@ def main(argv: list[str] | None = None) -> int:
 
     signal.signal(signal.SIGTERM, _stop)
     audience = (served.bundle().get("audience") or {}).get("kind") or "no bundle yet"
-    ticking = "ticking: ingest, apply, state every 10 s" if served.ticker is not None else f"tick {served.tick_off}"
+    ticking = "ticking: ingest, apply, state every 10 s, sync every 30 s" if served.ticker is not None else f"tick {served.tick_off}"
     print(f"[vt serve] {config.bundle} ({audience}) on http://127.0.0.1:{served.port}/ · {ticking}"
           f"{' · cleared ' + ', '.join(cleared) if cleared else ''}", flush=True)
     try:

@@ -7,8 +7,12 @@
 2. ``uv tool install --reinstall SOURCE``. SOURCE is ``vibetracks`` from PyPI by default; a wheel, a checkout or a git
    URL work too. WHY ``--reinstall``: running the line again is how you upgrade, so it must take the source it is given.
 3. ``vt init`` with the options after ``--``.
-4. ``vt doctor``. Its warnings are printed, never fatal: a new machine has no sessions or folder-sync yet.
-5. ``vt service install``, unless ``--no-service`` (a cloud VM: run ``vt tick`` at a session's start and end instead).
+4. ``vt sync engine --install``: the pinned folder-sync, checked against its SHA-256. A failure is printed, never fatal
+   (``vt sync engine --install`` runs it again).
+5. ``vt doctor``. Its warnings are printed, never fatal: a new machine has no sessions or account yet.
+6. ``vt service install``, unless ``--no-service`` (a cloud VM: run ``vt tick`` at a session's start and end instead).
+7. ``vt login``, last because it waits for the person to approve a code in a browser: only when stdin is a terminal and
+   not ``--no-login``, and a failure is printed, never fatal. Otherwise it prints ``Sign in to sync: <vt> login``.
 
 Steps 3-5 run the ``vt`` shim that step 2 put in uv's tool bin folder, by its absolute path. WHY: that folder is often
 not on this shell's PATH yet, and ``vt service install`` records the absolute path of the shim it runs as.
@@ -68,13 +72,15 @@ def _say_command(argv: Sequence[str]) -> str:
 
 
 def install(source: str = DEFAULT_SOURCE, *, python: str | None = None, service: bool = True, force: bool = False,
-            dry_run: bool = False, init_args: Sequence[str] = (), environ: Mapping[str, str] = os.environ,
-            run: Callable[[Sequence[str], Mapping[str, str]], int] | None = None,
+            dry_run: bool = False, init_args: Sequence[str] = (), login: bool = True,
+            environ: Mapping[str, str] = os.environ, run: Callable[[Sequence[str], Mapping[str, str]], int] | None = None,
             capture: Callable[[Sequence[str]], str] | None = None, package: Callable[[], str | None] = packaged_app,
-            say=None) -> int:
-    """The steps in the module docstring. ``run``, ``capture`` and ``package`` stand in for processes in tests."""
+            is_terminal: Callable[[], bool] | None = None, say=None) -> int:
+    """The steps in the module docstring. ``run``, ``capture``, ``package`` and ``is_terminal`` stand in for processes
+    and the terminal in tests."""
 
     say = say or (lambda text: print(text, flush=True))
+    is_terminal = is_terminal or (lambda: sys.stdin.isatty())
     inside = package()
     if inside:
         say(f"vibetracks install: this shell runs inside a packaged app ({inside}), which hides installed tools, the "
@@ -123,6 +129,9 @@ def install(source: str = DEFAULT_SOURCE, *, python: str | None = None, service:
     code = step([str(vt), "init", *init_args])
     if code:
         return code
+    if step([str(vt), "sync", "engine", "--install"], fatal=False):
+        say("vibetracks install: the sync engine is not installed, so nothing syncs yet; "
+            f"`{vt} sync engine --install` tries again")
     if step([str(vt), "doctor"], fatal=False):
         say("vibetracks install: doctor's FAIL lines above are what to fix next; the install itself is done")
     if service:
@@ -130,6 +139,13 @@ def install(source: str = DEFAULT_SOURCE, *, python: str | None = None, service:
         if code:
             say(f"vibetracks install: the service is not installed; `{vt} service run` in a terminal does its work")
             return code
+    # WHY last, and never fatal: it waits for the person to approve a code in a browser, so everything that does not
+    # need them is already done; a machine that does not sign in now just does not sync yet
+    if login and is_terminal():
+        if step([str(vt), "login"], fatal=False):
+            say(f"vibetracks install: not signed in; `{vt} login` tries again")
+    else:
+        say(f"Sign in to sync: {vt} login")
     say("")
     say(f"Vibe Tracks {'would be' if dry_run else 'is'} installed: {vt}")
     say(f"Open the page: {vt} serve   (http://127.0.0.1:4815/)")
@@ -147,18 +163,21 @@ def main(argv: list[str] | None = None) -> int:
         arguments, init_args = arguments[:cut], arguments[cut + 1:]
     parser = argparse.ArgumentParser(prog="vibetracks install",
                                      description="Install Vibe Tracks on this machine: uv tool install, vt init, "
-                                                 "vt doctor, vt service install. Options after `--` go to vt init.")
+                                                 "vt sync engine --install, vt doctor, vt service install, vt login. "
+                                                 "Options after `--` go to vt init.")
     parser.add_argument("--from", dest="source", default=os.environ.get("VT_INSTALL_FROM") or DEFAULT_SOURCE,
                         help="what to install: a PyPI name, a wheel, a checkout or a git URL "
                              "(default: $VT_INSTALL_FROM, else vibetracks)")
     parser.add_argument("--python", help="the Python uv installs the tool with (default: uv's choice, 3.11 or newer)")
     parser.add_argument("--no-service", action="store_true",
                         help="skip `vt service install` (a cloud VM: run `vt tick` at a session's start and end)")
+    parser.add_argument("--no-login", action="store_true",
+                        help="skip `vt login` (it runs only in a terminal; otherwise the install prints the line to run)")
     parser.add_argument("--force", action="store_true", help="let uv replace executables another tool installed")
     parser.add_argument("--dry-run", action="store_true", help="print the commands; run none of them")
     args = parser.parse_args(arguments)
     return install(args.source, python=args.python, service=not args.no_service, force=args.force,
-                   dry_run=args.dry_run, init_args=init_args)
+                   dry_run=args.dry_run, init_args=init_args, login=not args.no_login)
 
 
 __all__ = ["DEFAULT_SOURCE", "REFUSED_PACKAGED", "child_env", "find_uv", "install", "main"]

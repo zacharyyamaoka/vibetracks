@@ -215,6 +215,9 @@ class WheelTest(unittest.TestCase):
             if path.is_file():
                 self.assertIn(f"vibetracks/home/static/{path.name}", self.names)
 
+    def test_it_ships_the_engine_pin(self) -> None:
+        self.assertEqual(self.wheel.read("vibetracks/sync_engine.json"), (REPO / "vibetracks" / "sync_engine.json").read_bytes())
+
     def test_it_ships_the_contracts_inside_the_package(self) -> None:
         self._same_files(REPO / "schemas", "vibetracks/core/schemas/")
 
@@ -286,7 +289,8 @@ class InstallerTest(unittest.TestCase):
     def install(self, recorder: Recorder, **kwargs) -> int:
         environ = {"UV": str(self.uv), "PATH": "/usr/bin"}
         return installer.install(environ=environ, run=recorder, capture=lambda argv: f"{self.bin}\n",
-                                 package=kwargs.pop("package", lambda: None), say=self.lines.append, **kwargs)
+                                 package=kwargs.pop("package", lambda: None),
+                                 is_terminal=kwargs.pop("is_terminal", lambda: False), say=self.lines.append, **kwargs)
 
     def test_the_steps_in_order(self) -> None:
         recorder = Recorder()
@@ -295,22 +299,48 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(recorder.calls, [
             [str(self.uv), "tool", "install", "--reinstall", "/wheels/vibetracks.whl"],
             [str(self.vt), "init", "--no-scan", "--person", "a@b.co"],
+            [str(self.vt), "sync", "engine", "--install"],
             [str(self.vt), "doctor"],
             [str(self.vt), "service", "install"],
         ])
+        self.assertIn(f"Sign in to sync: {self.vt} login", self.lines, "no terminal: the line to run, not the login")
         self.assertIn(f"Vibe Tracks is installed: {self.vt}", self.lines)
         self.assertTrue(any("tool update-shell" in line for line in self.lines), "the bin folder is not on PATH")
 
     def test_no_service_skips_only_the_service(self) -> None:
         recorder = Recorder()
         self.assertEqual(self.install(recorder, service=False), 0)
-        self.assertEqual([call[1:3] for call in recorder.calls], [["tool", "install"], ["init"], ["doctor"]])
+        self.assertEqual([call[1:3] for call in recorder.calls],
+                         [["tool", "install"], ["init"], ["sync", "engine"], ["doctor"]])
 
     def test_a_failed_tool_install_stops_before_init(self) -> None:
         recorder = Recorder(fail={"uv tool install": 2})
         self.assertEqual(self.install(recorder), 2)
         self.assertEqual(len(recorder.calls), 1)
         self.assertTrue(any("--force" in line for line in self.lines))
+
+    def test_a_terminal_ends_with_login_and_its_failure_is_not_fatal(self) -> None:
+        recorder = Recorder()
+        self.assertEqual(self.install(recorder, is_terminal=lambda: True), 0)
+        self.assertEqual(recorder.calls[-1], [str(self.vt), "login"], "last: it waits for the person")
+        self.assertFalse(any(line.startswith("Sign in to sync:") for line in self.lines))
+        failing = Recorder(fail={"vt login": 1})
+        self.assertEqual(self.install(failing, is_terminal=lambda: True), 0)
+        self.assertTrue(any("not signed in" in line for line in self.lines), self.lines)
+
+    def test_no_login_and_a_pipe_both_skip_it(self) -> None:
+        for kwargs in ({"is_terminal": lambda: True, "login": False}, {"is_terminal": lambda: False}):
+            recorder = Recorder()
+            self.assertEqual(self.install(recorder, **kwargs), 0)
+            self.assertNotIn("login", [call[1] for call in recorder.calls if len(call) > 1])
+            self.assertIn(f"Sign in to sync: {self.vt} login", self.lines)
+            self.lines.clear()
+
+    def test_a_failed_engine_install_is_printed_and_never_fatal(self) -> None:
+        recorder = Recorder(fail={"vt sync engine": 1})
+        self.assertEqual(self.install(recorder), 0)
+        self.assertEqual(recorder.calls[-1][1:], ["service", "install"], "the install went on")
+        self.assertTrue(any("sync engine is not installed" in line for line in self.lines), self.lines)
 
     def test_doctor_problems_never_stop_the_install(self) -> None:
         recorder = Recorder(fail={"vt doctor": 1})
@@ -349,6 +379,10 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(args, ("x.whl",))
         self.assertEqual(kwargs["init_args"], ["--home-path", "/s"])
         self.assertFalse(kwargs["service"])
+        self.assertTrue(kwargs["login"])
+        with mock.patch.object(installer, "install", return_value=0) as called:
+            installer.main(["--no-login"])
+        self.assertFalse(called.call_args.kwargs["login"])
 
     def test_find_uv_prefers_the_uv_that_started_it(self) -> None:
         self.assertEqual(installer.find_uv({"UV": str(self.uv)}, which=lambda _: "/elsewhere/uv"), str(self.uv))

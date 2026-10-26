@@ -1,12 +1,13 @@
 """``vt tick`` and ``vt service run``: the passes that keep a machine's spaces and bundle current (PEP 0011 §7, §8).
 
-    vt tick [--json]                       one pass: ingest (flushed), apply, state, export
+    vt tick [--json]                       one pass: ingest (flushed), apply, state, export, sync
     vt service run [--interval S] [--passes N]
     vt service install [--dry-run] [--no-start]   (vibetracks/install/service.py: systemd user, launchd, Task Scheduler)
 
 ``vt service run`` is the long-lived process the installed service starts. Every 10 s it runs an ingest pass; it
 applies the writer's note edits and recomputes state (in that order) when that pass changed anything, and at least
-once a minute, so a producer's new points are picked up; on a writer host it exports at most once a minute. It takes
+once a minute, so a producer's new points are picked up; on a writer host it exports at most once a minute, and on every
+machine it syncs at most every 30 s (``core/sync.py``: sign-in, then folder-sync follows). It takes
 the ingest lock per pass, never for its life, so a ``vt ingest --once`` or ``vt tick`` from a terminal still runs
 between passes. SIGTERM or SIGINT ends it after the pass in flight. The passes themselves are :func:`loop`, which
 ``vt serve`` also runs, in a thread, for the owner bundle it shows.
@@ -15,6 +16,10 @@ between passes. SIGTERM or SIGINT ends it after the pass in flight. The passes t
 ``tick(*, config, now) -> dict | None``. ``apply`` is core lane F, ``state`` lane A, ``export`` lane G. A step whose
 module isn't there yet is reported as "not built yet", never as a failure, so this command works today and picks
 each step up the day its lane lands.
+
+**Sync is built in, like Obsidian Sync**, so it runs wherever vt keeps the bundle current: after export, on every machine
+(a machine that is not a space's writer still has to pull the writer's files), whether ``vt service run``, ``vt tick``
+or ``vt serve``'s tick is what is running. A machine that is not signed in answers ``signed_out`` and does nothing.
 """
 
 from __future__ import annotations
@@ -34,10 +39,11 @@ from . import ingest
 
 #: (step, module, the core lane that builds it)
 STEPS = (("apply", "vibetracks.core.apply", "F"), ("state", "vibetracks.core.state", "A"),
-         ("export", "vibetracks.core.export", "G"))
+         ("export", "vibetracks.core.export", "G"), ("sync", "vibetracks.core.sync", "S"))
 INTERVAL_S = ingest.POLL_S
 STATE_EVERY_S = 60
 EXPORT_EVERY_S = 60
+SYNC_EVERY_S = 30
 
 
 def _now() -> datetime:
@@ -75,7 +81,7 @@ def _ingest_step(config: cfg.Config, now: datetime, flush: bool) -> tuple[dict[s
 
 
 def tick(config: cfg.Config | None = None, now: datetime | None = None) -> list[dict[str, Any]]:
-    """One pass of ingest (flushed, so the synced log is complete), apply, state and export."""
+    """One pass of ingest (flushed, so the synced log is complete), apply, state, export and sync."""
 
     config = config or cfg.read_config()
     now = now or _now()
@@ -99,7 +105,7 @@ def _say(rows: list[dict[str, Any]]) -> str:
 
 
 def tick_main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="vt tick", description="One pass: ingest, apply, state, export.")
+    parser = argparse.ArgumentParser(prog="vt tick", description="One pass: ingest, apply, state, export, sync.")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -133,20 +139,73 @@ def _module(step: str) -> tuple[str, str] | None:
     return next(((module, lane) for name, module, lane in STEPS if name == step), None)
 
 
+class _Background:
+    """One step running beside the loop (sync), its finished row handed to the next pass to report.
+
+    WHY a thread: a first sync, or a slow uplink, can take minutes; run inline it would hold the 10 s ingest cadence
+    back for as long, and a live file older than its ten-minute ttl reads every running session as unknown."""
+
+    def __init__(self) -> None:
+        self.thread: threading.Thread | None = None
+        self.finished: dict[str, Any] | None = None
+        self.lock = threading.Lock()
+
+    def busy(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self, work: Any) -> None:
+        def run() -> None:
+            row = work()
+            with self.lock:
+                self.finished = row
+
+        self.thread = threading.Thread(target=run, name="vt-sync", daemon=True)
+        self.thread.start()
+
+    def take(self) -> dict[str, Any] | None:
+        with self.lock:
+            row, self.finished = self.finished, None
+        return row
+
+
+#: How long the loop waits, when it ends, for a sync pass still running (then it says so and leaves it).
+SYNC_JOIN_S = 15.0
+
+
 def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=print,
-         steps: tuple[str, ...] = ("ingest", "apply", "state", "export"), passes: int | None = None) -> int:
+         steps: tuple[str, ...] = ("ingest", "apply", "state", "export", "sync"), passes: int | None = None,
+         sync_inline: bool = False) -> int:
     """Passes until ``stop`` is set (PEP 0011 contract A). Public, installs no signal handler and is safe in a
-    non-main thread, so ``vt serve`` runs it as a daemon thread with ``steps=("ingest", "apply", "state")``.
+    non-main thread, so ``vt serve`` runs it as a daemon thread with ``steps=("ingest", "apply", "state", "sync")``.
 
     Each pass ingests (unflushed: ingest flushes the synced log at most once a minute on its own). When that changed
     anything, or 60 s have passed since the last state, it runs apply, then state. WHY apply first: an owner's edit
     applied in this pass reaches this pass's bundle, not the next one (fix round C-01). Export runs on a writer host
-    at most once a minute, and only when ``"export"`` is in ``steps``. A pass that finds the ingest lock held says
-    ``skipped`` and writes nothing: whoever holds it (``vt ingest``, another service) is mid-pass. Returns 0 after the
-    pass in flight once ``stop`` is set, 1 when config.toml can't be read. ``passes`` stops it early (tests)."""
+    at most once a minute, and only when ``"export"`` is in ``steps``. Sync runs on every machine at most every
+    ``SYNC_EVERY_S`` seconds, only when ``"sync"`` is in ``steps``, in a thread of its own (``_Background``; one at a
+    time; its row is reported by the pass after it ends), unless ``sync_inline`` (tests). A pass that finds the ingest
+    lock held says ``skipped`` and writes nothing: whoever holds it (``vt ingest``, another service) is mid-pass.
+    Returns 0 after the pass in flight once ``stop`` is set, 1 when config.toml can't be read. ``passes`` stops it early
+    (tests)."""
 
+    background = _Background()
+    try:
+        return _passes(stop, interval, say, steps, passes, sync_inline, background)
+    finally:
+        if background.busy():
+            background.thread.join(SYNC_JOIN_S)  # type: ignore[union-attr]
+        finished = background.take()
+        if finished is not None:
+            say(f"{_now().strftime('%H:%M:%S')} {_say([finished])}")
+        elif background.busy():
+            say(f"{_now().strftime('%H:%M:%S')} sync still running; it ends with this process")
+
+
+def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, ...], passes: int | None,
+            sync_inline: bool, background: _Background) -> int:
     last_state: float | None = None
     last_export: float | None = None
+    last_sync: float | None = None
     done = 0
     while not stop.is_set():
         started = time.monotonic()
@@ -174,6 +233,21 @@ def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=prin
                 if any(space.writer == me for space in config.spaces.values()):
                     rows.append(run_step("export", found[0], found[1], config, now))
                     last_export = started
+        # WHY outside the ingest check and after export: sync is built in, like Obsidian Sync, so it runs wherever vt
+        # keeps the bundle current; a machine that is not the writer still syncs (it pulls the writer's files). Another
+        # process holding the ingest lock says nothing about the network, and folder-sync takes its own folder lock.
+        found = _module("sync")
+        finished = background.take()
+        if finished is not None:
+            rows.append(finished)
+        if "sync" in steps and found and not background.busy() and (last_sync is None
+                                                                     or started - last_sync >= SYNC_EVERY_S):
+            if sync_inline:
+                rows.append(run_step("sync", found[0], found[1], config, now))
+            else:
+                background.start(lambda module=found[0], lane=found[1], config=config, now=now:
+                                 run_step("sync", module, lane, config, now))
+            last_sync = started
         say(f"{now.strftime('%H:%M:%S')} {_say(rows)}")
         done += 1
         if passes is not None and done >= passes:
@@ -189,7 +263,8 @@ def service_main(argv: list[str] | None = None) -> int:
         return install_main(list(argv or [])[1:])
     parser = argparse.ArgumentParser(prog="vt service", description="The long-lived Vibe Tracks process.")
     verbs = parser.add_subparsers(dest="verb", required=True)
-    run = verbs.add_parser("run", help="ingest every 10 s, state on change, export once a minute on a writer host")
+    run = verbs.add_parser("run", help="ingest every 10 s, state on change, export once a minute on a writer host, "
+                                       "sync every 30 s")
     run.add_argument("--interval", type=float, default=INTERVAL_S, help=argparse.SUPPRESS)
     run.add_argument("--passes", type=int, default=None, help=argparse.SUPPRESS)
     verbs.add_parser("install", help="run `vt service run` at every login (systemd user unit, launchd agent, Task "
