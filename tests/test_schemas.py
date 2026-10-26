@@ -44,7 +44,7 @@ H2 = "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f"
 TS = "2026-10-20T22:41:03.117Z"
 NOW = rules.parse_ts("2026-10-21T00:40:00Z")
 EXPECTED = {"vt-adapter-1", "vt-bundle-1", "vt-event-1", "vt-kpi-catalog-1", "vt-kpi-point-1", "vt-live-1", "vt-need-1",
-            "vt-record-1", "vt-run-1", "vt-share-1", "vt-space-1", "vt-state-1", "vt-state-track-1", "vt-track-1"}
+            "vt-record-1", "vt-run-1", "vt-share-1", "vt-spec-history-grid-1", "vt-space-1", "vt-state-1", "vt-state-track-1", "vt-track-1"}
 
 
 def oracle(name: str, mode: str = "strict"):
@@ -379,7 +379,7 @@ CASES = [
 
 
 class SchemaFilesTest(unittest.TestCase):
-    def test_the_fourteen_schemas_are_there(self) -> None:
+    def test_the_fifteen_schemas_are_there(self) -> None:
         self.assertEqual({p.name.removesuffix(".schema.json") for p in SCHEMAS.glob("*.schema.json")}, EXPECTED)
         self.assertEqual(set(schema.names()), EXPECTED)
 

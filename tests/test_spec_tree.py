@@ -220,8 +220,12 @@ class RunTest(SpecFixtureTest):
         out = Path(self.done["out"])
         ks = kpi_set([str(out)])
         self.assertEqual(ks.problems, [])
-        self.assertEqual(ks.kpis["checks_passing"]["level"], 0)
-        self.assertEqual({k for k, v in ks.kpis.items() if v["level"] == 1}, {"passing_unit", "passing_later", "checks_with_purpose"})
+        # PEP 0012 §6.3 (contract owner, 2026-10-25): main_green is the headline; checks_passing is a driver
+        self.assertEqual(ks.kpis["main_green"]["level"], 0)
+        self.assertEqual(ks.kpis["checks_passing"]["level"], 1)
+        self.assertEqual({k for k, v in ks.kpis.items() if v["level"] == 1},
+                         {"checks_passing", "passing_unit", "passing_later", "checks_with_purpose",
+                          "red_broken", "red_flaky_only", "time_to_signal_min", "flaky_tests"})
         whole = [p for p in ks.series if p["kpi"] == "checks_passing" and "slice" not in p]
         self.assertEqual(whole[-1]["value"], 4 / 6)
         self.assertEqual(whole[-1]["source"]["run_ids"], [self.done["rows"][0]["run_id"]])
