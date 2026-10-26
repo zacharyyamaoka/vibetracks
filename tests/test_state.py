@@ -588,7 +588,8 @@ class SpecBlockTest(Scratch):
         return folder
 
     def test_release_runs_count_lane_runs_show_apart(self) -> None:
-        folder = self.declare()
+        # round 3: only the suites the note declares count, so the note declares both suites these runs name
+        folder = self.declare(suites={"unit": {"runner": "pytest", "start": "t"}, "e2e": {"runner": "pytest", "start": "e2e"}})
         self.append(folder / "runs_table.jsonl",
                     self.run_line("r-old", "2026-10-08T09:00:00Z", "unit", "release", "aaa0000", 5, 5),
                     self.run_line("r-unit", "2026-10-08T10:00:00-07:00", "unit", "release", "aaa1111", 10, 1, 2,
@@ -637,7 +638,7 @@ class SpecBlockTest(Scratch):
         self.assertIn("tests: not measured (no release run on main yet", text)
 
     def test_a_peers_copy_counts_and_no_vibe_spec_is_null(self) -> None:
-        self.declare()
+        self.declare(suites={"unit": {"runner": "pytest", "start": "t"}, "gui": {"runner": "pytest", "start": "gui"}})
         peer = self.work / "hosts" / H2 / "producers" / "spec-t-claim"
         self.append(peer / "runs_table.jsonl", self.run_line("r-laptop", "2026-10-09T08:00:00Z", "gui", "release",
                                                              "eee", 2, 0))

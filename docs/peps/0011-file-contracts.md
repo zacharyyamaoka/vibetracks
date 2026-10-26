@@ -221,6 +221,12 @@ README body (Markdown).
   - Each adapter has a canary test that plants strings in those fields and fails if any comes out. It is mutation-tested red once.
 - **Ids and cadence.** An adapter emits a beat only for a minute that has closed. Turn ids come from one source per agent (Claude: the transcript's prompt id; Codex: its turn id); a status-file change only marks the session busy, it is never a second turn event. A test polls one fixture at three cadences and gets byte-identical files.
 - **Worked time** is today's 15-minute gap rule over the union of all beats' `t0` and `t1`. One beat per minute reproduces today's number exactly, because the bucket is no longer than the gap. That makes it a golden test.
+  - **Amended 2026-10-25 (round 3): an error is not work.** A session whose only activity is an error (each of its beats
+    is a zero-length beat at the moment one of its turns ended in an error: a rate limit, an API error) adds no worked
+    time and does not make a track moving; the moving why says how many it left out. A session that worked and then
+    hit the limit keeps its time. WHY: grasping's 84 loop sessions each hit a rate limit within a second of starting,
+    and their zero-length beats, bridged across four staggered hourly loops, read "5 h 11 min of agent time in 24 h"
+    while no agent worked.
 
 **`vt-live/1` is now.** `events/<host>/live.json` holds `ts`, `ttl_s` (600), `host`, `host_name`, `os`, `vt` and each adapter's latest status: `name`, `ok`, `problem`, `sees_all`, `open` (sids running, with process proof) and `unsure` (believed running, no proof).
 
@@ -303,7 +309,7 @@ Health is unchanged: needs_you is yellow; error and stale are red; working and i
 - **No totals across tracks.** Each track record stands alone; roll-ups cover a subtree only.
 - **No compute time in state files.** `state.json` and `tracks/<id>.json` carry data times only (`as_of` is the newest input time behind a record); the compute time lives in `bundle.json`. WHY: an export's files then change bytes only when their content changes, so folder-sync uploads, and copies to its trash, only real changes.
 - **Precomputed slices.** For each facet a catalog declares, KPI slices are computed in advance, capped, with "N more" stated. This replaces `/kpi/slice`.
-- **What a track's file holds:** the destination (each condition met, unmet or unknown, and any open proposals); KPIs (latest, best, change, trend, slices, and for a `lines_by` KPI each line's latest, best, change, trend and points); gates in order; needs with their groups; sessions with `join.by`; worked time per day; a timeline of at most 200 entries; memory and claims, in separate arrays; the spec counts and lane runs; refs.
+- **What a track's file holds:** the destination (each condition met, unmet or unknown, and any open proposals); KPIs (latest, best, change, trend, slices, and for a `lines_by` KPI each line's latest, best, change, trend and points); gates in order; needs with their groups; sessions with `join.by`; worked time per day; a timeline of at most 200 entries (each session's churn folded into one entry per day, its subagents' into it; producer and test runs as entries, amended 2026-10-25); memory and claims, in separate arrays; the spec counts and lane runs (of the suites the note declares); refs.
 - **Refs are bundle-relative.** In the owner bundle a ref reads `f/<space>/<host|self>/<path>`, and `vt serve` maps it to the file. In an export it reads `evidence/…`, a copy. The page treats both the same.
 
 ### 2.7 `vt-bundle/1` and `vt-adapter/1`
