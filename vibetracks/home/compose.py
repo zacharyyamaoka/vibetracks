@@ -31,7 +31,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterable, Mapping
-from urllib.parse import quote
 
 from ..activity import harness
 from ..activity.derive import GAP_S, LABELS, WORDS, Facts, health_of, track_state
@@ -504,13 +503,6 @@ def _needs_age(doc: Mapping[str, Any] | None, now: float) -> tuple[int | None, i
     return _ago(now, oldest), unknown
 
 
-def _vtdash_name(workspace: Path) -> str | None:
-    for file in sorted(workspace.glob("*.vtdash")):
-        if find_registry(file) is not None:
-            return file.name
-    return None
-
-
 def _loop_write(track: HomeTrack, projected: Mapping[str, Any] | None, now: float) -> dict[str, Any] | None:
     if track.kind == "adapter":
         fresh = (projected or {}).get("freshness") or {}
@@ -748,8 +740,8 @@ def build_home(workspace: str | os.PathLike[str], *, claude_homes: Iterable[str 
 
     ``share`` (r3): the share clone other machines publish into (vibetracks/home/remote.py); None reads no other
     machine and the document is exactly the single-machine one. ``own_hosts`` are this machine's host names (its own
-    folder is skipped). ``writable`` False (the hub) adds ``capabilities.rename: false``; ``workbench`` False (no
-    Clank there) drops the links into Clank.
+    folder is skipped). ``writable`` False (the hub) adds ``capabilities.rename: false``; ``workbench`` False (the
+    hub) adds ``links.machines``, the hub's own machine view.
     """
 
     clock = time.perf_counter()
@@ -796,7 +788,6 @@ def build_home(workspace: str | os.PathLike[str], *, claude_homes: Iterable[str 
     records = _records(files, live, index, rules)
     lap("join")
 
-    vtdash = _vtdash_name(workspace) if workbench else None
     by_track: dict[str, list[Record]] = {t.id: [] for t in tracks}
     for record in records.values():
         if record.track in by_track:
@@ -864,8 +855,6 @@ def build_home(workspace: str | os.PathLike[str], *, claude_homes: Iterable[str 
         # other machines' sessions after this machine's: current first, then by their last event
         sessions += [entry for _, entry in sorted(theirs, key=lambda pair: (not pair[0].current, rank.get(pair[0].word, 5),
                                                                               -(pair[0].last_seen or 0)))]
-        track_link = f"/?vtdash={quote(vtdash)}#vt?track={quote(track.id)}" if vtdash and track.kind == "adapter" and proj else None
-        review_link = f"{track_link}&needs=1" if track_link and counts.get("open") else None
         track_docs.append({
             "id": track.id, "title": track.title, "kind": track.kind, "adapter": track.adapter,
             "project": track.project, "revision": track.revision, "status": track.status, "priority": track.priority, "target": track.target,
@@ -886,9 +875,9 @@ def build_home(workspace: str | os.PathLike[str], *, claude_homes: Iterable[str 
                           ("no triage file: an activity-only track" if track.kind == "activity" else None),
                           "waiting_sessions": len(waiting),
                           "open_questions": [{"ts": harness.iso(t), "age_s": _ago(now, t), "question": q} for t, q in sorted(asks)],
-                          "review": review_link},
+                          "review": None},
             "sessions": sessions,
-            "links": {"track": track_link, "review": review_link},
+            "links": {"track": None, "review": None},
             "provenance": {
                 "note": track.note_path,
                 "state": state["rule"],
@@ -1010,7 +999,7 @@ def build_home(workspace: str | os.PathLike[str], *, claude_homes: Iterable[str 
         "accounts": accounts,
         "projects": project_docs,
         "other_sessions": other,
-        "links": {"workbench": f"/?vtdash={quote(vtdash)}" if vtdash else "/"},
+        "links": {"workbench": None},
         "sources": {
             "workspace": str(workspace.resolve()), "registry": str(descriptor),
             "claude_homes": [str(h) for h in homes],
@@ -1035,6 +1024,5 @@ def build_home(workspace: str | os.PathLike[str], *, claude_homes: Iterable[str 
     if not writable:
         doc["capabilities"] = {"rename": False}
     if not workbench:
-        doc["links"]["workbench"] = None
         doc["links"]["machines"] = "../hub/"  # the hub's own machine view, beside the home it serves
     return doc

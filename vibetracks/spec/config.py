@@ -6,7 +6,7 @@ A track note declares it in its frontmatter (docs/peps/0007):
       features: Project.vibetrack          # optional: the descriptor whose feature notes are the tree's interior nodes
       suites:
         python:    {runner: unittest, start: tests, title: Python tests}
-        clank:     {runner: unittest, start: clank/backend, title: Backend tests}
+        api:       {runner: unittest, start: server/tests, title: API tests}
         storybook: {runner: vitest, dir: storybook, project: storybook, env: {VITE_VT_SB_DATA: synthetic}}
         browser:   {runner: harness, files: [tests/browser/views_capabilities.mjs, tests/browser/one_view_per_pick.mjs]}
 

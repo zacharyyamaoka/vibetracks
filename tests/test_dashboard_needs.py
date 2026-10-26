@@ -280,11 +280,8 @@ class RouteTest(unittest.TestCase):
         self.assertNotEqual(needs.evidence_revision(retargeted), first["evidence_rev"])
 
     def test_mount_is_registered(self) -> None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("mounts_under_test", Path(__file__).resolve().parents[1] / "clank" / "backend" / "mounts.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        self.assertIn(("/needs", "vibetracks.dashboard.needs:handle"), module.MOUNTS)
+        from vibetracks.remote.hub import HOME_MOUNTS
+        self.assertEqual(HOME_MOUNTS.get("/needs"), "needs")
 
 
 if __name__ == "__main__":

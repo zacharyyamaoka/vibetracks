@@ -1,4 +1,4 @@
-"""The roadmap's read-only routes, mounted at ``/roadmap`` by ``clank/backend/mounts.py``.
+"""The roadmap's read-only routes, mounted at ``/roadmap`` by the git share's hub (vibetracks/remote/hub.py).
 
     GET /tracks                                   -> {"tracks": [{track, title, generated_at}]}
     GET /doc?track=<id>[&refresh=1]               -> the track's bam-roadmap/1 document, projected live from its loop
@@ -232,9 +232,8 @@ def _registry_roadmap(track: str) -> tuple[bool, dict | None]:
     """(registered, roadmap) for ``track`` from the Dashboard lane's work-track registry.
 
     ``registered`` is False when no registry is reachable (no workspace, or the dashboard package absent), so the
-    caller falls back to the built-in table. The workspace is ``$VIBETRACKS_WORKSPACE`` or the backend's working
-    directory, which Clank sets to the workspace (clank/package.json, ``"cwd": "{workspace}"``); the mount contract
-    does not pass it.
+    caller falls back to the built-in table. The workspace is ``$VIBETRACKS_WORKSPACE`` or the server's working
+    directory; the mount contract does not pass it.
     """
 
     try:

@@ -1,4 +1,5 @@
-"""The KPI read API and the media route, mounted at ``/kpi`` and ``/media`` by ``clank/backend/mounts.py``.
+"""The KPI read API and the media route, the old ``/kpi`` and ``/media`` mounts (their HTTP mount went with the plugin
+backend; spec/api.py reuses ``parse_range`` and ``_stream``; the rest is kept for the PEP 0011 §9 deletions).
 
     GET /kpi/doc?track=<id>[&kpis=a,b]      -> {track, catalog, series, summary, sources, problems}
     GET /kpi/runs?track=&ids=a,b | &from=&to=&f.<facet>=<value>  -> {track, runs, total}
@@ -158,8 +159,7 @@ def _load(query: Mapping[str, list[str]]) -> tuple[str, KpiSet]:
 
 
 def media_url(track: str, path: str) -> str:
-    # WHY relative: the page fetches ../kpi and ../media relative to itself, the same on the bare backend and through
-    # Clank's proxy (/api/plugins/vibetracks/home/ -> /api/plugins/vibetracks/media).
+    # WHY relative: the page fetches ../kpi and ../media relative to itself, the same under any prefix.
     return f"../media?track={quote(track, safe='')}&path={quote(path, safe='')}"
 
 
@@ -560,7 +560,8 @@ def roots_of(ks: KpiSet) -> list[str]:
 def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
     """(start, end) inclusive, None for no or ignored Range, 'unsatisfiable' for one outside the file.
 
-    The same reading as clank/backend/server.py's ``parse_range`` (one range; a malformed header is ignored).
+    The same grammar as vt serve's ``parse_range`` (vibetracks/views/serve.py): one range; a multi-range or malformed
+    header is ignored.
     """
 
     if not header:

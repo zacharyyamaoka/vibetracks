@@ -9,7 +9,7 @@ A project IS a small descriptor file, the existing ``.vibetrack`` shape, in ``wo
       version: 1
       kind: project
       name: BAM Robotics                    # optional with ONE root: the name is then that folder's name
-      roots: [/home/bam/bam_ws, /home/bam/clank-workbench, /home/bam/viser-3d-viewer]
+      roots: [/home/me/robot, /home/me/viewer]
       north-star:                           # optional; the project's lagging measure as a POINTER, never a value
         milestone-of: rig                   #   the roadmap milestone of that track's loop (title, due, state), or
         kpi: pyblocks/runnable_green        #   a track's projected KPI series (track id / KPI id)

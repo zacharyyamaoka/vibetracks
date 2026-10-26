@@ -12,9 +12,8 @@ What is pinned here:
   over its cap (README 256 KB, tab 8 MB) answers 413; a malformed query 400; anything but GET 501;
 - the track document's ``files`` block (detail.page_files): links, sizes, the problems naming the note, ``kpi``.
 
-Sanitising the README is the page's (readme.js: stock marked + DOMPurify); tests/browser/home_tabs.py measures it.
+Sanitising the README is the page's (readme.js: stock marked + DOMPurify).
 Fixtures: B1's frozen workspace (tests/fixtures/home/) copied to a temp dir with synthetic notes (public repo).
-tests/browser/home_tabs.py serves the same workspace (``make_workspace``).
 """
 
 from __future__ import annotations
@@ -25,7 +24,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from clank.backend import mounts
 from vibetracks.dashboard import registry
 from vibetracks.home import detail, trackfile
 
@@ -167,9 +165,6 @@ class TrackFilesTest(unittest.TestCase):
         self.assertTrue(any(p["path"] == "tabs-work.md" and "vibe-tabs[0]" in p["error"] for p in read.problems), read.problems)
 
     # -------------------------------------------------------------------------------------------- the route
-
-    def test_mounted(self) -> None:
-        self.assertIn(("/trackfile", "vibetracks.home.trackfile:handle"), [tuple(m) for m in mounts.MOUNTS])
 
     def test_serves_the_declared_readme_as_markdown(self) -> None:
         status, headers, chunks = self.get(track="tabs-lab", kind="readme")

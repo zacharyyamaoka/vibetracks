@@ -1,6 +1,6 @@
 """The roadmap's read-only routes (``vibetracks.roadmap.api.handle``), against a temporary sources file.
 
-Each test calls ``handle`` the way ``clank/backend/server.py`` does (method, subpath, parsed query, headers), with
+Each test calls ``handle`` the way the hub does (vibetracks/remote/hub.py: method, subpath, parsed query, headers), with
 ``VIBETRACKS_SOURCES`` pointing at a temporary ``sources.json`` that names a temporary docs and art directory.
 """
 
@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -265,26 +264,12 @@ class RoutingTest(RoadmapApiTestCase):
         self.assertEqual(headers["Cache-Control"], "no-store")
 
 
-class DispatcherTest(RoadmapApiTestCase):
-    """The real clank backend resolves ``/roadmap/...`` to this handler through ``mounts.MOUNTS``, without a socket."""
+class HubMountTest(unittest.TestCase):
+    """The git share's hub mounts this handler at ``/roadmap`` (vibetracks/remote/hub.py)."""
 
-    def test_roadmap_doc_through_the_backend_dispatcher(self) -> None:
-        backend = Path(__file__).resolve().parents[1] / "clank" / "backend"
-        if not (backend / "server.py").is_file():
-            self.skipTest(f"{backend}/server.py is not in this checkout")
-        sys.path.insert(0, str(backend))
-        self.addCleanup(sys.path.remove, str(backend))
-        import mounts  # noqa: PLC0415
-        import server  # noqa: PLC0415
-
-        found = server.find_mount("/roadmap/doc")
-        self.assertIsNotNone(found, "clank/backend/mounts.py has no /roadmap entry")
-        prefix, target, subpath = found
-        self.assertEqual((prefix, subpath), ("/roadmap", "/doc"))
-        self.assertIn(("/roadmap", "vibetracks.roadmap.api:handle"), mounts.MOUNTS)
-        status, headers, chunks = server.resolve_mount(target)("GET", subpath, parse_qs("track=kinsim"), {})
-        self.assertEqual((status, b"".join(chunks)), (200, self.document_bytes))
-        self.assertEqual(headers["Cache-Control"], "no-store")
+    def test_the_hub_mounts_the_roadmap(self) -> None:
+        from vibetracks.remote.hub import HOME_MOUNTS  # noqa: PLC0415
+        self.assertEqual(HOME_MOUNTS.get("/roadmap"), "roadmap")
 
 
 if __name__ == "__main__":

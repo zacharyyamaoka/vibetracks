@@ -14,11 +14,13 @@
 
 - **Recommendation:** Yes. Tag `archive/aug25-panel` and `archive/clank-plugin-2026-10`, then remove both from the tree.
 - **Default if Zach says nothing:** Tagged and removed at the end of P1, after the per-track switch-overs. Either can be restored from its tag.
+- **Decided (Zach, Oct 25):** the plugin is removed; tagged archive/clank-plugin-2026-10 (local). The Aug 25 panel half stays open.
 
 ### N4. The frozen test tests/test_home_live.py:233 has a bug (it indexes tuples as dicts), and it reads live sessions. Fix it, or retire it into the live-data suite?
 
 - **Recommendation:** Retire it into the non-gate 'live' suite. Core lane A's fixture golden and the oracle's join snapshot replace what it measured.
 - **Default if Zach says nothing:** Quarantined from the gate and named in every handoff until you say.
+- **Moot (Oct 25):** the test ran the plugin's backend, so it was removed with the plugin (N3).
 
 ### N5. Sharing in v1 is view-only: a share shows an export to you, named people, a company domain or the public, behind Cloudflare Access. Editing by other people waits for folder-sync's per-person keys (addendum 0011a), because v0's one bucket key would let a second person read every space and write as any machine. The first share is `me`; the public company dashboard waits until a producer writes a company number (0 of 11 are measured). OK?
 

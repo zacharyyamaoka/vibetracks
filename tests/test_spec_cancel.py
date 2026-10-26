@@ -1,26 +1,29 @@
-"""Stop, the live log and a run's results: the backend half of the home's bottom panel (docs/peps/0007, "Processes").
+"""Stop, the live log and a run's results: the runner half of the home's bottom panel (docs/peps/0007, "Processes").
 
-Against the real backend on a free loopback port and the synthetic checkout of tests/test_spec_tree.py:
+On the synthetic checkout of tests/test_spec_tree.py, through the modules vt serve calls (its act/rerun and act/stop
+call ``start_run`` and ``cancel_run``; vibetracks/views/act.py):
 
-- ``POST /spec-run {track, action: "cancel"}`` is a no-op 409 when nothing runs, ends a running run ``cancelled``
-  within a few seconds with its partial log readable and no row for the suite it stopped, and is refused (403) from
-  another site's page, like a start;
+- ``cancel_run`` is Idle when nothing runs, and ends a running run ``cancelled`` within a few seconds with its partial
+  log readable and no row for the suite it stopped;
 - ``GET /spec/log?process=&offset=`` answers only the bytes the log gained after ``offset``;
 - ``GET /spec/results`` and ``GET /processes`` agree with ``GET /spec/run`` on the counts and the final state.
+
+The HTTP fence in front of them (refused bodies, Origin, the token) is vt serve's, tested in tests/test_vt_serve.py.
 """
 
 from __future__ import annotations
 
-import http.client
 import json
 import os
-import threading
 import time
 import unittest
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
-import test_spec_route as route
 import test_spec_tree as fixture
+from vibetracks.home import processes
+from vibetracks.spec import api as spec_api
+from vibetracks.spec.config import select
 from vibetracks.spec.marks import proves
 from vibetracks.spec.tree import read_jsonl
 
@@ -31,35 +34,33 @@ class SpecCancelTest(unittest.TestCase):
         cls.repo = fixture.SpecRepo()
         cls.env = mock.patch.dict(os.environ, {"VIBETRACKS_WORKSPACE": str(cls.repo.workspace)})
         cls.env.start()
-        cls.port = route.free_port()
-        cls.httpd = route.server.serve(cls.port, cls.repo.home / "dashboard", workspace=cls.repo.workspace)
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.httpd.shutdown()
-        cls.httpd.server_close()
         cls.env.stop()
         cls.repo.close()
 
     def raw(self, method: str, path: str, body: bytes | None = None,
             headers: dict[str, str] | None = None) -> tuple[int, dict[str, str], bytes]:
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
-        try:
-            conn.request(method, path, body=body, headers=headers or {})
-            response = conn.getresponse()
-            return response.status, {k.lower(): v for k, v in response.getheaders()}, response.read()
-        finally:
-            conn.close()
+        """``/spec/...`` or ``/processes`` answered by its module's ``handle`` (method, subpath, parsed query,
+        headers), header names lower-cased."""
+        url = urlsplit(path)
+        if url.path.startswith("/spec/"):
+            answer = spec_api.handle(method, url.path[len("/spec"):], parse_qs(url.query), headers or {})
+        else:
+            self.assertEqual(url.path, "/processes", path)
+            answer = processes.handle(method, "", parse_qs(url.query), headers or {})
+        status, out, chunks = answer
+        return status, {k.lower(): v for k, v in out.items()}, b"".join(chunks)
 
     def get(self, path: str):
         status, _headers, raw = self.raw("GET", path)
         return status, json.loads(raw) if raw else None
 
-    def post(self, payload, origin: str | None = None) -> tuple[int, dict]:
-        headers = {"Content-Type": "application/json", **({"Origin": origin} if origin else {})}
-        status, _headers, raw = self.raw("POST", "/spec-run", json.dumps(payload).encode(), headers)
-        return status, json.loads(raw)
+    def start(self, suites: list[str]) -> dict:
+        """What vt serve's act/rerun does once its fence has passed: the note's suites, ids only, started."""
+        config = spec_api.config_of("demo")
+        return spec_api.start_run(config, select(config, suites), "lane", "headless")
 
     def wait(self, predicate, seconds: float = 60, step: float = 0.1):
         deadline = time.monotonic() + seconds
@@ -78,24 +79,12 @@ class SpecCancelTest(unittest.TestCase):
     def idle(self) -> dict:
         return self.wait(lambda: (lambda run: run if not run["busy"] else None)(self.get("/spec/run?track=demo")[1]), 120)
 
-    # ---------------------------------------------------------------- the fence
-    def test_cancel_while_idle_is_a_clear_409(self) -> None:
+    # ---------------------------------------------------------------- nothing to stop
+    def test_cancel_while_idle_is_idle(self) -> None:
         self.idle()
-        status, body = self.post({"track": "demo", "action": "cancel"})
-        self.assertEqual(status, 409, body)
-        self.assertIn("no run", body["error"])
-        self.assertFalse(body["run"]["busy"])
-
-    def test_cancel_from_another_site_is_refused(self) -> None:
-        status, body = self.post({"track": "demo", "action": "cancel"}, origin="https://evil.example.com")
-        self.assertEqual(status, 403)
-        self.assertIn("evil.example.com", body["error"])
-
-    def test_cancel_takes_ids_only(self) -> None:
-        self.assertEqual(self.post({"track": "demo", "action": "cancel", "command": "kill -9 1"})[0], 400)
-        self.assertEqual(self.post({"track": "demo", "action": "stop"})[0], 400)
-        self.assertEqual(self.post({"track": "demo", "action": "cancel", "process": 7})[0], 400)
-        self.assertEqual(self.post({"track": "nope", "action": "cancel"})[0], 404)
+        with self.assertRaisesRegex(spec_api.Idle, "no run"):
+            spec_api.cancel_run("demo")
+        self.assertFalse(spec_api.run_status("demo", spec_api.config_of("demo"))["busy"])
 
     # ---------------------------------------------------------------- stop a running run
     @proves("VT-058", purpose="Stop ends a running re-run as cancelled within seconds, keeps its partial log readable "
@@ -103,16 +92,12 @@ class SpecCancelTest(unittest.TestCase):
     def test_cancel_while_running_ends_cancelled_and_keeps_the_log(self) -> None:
         self.idle()
         with mock.patch.dict(os.environ, {"SPEC_DEMO_SLOW": "60"}):
-            status, body = self.post({"track": "demo", "suite": ["unit", "later"]}, origin=f"http://127.0.0.1:{self.port}")
-        self.assertEqual(status, 202, body)
-        process_id = body["run"]["process"]
+            process_id = self.start(["unit", "later"])["process"]
         # the record is there at once, and says which suite runs once the runner has started it
         self.assertIn(self.record(process_id)["state"], ("queued", "running"))
         self.wait(lambda: (self.record(process_id).get("progress") or {}).get("suite") == "unit"
                   and self.record(process_id).get("child_pid"), 60)
-        status, answer = self.post({"track": "demo", "action": "cancel", "process": process_id},
-                                   origin=f"http://127.0.0.1:{self.port}")
-        self.assertEqual(status, 202, answer)
+        answer = spec_api.cancel_run("demo", process_id)
         self.assertTrue(answer["cancelling"])
         asked = time.monotonic()
         run = self.idle()
@@ -142,9 +127,7 @@ class SpecCancelTest(unittest.TestCase):
     def test_a_finished_run_reads_the_same_everywhere(self) -> None:
         self.idle()
         with mock.patch.dict(os.environ, {"SPEC_DEMO_SLOW": "1.5"}):
-            status, body = self.post({"track": "demo", "suite": ["unit"]})
-        self.assertEqual(status, 202, body)
-        process_id = body["run"]["process"]
+            process_id = self.start(["unit"])["process"]
         log_url = "/" + self.record(process_id)["log_url"]
         # while it runs: the log so far, then only what it gained
         first = self.wait(lambda: (lambda a: a if a[0] == 200 and a[2] else None)(self.raw("GET", log_url)), 30)
@@ -191,9 +174,7 @@ class SpecCancelTest(unittest.TestCase):
         self.idle()
         ids = []
         for _ in range(2):
-            status, body = self.post({"track": "demo", "suite": ["later"]})
-            self.assertEqual(status, 202, body)
-            ids.append(body["run"]["process"])
+            ids.append(self.start(["later"])["process"])
             self.idle()
         status, listed = self.get("/processes")
         self.assertEqual(status, 200)

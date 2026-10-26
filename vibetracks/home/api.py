@@ -1,4 +1,4 @@
-"""The home's routes on the dashboard backend, mounted at ``/home`` (clank/backend/mounts.py; docs/peps/0001).
+"""The home's routes, mounted at ``/home`` by the git share's hub (vibetracks/remote/hub.py; docs/peps/0001).
 
     GET /home                -> the ``vibetracks-home/1`` document (JSON). A browser asking for HTML (``Accept:
                                 text/html`` without JSON) is redirected to ``home/``, the page.
@@ -10,13 +10,10 @@
     GET /home/audit?track=<id>&name=<file> -> one audit file of that track, text/plain (only what its globs list)
     GET /home/font/<name>    -> Anthropic Sans, from this machine's local copy (vibetracks.core.config.font_dirs)
 
-Through Clank the page is ``/api/plugins/vibetracks/home/`` on every channel (Stable, Preview, a lane), same origin
-as Clank itself, so its links into Clank's track pages and review are plain ``/?vtdash=...#vt?...`` hrefs.
-
-The workspace is ``$VIBETRACKS_WORKSPACE`` (the backend exports its ``--workspace``), else this repo's ``workspace/``.
+The workspace is ``$VIBETRACKS_WORKSPACE``, else this repo's ``workspace/``.
 Other machines (r3): the share is ``$VIBETRACKS_SHARE`` (``off`` disables), else ``~/vibetracks-share`` when it is a
 share clone (vibetracks/home/remote.py); without one the document is the single-machine one. The hub serves these
-same routes with its own ``Context`` (its workspace, share and projection; no writes, no Clank links).
+same routes with its own ``Context`` (its workspace, share and projection; no writes).
 The transcript index persists in ``$VIBETRACKS_HOME_CACHE``, else ``~/.local/share/vibetracks/home``, so a restarted
 backend reads only what changed instead of 4.6 GB (~12 s cold).
 
@@ -54,8 +51,8 @@ def workspace() -> Path:
 
 
 class Context:
-    """Where a home document comes from. The dashboard backend's default: the environment's workspace and share,
-    the live projection, renames allowed, links into Clank. The hub (vibetracks/remote/hub.py) passes its own."""
+    """Where a home document comes from. The default: the environment's workspace and share, the live projection,
+    renames allowed. The hub (vibetracks/remote/hub.py) passes its own."""
 
     def __init__(self, *, workspace: Path | None = None, share: Path | None | str = "env", own_hosts: Iterable[str] | None = None,
                  projection: Callable[[], Mapping[str, Any] | None] | None = None, writable: bool = True,
@@ -171,8 +168,8 @@ def handle(method: str, subpath: str, query: Mapping[str, list[str]], headers: M
     if method != "GET":
         return _json(501, {"error": "the home is read-only"})
     if subpath == "" and _wants_html(headers):
-        # WHY a relative Location: the same answer is right on the bare backend (/home -> /home/) and through Clank's
-        # proxy (/api/plugins/vibetracks/home -> .../home/).
+        # WHY a relative Location: the same answer is right under whatever prefix the routes are mounted at
+        # (/home -> /home/ on the hub).
         return 302, {"Location": "home/", "Content-Length": "0"}, [b""]
     if subpath in ("", "/doc"):
         started = time.perf_counter()

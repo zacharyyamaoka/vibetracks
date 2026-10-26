@@ -1,6 +1,6 @@
 """The home's inline renames (r3, 2026-10-09; Zach: "I want to be able to double click to rename", like Claude's
 sidebar). Each is one fenced, atomic write of one line, beside the work-track rename it extends
-(``dashboard.registry.rename_title``, served as ``POST /tracks/<id>/title`` by clank/backend/server.py):
+(``dashboard.registry.rename_title``):
 
 - ``rename_activity_title``: an activity track's ``vibe-title`` (a ``vibe-track: activity`` note, docs/peps/0001), so
   every track on the home renames the same way whether or not it has a KPI adapter yet.
@@ -11,6 +11,9 @@ Both are fenced on the file's revision (``notes.note_revision`` of its exact tex
 since the page read it) and written through ``edits.apply_note_edit`` (same-folder temp file, fsync, replace). A
 title or name is stored exactly as typed (never trimmed); only empty, whitespace-only or multi-line text is refused
 (``registry.validate_title``'s rules). Sessions are never renamed here: their titles belong to Claude.
+
+Nothing serves these over HTTP any more: their routes went with the plugin backend (vt serve renames through
+``act/set``), and they are kept for the PEP 0011 §9 deletions.
 """
 
 from __future__ import annotations

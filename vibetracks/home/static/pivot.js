@@ -929,7 +929,7 @@
       // a catalog may carry a facet of its own groups ("model.group"), and a family named after its lead model
       // ("M2.hill") is that model's entry (cards.js looks a "<facet>.group:" entity up in the facet itself when the
       // group facet has none). The prefix stays "<facet>.group": a "model:" header means a model row is showing
-      // (tests/browser/home_tabs.py counts them in the collapsed view). Anything else stays a plain header.
+      // in the collapsed view. Anything else stays a plain header.
       const entityOf = (dim, value) => {
         if (value == null || dim == null) return null;
         const f = facetOf(dim);

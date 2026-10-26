@@ -1,7 +1,7 @@
 // The Vibe Tracks storyboard (Zach, Oct 10: "start a storyboard so we can ensure we are taking a component based
 // approach … get the map working once and then we can reuse it"). Storybook 10 with the html renderer, because the
 // home is plain strings and DOM (vibetracks/home/static), and a story renders exactly that: the real files, loaded
-// unchanged, no React wrapper, no copy. The React Clank plugin keeps its own Storybook (clank/.storybook, :6006).
+// unchanged, no React wrapper, no copy.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,8 +61,6 @@ export default {
   managerHead: (head) => `${head}<style>
     @font-face { font-family: "anthropic-sans"; src: url("./font/anthropic-sans.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
   </style>`,
-  // Optional: show the React Clank plugin's Storybook in the same sidebar (only when it runs; a dead ref is an error).
-  refs: process.env.VT_SB_REFS === '1' ? { clank: { title: 'Clank plugin (React)', url: 'http://127.0.0.1:6006' } } : {},
   async viteFinal(config) {
     const { mergeConfig } = await import('vite');
     return mergeConfig(config, {

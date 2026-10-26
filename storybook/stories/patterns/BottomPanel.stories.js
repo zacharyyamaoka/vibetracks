@@ -25,7 +25,7 @@ function failing(p) {
     test('drawer', 'test_drawer_opens_at_390', 'fail', 'tests/test_drawer.py', 12, { message: 'AssertionError: 412 not less than or equal to 390' }),
     test('skip', 'test_on_another_machine', 'skip', 'tests/test_hosts.py', 8),
     ...Array.from({ length: 6 }, (_, i) => test(`ok${i}`, `test_rows_share_one_grid_${i}`, 'pass', 'tests/test_grid.py', 10 + i))];
-  const backend = Array.from({ length: 4 }, (_, i) => test(`b${i}`, `test_route_${i}`, 'pass', 'clank/backend/test_server.py', 20 + i));
+  const backend = Array.from({ length: 4 }, (_, i) => test(`b${i}`, `test_route_${i}`, 'pass', 'tests/test_routes.py', 20 + i));
   return { schema: 'vt-process-results/1', process: p, head_line: p.head_line, running: null, pending: [],
     totals: { run: 12, passed: 10, failed: 2, skipped: 1, checks: 13 },
     suites: [

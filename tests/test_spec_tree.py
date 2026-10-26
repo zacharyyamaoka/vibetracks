@@ -4,7 +4,7 @@ a temporary git repository, then the tree, the gaps and the vt-kpi/1 files it le
 The fixture (``SpecRepo``) is a git checkout with ``Project.vibetrack`` and five feature notes (DM-4 a sub-feature of
 DM-1 by ``vibe-parent``), a workspace whose activity note declares ``vibe-spec`` with one unittest suite, and that
 suite: a pass, a fail, a skip, a failing subtest, an unlinked test, a test proving two features for two purposes, and
-a marker naming a feature that does not exist. tests/test_spec_route.py reuses it.
+a marker naming a feature that does not exist. tests/test_spec_cancel.py reuses it.
 """
 
 from __future__ import annotations

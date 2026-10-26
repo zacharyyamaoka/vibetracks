@@ -49,7 +49,7 @@ DIRECTIONS = ("higher", "lower", "info", "count")
 UNITS = ("wave", "tick", "session", "day")
 #: What a declared source is to its adapter (``READS``); see the module docstring.
 READ_ROLES = ("heartbeat", "input", "evidence")
-#: The page's KPI group headers (clank/src/shared/model.ts SLOT_NAMES). A KPI label never repeats its own header:
+#: The page's KPI group headers. A KPI label never repeats its own header:
 #: the page prints the header above the row, so "North star · best …" would read "North star / North star · best …".
 SLOT_NAMES = {"S1": "North star", "S2": "Frontier gate", "S3": "Guardrails", "S4": "Delivery rate",
               "S5": "Evidence trust", "S6": "Cost", "S7": "Needs you & health"}

@@ -19,8 +19,8 @@ modules, so the only clean way to swap the map is a fresh interpreter.
 
 HTTP (r3, 2026-10-09: the phone and other machines see the same home as the dock icon): ``/`` sends the browser to
 ``/home/``, the Vibe Tracks home (vibetracks/home: the page and its documents, built here over this workspace, the
-hub's projection and the share's other machines; read-only, no links into Clank), with ``/needs`` and ``/roadmap``
-beside it as on the dashboard backend; the original hub app moved to ``/hub/`` with its API unchanged:
+hub's projection and the share's other machines; read-only), with ``/needs`` and ``/roadmap``
+beside it; the original hub app moved to ``/hub/`` with its API unchanged:
 ``/api/state``, ``/api/track/<id>``, ``/api/events`` (SSE: ``revision`` and ``check`` events), ``/api/health``; and
 two JSON POSTs, ``/api/refresh`` (check + pull + rebuild now, answered when done) and
 ``/api/poke`` (202 at once, the check follows within a second). POSTs need an allowed Host (403), ``Content-Type:
@@ -62,7 +62,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' 
 #: The home's pages set column widths and project colours in style attributes, and load Anthropic Sans from /home/font/.
 HOME_CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
             "font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
-#: The dashboard backend's read-only mounts the home's pages fetch (clank/backend/mounts.py), served here too.
+#: The read-only routes the home's pages fetch, each answered by its module's own ``handle`` (``_mount`` below).
 HOME_MOUNTS = {"/home": "home", "/needs": "needs", "/roadmap": "roadmap"}
 REMOTE_SOURCES = "remote-sources.json"
 BUILD_TIMEOUT_S = 600
@@ -454,7 +454,7 @@ class Hub:
 
     def home_context(self):
         """The home's document context on the hub: this workspace, the share (minus this machine's own folder), the
-        hub's projection, no writes and no Clank links."""
+        hub's projection, no writes, and the hub's own machine view as ``links.machines``."""
 
         if self._home_context is None:
             from ..home.api import Context  # noqa: PLC0415 - the home is only needed once a page asks
@@ -733,7 +733,7 @@ def make_handler(hub: Hub, allowed: set[str]):
             self._send(json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", status)
 
         def _mount(self, prefix: str, path: str, query: str) -> None:
-            """One of the home's read-only routes, answered by the same handler the dashboard backend mounts."""
+            """One of the home's read-only routes, answered by its module's own ``handle``."""
 
             subpath = path[len(prefix):]
             parsed = parse_qs(query)

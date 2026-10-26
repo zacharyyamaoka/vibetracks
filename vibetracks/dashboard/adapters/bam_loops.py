@@ -859,7 +859,7 @@ class BamLoopsAdapter:
                 "applies": f"after T{t['default_applies_after_tick']}" if t.get("default_applies_after_tick") is not None else None,
             })
 
-        links = [{"label": "Deployments dashboard (Clank)", "kind": "command", "value": ls["links"]["dashboard"]}]
+        links = [{"label": "Deployments dashboard", "kind": "command", "value": ls["links"]["dashboard"]}]
         report = BAM_WS_ROOT / ls["links"]["report"]
         report_id = self.media.add(report, "html", "Deployments dashboard report, 10-02", media_id="rig.deployments-report")
         if report_id:

@@ -229,7 +229,7 @@
     const tree = VT.treeOf(list, visible);
     return tree.roots.map((t) => ({ t, n: tree.all(t).length, tree }));
   }
-  /** The Board places every visible track, sub-tracks too, in ITS OWN state's column (home_b2.py's contract: a card sits
+  /** The Board places every visible track, sub-tracks too, in ITS OWN state's column (B2's contract: a card sits
    *  in its track's derived state); a parent's worse subtree rides on its card's pip, a sub-track's card names its parent. */
   // WHY not by the subtree's worst state: that put a parent in a column its own state is not in, and left sub-tracks off the board.
   function everyTrack(list) {

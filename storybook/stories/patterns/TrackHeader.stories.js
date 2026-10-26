@@ -14,7 +14,7 @@ function render({ title, purpose, word, why, health, mode, needs, ancestors, las
   return frame(VT.ui.trackHeader({
     id: 't-claim', title, purpose, mode: mode === 'none' ? null : { word: mode, why: `the loop says ${mode}` }, project: { id: 'fixture-robotics', name: 'Fixture Robotics' },
     ancestors, state: { word, why, dot, needCount: needs ? 3 : 0, waitingSeconds: needs ? 10800 : null, href: '#/review?track=t-claim' }, health,
-    lastAction: lastAction || null, clankHref: null, needs: word === 'needs_you' && needs ? NEEDS : null, treeProblems, fileProblems, tabs: TABS,
+    lastAction: lastAction || null, needs: word === 'needs_you' && needs ? NEEDS : null, treeProblems, fileProblems, tabs: TABS,
   }) + `<div role="tabpanel" id="vt-tabpanel" aria-labelledby="vt-tab-overview"></div>`);
 }
 

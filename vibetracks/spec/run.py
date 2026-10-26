@@ -1,6 +1,6 @@
 """``spec run``: run a track's suites headless, one result row per check, written as a vt-kpi/1 producer.
 
-    python3 -m vibetracks spec run [--suite python|clank|storybook|browser|all ...] [--target lane|preview|<url>]
+    python3 -m vibetracks spec run [--suite python|storybook|browser|all ...] [--target lane|preview|<url>]
                                    [--mode headless|debug]
 
 Each suite of the track's ``vibe-spec`` (vibetracks/spec/config.py) runs with a machine-readable reporter:
@@ -89,7 +89,8 @@ from .paths import portable, portable_text
 from .tree import OTHER_AREA, feature_index, head_of, latest_runs, read_jsonl, run_channel, run_items, write_tree
 
 LANE_PORT = 4494
-PREVIEW_URL = "http://127.0.0.1:4396/api/plugins/vibetracks/home/"
+# WHY the root: Preview is vt serve itself on 4396 now (stable-preview.json), and its page is at /.
+PREVIEW_URL = "http://127.0.0.1:4396/"
 #: Ports other services own on this machine: an ephemeral lane never takes one (vibetracks/CLAUDE.md lanes).
 RESERVED_PORTS = set(range(4390, 4398)) | {4487, 4491, 4492, 6126, 6140, 6141, 6142, 8775}
 BUSY_EXIT = 75
@@ -287,8 +288,8 @@ def lane_server(root: Path, log: Path, port: int | None = None, scratch: Path | 
     """``vt serve`` from ``root``'s code over the fixture bundle on a free port, ready when ``/health`` answers; stopped
     by pid on exit. Yields the page's URL.
 
-    WHY vt serve and the fixture bundle: the page is the bundle page now (PEP 0011 §6), and the Clank backend and its
-    computed ``/home/doc`` are retired (P-05). WHY its own VT_HOME and spool under ``scratch``: a lane page never reads
+    WHY vt serve and the fixture bundle: the page is the bundle page now (PEP 0011 §6), and the old computed
+    ``/home/doc`` is retired (P-05). WHY its own VT_HOME and spool under ``scratch``: a lane page never reads
     this machine's config.toml or bundle, and a click on it never reaches this machine's spool."""
 
     port = port or lane_port()

@@ -57,7 +57,7 @@ and the states **Default**, **Not measured**, **Stale**, **Long text** and **Pho
   of `VT.doc`, `VT.S`, `localStorage` or `fetch`, so it survives the home's whole-page `innerHTML` re-render and its
   story renders it straight from the args.
 - **Island**: a custom element (`<vt-map>`) for anything stateful or WebGL. Data goes in as a `.spec` property;
-  selections come out as bubbling events. It works unchanged in the vanilla home, in React 19 (Clank) and here.
+  selections come out as bubbling events. It works unchanged in the vanilla home, in React 19 and here.
 
 A new part is born in `stories/components/` or `stories/patterns/` with its states and play assertions, then the home
 wires the same file. A story may side-effect import a home file `preview.js` does not load yet (`import '@home/x.js'`).

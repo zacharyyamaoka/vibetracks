@@ -18,14 +18,13 @@ vibe-roadmap:
   sources: {features_project_dir: vibetracks_project_dir}
 # The feature tree (docs/peps/0007; the track page's Spec tab): these suites' checks, linked to features/VT-*.md by
 # @proves / proves:VT-0xx / PROVES markers, run by `python3 -m vibetracks spec run`. The suites listed here are the
-# only ones the page's Re-run can start (POST /spec-run); a suite names a runner, never a command.
+# only ones the page's Re-run can start (vt serve's act/rerun); a suite names a runner, never a command.
 vibe-spec:
   features: Project.vibetrack
   suites:
     python: {runner: unittest, start: tests, title: Python tests}
-    clank: {runner: unittest, start: clank/backend, title: Backend tests}
     storybook: {runner: vitest, dir: storybook, project: storybook, env: {VITE_VT_SB_DATA: synthetic}, title: Storybook play tests}
-    browser: {runner: harness, files: [tests/browser/home_b2.py, tests/browser/home_r3.py, tests/browser/home_tabs.py], title: Browser harnesses, timeout_s: 2400}
+    browser: {runner: harness, files: [tests/browser/views_capabilities.mjs, tests/browser/one_view_per_pick.mjs, tests/browser/installed_page_charts.mjs, tests/browser/export_as_share.mjs], title: Browser harnesses, timeout_s: 2400}
 # The spec runs as a vt-kpi/1 producer (docs/peps/0005): checks_passing and its drill-down to the failing checks.
 vibe-kpi: /home/bam/.local/share/vibetracks/spec/vibetracks
 ---

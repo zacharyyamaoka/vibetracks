@@ -170,7 +170,7 @@
     if (w === 'needs_you') return 'awaiting';
     if (w === 'error') return 'error';
     // WHY a track working only because another machine reports it still blinks: the dot is the track's derived state
-    // (B2's contract, tests/browser/home_b2.py); the "as of" lives on its sessions' still dots and in its why.
+    // (B2's contract); the "as of" lives on its sessions' still dots and in its why.
     if (w === 'working') return 'running';
     if (w === 'done' || w === 'archived') return 'done';
     if (w === 'paused') return 'idle';   // a person's verdict: never "new since you looked"

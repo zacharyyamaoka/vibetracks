@@ -93,7 +93,8 @@ class HubServesTheHome(unittest.TestCase):
         self.assertIn("javascript", headers["content-type"])
 
     @proves("VT-069",
-            purpose="The hub's home document lists the other machines and their sessions, with renames and Clank links off")
+            purpose="The hub's home document lists the other machines and their sessions, with renames and workbench "
+                    "links off")
     def test_the_home_document_carries_the_other_machines(self) -> None:
         status, _, body = self.request("GET", "/home/doc")
         self.assertEqual(status, 200, body[:300])
@@ -101,7 +102,7 @@ class HubServesTheHome(unittest.TestCase):
         self.assertEqual(doc["schema"], "vibetracks-home/1")
         self.assertEqual([h["host"] for h in doc["remote"]["hosts"]], ["win-a"])
         self.assertEqual(doc["capabilities"]["rename"], False, "the hub serves no writes")
-        self.assertIsNone(doc["links"]["workbench"], "no Clank on the hub")
+        self.assertIsNone(doc["links"]["workbench"], "no workbench links")
         stale = next(t for p in doc["projects"] for t in p["tracks"] if t["id"] == "t-stale")
         card = next(s for s in stale["sessions"] if s["id"] == "s-win-a")
         self.assertFalse(card["live"])
