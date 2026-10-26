@@ -95,10 +95,41 @@ class WorkerTest(unittest.TestCase):
                              ["account.css", "account.js", "device.js", "signin.js"])
             self.assertTrue((out / "app" / "vendor" / "perspective").is_dir())
             self.assertFalse(list(app.rglob("*.woff2")), "a local-only font must never ship")
-            # the installers are served at /install.sh and /install.cmd; with no wheel they keep PyPI's name
-            self.assertIn('VT_INSTALL_FROM:-vibetracks}', (out / "dl" / "install.sh").read_text(encoding="utf-8"))
+            # the installers are served at /install.sh and /install.cmd. With no wheel published here they never fall
+            # back to PyPI's `vibetracks`, a name nobody owns yet (build_app.py, UNPUBLISHED)
+            sh, cmd = (out / "dl" / "install.sh").read_text(encoding="utf-8"), (out / "dl" / "install.cmd").read_text(encoding="utf-8")
+            self.assertNotIn("VT_INSTALL_FROM:-vibetracks}", sh)
+            self.assertIn('from="${VT_INSTALL_FROM:?Vibe Tracks is not published on this site yet', sh)
+            self.assertNotIn('set "VT_INSTALL_FROM=vibetracks"', cmd)
+            self.assertIn("if not defined VT_INSTALL_FROM (echo vibetracks: Vibe Tracks is not published", cmd)
+            self.assertIn("goto :failed)", cmd)
             # WHY CRLF: cmd.exe reads labels and goto across LF-only lines unreliably
             self.assertIn(b"\r\n", (out / "dl" / "install.cmd").read_bytes())
+
+    def test_unpublished_installer_refuses_before_running_anything(self) -> None:
+        """The served install.sh with no wheel and no VT_INSTALL_FROM stops at its first line of work: uv is never run,
+        so nothing is fetched from any index. With VT_INSTALL_FROM it runs uv with exactly that source."""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out, bin_dir, calls = Path(tmp) / "out", Path(tmp) / "bin", Path(tmp) / "uv-calls"
+            result = subprocess.run(["python3", str(WORKER / "build_app.py"), "--version", "0.0.0-test", "--out",
+                                     str(out)], capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            bin_dir.mkdir()
+            fake_uv = bin_dir / "uv"
+            fake_uv.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{calls}"\n', encoding="utf-8")
+            fake_uv.chmod(0o755)
+            env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": tmp, "VT_NO_MODIFY_PATH": "1"}
+            refused = subprocess.run(["sh", str(out / "dl" / "install.sh")], env=env, capture_output=True, text=True,
+                                     timeout=60)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("Vibe Tracks is not published on this site yet", refused.stderr)
+            self.assertFalse(calls.exists(), "uv ran although nothing named what to install")
+            given = subprocess.run(["sh", str(out / "dl" / "install.sh")], env={**env, "VT_INSTALL_FROM": "/x/vt.whl"},
+                                   capture_output=True, text=True, timeout=60)
+            self.assertEqual(given.returncode, 0, given.stderr)
+            self.assertEqual(calls.read_text(encoding="utf-8").splitlines(),
+                             ["tool run --from /x/vt.whl vibetracks install --from /x/vt.whl"])
 
     def test_build_app_points_the_installers_at_a_published_wheel(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

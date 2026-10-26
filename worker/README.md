@@ -39,5 +39,6 @@ variables it reads). It proves R2 scopes the minted keys the way the Worker reli
 then `npx --prefix worker wrangler deploy --config worker/wrangler.toml --var APP_VERSION:<v>`. The secrets
 (`BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `R2_PARENT_ACCESS_KEY_ID`,
 `R2_PARENT_SECRET_ACCESS_KEY`, and `SIGN_UP_EMAILS`, the invite list: only those emails can create an account, since an
-account is storage) are `wrangler secret put` values, never in `wrangler.toml`; the D1 tables:
+account is storage; unset, nobody new can, and `*` lets anyone) are `wrangler secret put` values, never in
+`wrangler.toml`; the D1 tables:
 `npx --prefix worker wrangler d1 migrations apply DB --remote --config worker/wrangler.toml`.

@@ -105,7 +105,9 @@ that is a person handling a secret (gate 2).
    (<host name>; <os>)`), which names the machine on the account page.
 2. **Invite-only.** An account is storage (a prefix of the operator's bucket), so only the emails in the
    `SIGN_UP_EMAILS` secret can create one (Better Auth's user-create hook, `worker/src/signup.ts`); people who have an
-   account always sign in. Empty, anyone can. WHY a secret: it holds real emails, and `wrangler.toml` is public.
+   account always sign in. Unset or empty, nobody new can; `*` lets anyone. WHY closed by default: the operator puts the
+   secrets in one at a time, and sign-in works before the list is set. WHY a secret: it holds real emails, and
+   `wrangler.toml` is public.
 3. **The owner check.** `<vt home>/sync-owner.json` remembers whose account this computer account's spaces sync to; a
    sign-in as someone else is refused (and its new session signed out). WHY: the prefix comes from the credentials, so a
    second person signing in on the same computer account would otherwise copy the first person's folders into their own

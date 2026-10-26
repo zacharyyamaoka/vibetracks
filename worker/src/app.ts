@@ -54,7 +54,7 @@ export interface Env extends CredsEnv {
 	BETTER_AUTH_SECRET?: string;
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;
-	/** Who may create an account (signup.ts); empty = anyone. A secret: it holds real emails. */
+	/** Who may create an account (signup.ts): listed emails, "*" = anyone, unset = nobody new. A secret: real emails. */
 	SIGN_UP_EMAILS?: string;
 }
 

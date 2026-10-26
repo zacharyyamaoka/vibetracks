@@ -368,9 +368,13 @@ test("a minted credential is R2's local signing exactly: HS256 with the parent s
 	assert.deepEqual([ttlOf({}), ttlOf({ SYNC_CREDENTIAL_TTL_S: "5" }), ttlOf({ SYNC_CREDENTIAL_TTL_S: "86400" }), ttlOf({ SYNC_CREDENTIAL_TTL_S: "nope" })], [900, 30, 3600, 900]);
 });
 
-test("only the sign-up list may create an account; an empty list lets anyone", () => {
-	assert.equal(signUpAllowed("a@b.co", ""), true);
-	assert.equal(signUpAllowed("a@b.co", undefined), true);
+test("only the sign-up list may create an account; unset or empty lets nobody new, \"*\" lets anyone", () => {
+	// WHY closed when unset (signup.ts): the secrets go in one at a time, and sign-in works before the list is set
+	assert.equal(signUpAllowed("a@b.co", ""), false);
+	assert.equal(signUpAllowed("a@b.co", undefined), false);
+	assert.equal(signUpAllowed("a@b.co", " , ;"), false);
+	assert.equal(signUpAllowed("a@b.co", "*"), true);
+	assert.equal(signUpAllowed("a@b.co", "x@y.z, *"), true);
 	assert.equal(signUpAllowed("A@B.co", "x@y.z, a@b.co"), true, "emails compare without case");
 	assert.equal(signUpAllowed("stranger@b.co", "x@y.z a@b.co"), false);
 	assert.equal(signUpAllowed("", "x@y.z"), false);

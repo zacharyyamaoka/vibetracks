@@ -48,5 +48,6 @@ APP_VERSION = ""
 # {"<space>/<id>": {"writer": "<host id>", "project": "<folder-sync project>", "root": "users/<id>/", "public": false, "aud": "<AUD tag>"}}
 SHARES = "{}"
 # Secrets, set once by the operator (never in this file): BETTER_AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
-# R2_PARENT_ACCESS_KEY_ID, R2_PARENT_SECRET_ACCESS_KEY, and SIGN_UP_EMAILS (who may create an account; it holds real
-# emails, so it is a secret). Until they are set, sign-in answers 503 and nothing is served.
+# R2_PARENT_ACCESS_KEY_ID, R2_PARENT_SECRET_ACCESS_KEY, and SIGN_UP_EMAILS (who may create an account, comma-separated;
+# unset means nobody new, "*" anyone; it holds real emails, so it is a secret). Until they are set, sign-in answers 503
+# and nothing is served.

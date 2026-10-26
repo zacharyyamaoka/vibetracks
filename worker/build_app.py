@@ -10,7 +10,8 @@ Writes, from ``vibetracks/home/static`` and ``worker/site``:
                                             (PEP 0011b), which the Worker adds to its own pages only
     public/app/vendor/**                    the vendored engines laid out as shipped, where the pivot's
                                             ``../../vendor/`` resolves from /app/<version>/static/pivot.js
-    public/dl/install.sh, install.cmd       the one-line installers, served at /install.sh and /install.cmd
+    public/dl/install.sh, install.cmd       the one-line installers, served at /install.sh and /install.cmd; with no
+                                            --wheel they refuse unless VT_INSTALL_FROM names what to install
     public/dl/<wheel>                       with --wheel: that wheel, and the installers default to it
     public/dl/folder-sync/<v>/<os>-<arch>/  with --engine DIR: the sync engine binaries built by
                                             scripts/build_sync_engine.py into DIR (their pins are in
@@ -41,6 +42,12 @@ VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,40}$")
 WHEEL = re.compile(r"^vibetracks-[A-Za-z0-9._+]+-py3-none-any\.whl$")
 DEFAULT_FROM = 'from="${VT_INSTALL_FROM:-vibetracks}"'
 DEFAULT_FROM_CMD = 'if not defined VT_INSTALL_FROM set "VT_INSTALL_FROM=vibetracks"'
+#: What the served installers do instead when this site publishes no wheel: refuse, before anything runs, unless
+#: VT_INSTALL_FROM names what to install. WHY: no one has published `vibetracks` on PyPI (404 on 2026-10-25), so a
+#: line served from vibetracks.dev that fell back to that name would install whatever a stranger registers under it.
+UNPUBLISHED = "Vibe Tracks is not published on this site yet: set VT_INSTALL_FROM to the wheel you were given"
+UNPUBLISHED_SH = 'from="${VT_INSTALL_FROM:?' + UNPUBLISHED + '}"'
+UNPUBLISHED_CMD = f'if not defined VT_INSTALL_FROM (echo vibetracks: {UNPUBLISHED}& goto :failed)'
 
 
 def build(version: str, out: Path, wheel: Path | None = None, engine: Path | None = None,
@@ -81,14 +88,17 @@ def build(version: str, out: Path, wheel: Path | None = None, engine: Path | Non
         shutil.copyfile(wheel, dl / wheel.name)
         source = f"{public_url.rstrip('/')}/dl/{wheel.name}"
         counts["dl"] += 1
-    for name, default in (("install.sh", DEFAULT_FROM), ("install.cmd", DEFAULT_FROM_CMD)):
+    for name, default, unpublished in (("install.sh", DEFAULT_FROM, UNPUBLISHED_SH),
+                                       ("install.cmd", DEFAULT_FROM_CMD, UNPUBLISHED_CMD)):
         text = (INSTALL / name).read_text(encoding="utf-8")
+        if default not in text:
+            raise SystemExit(f"install/{name} no longer holds {default!r}: update build_app.py")
         if source is not None:
-            # WHY rewritten here, not in the repo: the default stays PyPI's name until a wheel is published; the
-            # copy this site serves installs the wheel it serves beside it
-            if default not in text:
-                raise SystemExit(f"install/{name} no longer holds {default!r}: update build_app.py")
+            # WHY rewritten here, not in the repo: the repo's copy keeps PEP 0011 §8's PyPI default; the copy this
+            # site serves installs the wheel it serves beside it
             text = text.replace(default, default.replace("vibetracks}", f"{source}}}").replace("=vibetracks\"", f"={source}\""))
+        else:
+            text = text.replace(default, unpublished)
         (dl / name).write_text(text, encoding="utf-8", newline="\n" if name.endswith(".sh") else "\r\n")
         counts["dl"] += 1
     if engine is not None:
