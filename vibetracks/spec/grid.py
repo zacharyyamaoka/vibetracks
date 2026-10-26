@@ -313,6 +313,29 @@ def first_parent_shas(root: Path, branch: str | None) -> set[str]:
     return {line.strip() for line in (text or "").splitlines() if line.strip()}
 
 
+#: ``(root, tip) -> {short sha: position}``: a line is read once per branch tip (a few kept).
+_POSITIONS: dict[tuple[str, str], dict[str, int]] = {}
+
+
+def line_positions(root: Path | None, branch: str | None) -> dict[str, int]:
+    """``{short sha: position}`` on ``branch``'s first-parent line, oldest 0; {} without the branch. Cached per tip."""
+
+    if root is None or not branch:
+        return {}
+    tip = branch_tip(root, branch)
+    if not tip:
+        return {}
+    key = (str(root), tip)
+    if key not in _POSITIONS:
+        text = _git(root, "rev-list", "--first-parent", "--reverse", tip, "--", timeout=120)
+        if text is None:
+            return {}
+        if len(_POSITIONS) >= 8:
+            _POSITIONS.clear()
+        _POSITIONS[key] = {line.strip()[:SHA_LEN]: i for i, line in enumerate(text.splitlines()) if line.strip()}
+    return _POSITIONS[key]
+
+
 def commit_time(root: Path, sha: str) -> str | None:
     """The committer time of ``sha`` (RFC 3339), or None."""
 
@@ -320,4 +343,4 @@ def commit_time(root: Path, sha: str) -> str | None:
 
 
 __all__ = ["GRID_FILE", "HEALTH", "SCHEMA", "WINDOW", "branch_tip", "build_grid", "commit_time", "first_parent",
-           "first_parent_shas", "health_points", "run_start"]
+           "first_parent_shas", "health_points", "line_positions", "run_start"]

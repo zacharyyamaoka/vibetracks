@@ -46,12 +46,13 @@ never claimed. The results directory (``SpecConfig.out``) is a vt-kpi/1 producer
   point each per run.
 
 Which runs count (docs/peps/0012 §6.1): a clean tree whose commit is on the release branch's first-parent line
-(``git rev-list --first-parent``: membership, not ancestry), so a detached clean checkout of a landed commit is a
-release run. A release run of a commit that is not the branch's tip is *historical*: its row and points carry ``t`` =
+(``git rev-list --first-parent``: membership, not ancestry) and whose HEAD is that branch or detached, so a detached
+clean checkout of a landed commit is a release run and a lane branch never is. A release run of a commit that is not the branch's tip is *historical*: its row and points carry ``t`` =
 the commit's committer time and the run's own start in ``facets.run_t`` (``source.run_t`` on a point), so an old commit
 run today never becomes the KPI's latest. ``vt spec backfill`` (``run_backfill``) runs the suites at each first-parent
 commit of the window that has no release run, each in a throwaway ``git worktree add --detach`` under
-``~/.cache/vibetracks/backfill/<repo id>/``, and writes the health points once, at the end of the batch.
+``~/.cache/vibetracks/backfill/<repo id>/``, and writes the grid, the health points and the tree once, at the end of
+the batch. "Each suite's latest run" is by recency on the release line, never file order (tree.py ``latest_runs``).
 
 Item rows, the tree and a run's problem name paths relative to the checkout, never a host's absolute path
 (vibetracks/spec/paths.py); every file written whole takes the umask's mode (vibetracks/spec/files.py).
@@ -194,33 +195,34 @@ def head_line(sha: str | None, dirty: bool) -> str:
 def channel_of(head: Mapping[str, Any], release_branch: str | None, root: Path | None = None) -> tuple[str, str]:
     """``("release" | "lane", why)`` for a run at ``head`` (PEP 0011 §2.1, PEP 0012 §6.1).
 
-    Only a clean tree whose commit is on the release branch's first-parent line is a release run (with ``root``, the
-    line is read there: ``git rev-list --first-parent``, membership, not ancestry; without it, only the branch itself),
-    and only release runs count toward the headline. WHY (Zach's Oct 20 pick, P8): a lane worktree or a dirty tree is
-    work in progress; its results are shown, never counted, so a half-done change can't move the number a track is
-    judged by. WHY membership (PEP 0012 §6.1): a detached clean checkout of a landed commit is what a backfill or a
-    post-merge run is, and a commit only reachable through a merge's second parent was never a landing."""
+    A release run is a clean tree whose commit is on the release branch's first-parent line (with ``root``, read there:
+    ``git rev-list --first-parent``, membership, not ancestry; without it, only the branch itself counts) AND whose HEAD
+    is the release branch itself or detached. Only release runs count toward the headline."""
 
+    # WHY a named branch other than the release branch is always lane (Zach's Oct 20 pick, P8): a lane worktree is work
+    # in progress, never counted, even a fresh one cut at main's tip with nothing changed yet.
+    # WHY a clean detached checkout of a first-parent sha is release (PEP 0012 §1 delta, §6.1): it is exactly what a
+    # backfill (vt spec backfill) or a post-merge run of a landed commit is; a commit only reachable through a merge's
+    # second parent was never a landing, so it stays lane.
     if not release_branch:
         return "lane", "lane run (shown, never counted): this repo has no release branch (vibe-spec.branch)"
     branch = head.get("branch")
     on_branch = branch == release_branch
-    sha = head.get("sha")
-    member = on_branch or bool(root is not None and sha and sha in grid_mod.first_parent_shas(root, release_branch))
     detached = branch in (None, "HEAD")
-    where = f"at {str(sha or 'an unknown commit')[:12]} (detached)" if detached else f"on {branch}"
+    sha = head.get("sha")
+    if not on_branch and not detached:
+        return "lane", f"lane run (shown, never counted): on {branch}, not {release_branch}"
+    member = on_branch or bool(root is not None and sha and sha in grid_mod.first_parent_shas(root, release_branch))
+    where = f"at {str(sha or 'an unknown commit')[:12]} (detached)"
     if not member:
-        if detached:
-            return "lane", (f"lane run (shown, never counted): {where}, not on {release_branch}'s first-parent line")
-        return "lane", f"lane run (shown, never counted): {where}, not {release_branch}"
+        return "lane", f"lane run (shown, never counted): {where}, not on {release_branch}'s first-parent line"
     if head.get("dirty"):
         if on_branch:
             return "lane", f"lane run (shown, never counted): {release_branch} with uncommitted changes"
         return "lane", f"lane run (shown, never counted): {where} with uncommitted changes"
     if on_branch:
         return "release", f"release run: a clean checkout of {release_branch}"
-    return "release", (f"release run: a clean checkout of {str(sha)[:12]} ({'detached' if detached else where}), on "
-                       f"{release_branch}'s first-parent line")
+    return "release", f"release run: a clean checkout of {str(sha)[:12]} (detached), on {release_branch}'s first-parent line"
 
 
 def historical_t(root: Path, head: Mapping[str, Any], release_branch: str | None) -> str | None:
@@ -971,7 +973,7 @@ def series_points(config: SpecConfig, out: Path, t: str, target: str,
 
     latest = dict(runs) if runs is not None else latest_runs(out, config.suites,
                                                              channel="release" if channel == "release" else None,
-                                                             release_branch=config.branch)
+                                                             release_branch=config.branch, root=config.root)
     if not latest:
         return []
     index = feature_index(config)
@@ -1039,8 +1041,8 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
              mode: str = "headless", history: bool = True) -> dict[str, Any]:
     """Run ``suites`` of ``config`` and write the producer files; returns ``{run_ids, rows, head, cancelled}``.
 
-    ``history=False`` (``run_backfill``, per commit) leaves the history grid and its health points to the caller, which
-    writes them once for the whole batch (PEP 0012 §6.1)."""
+    ``history=False`` (``run_backfill``, per commit) leaves the history grid, its health points and the feature tree to
+    the caller, which writes them once for the whole batch (PEP 0012 §6.1)."""
 
     if mode not in artifacts.MODES:
         raise ValueError(f"mode must be one of {', '.join(artifacts.MODES)}, not {mode!r}")
@@ -1091,7 +1093,9 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
         if CONTROL.cancelled:
             say(f"cancelled: {len(rows)} of {len(suites)} suite run(s) finished and were kept")
         _write_atomic(out / "kpi_catalog.json", json.dumps(catalog(config), ensure_ascii=False, indent=1))
-        artifacts.prune(out / "artifacts", keep=[run.get("run_id") for run in latest_runs(out, config.suites).values()])
+        artifacts.prune(out / "artifacts", keep=[run.get("run_id") for run in
+                                                 latest_runs(out, config.suites, release_branch=config.branch,
+                                                             root=config.root).values()])
         if rows or not CONTROL.cancelled:
             own = {row["facets"]["suite"]: row for row in rows} if commit_t else None
             _append(out / "kpi_series.jsonl", series_points(config, out, commit_t or now_iso(), target_name,
@@ -1100,21 +1104,28 @@ def run_spec(config: SpecConfig, suites: list[str], target: str = "lane", say=pr
                                                             run_t=rows[0]["facets"].get("run_t") if own else None))
         if history:
             write_health(config, say)
-        # WHY here, after every run: the bundle's spec.tree is a ref to this file, and vt serve never computes a tree
-        # (PEP 0011 §6, contract C(3)); without it the Spec tab has nothing to show (P-01)
-        # WHY the release's spec even after a lane run (Q-03): the tree is the track's spec, and a lane's results are
-        # runs (each suite's latest, labelled lane), never the spec
-        try:
-            tree_path, written, source = write_tree(config)
-            say(f"feature tree {'written' if written else 'unchanged'}: {tree_path.name}, {source} (the release "
-                "checkout's), with each suite's latest run")
-        except SpecError as error:
-            say(f"feature tree not written: {error}; tree.json is the release checkout's spec only, and this run is "
-                "kept as a run")
-        except Exception as error:  # noqa: BLE001 - a tree that cannot be built never costs the run its results
-            say(f"feature tree not written: {type(error).__name__}: {error}")
+            # WHY here, after every run: the bundle's spec.tree is a ref to this file, and vt serve never computes a
+            # tree (PEP 0011 §6, contract C(3)); without it the Spec tab has nothing to show (P-01)
+            write_spec_tree(config, say)
     return {"invocation": invocation, "head": head, "head_line": line, "rows": rows, "out": str(out), "mode": mode,
             "cancelled": CONTROL.cancelled}
+
+
+def write_spec_tree(config: SpecConfig, say=print) -> None:
+    """``tree.json``, the release's spec with each suite's latest run; a tree that cannot be built is said, never fatal.
+
+    WHY the release's spec even after a lane run (Q-03): the tree is the track's spec, and a lane's results are runs
+    (each suite's latest, labelled lane), never the spec."""
+
+    try:
+        tree_path, written, source = write_tree(config)
+        say(f"feature tree {'written' if written else 'unchanged'}: {tree_path.name}, {source} (the release "
+            "checkout's), with each suite's latest run")
+    except SpecError as error:
+        say(f"feature tree not written: {error}; tree.json is the release checkout's spec only, and this run is "
+            "kept as a run")
+    except Exception as error:  # noqa: BLE001 - a tree that cannot be built never costs the run its results
+        say(f"feature tree not written: {type(error).__name__}: {error}")
 
 
 def _run_suite(config: SpecConfig, suite_id: str, mode: str, scratch: Path, url: str | None, line: str,
@@ -1378,6 +1389,8 @@ def run_backfill(config: SpecConfig, commits: int | None = None, target: str = "
             _git_run(config.root, "worktree", "prune")
     # WHY once, at the end (PEP 0012 §6.1): a batch of old commits is one change to the history, not N
     points = write_health(config, say) if rows else []
+    if rows:
+        write_spec_tree(config, say)
     return {"rows": rows, "plan": [(c["sha"], s) for c, s in plan], "points": points, "stopped": stopped,
             "cancelled": CONTROL.cancelled}
 
