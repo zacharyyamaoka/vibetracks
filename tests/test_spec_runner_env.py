@@ -4,7 +4,7 @@
   may keep one uv env per package), then the main checkout's the same way, then this Python. A suite whose every
   check errors at import says so as the run's problem: "no test could import (…)".
 - P-05: ``--target lane`` starts ``python3 -m vibetracks.views serve`` over the fixture bundle on a free port and waits
-  on ``/health`` (the Clank backend and its ``/home/doc`` are retired, PEP 0011 §6). A harness file ending in ``.mjs``
+  on ``/health`` (the old computed ``/home/doc`` is retired, PEP 0011 §6). A harness file ending in ``.mjs``
   runs as ``node <file> --json <out>`` with ``VT_PORT`` set to a free lane port; its ``ok`` / ``FAIL`` lines are its
   checks when it writes no JSON (the bundle-page harnesses in tests/browser start their own ``vt serve``).
 
@@ -235,7 +235,7 @@ class LaneServerTest(unittest.TestCase):
             text = log.read_text()
         command, env = started[0]
         self.assertEqual(command[1:4], ["-m", "vibetracks.views", "serve"])
-        self.assertNotIn("clank/backend/server.py", " ".join(command))
+        self.assertTrue({"vibetracks.views", "serve"} <= set(command), "the lane is vt serve")
         flags = dict(zip(command[4::2], command[5::2]))
         self.assertEqual(flags["--port"], "4824")
         self.assertEqual(Path(flags["--bundle"]), REPO / "fixtures" / "expected" / "bundle")

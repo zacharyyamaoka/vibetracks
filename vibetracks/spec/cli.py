@@ -1,6 +1,6 @@
 """``python3 -m vibetracks spec ...``: run the checks, print the gaps, dump the tree (docs/peps/0007).
 
-    python3 -m vibetracks spec run  [--suite python|clank|storybook|browser|all ...] [--target lane|preview|<url>]
+    python3 -m vibetracks spec run  [--suite python|storybook|browser|all ...] [--target lane|preview|<url>]
                                     [--mode headless|debug]
     python3 -m vibetracks spec gaps [-v] [--json]
     python3 -m vibetracks spec tree [--write]       (--write: <results>/tree.json, the file the bundle refs: the

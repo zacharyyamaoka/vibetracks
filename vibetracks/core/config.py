@@ -348,7 +348,7 @@ def repo_checkout(repo_id: str, config: Config | None = None) -> Path | None:
 
 
 def legacy_workspace() -> Path:
-    """The pre-0011 ``workspace/`` that the Aug 25 panel, the dashboard adapters, the Clank backend and the kpi and
+    """The pre-0011 ``workspace/`` that the Aug 25 panel, the dashboard adapters, the git share's hub and the kpi and
     spec routes still read: ``$VIBETRACKS_WORKSPACE``, else this source checkout's ``workspace/``.
 
     WHY it still exists: those modules keep today's page working until each track switches over (PEP 0011 §10.3), and

@@ -1,10 +1,10 @@
-"""Vendored third-party files for the home, mounted at ``/vendor`` (clank/backend/mounts.py).
+"""Vendored third-party files for the home, served at ``/vendor`` by vt serve (vibetracks/views/serve.py).
 
     GET /vendor/<path>  -> a file under vibetracks/home/static/vendor/, e.g. perspective/cdn/perspective.js
 
-The page reaches it relative to itself as ``../vendor/...``, the same way it reaches ``../kpi/...``, so it works on the
-bare backend and through Clank's proxy alike. First tenant: Perspective 5.6.0 (Apache-2.0, @perspective-dev/*), the
-engine under <vt-pivot> (static/pivot.js); static/vendor/perspective/README.md says what was copied from where.
+The page reaches it relative to itself, so it works under any prefix. First tenant: Perspective 5.6.0 (Apache-2.0,
+@perspective-dev/*), the engine under <vt-pivot> (static/pivot.js); static/vendor/perspective/README.md says what was
+copied from where.
 
 WHY a mount of its own and not ``home/static``: ``api._static`` serves a flat allowlist of the files directly in
 static/ and knows no ``.wasm``; Perspective's ES modules fetch ``../wasm/*.wasm`` relative to themselves, so they need

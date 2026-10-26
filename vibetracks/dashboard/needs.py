@@ -9,7 +9,7 @@
                                    ``Range`` (206 / 416) exactly as /media does, so a Needs page plays and seeks
                                    video through this route and never needs /media
 
-Mounted by ``clank/backend/mounts.py`` (``('/needs', 'vibetracks.dashboard.needs:handle')``). Stdlib only.
+Mounted at ``/needs`` by the git share's hub (vibetracks/remote/hub.py HOME_MOUNTS). Stdlib only.
 
 WHY read the loops' own triage files on every request instead of the dashboard snapshot: the row Zach saw ("T14 ·
 blocks GP2 · no default recorded") was a stale 10-03 snapshot plus an adapter that dropped question, recommendation
@@ -1170,10 +1170,10 @@ def _stream(handle: Any, chunk: int = 256 * 1024) -> Iterable[bytes]:
 def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
     """(start, end) inclusive, None for no/ignored Range, 'unsatisfiable' for a range outside the file.
 
-    The same grammar as clank/backend/server.py ``parse_range`` (the /media route): one ``bytes=a-b``, ``a-`` or
-    ``-n`` range; a multi-range or malformed header is ignored and the whole file is answered (RFC 9110 allows it).
-    WHY a copy and not an import: server.py is the Clank backend entry script, not an importable package module, and
-    this mount must stay stdlib-only and importable on its own (mounts.py resolves it by module path)."""
+    The same grammar as vt serve's ``parse_range`` (vibetracks/views/serve.py): one ``bytes=a-b``, ``a-`` or ``-n``
+    range; a multi-range or malformed header is ignored and the whole file is answered (RFC 9110 allows it). WHY a
+    copy and not an import: this mount must stay stdlib-only and importable on its own (the hub imports it without
+    vt serve)."""
     if not header:
         return None
     match = re.fullmatch(r"\s*bytes=(\d*)-(\d*)\s*", header)

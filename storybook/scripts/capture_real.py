@@ -2,11 +2,12 @@
 gitignored: these are BAM's live loop documents and the repo is public.
 
     python3 /home/bam/vibetracks-storybook/storybook/scripts/capture_real.py
-    python3 /home/bam/vibetracks-storybook/storybook/scripts/capture_real.py --base http://127.0.0.1:4396/api/plugins/vibetracks
+    python3 /home/bam/vibetracks-storybook/storybook/scripts/capture_real.py --base http://127.0.0.1:<hub port>
 
-Default base: Zach's Stable (4394). Files: home.json (GET home/doc), project.<id>.json, track.<id>.json,
-roadmap.<track>.json (only where the projector answers), needs.json. The stories read whatever is here and say
-"no real capture" where a file is missing; they never fall back to a blank component.
+Default base: the git share's hub (vibetracks/remote/hub.py, 4470), which serves these routes. Files: home.json
+(GET home/doc), project.<id>.json, track.<id>.json, roadmap.<track>.json (only where the projector answers),
+needs.json. The stories read whatever is here and say "no real capture" where a file is missing; they never fall back
+to a blank component.
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ def get(url: str) -> object | None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base", default="http://127.0.0.1:4394/api/plugins/vibetracks")
+    parser.add_argument("--base", default="http://127.0.0.1:4470")
     base = parser.parse_args().base.rstrip("/")
     OUT.mkdir(parents=True, exist_ok=True)
     files: dict[str, object] = {}

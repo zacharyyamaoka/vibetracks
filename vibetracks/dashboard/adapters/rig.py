@@ -918,7 +918,7 @@ def build_track(work_track: Any, sources: dict[str, str]) -> dict[str, Any]:
         if report_id:
             links.append({"label": "Deployments dashboard report", "kind": "media", "media": report_id})
     if status_links.get("dashboard"):
-        links.append({"label": "Deployments dashboard (Clank)", "kind": "command", "value": status_links["dashboard"]})
+        links.append({"label": "Deployments dashboard", "kind": "command", "value": status_links["dashboard"]})
     if sources.get("rig_roadmap"):
         links.append({"label": "Roadmap (ROADMAP.md)", "kind": "path", "value": sources["rig_roadmap"]})
 

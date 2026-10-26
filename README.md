@@ -120,10 +120,14 @@ VT_LIVE=1 python3 -m pytest -q tests/live
 The page's parts are built and checked in Storybook, on synthetic fixture bundles: `npm --prefix storybook test`. The
 golden spaces in `fixtures/spaces/` pass `vt check --strict`.
 
+Vibe Tracks is a standalone app: `vt serve` is the whole of it, page and API. On the maintainer's machine it also
+runs as Stable / Preview release channels (`stable-preview.json`, read by the stable-preview-switcher runtime);
+[`CLAUDE.md`](CLAUDE.md) says what each channel runs and why.
+
 ## Status
 
 Version 0.4.0, on the PEP 0011 branch. Built: the contracts and `vt check`, `vt state`, both adapters, spaces and
 ingest, the record verbs and `vt brief`, the page and `vt serve`, view-only shares with `vt export`, and packaging.
-Not yet: `vt status` (a terminal reader of the bundle), publishing (N8), and removing the Aug 25 panel, the Clank
-plugin and the git share, which wait on their own steps (PEP 0011 §9). Until then, `vibetracks serve`, `init` and
-`new` under the old name are still the Aug 25 panel's; `vt` is always PEP 0011's.
+Not yet: `vt status` (a terminal reader of the bundle), publishing (N8), and removing the Aug 25 panel and the git
+share, which wait on their own steps (PEP 0011 §9). Until then, `vibetracks serve`, `init` and `new` under the old
+name are still the Aug 25 panel's; `vt` is always PEP 0011's.

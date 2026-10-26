@@ -1,7 +1,7 @@
 """The ``/vendor`` mount (``vibetracks.home.vendor.handle``): vendored files, their MIME types, and nothing else.
 
-Each test calls ``handle`` the way ``clank/backend/server.py`` does (method, still-encoded subpath, parsed query,
-headers), against a temporary vendor folder, plus one check that the real Perspective files are there and typed.
+Each test calls ``handle`` the way vt serve does (vibetracks/views/serve.py: method, still-encoded subpath, parsed
+query, headers), against a temporary vendor folder, plus one check that the real Perspective files are there and typed.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from clank.backend import mounts
 from vibetracks.home import vendor
 from vibetracks.home.vendor import handle
 
@@ -78,9 +77,6 @@ class VendorMountTest(unittest.TestCase):
         self.assertEqual((status, b"".join(chunks)), (304, b""))
         self.assertEqual(again["ETag"], headers["ETag"])
         self.assertEqual(self.get("/engine/wasm/engine.wasm", {"if-none-match": '"stale"'})[0], 200)
-
-    def test_mounted_at_vendor(self) -> None:
-        self.assertIn(("/vendor", "vibetracks.home.vendor:handle"), mounts.MOUNTS)
 
     def test_the_vendored_perspective_files_are_served(self) -> None:
         for subpath, kind in (("/perspective/cdn/perspective.js", "text/javascript; charset=utf-8"),

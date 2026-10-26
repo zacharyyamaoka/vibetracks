@@ -8,39 +8,19 @@ served files stay the files Zach reviewed.
 from __future__ import annotations
 
 import errno
-import http.client
-import importlib.util
 import json
 import os
-import socket
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 from unittest import mock
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from vibetracks.dashboard import build as build_module
 from vibetracks.dashboard import needs
 from vibetracks.safe_open import UnsafePath, open_no_symlinks
 
 from test_dashboard_needs import Fixture
-
-REPO = Path(__file__).resolve().parents[1]
-
-
-def _load_backend_server():
-    """clank/backend/server.py by file location under a private name. WHY not ``sys.path.insert`` + ``import server``:
-    that put clank/backend on the path at import time, so ``unittest discover -s tests`` then found
-    clank/backend/test_server.py for ``test_server`` and died ("module incorrectly imported")."""
-    spec = importlib.util.spec_from_file_location("vibetracks_dashboard_backend_server_under_test",
-                                                  REPO / "clank" / "backend" / "server.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-server = _load_backend_server()
 
 #: Every way a triage.json can fail to be a countable document, and the words the note must carry.
 BROKEN_TRIAGE = {
@@ -99,16 +79,10 @@ class UnreadableTriageTest(unittest.TestCase):
         self.assertIn("loop-status.json could not be read", needs.build_track("rig", self.sources)["source"]["note"])
 
 
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
 class _ParentSwap:
     """Swap ``directory`` for a symlink to ``elsewhere`` at the first ``os.open`` after the check has run.
 
-    WHY this hook and not a real race: the check (a document rebuild, or media_lookup's realpath) and the open are two
+    WHY this hook and not a real race: the check (a document rebuild) and the open are two
     steps; arming on the check's return and swapping on the very next ``os.open`` lands the substitution exactly
     between them, whatever the open is (one ``os.open`` of the full path, or a component walk starting at ``/``).
     """
@@ -132,9 +106,9 @@ class _ParentSwap:
 
 
 class EvidenceRouteTest(unittest.TestCase):
-    """The whole sequence a click makes: GET /needs?track=kinsim, then that document's evidence URL, over HTTP through
-    the backend and its /needs mount (audit 2026-10-05 findings 1 and 5: the old tests handed ``serve_evidence`` a
-    prebuilt entry and never saw the route re-authorize a substituted target)."""
+    """The whole sequence a click makes: GET /needs?track=kinsim, then that document's evidence URL, through
+    ``needs.handle`` called the way the hub's /needs mount calls it (audit 2026-10-05 findings 1 and 5: the old tests
+    handed ``serve_evidence`` a prebuilt entry and never saw the route re-authorize a substituted target)."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -155,18 +129,10 @@ class EvidenceRouteTest(unittest.TestCase):
         self.link.symlink_to(self.listed)
         self.ev = ev
         self.write_item(f"See `{self.link}` and `{self.second}`.")
-        home = self.root / "home"
-        home.mkdir()
-        (home / "projection.json").write_text(json.dumps({"tracks": [], "media": {}}), encoding="utf-8")
         self.patch = mock.patch.object(needs, "load_sources", return_value=self.sources)
         self.patch.start()
-        self.port = free_port()
-        self.httpd = server.serve(self.port, home)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
     def tearDown(self) -> None:
-        self.httpd.shutdown()
-        self.httpd.server_close()
         self.patch.stop()
         self.tmp.cleanup()
 
@@ -175,13 +141,16 @@ class EvidenceRouteTest(unittest.TestCase):
         self.fx.write_kinsim([item("T70", after=None, question=question)])
 
     def get(self, path: str) -> tuple[int, bytes]:
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        """``path`` (``/needs...``) answered as the hub's ``_mount`` answers it: method, subpath, parsed query,
+        headers, the body chunks joined."""
+        url = urlsplit(path)
+        self.assertTrue(url.path == "/needs" or url.path.startswith("/needs/"), path)
+        status, _headers, chunks = needs.handle("GET", url.path[len("/needs"):], parse_qs(url.query), {})
         try:
-            conn.request("GET", path)
-            response = conn.getresponse()
-            return response.status, response.read()
+            return status, b"".join(chunks)
         finally:
-            conn.close()
+            if hasattr(chunks, "close"):
+                chunks.close()
 
     def document(self) -> dict:
         status, body = self.get("/needs?track=kinsim")
@@ -192,7 +161,7 @@ class EvidenceRouteTest(unittest.TestCase):
         return next(item for item in doc["items"] if item["local_id"] == "T70")["evidence"]
 
     def url(self, doc: dict, entry: dict) -> str:
-        """The URL clank/src/needs/api.ts evidenceUrl() builds: track, item, eid and rev, never a list index."""
+        """The URL the needs page built: track, item, eid and rev, never a list index."""
         return "/needs/evidence?" + urlencode({"track": doc["track"], "item": "T70", "eid": entry["eid"],
                                                "rev": doc["evidence_rev"]})
 
@@ -300,99 +269,6 @@ class SafeOpenTest(unittest.TestCase):
     def test_a_missing_file_is_the_plain_error(self) -> None:
         with self.assertRaises(FileNotFoundError):
             open_no_symlinks(str(self.root / "real" / "gone.md"))
-
-
-class MediaSymlinkTest(unittest.TestCase):
-    """GET /media/<id>?rev= on the backend serves the canonical file recorded under that revision, or refuses."""
-
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        root = self.root = Path(os.path.realpath(self.tmp.name))
-        self.home = root / "home"
-        self.home.mkdir()
-        self.clip = root / "clip.mp4"
-        self.clip.write_bytes(b"listed video")
-        self.other = root / "other.mp4"
-        self.other.write_bytes(b"unlisted video")
-        self.secret = root / "secret.key"
-        self.secret.write_bytes(b"PRIVATE")
-        self.link = root / "link.mp4"
-        self.link.symlink_to(self.clip)
-        self.bad = root / "bad.mp4"
-        self.bad.symlink_to(self.secret)
-        media = {"clip": {"id": "clip", "kind": "video", "label": "c", "path": str(self.link)},
-                 "bad": {"id": "bad", "kind": "video", "label": "b", "path": str(self.bad)}}
-        (self.home / "projection.json").write_text(json.dumps({"tracks": [], "media": media}), encoding="utf-8")
-        self.port = free_port()
-        self.httpd = server.serve(self.port, self.home)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-
-    def tearDown(self) -> None:
-        self.httpd.shutdown()
-        self.httpd.server_close()
-        self.tmp.cleanup()
-
-    def get(self, path: str) -> tuple[int, bytes]:
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        try:
-            conn.request("GET", path)
-            response = conn.getresponse()
-            return response.status, response.read()
-        finally:
-            conn.close()
-
-    def media(self, media_id: str, rev: str | None = None) -> tuple[int, bytes]:
-        """``/media/<id>`` under ``rev``, by default the revision a fresh /projection answer hands the page."""
-        if rev is None:
-            status, body = self.get("/projection")
-            self.assertEqual(status, 200)
-            rev = json.loads(body)["media_rev"]
-        return self.get(f"/media/{media_id}?rev={rev}")
-
-    def test_a_listed_symlink_is_served_from_its_canonical_target(self) -> None:
-        self.assertEqual(self.media("clip"), (200, b"listed video"))
-
-    def test_a_symlink_retargeted_after_listing_is_refused_with_reload(self) -> None:
-        # 409, the needs evidence link's answer: the page offers "This changed since you opened it: reload".
-        status, body = self.get("/projection")
-        rev = json.loads(body)["media_rev"]
-        self.assertEqual(self.media("clip", rev)[0], 200)  # listed and recorded
-        self.link.unlink()
-        self.link.symlink_to(self.other)
-        status, body = self.media("clip", rev)
-        self.assertEqual(status, 409)
-        self.assertNotIn(b"unlisted", body)
-
-    def test_a_symlink_to_a_disallowed_suffix_is_403(self) -> None:
-        status, body = self.media("bad")
-        self.assertEqual(status, 403)
-        self.assertNotIn(b"PRIVATE", body)
-
-    def test_a_parent_directory_swapped_for_a_symlink_between_check_and_open_is_refused(self) -> None:
-        (self.root / "dir").mkdir()
-        (self.root / "elsewhere").mkdir()
-        (self.root / "dir" / "clip.mp4").write_bytes(b"listed video")
-        (self.root / "elsewhere" / "clip.mp4").write_bytes(b"SUBSTITUTED video")
-        media = {"clip": {"id": "clip", "kind": "video", "label": "c", "path": str(self.root / "dir" / "clip.mp4")}}
-        (self.home / "projection.json").write_text(json.dumps({"tracks": [], "media": media}), encoding="utf-8")
-        status, body = self.get("/projection")
-        rev = json.loads(body)["media_rev"]
-        self.assertEqual(self.media("clip", rev), (200, b"listed video"))
-        swap = _ParentSwap(self.root / "dir", self.root / "elsewhere")
-        real_lookup = server.Projection.media_lookup
-        with mock.patch.object(server.Projection, "media_lookup",
-                               lambda projection, media_id, revision: swap.arm(real_lookup(projection, media_id, revision))), \
-                mock.patch("os.open", side_effect=swap.open):
-            status, body = self.media("clip", rev)
-        self.assertTrue(swap.swapped, "the hook must have swapped the parent between the check and the open")
-        self.assertEqual(status, 403, body)
-        self.assertNotIn(b"SUBSTITUTED", body)
-
-    def test_the_live_projection_records_targets_at_each_build(self) -> None:
-        projection = server.Projection(self.home)
-        projection.load()
-        self.assertEqual(projection._targets["clip"], os.path.realpath(self.clip))
-        self.assertEqual(projection._targets["bad"], os.path.realpath(self.secret))
 
 
 if __name__ == "__main__":

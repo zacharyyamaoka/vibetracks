@@ -1,4 +1,4 @@
-"""The files a track note declares for its page, mounted at ``/trackfile`` (clank/backend/mounts.py; docs/peps/0006).
+"""The files a track note declares for its page, the ``/trackfile`` route (docs/peps/0006).
 
     GET /trackfile?track=<id>&kind=readme      -> the note's ``vibe-readme`` (text/markdown, at most 256 KB)
     GET /trackfile?track=<id>&kind=tab&i=<n>   -> the note's n-th ``vibe-tabs`` file (text/html, at most 8 MB)
@@ -14,6 +14,9 @@ scripts can never read the home's API or storage.
 
 Answers: 400 for a malformed query, 404 for an unknown track or an undeclared or missing file, 413 for a file over
 its cap. GET only. Stdlib plus the registry's YAML reader.
+
+The track page (detail.py) builds its links from ``declared`` and ``file_info``; ``handle``'s HTTP mount went with the
+plugin backend, and it is kept for the PEP 0011 §9 deletions.
 """
 
 from __future__ import annotations

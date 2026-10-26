@@ -1,8 +1,9 @@
 """Runs in, KPIs out (docs/peps/0005): the vt-kpi/1 loader, the aggregates, the /kpi routes, the ruckig importer, /media.
 
 The aggregate oracles are worked out by hand in the comments beside them; the route tests read the committed synthetic
-fixture (``tests/fixtures/kpi``, written by ``scripts/make_kpi_fixture.py``) through ``handle`` exactly as
-``clank/backend/server.py`` calls it, against a temporary workspace whose notes bind it with ``vibe-kpi``.
+fixture (``tests/fixtures/kpi``, written by ``scripts/make_kpi_fixture.py``) through ``handle`` exactly as the old
+dashboard page's mount called it (method, subpath, parsed query, headers), against a temporary workspace whose notes
+bind it with ``vibe-kpi``.
 """
 
 from __future__ import annotations

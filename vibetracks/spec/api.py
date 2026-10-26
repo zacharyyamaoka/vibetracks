@@ -1,4 +1,6 @@
-"""The feature tree's routes, mounted at ``/spec`` (clank/backend/mounts.py; docs/peps/0007), and its one write.
+"""The feature tree's routes (docs/peps/0007) and its one write. vt serve answers ``/spec/log``, ``/spec/results``
+and ``/spec/artifact`` from them (vibetracks/views/serve.py); ``handle``'s own ``/spec`` mount went with the plugin
+backend.
 
     GET /spec/tracks                 -> {tracks: [id, ...]}: the tracks whose note declares vibe-spec (the Spec tab)
     GET /spec/doc?track=<id>         -> vt-spec-tree/1 (vibetracks/spec/tree.py) plus ``run``, the re-run's status
@@ -22,12 +24,12 @@
 The page fetches them relative to itself (``../spec/doc?...``), like ``../kpi/...``. 404 for an unknown track or one
 that declares no ``vibe-spec``; 422 for a ``vibe-spec`` that cannot be used (the reason is in ``error``).
 
-The write is not here: ``POST /spec-run`` lives in clank/backend/server.py (mounts are GET only) and calls
-``start_run`` below, which starts ``python3 -m vibetracks spec run`` in the track's checkout and returns at once,
-``--mode headless`` or ``--mode debug`` (the page's "Re-run with debug": screenshots, video and traces as well).
-One run at a time per server and per results directory (the runner's own lock also stops a run started from a
-terminal); the page polls ``/spec/doc`` while ``run.busy``. ``POST /spec-run`` with ``{track, action: "cancel"}`` calls
-``cancel_run``: SIGTERM to the runner's process group, which stops its suite and says ``cancelled`` (run.py).
+The write is not here: vt serve's ``POST /act/rerun`` (vibetracks/views/act.py) calls ``start_run`` below, which
+starts ``python3 -m vibetracks spec run`` in the track's checkout and returns at once, ``--mode headless`` or
+``--mode debug`` (the page's "Re-run with debug": screenshots, video and traces as well). One run at a time per server
+and per results directory (the runner's own lock also stops a run started from a terminal); the page polls
+``/spec/doc`` while ``run.busy``. ``POST /act/stop`` calls ``cancel_run``: SIGTERM to the runner's process group,
+which stops its suite and says ``cancelled`` (run.py).
 
 Each re-run is a process in the registry (docs/peps/0007, "Processes"): ``start_run`` writes its record before the
 runner starts (so the page sees it at once), the runner keeps it up to date, and ``_wait`` closes it when the runner

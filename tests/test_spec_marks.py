@@ -142,12 +142,6 @@ class CollectTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not a feature id"):
                 harness_marks(path)
 
-    def test_the_backfilled_harnesses_parse(self) -> None:
-        for name in ("home_b2.py", "home_r3.py"):
-            marks = harness_marks(REPO / "tests" / "browser" / name)
-            self.assertTrue(marks, name)
-            self.assertTrue(all(match for _, match in marks), f"{name}: every link names the checks it means")
-
 
 if __name__ == "__main__":
     unittest.main()

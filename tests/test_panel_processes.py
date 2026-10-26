@@ -19,7 +19,6 @@ from pathlib import Path
 from unittest import mock
 
 import test_spec_tree as fixture
-from clank.backend import mounts
 from vibetracks.home import processes
 from vibetracks.spec import registry
 from vibetracks.spec.marks import proves
@@ -142,7 +141,6 @@ class RegistryTest(unittest.TestCase):
     def test_the_mount_passes_the_contract_through(self) -> None:
         self.make(state="running", pid=os.getpid(), log_url="spec/log?track=demo&process=x", progress={"suite": "unit"})
         self.make(state="weird")
-        self.assertIn(("/processes", "vibetracks.home.processes:handle"), mounts.MOUNTS)
         answer = processes.handle("GET", "", {}, {})
         self.assertEqual(answer[0], 200)
         listed = body(answer)

@@ -351,8 +351,8 @@
     },
   });
 
-  /** The `···` menu: only actions that work today (rename through the fenced write, the track's Clank dashboard, the
-   *  note or descriptor path), nothing else (Zach: hide what is unsupported). Anchored at its button as the page stands:
+  /** The `···` menu: only actions that work today (Rename through the fenced write, the owner's Share…), nothing else
+   *  (Zach: hide what is unsupported). Anchored at its button as the page stands:
    *  the overlay is built before a re-render replaces the row, so the 10 s poll keeps it in place. */
   function rowMenu() {
     const m = VT.rowMenu;
@@ -577,10 +577,6 @@
       if (el) el.focus({ preventScroll: true });
     }).observe(homeRoot, { childList: true });
   }
-  // An "Open in Clank" in a row menu opens a new tab: close the menu behind it.
-  document.addEventListener('click', (ev) => {
-    if (VT.pop === 'rowmenu' && ev.target.closest && ev.target.closest('[data-testid="vt-side-rowmenu"] a[target]')) setTimeout(() => { VT.pop = null; VT.render(); }, 0);
-  });
 
   // ------------------------------------------------------------------ resize (drag the right edge, like Claude)
   // Document-level listeners: the poll re-renders the sidebar every 10 s, so a drag never depends on the handle element

@@ -681,7 +681,6 @@
    * @property {string} [health]           track.health.color
    * @property {string|null} [lastAction]  ISO time of vt state's moving.last_activity (agent time or a producer write);
    *   null: "no activity in 7 d"
-   * @property {string|null} [clankHref]   track.links.track: the deep-dive dashboard
    * @property {NeedsBannerProps|null} [needs] the callout, when the track needs you
    * @property {string[]} [treeProblems]   a refused vibe-parent, each naming the note to fix
    * @property {string[]} [fileProblems]   trackDoc.files.problems: refused vibe-readme / vibe-tabs entries
@@ -694,18 +693,17 @@
    */
   /** A track page's head: the breadcrumb, the title and mode, the state line, the purpose, the needs callout, the tabs.
    *  @param {TrackHeaderProps} props */
-  VT.ui.trackHeader = ({ id, title, purpose, mode, project, ancestors = [], state, health, lastAction = null, clankHref = null,
+  VT.ui.trackHeader = ({ id, title, purpose, mode, project, ancestors = [], state, health, lastAction = null,
     needs = null, treeProblems = [], fileProblems = [], renaming = null, tabs = null, showMode = true, topLevel = false,
     canRename = true, freshness = null, share = null, ingested = null } = {}) => {
     // showMode false: the data has no mode at all (a 0011 bundle), so there is nothing to call unknown
     const modeHtml = !showMode ? '' : mode ? `<span class="pg-mode m-${esc(mode.word)}" data-testid="vt-track-mode" title="${esc(mode.why || '')}">${esc(MODE[mode.word] || mode.word)}</span>`
       : '<span class="pg-mode" data-testid="vt-track-mode" title="the backend reported no mode">mode unknown</span>';
-    const clank = clankHref ? `<a class="openag pg-in" href="${esc(clankHref)}" target="_blank" rel="noopener" title="the track's deep-dive dashboard">${VT.ui.icon({ name: 'open' })}Open in Clank</a>` : '';
     const st = state || {};
     // WHY "last activity (agent or producer)" (V-12): the time is vt state's moving.last_activity, the newest of agent
     // time and producer writes, so "last action" misnamed a producer's write as an agent's
     const sub = [VT.ui.stateWord(st), esc(st.why), VT.ui.health({ color: health }), lastAction ? `<span data-testid="vt-track-last-activity">last activity (agent or producer) ${esc(VT.ago(lastAction))}</span>`
-      : ingested === false ? '<span class="unk pg-in">no producer write in 7 d · agents not ingested</span>' : '<span class="unk pg-in">no activity in 7 d</span>'].join(' <span class="faint">·</span> ') + (clank ? ' <span class="faint">·</span> ' + clank : '');
+      : ingested === false ? '<span class="unk pg-in">no producer write in 7 d · agents not ingested</span>' : '<span class="unk pg-in">no activity in 7 d</span>'].join(' <span class="faint">·</span> ');
     const shareBtn = share ? `<button class="btn small ghost pg-share" data-act="share" data-id="${esc(id)}" data-testid="vt-track-share" title="Which shares cover this track (view-only)">${VT.ui.icon({ name: 'open' })}${share.count == null ? 'Share' : share.count ? `Shared · ${share.count}` : 'Not shared'}</button>` : '';
     const banner = (list, testid) => (list.length ? `<div class="banner" data-testid="${testid}">${list.map(esc).join('<br>')}</div>` : '');
     const above = ancestors.map((a) => `<a href="#/track/${encodeURIComponent(a.id)}" data-testid="vt-crumb-track">${esc(a.title)}</a> / `).join('');
@@ -830,7 +828,7 @@
     return VT.ui.trackHeader({
       id: t.id, title: t.title, purpose: null, mode: null, showMode: false, project: p ? { id: p.id, name: p.name } : null, ancestors,
       topLevel: !p, canRename: VT.canRename ? VT.canRename() : false, freshness: VT.B.freshness(), ingested: VT.B.notIngested(t) ? false : VT.B.ingested(),
-      state: VT.stateProps(t), health: t.health.color, lastAction: t.last_action ? t.last_action.ts : null, clankHref: null,
+      state: VT.stateProps(t), health: t.health.color, lastAction: t.last_action ? t.last_action.ts : null,
       needs: t.state.word === 'needs_you' ? { href: `#/review?track=${encodeURIComponent(t.id)}`, blocking: n.blocking, open: n.open,
         questions: 0, waitingSessions: 0, why: n.why || t.state.why, waitingSeconds: VT.needAge(t), unknownAges: 0 } : null,
       treeProblems: [],

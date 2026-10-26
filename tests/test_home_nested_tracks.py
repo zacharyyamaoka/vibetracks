@@ -13,7 +13,6 @@ What is pinned here:
 
 Fixtures: B1's frozen fixtures (tests/fixtures/home/) copied to a temp dir; ``make_workspace`` swaps the fixture's
 track notes for a synthetic nested set over the same sessions (this repo is public: synthetic data only).
-tests/browser/home_nested.py serves the same workspace.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Every process Vibe Tracks started or knows about, mounted at ``/processes`` (clank/backend/mounts.py).
+"""Every process Vibe Tracks started or knows about, as vt serve's ``/processes`` lists them (``shape``; serve.py).
 
     GET /processes[?track=<id>]  -> [{id, kind, label, track, state, started_at, ended_at, log_url, results_url,
                                       cancel: {route, body} | null, ...}], newest first
@@ -8,6 +8,9 @@ files of the process registry (vibetracks/spec/registry.py; docs/peps/0007, "Pro
 that owns the process, so a new kind of runner appears here, and in the panel, without a change to either: its record
 names its own log, results and stop. ``log_url``, ``results_url`` and ``cancel.route`` are relative to the backend's
 root; the page prefixes ``../``. GET only. Stdlib only.
+
+``handle`` is the old ``/processes`` mount: its HTTP mount went with the plugin backend, and it is kept for the
+PEP 0011 §9 deletions.
 """
 
 from __future__ import annotations
