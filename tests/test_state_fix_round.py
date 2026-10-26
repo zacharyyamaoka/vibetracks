@@ -94,7 +94,7 @@ class WhysNameTheirParameterTest(Scratch):
             with self.subTest(tid):
                 self.assertIn("vibe-stall-hours", why)
                 if rule != "stale" or "observed" not in why:
-                    self.assertRegex(why, r"\((agent time|a producer write)")
+                    self.assertRegex(why, r"\((agent time|a producer write|a test run)")
                 if rule in ("idle", "recent"):
                     self.assertIn("15-min gap", why)
 
