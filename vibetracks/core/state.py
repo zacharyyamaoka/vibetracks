@@ -1507,7 +1507,12 @@ class State:
                 return {**source["headline"], "track": other}, source["points"], source["role"]
             head, points, role = self.headline_for(self.tracks[other].folders, kpi, track)
             return ({**head, "track": other} if head else None), points, role
-        return self.headline_for(track.folders, name if isinstance(name, str) else None, track)
+        head = self.headline_for(track.folders, name if isinstance(name, str) else None, track)
+        # a spec producer's KPI is the headline only when vibe-headline names it (PEP 0012 §2.2)
+        extra = [f for f in track.spec_extra if f["catalog"]]
+        if head[0] is None and isinstance(name, str) and extra:
+            return self.headline_for(extra, name, track)
+        return head
 
     def headline_for(self, folders: list[dict], name: str | None, track: Track) -> tuple[dict | None, list[dict], dict]:
         """The headline (PEP 0011 §2.1): ``vibe-headline``, else the first folder's level-0 KPI; none: null, never 0."""
@@ -1539,12 +1544,27 @@ class State:
         return own.get("value") if isinstance(own, dict) else entry.get("target")
 
     def kpis_of(self, track: Track) -> list[dict]:
-        kpis, _gates, series = self.merged(track.folders)
+        """The note's vibe-kpi rows, then the KPIs of its spec producer (producers/spec-<slug>) when vibe-kpi does not
+        list that folder; a spec producer's rows carry ``group: "Tests"`` either way.
+
+        WHY implicit (PEP 0012 §2.2; Zach, 2026-10-25, picking V2: "100% we likely want to be working towards like 100%
+        green at all times"): on bam_ruckig main_green never reached the track, because its vibe-kpi named only the
+        bench. Never the headline unless vibe-headline names one (headline_of reads track.folders first)."""
+
+        own = self.kpi_rows(track, track.folders)
+        extra = [f for f in track.spec_extra if f["catalog"]]
+        ids = {row["id"] for row in own}
+        rows = own + [row for row in (self.kpi_rows(track, extra) if extra else []) if row["id"] not in ids]
+        spec = {f["ref"] for f in track.spec_folders}
+        return [{**row, "group": "Tests"} if row["folder"] in spec else row for row in rows]
+
+    def kpi_rows(self, track: Track, folders: list[dict]) -> list[dict]:
+        kpis, _gates, series = self.merged(folders)
         out = []
         for entry, folder in kpis:
             if entry.get("level") is None:
                 continue
-            points = self.headline_points(track.folders, entry["id"], entry.get("headline_role"))
+            points = self.headline_points(folders, entry["id"], entry.get("headline_role"))
             latest = points[-1] if points else None
             change = rules.improving(points, self.now, entry.get("direction"))
             values = [p["value"] for p in points]
@@ -1556,13 +1576,13 @@ class State:
                    "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
                    "trend": change["word"], "target": self.target(track, entry),
                    "headline_role": entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None}
-            slices, omitted = self.slices(entry, kpis, track.folders, latest)
+            slices, omitted = self.slices(entry, kpis, folders, latest)
             if slices:
                 row["slices"] = slices
             if omitted:
                 row["omitted"] = omitted
             role = entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None
-            cuts = rules.slice_points(self._points.get(id(track.folders), {}).get(entry["id"], []), entry["id"], role) \
+            cuts = rules.slice_points(self._points.get(id(folders), {}).get(entry["id"], []), entry["id"], role) \
                 if not rules.lines_facet(entry) else []
             if cuts:
                 # K-08: the drill's "Moving slices", ranked here from counted points (P6: the page only shows them);
@@ -1570,7 +1590,7 @@ class State:
                 row["moving"] = rules.moving_slices(cuts, self.now, entry.get("direction"), cap=SLICE_CAP)
             if rules.lines_facet(entry):
                 row["lines_by"] = rules.lines_facet(entry)
-                row["lines"], more = self.lines_of(entry, track.folders)
+                row["lines"], more = self.lines_of(entry, folders)
                 if more:
                     row["lines_omitted"] = more
             out.append(row)
@@ -2190,6 +2210,11 @@ class State:
         kpi_refs = []
         for folder in track.folders:
             kpi_refs.append({"folder": folder["ref"], **folder["refs"], "local_only": folder["local_only"]})
+        # the spec producer's catalog and series, for its implicit Tests KPIs (kpis_of); its runs stay the Spec tab's
+        for folder in track.spec_extra:
+            if folder["catalog"]:
+                kpi_refs.append({"folder": folder["ref"], **{k: v for k, v in folder["refs"].items() if k in ("catalog", "series")},
+                                 "local_only": folder["local_only"]})
         reports = [ref for pattern in data.get("vibe-reports") or [] for ref in self.report_refs(track, pattern)]
         tabs = [{"title": t["title"], "ref": self.file_ref(track, t.get("path"), "vibe-tabs")}
                 for t in data.get("vibe-tabs") or [] if isinstance(t, dict) and isinstance(t.get("title"), str)]

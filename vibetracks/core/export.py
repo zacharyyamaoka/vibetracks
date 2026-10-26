@@ -304,7 +304,7 @@ def _track_spec(share: Share) -> dict:
                   "change": LEAF, "trend": LEAF, "target": LEAF, "headline_role": LEAF,
                   "slices": {"*": [{"value": ANY, "kpi_value": LEAF, "n_runs": LEAF}]}, "omitted": LEAF,
                   # VT-076: a lines KPI's lines travel at every evidence level, as its slices do (the chart is them)
-                  "lines_by": LEAF, "lines_omitted": LEAF,
+                  "lines_by": LEAF, "lines_omitted": LEAF, "group": LEAF,
                   # K-08: the moving slices travel as slices do
                   "moving": {"window_d": LEAF, "omitted": LEAF,
                              "slices": [{"slice": ANY, "facet": LEAF, "value": ANY, "from": LEAF, "to": LEAF,
@@ -561,7 +561,7 @@ class Projector:
         for kpi in doc.get("kpis") or []:
             row = {k: copy.deepcopy(kpi[k]) for k in ("id", "title", "level", "unit", "direction", "folder", "latest",
                                                        "best", "change", "trend", "target", "headline_role", "slices",
-                                                       "omitted", "moving", "lines_by", "lines", "lines_omitted")
+                                                       "omitted", "moving", "lines_by", "lines", "lines_omitted", "group")
                    if k in kpi}
             if row.get("folder") in local:
                 row.pop("folder")       # a {local} or {repo} folder's label is this host's path

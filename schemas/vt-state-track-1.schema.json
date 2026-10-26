@@ -234,6 +234,10 @@
             ],
             "description": "The catalog's headline_role: only points with labels.role equal to it count; views draw the others hollow, 'not counted (<role>)'."
           },
+          "group": {
+            "type": "string",
+            "description": "PEP 0012 §2.2: \"Tests\" on a row from the note's spec producer (producers/spec-<slug>), which a declared vibe-spec contributes without a vibe-kpi entry; absent on the note's own KPIs."
+          },
           "lines_by": {
             "type": "string",
             "description": "VT-076: the catalog's lines_by, present only when it declares one."

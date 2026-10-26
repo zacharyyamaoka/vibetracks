@@ -60,6 +60,20 @@ class GoldenHistoryTest(unittest.TestCase):
         self.assertEqual((block["broke_at"], block["fixed_at"]), ({}, {}), "still broken at the newest commit")
         self.assertEqual(block["first_bad_bounded"], {"t-history/tests": True}, "the 7th was green before it")
 
+    def test_the_spec_producer_kpis_are_the_tracks_tests_group(self) -> None:
+        doc = self.result["tracks"]["t-history"]
+        rows = [(k["id"], k["latest"]["value"], k["latest"]["n"], k["group"], k["folder"]) for k in doc["kpis"]]
+        folder = "producers/spec-t-history"
+        self.assertEqual(rows, [("main_green", 0.5, 10, "Tests", folder), ("red_broken", 0.4, 10, "Tests", folder),
+                                ("red_flaky_only", 0.1, 10, "Tests", folder), ("time_to_signal_min", 19.0, 8, "Tests", folder),
+                                ("flaky_tests", 1, 3, "Tests", folder)])
+        self.assertEqual(doc["kpis"][0]["target"], 1.0, "the 100% target line travels with main_green")
+        self.assertIsNone(doc["summary"]["headline"], "never the headline unless vibe-headline names it")
+        # the page reads the catalog and series to draw it; the spec runs stay the Spec tab's, not the Results tab's
+        self.assertEqual(doc["refs"]["kpi"], [{"folder": folder, "catalog": f"f/work/self/{folder}/kpi_catalog.json",
+                                               "series": f"f/work/self/{folder}/kpi_series.jsonl", "local_only": False}])
+        self.assertFalse(any(k.get("group") for k in self.result["tracks"]["t-claim"]["kpis"]))
+
     def test_no_other_track_gains_a_ledger_or_a_history(self) -> None:
         for tid, doc in self.result["tracks"].items():
             with self.subTest(tid):

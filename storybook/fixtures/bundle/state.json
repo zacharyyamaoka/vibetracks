@@ -236,7 +236,7 @@
     "word": "stale",
     "label": "Stale",
     "rule": "stale",
-    "why": "no activity observed (vibe-stall-hours 24)"
+    "why": "no activity since 2026-10-08 12:00Z (a test run; vibe-stall-hours 24)"
    },
    "health": "red",
    "rollup": null,
@@ -245,8 +245,8 @@
      "word": "still",
      "worked_s_24h": null,
      "worked_s_7d": null,
-     "last_activity": null,
-     "why": "no agent time or producer write in 24 h (none observed)"
+     "last_activity": "2026-10-08T12:00:00Z",
+     "why": "no agent time or producer write in 24 h (last activity at 2026-10-08 12:00Z)"
     },
     "improving": {
      "word": null,
@@ -277,8 +277,8 @@
     "working": 0,
     "total_7d": 0
    },
-   "last_producer_write": null,
-   "as_of": null,
+   "last_producer_write": "2026-10-08T12:00:00Z",
+   "as_of": "2026-10-08T12:00:00Z",
    "detail": "tracks/t-history.json"
   },
   {
@@ -852,7 +852,7 @@
     "word": "stale",
     "label": "Stale",
     "rule": "stale",
-    "why": "no activity observed (vibe-stall-hours 24)"
+    "why": "no activity since 2026-10-08 12:00Z (a test run in t-history; vibe-stall-hours 24)"
    },
    "health": "red",
    "rollup": {
@@ -867,7 +867,7 @@
     "worked_s_24h": 0,
     "worked_s_7d": 0,
     "live": 0,
-    "last_activity": null
+    "last_activity": "2026-10-08T12:00:00Z"
    },
    "answer": {
     "moving": {
