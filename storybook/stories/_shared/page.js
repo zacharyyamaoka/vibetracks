@@ -1,6 +1,6 @@
 // Shared bits for the Pages stories: mount a page over the toolbar's fixture set and label where its data came from.
 // (A Components or Patterns story renders its part from props: _shared/parts.js.)
-import { fixtureSet, mountPage, richestTrack, biggestProject, until, useFixture } from '../../lib/home.js';
+import { fixtureSet, mountPage, richestTrack, biggestParent, until, useFixture } from '../../lib/home.js';
 
 export { until, fixtureSet, useFixture };
 
@@ -46,7 +46,8 @@ export const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 
 /** The track a story shows: the richest one, or the richest one for which want(trackDoc) holds. */
 export const trackRoute = (set, query, want) => ({ name: 'track', id: richestTrack(set, want) || richestTrack(set), query: query || {} });
-export const projectRoute = (set) => ({ name: 'project', id: biggestProject(set), query: {} });
+/** The track with the most tracks under it, on the track page every track has (PEP 0011 §14). */
+export const parentRoute = (set, query) => ({ name: 'track', id: biggestParent(set), query: query || {} });
 /** Home pages read a fixture clock and fixtures; these parameters switch that on.
  *  WHY a11y is 'todo' (reported in the panel, not a failing gate) for the EXISTING home only: axe flags Claude
  *  Desktop's own muted ink (tokens.css, copied verbatim on Zach's Oct 9 instruction, "do not retune these by eye")

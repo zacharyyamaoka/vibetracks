@@ -101,7 +101,8 @@
  "memory": [
   {
    "id": "rec-fixture-0001",
-   "scope": "project",
+   "scope": "ancestor",
+   "track": "fixture-robotics",
    "kind": "convention",
    "text": "Fixture tracks never point at real loop data",
    "why": "the repo is public",

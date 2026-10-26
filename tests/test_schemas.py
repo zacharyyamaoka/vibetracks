@@ -164,7 +164,7 @@ DETAIL = {"schema": "vt-state-track/1", "id": "arm", "summary": SUMMARY,
           "worked_daily": [{"date": "2026-10-19", "s": 5400}],
           "timeline": [{"ts": TS, "kind": "gate", "text": "twin_gap fail (0.031 > 0.02)",
                         "ref": "f/work/self/producers/arm/kpi_series.jsonl"}],
-          "memory": [{"id": "rec-000001", "scope": "project", "kind": "gotcha", "text": "agent worktrees get swept",
+          "memory": [{"id": "rec-000001", "scope": "ancestor", "track": "robot", "kind": "gotcha", "text": "agent worktrees get swept",
                       "why": None, "by": BY_AGENT, "ts": TS, "evidence": ["commit:1a2b3c4"], "status": "current"}],
           "claims": [{"id": "rec-000002", "kind": "done", "text": "Twin gap gate passes",
                       "target": {"kind": "gate", "id": "twin_gap"}, "verdict": None, "file": None, "by": BY_AGENT,
@@ -243,7 +243,8 @@ CASES = [
         "twin": {"runner": "pytest"}}}}, False, "a pytest suite names its start"),
     ("vt-track-1", {**TRACK, "vibe-tabs": [{"title": "Matrix", "path": "tracks/arm/a:b.html"}]}, False,
      "':' is not a Windows name"),
-    ("vt-track-1", {**TRACK, "vibe-project": "Robot"}, False, "vibe-project is retired"),
+    ("vt-track-1", {**TRACK, "vibe-project": "Robot"}, True, "vibe-project is deprecated (PEP 0011 §14), still read"),
+    ("vt-track-1", {**TRACK, "vibe-project": ""}, False, "a deprecated vibe-project still names something"),
     ("vt-track-1", {**TRACK, "vibe-track": "worktrack"}, False, "the old marker is refused"),
     ("vt-track-1", without(TRACK, "vibe-title"), False, "a title is required"),
     ("vt-track-1", {**TRACK, "vibe-stall-hours": 0}, False, "a stall rule is positive"),
@@ -367,6 +368,11 @@ CASES = [
     ("vt-state-track-1", mutate(DETAIL, ["sessions", 0, "live"], "yes"), False, "live is true, false or null (unknown)"),
     ("vt-state-track-1", {**DETAIL, "claim_precision": {}}, False, "claim precision waits (later, additive)"),
     ("vt-state-track-1", mutate(DETAIL, ["timeline"], [DETAIL["timeline"][0]] * 201), False, "a timeline holds at most 200"),
+    # PEP 0011 §14 (2026-10-25, one concept: a track): memory scope "project" is deprecated, still read in both modes
+    ("vt-state-track-1", mutate(mutate(DETAIL, ["memory", 0, "scope"], "project"), ["memory", 0, "track"], drop=True), True,
+     "an old file's memory scope project (deprecated) still reads"),
+    ("vt-state-track-1", mutate(DETAIL, ["memory", 0, "scope"], "projects"), False, "a scope is ancestor, track or the deprecated project"),
+    ("vt-state-track-1", mutate(DETAIL, ["memory", 0, "track"], "Robot"), False, "a memory's track is a track id"),
     ("vt-state-track-1", exported_detail(), True, "an exported session row: hashed sid, no host, account or open links"),
 
     ("vt-bundle-1", BUNDLE, True, "a share bundle"),
@@ -783,16 +789,45 @@ class CheckCommandTest(unittest.TestCase):
         self.assertProblem(report, "error", "null, never 0")
 
     def test_retired_keys_are_named(self) -> None:
-        write(self.space / "tracks" / "arm.md", note("arm", **{"vibe-parent": "robot", "vibe-project": "Robot",
-                                                              "vibe-audits": ["x/*.md"]}))
+        write(self.space / "tracks" / "arm.md", note("arm", **{"vibe-parent": "robot", "vibe-audits": ["x/*.md"]}))
         code, report = self.vt(str(self.space / "tracks" / "arm.md"), "--strict")
         self.assertEqual(code, 1)
-        self.assertProblem(report, "error", "vibe-project is retired: use vibe-parent")
         self.assertProblem(report, "error", "vibe-audits is retired: use audit claims")
-        self.assertFalse([p for p in report.problems if "vibe-project: unknown field" in p.what], "named once, not twice")
+        self.assertFalse([p for p in report.problems if "vibe-audits: unknown field" in p.what], "named once, not twice")
         code, report = self.vt(str(self.space / "tracks" / "arm.md"))
         self.assertEqual(code, 0, "without --strict a retired key is a warning")
-        self.assertProblem(report, "warning", "vibe-project is retired")
+        self.assertProblem(report, "warning", "vibe-audits is retired")
+
+    def test_a_deprecated_vibe_project_is_read_as_the_parent_and_warned_never_refused(self) -> None:
+        """PEP 0011 §14 (Zach, Oct 25: "one concept. that of a track"): an old note naming its project by title loads as a
+        sub-track of the track it names, even under --strict, and vt check says so as a warning."""
+
+        write(self.space / "tracks" / "arm.md", note("arm", **{"vibe-project": "Robot", "vibe-kpi": ["producers/arm"]}))
+        for strict in ((), ("--strict",)):
+            code, report = self.vt(str(self.space), *strict)
+            self.assertEqual(code, 0, [p.as_dict() for p in report.problems])
+            self.assertProblem(report, "warning", "vibe-project 'Robot' is deprecated and read as vibe-parent: robot")
+            self.assertFalse([p for p in report.problems if p.level == "error"], "a deprecated key is never an error")
+            # the tree reads it as robot's sub-track: robot's ` in arm` condition is inside its subtree
+            self.assertFalse([p for p in report.problems if "not inside this track's subtree" in p.what])
+        # beside a vibe-parent it is ignored, and said so; naming nothing, the track stays top-level, said so
+        write(self.space / "tracks" / "arm.md", note("arm", **{"vibe-parent": "robot", "vibe-project": "Robot"}))
+        code, report = self.vt(str(self.space), "--strict")
+        self.assertEqual(code, 0)
+        self.assertProblem(report, "warning", "is deprecated and ignored: vibe-parent robot says where this track sits")
+        write(self.space / "tracks" / "arm.md", note("arm", **{"vibe-project": "No Such Thing"}))
+        code, report = self.vt(str(self.space / "tracks"), "--strict")
+        self.assertProblem(report, "warning", "names no track in this space: shown at top level")
+        self.assertProblem(report, "error", "'arm' is not inside this track's subtree")   # robot's ` in arm`, now true
+
+    def test_an_old_bundles_project_memory_scope_is_a_warning(self) -> None:
+        bundle = self.tmp / "bundle"
+        doc = mutate(mutate(DETAIL, ["memory", 0, "scope"], "project"), ["memory", 0, "track"], drop=True)
+        write(bundle / "tracks" / "arm.json", json.dumps(doc))
+        for strict in ((), ("--strict",)):
+            code, report = self.vt(str(bundle / "tracks" / "arm.json"), *strict)
+            self.assertEqual(report.count("error"), 0, [p.as_dict() for p in report.problems])
+            self.assertProblem(report, "warning", 'memory[0].scope: "project": Deprecated 2026-10-25')
 
     def test_a_typo_inside_a_nested_key_is_never_silent(self) -> None:
         write(self.space / "tracks" / "arm.md", note("arm", **{"vibe-parent": "robot",

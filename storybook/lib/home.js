@@ -196,17 +196,18 @@ function wire(root) {
 /** A link inside a story navigates the story's page (the iframe's own hash is Storybook's). */
 function go(hash) {
   const VT = window.VT;
-  const raw = hash.slice(1);
-  const [path, qs] = raw.split('?');
-  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
-  const query = {};
-  new URLSearchParams(qs || '').forEach((v, k) => { query[k] = v; });
-  VT.route = !parts.length ? { name: 'home', id: null, query }
-    : parts[0] === 'review' ? { name: 'review', id: null, query }
-      : { name: parts[0], id: parts[1] || null, query };
+  const to = VT.canonicalHash(hash) || hash;   // an old link becomes the page's own, as app.js's hashchange does
+  VT.route = VT.routeOf(to);
+  // WHY the frame's hash too when a side peek is involved: the peek's stack lives in location.hash (vt-peek.js), so a
+  // link that opens one (a headline read in a sub-track) or leaves one must move it, as the page's own navigation does
+  const peeked = !!VT.route.query.peek || /[?&]peek=/.test(location.hash);
+  if (peeked) {
+    try { history.replaceState(null, '', `${location.pathname}${location.search}${to}`); } catch (e) { /* ok */ }
+  }
   const area = VT.pages[VT.route.name];
   if (area && area.enter) area.enter(VT.route);
   VT.render();
+  if (peeked && VT.peek) VT.peek.sync();   // vt-peek.js's own hashchange listener, which replaceState does not fire
 }
 document.addEventListener('keydown', (ev) => {
   const VT = window.VT;
@@ -220,8 +221,8 @@ document.addEventListener('keydown', (ev) => {
 
 /**
  * Mounts a page over a fixture set (Pages/* stories; a part's story renders the part itself, _shared/parts.js).
- *   route: { name: 'home'|'project'|'track'|'review', id, query }   prefs: VT.S overrides (view, kpiView, …)
- *   pop:   an open popover ('display' | 'acct' | 'newproject')
+ *   route: { name: 'home'|'track'|'review', id, query }   prefs: VT.S overrides (view, kpiView, …)
+ *   pop:   an open popover ('display' | 'acct' | 'newtrack')
  */
 export function mountPage(set, opts) {
   const VT = window.VT;
@@ -293,8 +294,8 @@ export function richestTrack(set, want) {
   }
   return best;
 }
-/** The project a page story shows: the top-level track with the most tracks under it. */
-export function biggestProject(set) {
+/** The parent a page story shows: the top-level track with the most tracks under it. */
+export function biggestParent(set) {
   const tracks = set.doc.tracks || [];
   const ids = new Set(tracks.map((t) => t.id));
   const under = (id) => tracks.filter((t) => t.parent === id).reduce((n, t) => n + 1 + under(t.id), 0);

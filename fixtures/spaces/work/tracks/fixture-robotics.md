@@ -14,4 +14,4 @@ vibe-sessions:
 
 # Fixture Robotics
 
-The project: a top-level track. Its number is read from t-claim; its own sessions join by cwd, the catch-all.
+A top-level track with sub-tracks. Its number is read from t-claim; its own sessions join by cwd, the catch-all.

@@ -1,7 +1,7 @@
 vt brief · t-needs · Needs fixture (work)
 state computed on ws at 2026-10-09T19:00:00Z (read from --bundle) · track data as of 2026-10-09T17:30:00Z
 You are the engine, Vibe Tracks is the driver, and the person sets the destination.
-part of fixture-robotics; its project's memory comes first below
+a sub-track of fixture-robotics; the memory of the tracks above it comes first below
 
 ## 1. Destination (the person's; an agent changes it only with `vt set`, which proposes)
 unset — ask owner@example.com (an agent's proposal is open below)
@@ -25,8 +25,8 @@ waiting on the person (3; they answer, you never do):
 ## 3. Next leg
 no failing gate, failing test or unmet condition: there is no leg to drive. Ask the person where this track goes (vt set proposes a goal; it changes nothing until accepted). Meanwhile 3 wait on the person (1 blocking): they answer on the page; a loop reads the answers with vt answers t-needs --json.
 
-## 4. Rules of the road (the project's memory first, then this track's; newest first)
-  [project · convention] Fixture tracks never point at real loop data — the repo is public
+## 4. Rules of the road (the tracks above this one first, top-level first, then its own; newest first)
+  [from fixture-robotics · convention] Fixture tracks never point at real loop data — the repo is public
 
 ## 5. Dead ends (tried, and why not again)
   none recorded (when one turns up: vt remember t-needs dead_end "<what, and why not>")
@@ -38,7 +38,7 @@ no failing gate, failing test or unmet condition: there is no leg to drive. Ask 
 ## 7. How to report (small, attributed lines; vt stamps who said it)
   vt claim t-needs done "<what>" --target gate:<id>    checked against the measurement, never trusted
   vt claim t-needs note "<one line>"  ·  vt claim t-needs audit --verdict <v> --file <ref> (an audit you ran)
-  vt remember t-needs <convention|gotcha|decision|dead_end> "<one line>"    --project for the project's memory
+  vt remember t-needs <convention|gotcha|decision|dead_end> "<one line>"    --top: on the top-level track, so every brief under it shows it
   vt set t-needs <key> <value>    a proposal: it changes nothing until owner@example.com accepts it
   Work on a branch matching vt/t-needs-* so your session joins this track (or run vt bind t-needs).
   Never: vt answer · accept · reject · ack — they are the person's, and refuse inside an agent session. vibe-status done is the person's verdict.

@@ -1,16 +1,17 @@
 /* Vibe Tracks home · Review (docs/VIEWS.md, "Review (needs you)"): the Oct 9 V1 default, Inbox -> Zen.
 
-   INBOX (#/review): what waits on you, grouped by project, each project collapsed to ONE line (its tracks that wait,
-   each with its own count and oldest age), so the first screen is calm (Zach, Oct 6: "hide the amount of information
-   showing at once"). A project line unfolds into one row per decision: the one-line ask leads. What defaults without
-   you folds into one optional line. "Start review" (or Enter) runs Zen through everything; a project's "Review" runs
-   it through that project; a row starts Zen at that decision. Per-track review is the same view with ?track=.
+   INBOX (#/review): what waits on you, grouped by top-level track (the root of each track's tree), each collapsed to
+   ONE line (the tracks in that tree that wait, each with its own count and oldest age), so the first screen is calm
+   (Zach, Oct 6: "hide the amount of information showing at once"). A line unfolds into one row per decision: the
+   one-line ask leads. What defaults without you folds into one optional line. "Start review" (or Enter) runs Zen through
+   everything; a line's "Review" runs it through that tree (?top=); a row starts Zen at that decision. Per-track review
+   is the same view with ?track=. One concept, a track (PEP 0011 §14): a line is a top-level track and its sub-tracks.
    ZEN (#/review?zen=1): one decision at a time (Oct 6's pick: media first, "(Recommended)" first): the one-line ask
    leads, the full question opens below it, then the recommendation, the numbered options and what happens if you stay
    silent. Keys: Enter takes the recommendation, 1-9 an option, S or -> skips, <- goes back, Esc returns to the inbox.
 
    Every need is the track file's (vt-state-track/1 needs[]), in the group vt state gave it; nothing is grouped,
-   counted or aged here that vt state did not decide (P6): a project line shows each track's OWN waiting count from
+   counted or aged here that vt state did not decide (P6): a line shows each track's OWN waiting count from
    state.json, never a sum. Answers: where the bundle grants `answer`, a need is answered here (POST act/answer: one
    answer record the loop reads with `vt answers`); an ask of a session that has ended is dismissed (act/ack). Without
    it (an export, online) Review is a read-only list: every decision still copies as Markdown, no answer control is drawn. */
@@ -44,7 +45,7 @@
    *   media[] (bundle refs), answer, session_ended}
    * @property {string} track       the asking track's id (its page is one click away)
    * @property {string} [trackTitle] its title; the id when left out
-   * @property {{id: string, title: string}|null} [project] the project (top-level track) it is listed under
+   * @property {{id: string, title: string}|null} [top] the top-level track it is listed under (itself, when top-level)
    * @property {{i: number, n: number}|null} [position] where this decision sits in the Zen run (list position, 1-based)
    * @property {{kind: 'need'|'ask', need?: string, sid?: string, ask?: string}|null} [answer] the bundle grants
    *   `answer`: the controls that answer it here (one record each); absent otherwise, never greyed
@@ -54,7 +55,7 @@
   /** One decision, Zen-style: progress, the one-line ask leading, media first, the full question, the recommendation,
    *  the numbered options ("(Recommended)" first) and what happens if you stay silent.
    *  @param {ReviewItemProps} props */
-  VT.ui.reviewItem = ({ need, track, trackTitle, project = null, position = null, answer = null, openLinks = '', refUrl = null } = {}) => {
+  VT.ui.reviewItem = ({ need, track, trackTitle, top = null, position = null, answer = null, openLinks = '', refUrl = null } = {}) => {
     const n = need || {};
     const title = trackTitle || track;
     const age = n.created ? VT.secondsSince(n.created) : null;
@@ -82,9 +83,9 @@
     }
     const where = n.source === 'session' ? (n.session_ended ? 'asked by a session that has ended' : 'asked by a live session: answer it there') : n.source === 'core' ? 'raised by vt state' : 'asked by the loop';
     const progress = position && position.n ? `<div class="zprog" data-testid="vt-review-progress" title="decision ${position.i} of ${position.n} in this run"><span style="width:${Math.round((position.i / position.n) * 100)}%"></span></div>` : '';
-    return `<article class="ritem zen ${esc(n.group)}" data-testid="vt-review-item" data-item-id="${esc(n.target)}" data-group="${esc(n.group)}" data-project-id="${esc(project ? project.id : '')}">
+    return `<article class="ritem zen ${esc(n.group)}" data-testid="vt-review-item" data-item-id="${esc(n.target)}" data-group="${esc(n.group)}" data-top-id="${esc(top ? top.id : '')}">
       ${progress}<div class="rhead">${VT.ui.statusDot({ kind: n.group === 'defaulted' ? 'idle' : 'awaiting' })}<span class="rgroup ${esc(n.group)}">${esc(TAG[n.group] || n.group)}</span>
-        ${project && project.id !== track ? `<span class="faint">${esc(project.title)} ›</span>` : ''}<a class="rtrack" href="#/track/${encodeURIComponent(track)}">${esc(title)}</a>
+        ${top && top.id !== track ? `<span class="faint">${esc(top.title)} ›</span>` : ''}<a class="rtrack" href="#/track/${encodeURIComponent(track)}">${esc(title)}</a>
         <span class="spacer"></span>${position ? `<span class="faint num">${position.i} of ${position.n}</span>` : ''}<span class="rage">${age != null ? `asked ${VT.ui.ageBadge({ seconds: age })}` : '<span class="unk">age unknown</span>'}</span></div>
       <h2 class="rtitle" data-testid="vt-review-ask">${esc(n.ask)}</h2>
       ${media ? `<div class="zmedias" data-testid="vt-review-media">${media}</div>` : ''}
@@ -101,38 +102,39 @@
    * @typedef {Object} InboxRow   one decision on the inbox: the need, and which track asks
    * @property {Object} need      a track file need
    * @property {{id: string, title: string}} track
-   * @typedef {Object} InboxProject
-   * @property {{id: string, title: string, rollup?: Object|null}} project the top-level track (its rollup is vt state's)
-   * @property {{id: string, title: string, count: number, blocking: number, oldest: string|null}[]} waiting its tracks
-   *   that wait on you, each with ITS OWN count from state.json (answer.waiting), never a sum
+   * @typedef {Object} InboxTop   one line: a top-level track and the tracks under it
+   * @property {{id: string, title: string, rollup?: Object|null}} top the top-level track (its rollup is vt state's)
+   * @property {{id: string, title: string, count: number, blocking: number, oldest: string|null}[]} waiting the tracks
+   *   of its tree that wait on you, each with ITS OWN count from state.json (answer.waiting), never a sum
    * @property {InboxRow[]} rows    its waiting decisions, triage order (vt state's groups)
    * @property {InboxRow[]} optional what defaults without you
    * @typedef {Object} ReviewInboxProps
-   * @property {InboxProject[]} projects
-   * @property {string[]} [open]   the projects unfolded (?open=)
+   * @property {InboxTop[]} tops
+   * @property {string[]} [open]   the lines unfolded, by top-level track id (?open=)
    */
-  /** The inbox: one line per project (its waiting tracks, each with its own count and age), unfolding to one row per
-   *  decision; what defaults without you folds into one optional line. @param {ReviewInboxProps} props */
-  VT.ui.reviewInbox = ({ projects = [], open = [] } = {}) => {
-    if (!projects.length) return '<div class="empty-state" data-testid="vt-review-clear">Nothing waits on you.</div>';
+  /** The inbox: one line per top-level track (the tracks of its tree that wait, each with its own count and age),
+   *  unfolding to one row per decision; what defaults without you folds into one optional line.
+   *  @param {ReviewInboxProps} props */
+  VT.ui.reviewInbox = ({ tops = [], open = [] } = {}) => {
+    if (!tops.length) return '<div class="empty-state" data-testid="vt-review-clear">Nothing waits on you.</div>';
     const unfolded = new Set(open);
-    return projects.map((p, pi) => {
-      const isOpen = unfolded.has('all') || unfolded.has(p.project.id);
+    return tops.map((p, pi) => {
+      const isOpen = unfolded.has('all') || unfolded.has(p.top.id);
       const chips = p.waiting.map((w) => `<span class="rchip" data-testid="vt-review-chip" data-track-id="${esc(w.id)}" title="${esc(w.title)}: ${esc(w.count)} waiting on you (vt state's count)"><span class="ell">${esc(w.title)}</span><b>${esc(w.count)}</b>${w.blocking ? `<span class="warnword">${esc(w.blocking)} blocking</span>` : ''}${VT.ui.ageBadge({ seconds: VT.secondsSince(w.oldest) })}</span>`).join('');
-      const roll = p.project.rollup && p.project.rollup.counts ? p.project.rollup.counts.needs_you : null;
-      const head = `<div class="rpline" data-testid="vt-review-project-line">
-        <button class="chev ${isOpen ? '' : 'closed'}" data-act="rvfold" data-id="${esc(p.project.id)}" aria-expanded="${isOpen}" aria-label="${isOpen ? 'Fold' : 'Unfold'} ${esc(p.project.title)}">${VT.ui.icon({ name: 'chev' })}</button>
-        <a class="rpname" href="#/project/${encodeURIComponent(p.project.id)}"><span class="pico sm" style="background:var(--ink-3)">${esc((p.project.title || '?')[0].toUpperCase())}</span><span class="ell">${esc(p.project.title)}</span></a>
+      const roll = p.top.rollup && p.top.rollup.counts ? p.top.rollup.counts.needs_you : null;
+      const head = `<div class="rpline" data-testid="vt-review-top-line">
+        <button class="chev ${isOpen ? '' : 'closed'}" data-act="rvfold" data-id="${esc(p.top.id)}" aria-expanded="${isOpen}" aria-label="${isOpen ? 'Fold' : 'Unfold'} ${esc(p.top.title)}">${VT.ui.icon({ name: 'chev' })}</button>
+        <a class="rpname" href="#/track/${encodeURIComponent(p.top.id)}"><span class="pico sm" style="background:var(--ink-3)">${esc((p.top.title || '?')[0].toUpperCase())}</span><span class="ell">${esc(p.top.title)}</span></a>
         <span class="rpsum faint">${roll != null ? `${esc(roll)} track${roll === 1 ? '' : 's'} need you` : p.waiting.length ? '' : 'optional only'}</span>
         <span class="rchips">${chips}</span>
-        ${p.rows.length ? `<button class="btn small" data-act="rvzen" data-project="${esc(p.project.id)}" data-testid="vt-review-project-zen" title="One decision at a time, this project only">Review ${VT.ui.icon({ name: 'caret' })}</button>` : ''}</div>`;
-      const row = (x, i) => `<button class="rrow" data-act="rvzen" data-project="${esc(p.project.id)}" data-at="${i}" data-testid="vt-review-row" data-item-id="${esc(x.need.target)}" data-group="${esc(x.need.group)}">
+        ${p.rows.length ? `<button class="btn small" data-act="rvzen" data-top="${esc(p.top.id)}" data-testid="vt-review-top-zen" title="One decision at a time, this track and its sub-tracks only">Review ${VT.ui.icon({ name: 'caret' })}</button>` : ''}</div>`;
+      const row = (x, i) => `<button class="rrow" data-act="rvzen" data-top="${esc(p.top.id)}" data-at="${i}" data-testid="vt-review-row" data-item-id="${esc(x.need.target)}" data-group="${esc(x.need.group)}">
           ${VT.ui.statusDot({ kind: x.need.group === 'defaulted' ? 'idle' : 'awaiting' })}<span class="rgroup ${esc(x.need.group)}">${esc(TAG[x.need.group] || x.need.group)}</span>
           <span class="rask ell">${esc(x.need.ask)}</span><span class="rtk ell faint">${esc(x.track.title)}</span>
           <span class="rage">${x.need.created ? VT.ui.ageBadge({ seconds: VT.secondsSince(x.need.created) }) : '<span class="unk">age unknown</span>'}</span></button>`;
       const body = isOpen ? `<div class="rrows">${p.rows.map(row).join('')}
           ${p.optional.length ? `<details class="ropt" data-testid="vt-review-optional"><summary>${p.optional.length} defaulting without you · optional</summary>${p.optional.map((x, i) => row(x, p.rows.length + i)).join('')}</details>` : ''}</div>` : '';
-      return `<section class="rproject${isOpen ? ' open' : ''}" data-testid="vt-review-project" data-project-id="${esc(p.project.id)}" data-open="${isOpen}" style="--i:${pi}">${head}${body}</section>`;
+      return `<section class="rtop${isOpen ? ' open' : ''}" data-testid="vt-review-top" data-top-id="${esc(p.top.id)}" data-open="${isOpen}" style="--i:${pi}">${head}${body}</section>`;
     }).join('');
   };
 
@@ -154,17 +156,17 @@
     const s = (f.sessions || []).find((x) => x.sid === m[1]);
     return s ? VT.openLinks(VT.B.session(s), 2) : '';
   }
-  /** Every waiting and defaulted need of the tracks shown, grouped under their project (a top-level track), in
-   *  triage order: the groups vt state gave, then the oldest ask first. Projects with a blocking need lead. */
+  /** Every waiting and defaulted need of the tracks shown, grouped under the top-level track of their tree, in
+   *  triage order: the groups vt state gave, then the oldest ask first. Lines with a blocking need lead. */
   function collect(filter) {
     const tracks = VT.tracks().filter((t) => (filter ? t.id === filter : VT.ACTIVE(t)));
     const entries = tracks.map((t) => ({ t, e: VT.B.track(t.id) }));
     const reading = entries.some((x) => !x.e.data && !x.e.error);
-    const byProject = new Map();
+    const byTop = new Map();
     for (const { t, e } of entries) {
-      const top = VT.B.ancestors(t.id)[0] || t;
-      if (!byProject.has(top.id)) byProject.set(top.id, { project: { id: top.id, title: top.title, rollup: top.rollup }, waiting: [], rows: [], optional: [] });
-      const g = byProject.get(top.id);
+      const top = VT.topOf(t);
+      if (!byTop.has(top.id)) byTop.set(top.id, { top: { id: top.id, title: top.title, rollup: top.rollup }, waiting: [], rows: [], optional: [] });
+      const g = byTop.get(top.id);
       const w = t.answer && t.answer.waiting;
       if (w && w.count > 0) g.waiting.push({ id: t.id, title: t.title, count: w.count, blocking: w.blocking || 0, oldest: w.oldest || null });
       for (const n of (e.data && e.data.needs) || []) {
@@ -173,28 +175,28 @@
       }
     }
     const at = (x) => (x.need.created ? Date.parse(x.need.created) : Infinity);
-    const projects = [...byProject.values()].filter((g) => g.rows.length || g.optional.length);
-    for (const g of projects) {
+    const tops = [...byTop.values()].filter((g) => g.rows.length || g.optional.length);
+    for (const g of tops) {
       g.rows.sort((a, b) => RANK[a.need.group] - RANK[b.need.group] || at(a) - at(b));
       g.optional.sort((a, b) => at(a) - at(b));
     }
     const lead = (g) => (g.rows.length ? RANK[g.rows[0].need.group] : 9);
-    projects.sort((a, b) => lead(a) - lead(b) || (a.rows[0] ? at(a.rows[0]) : Infinity) - (b.rows[0] ? at(b.rows[0]) : Infinity));
-    return { projects, reading, failed: entries.filter((x) => x.e.error) };
+    tops.sort((a, b) => lead(a) - lead(b) || (a.rows[0] ? at(a.rows[0]) : Infinity) - (b.rows[0] ? at(b.rows[0]) : Infinity));
+    return { tops, reading, failed: entries.filter((x) => x.e.error) };
   }
-  /** The Zen run: every waiting decision (or one project's), then what defaults without you, in the inbox's order. */
-  function run(projects, projectId) {
+  /** The Zen run: every waiting decision (or one tree's, ?top=), then what defaults without you, in the inbox's order. */
+  function run(tops, topId) {
     const list = [];
-    for (const g of projects) if (!projectId || g.project.id === projectId) list.push(...g.rows.map((x) => Object.assign({ project: g.project }, x)));
-    for (const g of projects) if (!projectId || g.project.id === projectId) list.push(...g.optional.map((x) => Object.assign({ project: g.project }, x)));
+    for (const g of tops) if (!topId || g.top.id === topId) list.push(...g.rows.map((x) => Object.assign({ top: g.top }, x)));
+    for (const g of tops) if (!topId || g.top.id === topId) list.push(...g.optional.map((x) => Object.assign({ top: g.top }, x)));
     return list;
   }
   const routeQs = (q) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v != null && v !== '') p.set(k, v); const s = p.toString(); return '#/review' + (s ? '?' + s : ''); };
 
   function zen(r, data) {
     const q = r.query;
-    const list = run(data.projects, q.project || null);
-    const back = routeQs({ track: q.track, open: q.project || q.open });
+    const list = run(data.tops, q.top || null);
+    const back = routeQs({ track: q.track, open: q.top || q.open });
     if (!list.length) return `<div class="zwrap"><a class="zback" href="${back}">${VT.ui.icon({ name: 'back' })}Inbox</a><div class="empty-state" data-testid="vt-review-clear">You're clear: nothing waits on you here.</div></div>`;
     const i = Math.max(0, Math.min(list.length - 1, parseInt(q.i || '0', 10) || 0));
     const x = list[i];
@@ -202,7 +204,7 @@
       <div class="zbar"><a class="zback" href="${back}" data-testid="vt-review-back">${VT.ui.icon({ name: 'back' })}Inbox</a><span class="spacer"></span>
         <button class="btn small ghost" data-act="rvstep" data-to="${i - 1}" ${i ? '' : 'disabled'} aria-label="Previous decision">←</button>
         <button class="btn small ghost" data-act="rvstep" data-to="${i + 1}" data-testid="vt-review-skip" ${i < list.length - 1 ? '' : 'disabled'}>Skip <kbd>S</kbd></button></div>
-      ${VT.ui.reviewItem({ need: x.need, track: x.track.id, trackTitle: x.track.title, project: x.project, position: { i: i + 1, n: list.length },
+      ${VT.ui.reviewItem({ need: x.need, track: x.track.id, trackTitle: x.track.title, top: x.top, position: { i: i + 1, n: list.length },
         answer: answerOf(x.need, x.track.id), openLinks: sessionLinks(x.need, x.file), refUrl: VT.B.ref })}
       <p class="pg-note" data-testid="vt-review-freshness">${esc(VT.B.freshness())}</p>
       <p class="pg-note">${VT.B.can('answer') ? 'Enter takes the recommendation · 1–9 an option · S or → skips · ← back · Esc the inbox.' : 'Read-only: this page cannot answer (an export, or a page without the answer capability). Copy a decision as Markdown for the loop\'s own channel.'}</p></div>`;
@@ -217,12 +219,12 @@
       const data = collect(filter);
       if (data.reading) return h + '<h1>Review</h1><p class="sub">Reading the tracks\' files…</p></div>';
       if (r.query.zen) return h + zen(r, data) + '</div>';
-      const any = data.projects.some((g) => g.rows.length);
+      const any = data.tops.some((g) => g.rows.length);
       h += `<div class="rtop"><h1>Review</h1><span class="spacer"></span>${any ? `<button class="btn primary" data-act="rvzen" data-testid="vt-review-start" title="One decision at a time (Enter)">Start review <kbd>↵</kbd></button>` : ''}</div>
         <p class="sub" data-testid="vt-review-freshness">${esc(VT.B.freshness())}${filter ? ` · one track <a href="#/review">show all</a>` : ''}${VT.B.can('answer') ? '' : ' · read-only'}</p>`;
-      // ?track= unfolds its project; ?open= names the projects unfolded ("all" for every one)
-      const open = filter ? data.projects.map((g) => g.project.id) : String(r.query.open || '').split(',').filter(Boolean);
-      h += VT.ui.reviewInbox({ projects: data.projects, open });
+      // ?track= unfolds its line; ?open= names the lines unfolded, by top-level track ("all" for every one)
+      const open = filter ? data.tops.map((g) => g.top.id) : String(r.query.open || '').split(',').filter(Boolean);
+      h += VT.ui.reviewInbox({ tops: data.tops, open });
       if (data.failed.length) h += `<div class="foot">Could not read: ${esc(data.failed.map((x) => `${x.t.id} (${x.e.error})`).join(', '))}.</div>`;
       return h + '</div>';
     },
@@ -234,10 +236,10 @@
       // WHY: Enter on a focused button or link is that control's own click; taking the recommendation too would answer twice
       if (ev.key === 'Enter' && ev.target.closest && ev.target.closest('a, button')) return false;
       const data = collect(r.query.track || null);
-      const list = run(data.projects, r.query.project || null);
+      const list = run(data.tops, r.query.top || null);
       const i = Math.max(0, Math.min(list.length - 1, parseInt(r.query.i || '0', 10) || 0));
       const x = list[i];
-      if (ev.key === 'Escape') { navigate(routeQs({ track: r.query.track, open: r.query.project })); return false; }
+      if (ev.key === 'Escape') { navigate(routeQs({ track: r.query.track, open: r.query.top })); return false; }
       if (ev.key === 's' || ev.key === 'S' || ev.key === 'ArrowRight') { step(i + 1, list.length); return false; }
       if (ev.key === 'ArrowLeft') { step(i - 1, list.length); return false; }
       if (!x) return false;
@@ -270,7 +272,7 @@
   }
 
   Object.assign(VT.actions, {
-    /** Folds or unfolds one project line: the URL keeps which are open, so Back and a refresh keep the inbox as it was. */
+    /** Folds or unfolds one line: the URL keeps which are open, so Back and a refresh keep the inbox as it was. */
     rvfold(el) {
       const r = VT.route, id = el.dataset.id;
       const open = new Set(String(r.query.open || '').split(',').filter(Boolean));
@@ -278,16 +280,16 @@
       r.query.open = [...open].join(',');
       try { history.replaceState(null, '', routeQs(r.query)); } catch (e) { /* file:// */ }
     },
-    /** Starts Zen: over everything, one project (data-project), at one decision (data-at). */
+    /** Starts Zen: over everything, one tree (data-top), at one decision (data-at). */
     rvzen(el) {
       const r = VT.route, d = el.dataset || {};
-      navigate(routeQs({ zen: '1', track: r.query.track, project: d.project, i: d.at }));
+      navigate(routeQs({ zen: '1', track: r.query.track, top: d.top, i: d.at }));
       return false;
     },
     rvstep(el) {
       const r = VT.route;
       const data = collect(r.query.track || null);
-      step(+el.dataset.to, run(data.projects, r.query.project || null).length);
+      step(+el.dataset.to, run(data.tops, r.query.top || null).length);
       return false;
     },
     needanswer(el) {

@@ -6,7 +6,7 @@
   const VT = window.VT;
   const root = document.getElementById('vt-home');
   let inflight = false;
-  VT.pop = null;          // the open popover: 'display' | 'acct' | 'newproject' | null
+  VT.pop = null;          // the open popover: 'display' | 'acct' | 'newtrack' | 'rowmenu' | 'share' | null
   VT.drawer = false;      // the phone drawer
 
   function main() {
@@ -92,7 +92,7 @@
     const el = ev.target.closest('[data-act]');
     if (el && root.contains(el)) {
       if (el.tagName === 'A' && el.getAttribute('href') && !el.dataset.force) { VT.drawer = false; return; }
-      // A link inside an actionable row (a project or track name) navigates by itself; the row's action stays put.
+      // A link inside an actionable row (a track's name) navigates by itself; the row's action stays put.
       const link = ev.target.closest('a[href]');
       if (link && link !== el && el.contains(link)) { VT.drawer = false; VT.pop = null; return; }
       const fn = VT.actions[el.dataset.act];
@@ -123,6 +123,7 @@
   });
   let lastPath = (location.hash || '#/').split('?')[0];
   window.addEventListener('hashchange', () => {
+    VT.redirectOld();   // an old link (core.js, VT.canonicalHash) becomes the page's own before anything reads it
     const path = (location.hash || '#/').split('?')[0], samePage = path === lastPath;
     lastPath = path;
     VT.route = VT.parseRoute(); VT.pop = null; VT.drawer = false;

@@ -25,7 +25,14 @@
     "vibe-parent": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
-      "description": "Absent = a top-level track (shown as a project). Same space only; cycles refused and named."
+      "description": "Absent = a top-level track. Same space only; cycles refused and named."
+    },
+    "vibe-project": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "deprecated": true,
+      "description": "Deprecated 2026-10-25 (PEP 0011, \"One concept: a track\"): there are only tracks, and a track's place in the tree is vibe-parent. Old notes named the group they belonged to here, by id or by title. Read as vibe-parent when the note has none: the track in this space whose id or title it names, so the note loads as a sub-track of it; vt check warns and never refuses. New notes never write it."
     },
     "vibe-status": {
       "enum": [
@@ -279,7 +286,7 @@
     "vibe-sessions": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Join rules on neutral fields, tried in this order after binds: branches, then the parent session's track, then cwds, titles, and repos (the project catch-all).",
+      "description": "Join rules on neutral fields, tried in this order after binds: branches, then the parent session's track, then cwds, titles, and repos (the catch-all).",
       "properties": {
         "branches": {
           "type": "array",

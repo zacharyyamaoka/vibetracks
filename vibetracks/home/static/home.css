@@ -51,7 +51,7 @@ html.vt-resizing, html.vt-resizing * { cursor: col-resize !important; user-selec
 .srow .meta { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--ink-3); font-size: var(--fs-footnote); }
 .srow .meta .n { font-variant-numeric: tabular-nums; min-width: 8px; text-align: right; }
 .srow .meta .count { min-width: 18px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--warn); color: #1a1200; font-size: 10.5px; font-weight: 650; display: inline-grid; place-items: center; }
-.srow.loose, .srow.empty { color: var(--ink-3); }
+.srow.empty { color: var(--ink-3); }
 /* another machine's name beside a track or a session (r3): quiet, like the folder count */
 .hostchip { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; margin: 0 6px 0 0; border-radius: 4px; background: var(--alpha-1);
   color: var(--ink-3); font-size: var(--fs-caption); white-space: nowrap; flex: none; vertical-align: 1px; }
@@ -64,7 +64,7 @@ html.vt-resizing, html.vt-resizing * { cursor: col-resize !important; user-selec
 .srow.empty:hover { background: none; }
 .sd.lead { color: var(--ink-3); }
 .sd.lead svg.i { width: var(--icon); height: var(--icon); }
-/* a project's group: its row, its tree, its loose sessions */
+/* a group below the tree (Other sessions: a count, never rows) */
 .sgroup { margin-top: 8px; }
 /* inline rename (rename.js): the name becomes its own text, selected, in place (Claude's rename) */
 .rn { flex: 1; min-width: 0; width: 100%; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--accent);
@@ -121,14 +121,8 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .more:hover { background: var(--alpha-2); color: var(--ink); }
 .nrow:hover .more, .nrow:focus-visible .more, .nrow.menu-open .more { display: inline-grid; }
 .srow.nrow.menu-open { background: var(--side-hover); }
-/* a project is a top-level row: the same anatomy, its name a little heavier; projects follow one another like
-   Notion's top-level pages, with a breath between them */
-.srow.prow { font-weight: 500; }
-.sgroup.prj { margin-top: 6px; }
-.sgroup.prj:first-child { margin-top: 0; }
-.srow.sind, .srow.sub { padding-left: calc(var(--row-px) + var(--tree-ind) * var(--depth, 0)); }
-.srow.sub { color: var(--ink-3); font-size: var(--fs-footnote); }
-.srow.sub:hover { background: none; }
+/* WHY no heavier top-level row and no breath between top-level trees (Zach, Oct 25: "lets just have one concept. that
+   of a track"; PEP 0011 §14): a top-level track is a row like any other, one tree, Notion's sidebar */
 /* the `···` menu, opened beside its row */
 .menu.rowmenu { min-width: 0; }
 .rowmenu .mi { width: 100%; }
@@ -238,7 +232,7 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .thead { color: var(--ink-3); font-size: var(--fs-footnote); height: 32px; border-bottom: 1px solid var(--line); }
 .tr { min-height: 44px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .tr:hover { background: var(--hover); }
-.tr.proj { min-height: 52px; }
+.tr.grp { min-height: 52px; }
 .tr.muted { opacity: .55; }
 .tr.sess { min-height: 38px; cursor: default; }
 .tr.sub { min-height: 32px; cursor: default; color: var(--ink-2); font-size: var(--fs-footnote); }
@@ -248,7 +242,7 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .nm .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nm .t2 { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .nm .t2 small { color: var(--ink-3); font-size: var(--fs-footnote); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tr.proj .nm .t { font-weight: 600; font-size: 14px; }
+.tr.grp .nm .t { font-weight: 600; font-size: 14px; }
 a.t:hover { text-decoration: underline; text-decoration-color: var(--alpha-3); }
 .ind { flex: none; align-self: stretch; position: relative; }
 .ind i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
@@ -271,7 +265,7 @@ a.agn:hover { color: var(--ink); text-decoration: underline; }
 .wk { display: flex; flex-direction: column; line-height: 1.25; font-size: var(--fs-footnote); color: var(--ink-2); white-space: nowrap; min-width: 0; }
 .wk small { color: var(--ink-3); font-size: var(--fs-footnote); overflow: hidden; text-overflow: ellipsis; }
 
-/* ================================================================== Board: state x project swimlanes */
+/* ================================================================== Board: state x top-level track swimlanes */
 .board { display: grid; grid-template-columns: 168px repeat(var(--bcols), minmax(150px, 1fr)); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .board .bh { padding: 8px 10px; font-size: var(--fs-footnote); font-weight: 500; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); display: flex; align-items: center; gap: 6px; background: var(--alpha-1); }
 .board .bh.corner { border-left: 0; }
@@ -318,7 +312,7 @@ a.agn:hover { color: var(--ink); text-decoration: underline; }
 .dialog .dh { display: flex; align-items: center; justify-content: space-between; font-size: 15px; }
 .dialog .dsub, .dialog .dnote { color: var(--ink-2); font-size: var(--fs-footnote); margin: 4px 0 12px; }
 .dialog .fl { display: block; font-size: var(--fs-footnote); color: var(--ink-2); margin: 10px 0 4px; }
-.dialog input { width: 100%; height: 30px; border-radius: var(--radius); border: 1px solid var(--alpha-3); background: var(--page); color: var(--ink); padding: 0 9px; font: inherit; margin-top: 4px; }
+.dialog input, .dialog select { display: block; width: 100%; height: 30px; border-radius: var(--radius); border: 1px solid var(--alpha-3); background: var(--page); color: var(--ink); padding: 0 9px; font: inherit; margin-top: 4px; }
 .dialog .folders { border: 1px solid var(--line); border-radius: 8px; padding: 2px 4px; }
 .dialog .frow { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px; font-size: 13px; }
 .dialog .frow + .frow { border-top: 1px solid var(--line); }
@@ -329,8 +323,6 @@ a.agn:hover { color: var(--ink); text-decoration: underline; }
 .dialog .dfoot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 
 /* ================================================================== Review (placeholder) */
-.rproject { margin: 18px 0 8px; }
-.rproject h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .ritem { border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); padding: 10px 12px; margin-bottom: 8px; }
 .ritem.blocking { box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent); }
 .ritem .rhead { display: flex; align-items: center; gap: 6px; font-size: var(--fs-footnote); color: var(--ink-3); flex-wrap: wrap; }

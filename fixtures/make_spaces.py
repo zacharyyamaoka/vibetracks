@@ -15,8 +15,9 @@ Inputs, all synthetic and already in this public repo:
   (``storybook/scripts/make_fixtures.py``): t-subagent under t-busy, t-waiting under t-subagent.
 - ``tests/fixtures/kpi/synthetic``: the synthetic bench, as t-claim's producer folder, cut at 2026-10-08 03:00 PDT (the
   time today's t-claim projection last wrote), so t-claim reads stale exactly as it does today.
-- Written here: t-needs (a needs-only producer covering all six groups), t-paused (a person's verdict), the project
-  note, the records, the shares, and a laptop that last synced at 18:02 PDT the evening before (read mode, "as of").
+- Written here: t-needs (a needs-only producer covering all six groups), t-paused (a person's verdict), the top-level
+  track's note, the records, the shares, and a laptop that last synced at 18:02 PDT the evening before (read mode, "as
+  of").
 
 The expected bundle is computed below by applying PEP 0011's rules as written (§2.2 needs, §2.4 join, §2.6 state),
 with the shared rule functions of ``vibetracks.core.rules``. No ``vt state`` exists yet to produce it, and
@@ -327,7 +328,7 @@ def live_file(host: str, sessions: list[Session]) -> dict:
 NOTE_BODY = "\n# {title}\n\n{purpose}\n"
 NOTES = {
     "home": [
-        ("side-project", {"vibe-title": "Side project", "vibe-priority": 1, "vibe-stall-hours": 48,
+        ("side-project", {"vibe-title": "Side track", "vibe-priority": 1, "vibe-stall-hours": 48,
                           "vibe-sessions": {"branches": ["claude/side-*", "vt/side-project-*"]}},
          "A personal track whose only sessions ran on the laptop: read from the peer's copy, as of its last sync."),
     ],
@@ -337,7 +338,8 @@ NOTES = {
                               "vibe-done-when": ["gate:gate.success_floor in t-claim"],
                               "vibe-headline": "sppm in t-claim",
                               "vibe-sessions": {"cwds": ["/home/fix"]}},
-         "The project: a top-level track. Its number is read from t-claim; its own sessions join by cwd, the catch-all."),
+         "A top-level track with sub-tracks. Its number is read from t-claim; its own sessions join by cwd, the "
+         "catch-all."),
         ("t-waiting", {"vibe-title": "Waiting fixture", "vibe-parent": "t-subagent", "vibe-priority": 1,
                        "vibe-stall-hours": 24, "vibe-sessions": {"branches": ["claude/t-waiting-*", "vt/t-waiting-*"]}},
          "The waiting fixture: a live session whose status file says waiting."),
@@ -970,16 +972,16 @@ def detail_of(track: Track, info: dict, summary: dict, conds: list, proposals: l
         for day in days:
             start = datetime(day.year, day.month, day.day, tzinfo=UTC)
             worked_daily.append({"date": day.isoformat(), "s": worked(track.sessions, start, min(start + DAY, NOW))})
-    project = top_level(track.id, info)
+    # PEP 0011 §14 (2026-10-25, one concept: a track): every track above this one first, top-level first, then its own;
+    # each entry names the track it is filed on
     memory = []
-    for scope, owner in (("project", project), ("track", track.id)):
-        if scope == "track" and owner == project:
-            continue
+    for owner in ancestors_of(track.id) + [track.id]:
+        scope = "track" if owner == track.id else "ancestor"
         mine = [r for r in recs if r["type"] == "memory" and r["track"] == owner]
         superseded = {r["supersedes"] for r in mine if r.get("supersedes")}
         for r in sorted(mine, key=lambda r: r["ts"], reverse=True):
-            memory.append({"id": r["id"], "scope": scope, "kind": r["kind"], "text": r["text"], "why": r.get("why"),
-                           "by": r["by"], "ts": r["ts"], "evidence": r.get("evidence", []),
+            memory.append({"id": r["id"], "scope": scope, "track": owner, "kind": r["kind"], "text": r["text"],
+                           "why": r.get("why"), "by": r["by"], "ts": r["ts"], "evidence": r.get("evidence", []),
                            "status": "superseded" if r["id"] in superseded else "current"})
     claims = []
     for r in sorted((r for r in recs if r["type"] == "claim" and r["track"] == track.id), key=lambda r: r["ts"], reverse=True):
@@ -1023,11 +1025,12 @@ def detail_of(track: Track, info: dict, summary: dict, conds: list, proposals: l
             "problems": []}
 
 
-TOP: dict[str, str] = {}
+#: track -> its ancestors, top-level first (filled from the notes in main)
+ANCESTORS: dict[str, list[str]] = {}
 
 
-def top_level(tid: str, info: dict) -> str:
-    return TOP[tid]
+def ancestors_of(tid: str) -> list[str]:
+    return ANCESTORS[tid]
 
 
 def inputs_of(sessions: list[Session], recs: list[dict]) -> list[dict]:
@@ -1141,12 +1144,13 @@ def main() -> None:
     write(home / "hosts" / H2 / "events" / H2 / "live.json", dumps_doc(live_file(H2, sessions)))
 
     for name, notes in NOTES.items():
-        tops = {t: keys for t, keys, _ in notes}
-        for track in tops:
-            cursor = track
-            while tops[cursor].get("vibe-parent"):
-                cursor = tops[cursor]["vibe-parent"]
-            TOP[track] = cursor
+        keys_of = {t: keys for t, keys, _ in notes}
+        for track in keys_of:
+            chain, cursor = [], keys_of[track].get("vibe-parent")
+            while cursor:
+                chain.insert(0, cursor)
+                cursor = keys_of[cursor].get("vibe-parent")
+            ANCESTORS[track] = chain
     expected = build_expected(spaces, sessions, recs)
     for summary in expected["state"]["tracks"]:
         hand = HAND[summary["id"]]

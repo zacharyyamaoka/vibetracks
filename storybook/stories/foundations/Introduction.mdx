@@ -5,7 +5,8 @@ import { Meta } from '@storybook/addon-docs/blocks';
 # Vibe Tracks
 
 Vibe Tracks shows what your agents are doing and whether the work is getting anywhere.
-A **project** holds **tracks**; agents work on tracks; a track reports **KPIs** from its runs.
+There is one concept, a **track**, and a track can have **sub-tracks**; agents work on tracks; a track reports **KPIs**
+from its runs.
 Every state word, colour and number on the page is **derived** from files the agents and loops write, never typed in by hand.
 A value nobody measured reads "not measured yet", never 0. Something the page could not observe reads "unknown".
 The home is a plain static page (`vibetracks/home/static/`); this catalogue renders those same files, unchanged.
@@ -19,8 +20,8 @@ Each layer is built only from the layers above it. The sidebar follows the same 
   <tbody>
     <tr><td><b>Foundations</b></td><td>Tokens and rules: colour, type, spacing, elevation and motion, the status language, data. Docs pages, no components.</td><td>Docs</td></tr>
     <tr><td><b>Components</b></td><td>The smallest parts, each one function: status dot, sparkline, state word, health, age badge, icon, KPI tile.</td><td>Centred on a framed stage</td></tr>
-    <tr><td><b>Patterns</b></td><td>Parts made of components: KPI cards, hard gates, rung ladder, timeline, sidebar, map, project KPI panel.</td><td>Padded</td></tr>
-    <tr><td><b>Pages</b></td><td>Whole pages over a fixture: Home, Track, Project, Review.</td><td>Full window</td></tr>
+    <tr><td><b>Patterns</b></td><td>Parts made of components: KPI cards, hard gates, rung ladder, timeline, sidebar, map, KPI panel.</td><td>Padded</td></tr>
+    <tr><td><b>Pages</b></td><td>Whole pages over a fixture: Home, Track (with and without sub-tracks), Review.</td><td>Full window</td></tr>
   </tbody>
 </table>
 

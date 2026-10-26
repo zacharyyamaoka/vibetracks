@@ -122,8 +122,9 @@ export const Plain = {};
         text = (Path(__file__).resolve().parents[1] / "storybook/stories/patterns/SidebarTree.stories.js").read_text(encoding="utf-8")
         stories = story_marks(text)["stories"]
         # WHY two and no longer three: RenameProjectHeader renamed a V2 section header, and the V2 sidebar was cut at the
-        # bar (PEP 0011 §10.4; Zach picked V1); a project's rename is RenameProject's, on the row V1 draws.
-        for export in ("RenameProject", "RenameTrack"):
+        # bar (PEP 0011 §10.4; Zach picked V1). The top-level row's rename (Zach's Oct 16 report, on the row once called a
+        # project's) is RenameTopLevel since Oct 25: one concept, a track (PEP 0011 §14).
+        for export in ("RenameTopLevel", "RenameTrack"):
             (feature, purpose, said), = stories[export]["features"]
             self.assertEqual(feature, "VT-012")
             self.assertTrue(purpose)

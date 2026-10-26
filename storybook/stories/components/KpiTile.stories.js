@@ -1,11 +1,11 @@
-// kpi-panel.js#VT.ui.kpiTile(kpi): one KPI as a project shows it: its number, what kind of number it is, its trend and
-// its target. The story's args are the kpi object (vibetracks-project-kpis/0); the panel draws a grid of these.
+// kpi-panel.js#VT.ui.kpiTile(kpi): one KPI as the KPI panel shows it: its number, what kind of number it is, its trend and
+// its target. The story's args are the kpi object (of the panel's KPI document); the panel draws a grid of these.
 import { expect } from 'storybook/test';
 import { COMPONENT, PHONE } from '../_shared/layers.js';
 
 const BASES = ['measured', 'modelled', 'known', 'none'];
 
-/** The story's args, as the kpi object the panel reads (vibetracks-project-kpis/0). */
+/** The story's args, as the kpi object the panel reads (its KPI document's). */
 function kpi(a) {
   const k = { id: 'story', label: a.label, unit: a.unit, better: a.better, basis: a.basis, value: a.value == null || a.value === '' ? null : Number(a.value), north_star: a.northStar };
   if (a.low != null && a.low !== '') k.low = Number(a.low);
@@ -33,7 +33,7 @@ export default {
   parameters: {
     ...COMPONENT.parameters,
     stage: 'plain',
-    docs: { description: { component: 'A KPI as a project shows it: the number, the kind of number it is (measured, modelled, known, or not measured yet), '
+    docs: { description: { component: 'A KPI as the KPI panel shows it: the number, the kind of number it is (measured, modelled, known, or not measured yet), '
       + 'a trend when there are two readings or more, and the target. Truthful by construction: no value reads "not measured yet" plus what to record, never 0; '
       + 'a modelled number says so with its range, measured inputs and flags. `VT.ui.kpiTile(kpi)`.' } },
   },

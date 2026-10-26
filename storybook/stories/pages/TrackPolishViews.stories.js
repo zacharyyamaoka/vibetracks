@@ -1,5 +1,5 @@
 // The polish round's views items (W-01 … W-12), each found by round 2's provers on the real spaces (rig, grasping,
-// aruco-studio, ruckig, kincal, fivebar, vibetracks, bernini3d, the projects) and written here on the committed
+// aruco-studio, ruckig, kincal, fivebar, vibetracks, bernini3d, the top-level tracks) and written here on the committed
 // SYNTHETIC bundle (this repo is public): each story derives t-claim / t-subagent the way vt state would write the case,
 // mounts the real page, and MEASURES what was drawn (rects, chart option data, zrender text boxes), never DOM presence
 // alone. Zach's bar: "make sure that like its actually working etc (the graphs are tracking, the tests run, etc.)";
@@ -587,9 +587,11 @@ export const W02AgentsBesidePanel = {
     } finally { closePanel(); }
   },
 };
-/** A project's Lead/Lag Ledger beside the open panel (bam-robotics: every track title measured 0 px). */
-export const W02LedgerBesidePanel = {
-  name: 'W-02 · the project ledger beside the side panel',
+/** A parent's Sub-tracks beside the open panel (bam-robotics' old ledger: every track title measured 0 px). Since Oct 25
+ *  the parent's page is the track page every track has, and its sub-tracks table carries the ledger's columns (PEP 0011
+ *  §14), so it holds the same rule: every shown cell keeps a usable width and stays left of the panel. */
+export const W02SubtracksBesidePanel = {
+  name: 'W-02 · a parent\'s sub-tracks beside the side panel',
   ...DESKTOP,
   render: at({ name: 'track', id: 'fixture-robotics', query: {} })('as computed', () => {}),
   play: async ({ canvasElement }) => {
@@ -597,8 +599,9 @@ export const W02LedgerBesidePanel = {
     try {
       await until(() => document.documentElement.classList.contains('vpn-open'), 'the panel open');
       window.VT.render();
-      const table = await until(() => canvasElement.querySelector('[data-testid="vt-ledger"] .pg-ledger'), 'the ledger');
-      await reflowed(table, panel.getBoundingClientRect().left, 'ledger at 420');
+      const table = await until(() => canvasElement.querySelector('[data-testid="vt-subtracks"]'), 'the sub-tracks');
+      await reflowed(table, panel.getBoundingClientRect().left, 'sub-tracks at 420');
+      for (const t of table.querySelectorAll('[data-testid="vt-subtrack"] .nm .t')) await expect(t.getBoundingClientRect().width).toBeGreaterThan(20);
       await expect(noSideScroll()).toBe(true);
     } finally { closePanel(); }
   },

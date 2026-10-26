@@ -351,12 +351,11 @@
     return out;
   };
   B.descendants = (id) => B.descendantsIn(B.state, id);
-  /** A project is a top-level track (PEP 0008): the wrapper the project-shaped parts take. */
-  B.projectIn = (state, t) => (t ? { id: t.id, name: t.title, color: null, track: t, tracks: [t].concat(B.descendantsIn(state, t.id)), roots: [],
-    sessions_live: t.sessions_live, sessions_unpinned: [], target: t.target, revision: null } : null);
-  B.project = (t) => B.projectIn(B.state, t);
-  B.projectsOf = (state) => B.viewsOf(state).filter((t) => !t.parent || !B.findIn(state, t.parent)).map((t) => B.projectIn(state, t));
-  B.projects = () => B.projectsOf(B.state);
+  /** The top-level tracks of `state`, in its order: the tracks with no parent in it, the roots of the one tree.
+   *  WHY no wrapper object around them (PEP 0011 §14, Zach Oct 25: "one concept. that of a track"): a top-level track is
+   *  read like any other track; a part that wants its whole tree asks B.descendantsIn. */
+  B.topsOf = (state) => B.viewsOf(state).filter((t) => !t.parent || !B.findIn(state, t.parent));
+  B.tops = () => B.topsOf(B.state);
 
   /** A session of a track file as the parts take it (agentsTable, openLinks): sid -> id, rule -> join.value. */
   B.session = (s, state) => {

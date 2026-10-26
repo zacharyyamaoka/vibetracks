@@ -2,7 +2,8 @@
 
 **Vibe Tracks computes, from files, whether each work track is moving, improving and waiting on you.**
 
-A track is a Markdown note plus, optionally, a folder of measurements that a project writes. Agents' logs are read
+A track is a Markdown note plus, optionally, a folder of measurements that the work's own code writes, and a track
+can have sub-tracks: that is the whole model (one concept, a track: PEP 0011 §14). Agents' logs are read
 through adapters. `vt state` folds all of it into one computed `state.json`, and every view, from the page to an export,
 only reads that file.
 
@@ -53,13 +54,13 @@ uvx --from <checkout> vibetracks install --from <checkout>
 | Take in activity through adapters: one per agent, each turning that agent's logs into one neutral event log (`vt-event/1`); the core never names an agent | Run, launch or steer agents |
 | Compute state: `vt state` is a pure function, files in, `state.json` out (`vt-state/1`) | Hold a number typed by hand: producers measure (`vt-kpi/1`) |
 | Show state: the page from `vt serve`, a static export, an Obsidian Base; each reads the bundle only | Act as a ticket tracker |
-| Re-run a track's declared checks: it launches them, the runner writes the results, the core reads them | Contain any project's code or data; count tokens itself; store prompts, transcripts or code |
+| Re-run a track's declared checks: it launches them, the runner writes the results, the core reads them | Contain any repo's code or data; count tokens itself; store prompts, transcripts or code |
 
 ### Layers
 
 | Layer | What | Where |
 |---|---|---|
-| Core | the contracts, `vt state`, `vt check`, ingest, apply, export; stdlib Python plus PyYAML; no network, no agent names, no absolute paths, no project code | `vibetracks/core` |
+| Core | the contracts, `vt state`, `vt check`, ingest, apply, export; stdlib Python plus PyYAML; no network, no agent names, no absolute paths, no code of the work it tracks | `vibetracks/core` |
 | Adapters | `vt-adapter-claude-code`, `vt-adapter-codex`: each prints `vt-event/1` lines and a status line | `vt_adapters/` (shipped as console scripts; the core never imports them) |
 | Views | `vt serve` (the page and its side panel), `vt export`; they read the bundle only, never recompute | `vibetracks/views`, `vibetracks/home/static` |
 | Data | track notes, producer folders, the event log, records, shares | a space, `~/vt/<space>/`, kept in step by folder-sync, never in git |
@@ -74,7 +75,7 @@ measured: the state word, the KPIs and the headline come from events, live files
 ```
 ~/vt/<space>/                     one space = one folder-sync project
   space.yaml  tracks/<id>.md      written by the space's writer machine only
-  producers/<name>/               vt-kpi/1 (+ needs.jsonl), written by the project's own code
+  producers/<name>/               vt-kpi/1 (+ needs.jsonl), written by the work's own code
   events/<host>/<day>.jsonl       vt-event/1, written by `vt ingest` on that host
   records/<host>/<day>.jsonl      vt-record/1: answers, claims, memory, proposed edits
   shares/<id>.yaml  exports/<id>/ view-only shares and their exports
@@ -111,7 +112,7 @@ python3 -m pytest -q tests
 ```
 
 That is the gate, and it runs fixtures only. Tests that read this machine's real data (live agent sessions, a
-project's loop folders, a stored snapshot) live in `tests/live/`, a separate suite outside the gate:
+loop's own folders, a stored snapshot) live in `tests/live/`, a separate suite outside the gate:
 
 ```bash
 VT_LIVE=1 python3 -m pytest -q tests/live

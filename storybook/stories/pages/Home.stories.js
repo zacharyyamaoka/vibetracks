@@ -7,7 +7,7 @@ import { debugShot } from '../../lib/spec-debug.js';
 import { page, until, HOME } from '../_shared/page.js';
 import { PAGE, PHONE } from '../_shared/layers.js';
 
-const tracksIn = () => window.VT.doc.tracks.length;   // state.json's tracks (a project is a top-level track)
+const tracksIn = () => window.VT.doc.tracks.length;   // state.json's tracks, every level of the tree
 const active = (t) => t.state.word !== 'done' && t.state.word !== 'archived';
 const box = (el) => el.getBoundingClientRect();
 const row = (root, id) => root.querySelector(`[data-testid="vt-home-track"][data-track-id="${id}"]`);
@@ -18,19 +18,19 @@ const render = ({ view, group, order, tabset, subs, ended, display }, ctx) =>
 export default {
   title: 'Pages/Home',
   tags: ['autodocs'],
-  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'The home: every track of every project in one ledger, with the sidebar beside it. '
+  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'The home: every track, every level of the tree, in one ledger, with the sidebar beside it. '
     + 'Each row answers the one question in three parts, all read from the bundle: moving (agent time per day for 7 days, a mark on the day a producer wrote), improving (the headline and its 7-day change, or vt state\'s reason there is none), waiting (its own count). '
     + 'The decisions strip on top lists the tracks waiting on you, one line each, and opens Review. Four views over the same document (Rows, Table, Board, Cards) behind Display.' } } },
   argTypes: {
     view: { control: 'inline-radio', options: ['rows', 'table', 'board', 'cards'], description: 'VT.S.view' },
-    group: { control: 'inline-radio', options: ['project', 'health', 'state', 'none'], description: 'VT.S.group: Grouping' },
+    group: { control: 'inline-radio', options: ['tree', 'health', 'state', 'none'], description: 'VT.S.group: Grouping' },
     order: { control: 'inline-radio', options: ['attention', 'recent', 'name'], description: 'VT.S.order: attention ranks needs-you, error and stale first' },
     tabset: { control: 'inline-radio', options: ['active', 'done', 'all'], description: 'VT.S.tabset: active tracks, finished ones, or all' },
     subs: { control: 'boolean', description: 'VT.S.subs: list each track\'s sessions under it' },
     ended: { control: 'boolean', description: 'VT.S.ended: include ended sessions' },
     display: { control: 'boolean', description: 'The Display popover open' },
   },
-  args: { view: 'rows', group: 'project', order: 'attention', tabset: 'all', subs: false, ended: false, display: false },
+  args: { view: 'rows', group: 'tree', order: 'attention', tabset: 'all', subs: false, ended: false, display: false },
   render,
 };
 
@@ -118,7 +118,7 @@ export const DecisionsStrip = {
 export const Table = { args: { view: 'table' } };
 export const Board = {
   tags: ['proves:VT-018'],
-  parameters: { proves: { 'VT-018': 'The Board view draws the board with its project lanes' } },
+  parameters: { proves: { 'VT-018': 'The Board view draws the board with one lane per top-level track' } },
   args: { view: 'board' },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector('[data-testid="vt-home-board"]')).not.toBeNull();

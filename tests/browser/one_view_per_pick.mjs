@@ -7,7 +7,7 @@
 // its pid. In a browser that last ran the cut prototypes (their localStorage keys set to V2 sidebar, V1 panel, V3 pill),
 // every claim is MEASURED with getBoundingClientRect, never DOM presence alone:
 //   - no switch on the page: no box for the sidebar's or the panel's Prototype drop-down, the pill, or a v2 header/v3 shelf;
-//   - the sidebar is V1: each project is a level-1 tree row with its tracks one level deeper;
+//   - the sidebar is V1, one tree: each top-level track a level-1 row, its sub-tracks one level deeper (PEP 0011 §14);
 //   - Ctrl+J opens the V2 side panel: docked at the right edge, full height, 420 px, Results and Output as its two tabs,
 //     the Background tasks card below them, and the main area beside it, never under it; Ctrl+J closes it.
 // Synthetic data only. A missing Playwright is a SKIP (exit 0, said loudly), never a pass.
@@ -91,17 +91,19 @@ try {
   const cut = await boxes(page, '[data-testid="vt-side-shelf"], .shelf-sec, .sgh, .sgh-row')
   check(cut.length === 0, `no V2 section header or V3 shelf has a box (${cut.length})`)
 
-  // V1: a project is a level-1 tree row, its tracks one level deeper
+  // V1, one tree (PEP 0011 §14): a top-level track is a level-1 track row, its sub-tracks one level deeper
   const tree = await page.evaluate(() => {
     const side = document.querySelector('[data-testid="vt-home-sidebar"]')
-    const projects = [...side.querySelectorAll('[data-testid="vt-side-project"]')]
     const tracks = [...side.querySelectorAll('[data-testid="vt-side-track"]')]
-    return { projects: projects.map((p) => ({ role: p.getAttribute('role'), level: p.getAttribute('aria-level'), h: p.getBoundingClientRect().height })),
-      levels: tracks.map((t) => +t.getAttribute('aria-level')), variant: side.dataset.variant || null }
+    const tops = tracks.filter((t) => !t.dataset.parent)
+    return { tops: tops.map((p) => ({ role: p.getAttribute('role'), level: p.getAttribute('aria-level'), h: p.getBoundingClientRect().height })),
+      levels: tracks.filter((t) => t.dataset.parent).map((t) => +t.getAttribute('aria-level')), variant: side.dataset.variant || null,
+      trees: side.querySelectorAll('[role="tree"]').length, old: side.querySelectorAll('[data-testid="vt-side-project"], [data-testid="vt-side-nothing"]').length }
   })
-  check(tree.projects.length > 0 && tree.projects.every((p) => p.role === 'treeitem' && p.level === '1' && p.h > 0),
-    `every project is a level-1 tree row with a box (${tree.projects.length} projects)`)
-  check(tree.levels.length > 0 && Math.min(...tree.levels) === 2, `tracks sit one level under their project (levels ${[...new Set(tree.levels)].sort().join(', ')})`)
+  check(tree.tops.length > 0 && tree.tops.every((p) => p.role === 'treeitem' && p.level === '1' && p.h > 0),
+    `every top-level track is a level-1 tree row with a box (${tree.tops.length} top-level tracks)`)
+  check(tree.levels.length > 0 && Math.min(...tree.levels) === 2, `sub-tracks sit one level under their parent (levels ${[...new Set(tree.levels)].sort().join(', ')})`)
+  check(tree.trees === 1 && tree.old === 0, `one tree, no project row and no "No sub-tracks" line (${tree.trees} trees, ${tree.old} old rows)`)
   check(tree.variant === null, `the sidebar carries no variant attribute (${tree.variant})`)
 
   // V2: Ctrl+J opens the side panel docked right, full height, the main area beside it

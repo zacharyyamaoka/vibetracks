@@ -8,7 +8,7 @@
 // scan into <vt home>/preview/), once for home/me and once for work/public, one after the other on one port, each
 // stopped by its pid. For each it measures, with getBoundingClientRect (a box on the page, never DOM presence):
 //   - every track of the export's state.json has a row, and only those;
-//   - no Stop, Processes panel, Rename, Accept, Answer, New project or claude:// link has a box;
+//   - no Stop, Processes panel, Rename, Accept, Answer, New track or claude:// link has a box;
 //   - t-claim's README renders from evidence/ and its KPI chart draws points (read from the ECharts instance);
 //   - the agents and review tabs list exactly what the share's include levels carry (rows / none, items / counts);
 //   - the browser never asks for an f/ ref, act/, /processes or /spec/ (network log).
@@ -76,11 +76,11 @@ async function measure(page, share, label) {
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'load' })
   await page.waitForSelector('#vt-home[data-ready="1"]', { timeout: 15000 })
   const out = { ids }
-  // a track is a vt-side-track row; a top-level track (a project) is a vt-side-project row
-  out.rows = await page.evaluate(() => [...document.querySelectorAll('[data-testid="vt-side-track"], [data-testid="vt-side-project"]')]
+  // every row is a vt-side-track row, a top-level track's too (one concept, a track: PEP 0011 §14)
+  out.rows = await page.evaluate(() => [...document.querySelectorAll('[data-testid="vt-side-track"]')]
     .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && el.dataset.trackId })
     .map((el) => el.dataset.trackId))
-  out.newProject = await boxes(page, '[data-testid="vt-side-newproject"]')
+  out.newTrack = await boxes(page, '[data-testid="vt-side-newtrack"]')
   await shot(page, label, '1-home')
   await page.keyboard.press('Control+j')
   await page.waitForTimeout(1200)
@@ -150,7 +150,7 @@ try {
   }
   for (const [share, r] of Object.entries(results)) {
     check(JSON.stringify([...r.rows].sort()) === JSON.stringify([...r.ids].sort()), `${share}: a row for each exported track and no other (${r.rows.length} rows, ${r.ids.length} tracks)`)
-    for (const key of ['newProject', 'panel', 'stop', 'renameMenu', 'renameTitle', 'accept', 'claudeLinks', 'answer']) {
+    for (const key of ['newTrack', 'panel', 'stop', 'renameMenu', 'renameTitle', 'accept', 'claudeLinks', 'answer']) {
       check(Array.isArray(r[key]) && r[key].length === 0, `${share}: ${key} is absent (${r[key].length} boxes)`)
     }
     check(r.readme === 'ready', `${share}: t-claim's README renders from evidence/ (${r.readme})`)

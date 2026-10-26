@@ -196,6 +196,43 @@ class Validator:
     def is_valid(self, instance: Any) -> bool:
         return not self.errors(instance)
 
+    def deprecations(self, instance: Any) -> list[Invalid]:
+        """Where ``instance`` uses a form its schema marks ``deprecated: true``: a property whose schema says so, or a
+        value that only an ``anyOf`` / ``oneOf`` branch saying so accepts. The value stays valid in both modes (an old
+        file still reads); ``vt check`` warns about each one and never refuses it (PEP 0011 §14, 2026-10-25). Walks
+        ``$ref``, ``allOf``, ``properties`` and ``items``, the keywords the schemas put deprecated forms under."""
+
+        out: list[Invalid] = []
+        self._deprecated(self.root, instance, "", out)
+        return out
+
+    def _deprecated(self, schema: Any, value: Any, path: str, out: list[Invalid]) -> None:
+        if not isinstance(schema, dict):
+            return
+        if "$ref" in schema:
+            self._deprecated(self._resolve(schema["$ref"]), value, path, out)
+        if schema.get("deprecated") is True:
+            # the schema's own description says what replaces it ("Deprecated <date> …"), so the message is its words
+            why = str(schema.get("description") or "").strip()
+            out.append(Invalid(path, f"{json.dumps(value)[:60]}: {why}" if why else f"{json.dumps(value)[:60]} is deprecated",
+                               "deprecated"))
+            return
+        for key in ("anyOf", "oneOf"):
+            matching = [b for b in schema.get(key, []) if not self._branches([b], value, path)[0]]
+            current = [b for b in matching if not (isinstance(b, dict) and b.get("deprecated") is True)]
+            for branch in current or matching[:1]:
+                self._deprecated(branch, value, path, out)
+        for sub in schema.get("allOf", []):
+            self._deprecated(sub, value, path, out)
+        if isinstance(value, dict):
+            properties = schema.get("properties", {})
+            for key, item in value.items():
+                if key in properties:
+                    self._deprecated(properties[key], item, _join(path, key), out)
+        elif isinstance(value, list) and "items" in schema:
+            for index, item in enumerate(value):
+                self._deprecated(schema["items"], item, _join(path, index), out)
+
     def iter_errors(self, instance: Any) -> Iterator[Invalid]:
         yield from self.errors(instance)
 

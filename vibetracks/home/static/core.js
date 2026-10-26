@@ -1,14 +1,17 @@
 /* Vibe Tracks home · core (B2, 2026-10-09): the shared state, router, fetch cache and helpers every area uses.
-   Areas register themselves with VT.page(name, {...}) in their own file (sidebar.js, views.js, review.js,
-   project.js, track.js); app.js boots. The page renders the bundle vt state computed and nothing else (bundle.js,
-   docs/peps/0011 §6): a field the bundle does not carry is null and reads "unknown" here, never 0 and never "fine".
+   Areas register themselves with VT.page(name, {...}) in their own file (sidebar.js, views.js, review.js, track.js);
+   app.js boots. The page renders the bundle vt state computed and nothing else (bundle.js, docs/peps/0011 §6): a field
+   the bundle does not carry is null and reads "unknown" here, never 0 and never "fine".
+   ONE CONCEPT, A TRACK (Zach, Oct 25: "lets just have one concept. that of a track. tracks can have children tracks.
+   that is all that is needed to know"; PEP 0011 §14): a top-level track is a track with no parent, nothing more.
 
    Routes (the hash, so every view is a link and Back works):
      #/                 home (Rows / Table / Board / Cards over state.json)
-     #/review[?track=]  review: the inbox, one line per project (?open=<project>|all unfolds; ?track= one track)
-     #/review?zen=1     Zen: one decision at a time (&project= or &track= narrows it, &i= is the position)
-     #/project/<id>     a project: a top-level track's page (PEP 0008)
-     #/track/<id>       track page (tracks/<id>.json)
+     #/review[?track=]  review: the inbox, one line per top-level track (?open=<id>|all unfolds; ?track= one track)
+     #/review?zen=1     Zen: one decision at a time (&top= or &track= narrows it, &i= is the position)
+     #/track/<id>       a track's page (tracks/<id>.json), the same page with or without sub-tracks
+   A link written before Oct 25 for a top-level track's page, or Review's one-tree run under its old key, is rewritten
+   to these in place (VT.redirectOld), so no other route exists.
    Hooks for checks: window.__vtHomeDoc (state.json), #vt-home[data-ready="1"], #vt-home[data-route]. */
 (function () {
   'use strict';
@@ -20,9 +23,9 @@
   // agents work on it; the sessions themselves are one toggle (Display) or one click (the track's Agents tab) away.
   // WHY these columns by default (docs/VIEWS.md, "Home"; PEP 0010's one question): a row answers moving, improving and
   // waiting first; the due date and health are one Display click away.
-  VT.DEFAULTS = { v: 3, view: 'rows', group: 'project', order: 'attention', tabset: 'active', subs: false, ended: false,
+  VT.DEFAULTS = { v: 4, view: 'rows', group: 'tree', order: 'attention', tabset: 'active', subs: false, ended: false,
     props: { moving: 1, improving: 1, waiting: 1, state: 1, agents: 1, target: 0, health: 0 }, collapsed: {},
-    theme: 'system', side: {}, sideW: null, kpiView: 'cards', trackTab: 'overview', agOpen: {} };
+    theme: 'system', tree: {}, sideW: null, kpiView: 'cards', trackTab: 'overview', agOpen: {} };
   /** The sidebar's width: Claude's default (tokens.css --side-w), dragged between these bounds, remembered per viewer. */
   VT.SIDE = { def: 288, min: 220, max: 480 };
 
@@ -34,9 +37,20 @@
       if ((saved.v || 1) < 2) { delete saved.subs; delete saved.otherOpen; saved.v = 2; }
       // v3 (the final view set): the Home's columns became moving / improving / waiting; old column choices start over
       if (saved.v < 3) { delete saved.props; saved.v = 3; }
+      // v4 (one concept, a track; PEP 0011 §14): the sidebar's top-level rows fold like every other row (VT.S.tree, by
+      // track id), so a top-level row folded under the old key stays folded; the Home's grouping by the tree keeps any
+      // other choice, and the rows that once said "nothing below" are gone with their key
+      if (saved.v < 4) {
+        const tree = Object.assign({}, saved.tree || {});
+        for (const id of Object.keys(saved.side || {})) if (id !== '__other' && saved.side[id]) tree[id] = true;
+        saved.tree = tree;
+        if (!['health', 'state', 'none'].includes(saved.group)) delete saved.group;
+        delete saved.side; delete saved.leaf;
+        saved.v = 4;
+      }
       if (saved.trackTab === 'sessions') saved.trackTab = 'agents';
       return Object.assign({}, VT.DEFAULTS, saved, { props: Object.assign({}, VT.DEFAULTS.props, saved.props || {}),
-        collapsed: Object.assign({}, saved.collapsed || {}), side: Object.assign({}, saved.side || {}) });
+        collapsed: Object.assign({}, saved.collapsed || {}), tree: Object.assign({}, saved.tree || {}) });
     } catch (e) { return JSON.parse(JSON.stringify(VT.DEFAULTS)); }
   }
   VT.S = load();
@@ -146,15 +160,11 @@
   VT.WORD = { needs_you: 'Needs you', error: 'Error', stale: 'Stale', working: 'Working', idle: 'Idle', paused: 'Paused', done: 'Done', archived: 'Archived', ended: 'Ended', unknown: 'Unknown' };
   VT.HEALTH = { green: 'On track', yellow: 'At risk', red: 'Off track', none: '—' };
   VT.ACTIVE = (t) => t.state.word !== 'done' && t.state.word !== 'archived';
-  // The tracks are state.json's, as views (bundle.js); a project is a top-level track (PEP 0008).
+  // The tracks are state.json's, as views (bundle.js): one tree of tracks, a top-level one being a track with no parent.
   VT.tracks = () => (VT.B ? VT.B.views() : []);
   VT.findTrack = (id) => (VT.B ? VT.B.find(id) : null);
-  VT.findProject = (id) => { const t = VT.findTrack(id); return t && !(t.parent && VT.findTrack(t.parent)) ? VT.B.project(t) : null; };
-  VT.projectOf = (t) => {
-    if (!t || !VT.B) return null;
-    const top = VT.B.ancestors(t.id)[0] || t;
-    return VT.B.project(top);
-  };
+  /** The top-level track a track sits under (itself when it has no parent): the root of its tree. */
+  VT.topOf = (t) => (t && VT.B ? VT.B.ancestors(t.id)[0] || t : null);
   /** How long the oldest thing waiting on you has waited, seconds: the age of state.json's answer.waiting.oldest, a
    *  time vt state gave (null: no recorded time). Formatting a given time as an age is all the page does. */
   VT.needAge = (t) => VT.secondsSince(t && t.needs_you ? t.needs_you.oldest_ts : null);
@@ -387,17 +397,53 @@
   VT.pages = {};
   VT.page = (name, spec) => { VT.pages[name] = spec; };
   VT.actions = {};
-  VT.parseRoute = () => {
-    const raw = (location.hash || '#/').slice(1);
+  // A link written before Oct 25 named a top-level track's page "#/<word>/<id>" and Review's one-tree run
+  // "&<word>=<id>" with this word. Deprecated (PEP 0011 §14): it is read in an old link and rewritten, never written
+  // or shown (tests/test_tracks_only.py allows it on this one line).
+  const OLD_WORD = 'project';
+  /** An old link as the page names it now: "#/track/<id>" for a top-level track's old page, "&top=<id>" for Review's
+   *  old one-tree run, every other part kept as written; null when the hash is already the page's own.
+   *  WHY rewritten rather than routed (Zach, Oct 25: "lets just have one concept. that of a track"): there is one
+   *  page per track, so the address bar, a copied link and every part that reads the route (the side peek's KPI,
+   *  feature and test views ask for a track page) see "#/track/<id>", never a second route. */
+  VT.canonicalHash = (hash) => {
+    const raw = String(hash || '').replace(/^#/, '');
+    const at = raw.indexOf('?');
+    const path = at < 0 ? raw : raw.slice(0, at);
+    let qs = at < 0 ? '' : raw.slice(at + 1);
+    const parts = path.split('/').filter(Boolean);
+    const to = parts[0] === OLD_WORD && parts[1] ? `/track/${parts[1]}` : path;
+    if (parts[0] === 'review' && qs) {
+      const params = new URLSearchParams(qs);
+      if (params.has(OLD_WORD)) {
+        if (!params.has('top')) params.set('top', params.get(OLD_WORD));
+        params.delete(OLD_WORD);
+        qs = params.toString();
+      }
+    }
+    const out = `#${to}${qs ? `?${qs}` : ''}`;
+    return out === `#${raw}` ? null : out;
+  };
+  /** The route a hash names: Home, Review, or a track's page (the one page every track has). */
+  VT.routeOf = (hash) => {
+    const raw = (VT.canonicalHash(hash) || hash || '#/').replace(/^#/, '');
     const [path, qs] = raw.split('?');
     const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
     const query = {};
     new URLSearchParams(qs || '').forEach((v, k) => { query[k] = v; });
-    if (!parts.length) return { name: 'home', id: null, query };
     if (parts[0] === 'review') return { name: 'review', id: null, query };
-    if ((parts[0] === 'project' || parts[0] === 'track') && parts[1]) return { name: parts[0], id: parts[1], query };
+    if (parts[0] === 'track' && parts[1]) return { name: 'track', id: parts[1], query };
     return { name: 'home', id: null, query };
   };
+  VT.parseRoute = () => VT.routeOf(location.hash);
+  /** Rewrites an old link in the address bar in place (replaceState: no history entry, no hashchange); app.js calls it
+   *  on every hash change, before it reads the route. Returns whether it rewrote. */
+  VT.redirectOld = () => {
+    const to = VT.canonicalHash(location.hash);
+    if (!to) return false;
+    try { history.replaceState(history.state, '', `${location.pathname}${location.search}${to}`); return true; } catch (e) { return false; }
+  };
+  VT.redirectOld();
   VT.route = VT.parseRoute();
   VT.go = (hash) => { if (location.hash !== hash) location.hash = hash; else VT.render(); };
 

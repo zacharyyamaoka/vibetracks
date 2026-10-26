@@ -7,7 +7,7 @@
 // capabilities {}, refs rewritten to evidence/ copies, as an export carries them). Each control is MEASURED with
 // getBoundingClientRect (a box with a width and a height on the page, never DOM presence alone):
 //   Stop (the panel's, on a running process), Processes (the panel itself), rename (the row menu's Rename and the
-//   title's double-click), Accept (a proposal), claude:// links (the adapter's open[]), Answer (Review), New project.
+//   title's double-click), Accept (a proposal), claude:// links (the adapter's open[]), Answer (Review), New track.
 // The owner bundle must show every one of them (so the check can fail), the share bundle none, and the share page must
 // still render its tracks and the README from evidence/. A running process is faked with a `sleep` this script starts
 // and stops by its pid; every server it starts is stopped by its pid. Nothing outside a temporary folder is written.
@@ -113,7 +113,7 @@ async function measure(page, label) {
   await page.waitForSelector('#vt-home[data-ready="1"]', { timeout: 15000 })
   const out = {}
   out.tracks = (await boxes(page, '[data-testid="vt-home-track"]')).length
-  out.newProject = await boxes(page, '[data-testid="vt-side-newproject"]')
+  out.newTrack = await boxes(page, '[data-testid="vt-side-newtrack"]')
   await shot(page, label, '1-home')
   // the panel (Processes and Stop): opened the way a person does (Ctrl+J), if it is on the page at all
   await page.keyboard.press('Control+j')
@@ -172,7 +172,7 @@ try {
   server = null
 
   const has = (list) => Array.isArray(list) && list.length > 0 && list.every((b) => b.w > 0 && b.h > 0)
-  for (const [key, what] of [['newProject', 'New project'], ['panel', 'the panel (Processes)'], ['stop', 'Stop'], ['renameMenu', 'Rename in the row menu'],
+  for (const [key, what] of [['newTrack', 'New track'], ['panel', 'the panel (Processes)'], ['stop', 'Stop'], ['renameMenu', 'Rename in the row menu'],
     ['renameTitle', 'the title\'s rename'], ['accept', 'Accept / Reject'], ['claudeLinks', 'claude:// links'], ['answer', 'Answer']]) {
     check(has(owner[key]), `owner bundle: ${what} has a box (${(owner[key] || []).map((b) => `${Math.round(b.w)}×${Math.round(b.h)}`).join(', ') || 'none'})`)
     check(Array.isArray(share[key]) && share[key].length === 0, `share bundle: ${what} is absent (${(share[key] || []).length} boxes)`)
