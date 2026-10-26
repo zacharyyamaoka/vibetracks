@@ -17,3 +17,6 @@ storybook/fixtures/real/**
 storybook/.geo-cache/
 storybook/fixtures/local/**
 !storybook/fixtures/local/README.md
+# The Worker's built page (python3 worker/build_app.py) and wrangler's local state: rebuilt from the tree, never kept.
+worker/public/
+worker/.wrangler/

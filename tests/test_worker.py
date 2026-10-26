@@ -41,7 +41,17 @@ class WranglerConfigTest(unittest.TestCase):
         self.assertIs(config["preview_urls"], False)
         self.assertIs(config["assets"]["run_worker_first"], True)
         self.assertTrue((WORKER / config["main"]).is_file())
-        self.assertNotIn("routes", config, "routes are the owner's to add (vt share apply prints them)")
+        # PEP 0011a: the one route is vibetracks.dev itself (the account page); no workers.dev, no preview, no wildcard
+        self.assertEqual(config["routes"], [{"pattern": "vibetracks.dev", "custom_domain": True}])
+
+    def test_the_committed_worker_reads_no_bucket_and_signs_in_over_https(self) -> None:
+        """PEP 0011a: the account page reads each person's data in their own browser session, so the Worker binds no
+        bucket until a share goes live (vt share apply prints the block), and its accounts server is an https origin."""
+
+        config = tomllib.loads((WORKER / "wrangler.toml").read_text(encoding="utf-8"))
+        self.assertNotIn("r2_buckets", config)
+        self.assertRegex(config["vars"]["ACCOUNTS_SERVER"], r"^https://[a-z0-9.-]+$")
+        self.assertEqual(config["vars"]["SHARES"], "{}")
 
 
 class WorkerTest(unittest.TestCase):
@@ -68,6 +78,8 @@ class WorkerTest(unittest.TestCase):
             self.assertIn('src="static/app.js"', (app / "index.html").read_text(encoding="utf-8"))
             self.assertTrue((app / "static" / "bundle.js").is_file())
             self.assertTrue((app / "static" / "vendor" / "echarts").is_dir())
+            # PEP 0011a: the account page's own two files, which the Worker adds to the page at / only
+            self.assertEqual(sorted(p.name for p in (app / "account").iterdir()), ["account.css", "account.js"])
             # pivot.js resolves ../../vendor/perspective/ from /app/<version>/static/pivot.js
             self.assertTrue((out / "app" / "vendor" / "perspective").is_dir())
             self.assertFalse(list(app.rglob("*.woff2")), "a local-only font must never ship")

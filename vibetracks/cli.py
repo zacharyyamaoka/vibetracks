@@ -238,6 +238,11 @@ CORE_VERBS = {
     # PEP 0011 §4, §7: a share's view-only export and the steps that put it online; core lane G.
     "export": ("vibetracks.core.export", "main"),
     "share": ("vibetracks.core.share", "main"),
+    # PEP 0011a: a share's export published into its person's own account (Simple Hosted Files), shown on vibetracks.dev
+    # to that person only. WHY three verbs and no account code: sign-in and storage are the house service's.
+    "login": ("vibetracks.core.account", "login_main"),
+    "publish": ("vibetracks.core.account", "publish_main"),
+    "logout": ("vibetracks.core.account", "logout_main"),
 }
 #: ``vt new <space> <id> --title …`` (PEP 0011 §7) shares its name with the Aug 25 ``vibetracks new "<title>"``.
 NEW_FLAGS = ("--title", "--parent", "--goal", "--done-when", "--target", "--json")

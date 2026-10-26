@@ -1,0 +1,16 @@
+{
+ "schema": "vt-kpi-catalog/1",
+ "generated_at": "2026-10-09T08:00:00Z",
+ "title": "Garden (fixture)",
+ "kpis": [
+  {
+   "id": "beds_planted",
+   "title": "Beds planted",
+   "unit": "beds",
+   "direction": "higher",
+   "level": 0,
+   "parent": null,
+   "target": 6
+  }
+ ]
+}

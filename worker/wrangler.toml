@@ -1,14 +1,18 @@
-# The Vibe Tracks share Worker (PEP 0011 §4): /s/<space>/<id>/<path> -> exports/<id>/<path> in the writer host's
-# folder-sync manifest, behind Cloudflare Access. `vt share apply` prints the values to set below and the deploy
-# command; deploying, and creating the Access apps, is the owner's step (never an agent's).
+# The Vibe Tracks Worker on vibetracks.dev: your own tracks after you sign in (PEP 0011a), and view-only shares at
+# /s/<space>/<id>/ behind Cloudflare Access (PEP 0011 §4). Deploy (after python3 worker/build_app.py --version <v>):
+#   npx wrangler deploy --config worker/wrangler.toml --var APP_VERSION:<v>
 name = "vibetracks-shares"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
 
 # WHY both off: a workers.dev or preview URL is a route Cloudflare Access doesn't cover, so it would skip the
-# Access apps on /s/<space>/<id>/* (PEP 0011 §4). Only the routes `vt share apply` names may reach this Worker.
+# Access apps on /s/<space>/<id>/* (PEP 0011 §4). Only vibetracks.dev itself reaches this Worker.
 workers_dev = false
 preview_urls = false
+
+# WHY a custom domain (0011a): the account page is the site's front page, and Cloudflare makes its DNS record and
+# certificate. The share paths under it still need their Access apps before a non-public share is configured.
+routes = [{ pattern = "vibetracks.dev", custom_domain = true }]
 
 [assets]
 # The page's code (python3 worker/build_app.py): app/<version>/index.html, app/<version>/static/**, app/vendor/**
@@ -17,11 +21,15 @@ binding = "ASSETS"
 # WHY: every request runs the Worker first (GET/HEAD only, no-referrer, the token check); an asset never skips it
 run_worker_first = true
 
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "folder-sync"
+# No R2 binding until the first share goes live with its Access app (vt share apply prints the block):
+#   [[r2_buckets]]
+#   binding = "BUCKET"
+#   bucket_name = "folder-sync"
+# WHY (0011a): the account page reads nothing here, and a Worker that can't read the bucket can't leak it.
 
 [vars]
+# The Simple Hosted Files server the account page signs in with: Google sign-in, each person's own files (0011a).
+ACCOUNTS_SERVER = "https://simple-hosted-files.zach-yamaoka.workers.dev"
 ACCESS_TEAM_DOMAIN = ""
 APP_VERSION = ""
 # {"<space>/<id>": {"writer": "<host id>", "project": "<folder-sync project>", "public": false, "aud": "<AUD tag>"}}
