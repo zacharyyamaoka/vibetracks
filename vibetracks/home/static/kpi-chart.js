@@ -82,7 +82,10 @@
     const text = (v * scale).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
     return pct ? `${text} %` : text;
   };
-  const withUnit = (v, kpi) => (num(v) && kpi && kpi.unit && kpi.format !== 'percent' ? `${fmt(v, kpi)} ${kpi.unit}` : fmt(v, kpi));
+  /** A KPI in minutes (time to signal) reads in its largest unit, its exact minutes in a title (round 5). */
+  const isMinutes = (kpi) => !!(kpi && kpi.unit === 'min' && kpi.format !== 'percent');
+  const withUnit = (v, kpi) => (num(v) && isMinutes(kpi) ? VT.fmtMinutes(v)
+    : num(v) && kpi && kpi.unit && kpi.format !== 'percent' ? `${fmt(v, kpi)} ${kpi.unit}` : fmt(v, kpi));
   const signed = VT.signedKpi;
   K.signed = signed;
   const when = (t) => { const d = new Date(t); return isNaN(d) ? String(t || '') : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
@@ -689,13 +692,15 @@
     const base = num(from) ? ` (from ${fmt(from, kpi)})` : '';
     if (s.change === 0) return `<span class="vtk-delta" title="${esc(`no change over 7 d${base}`)}">no change <small>· 7 d</small></span>`;
     const good = (s.change > 0) === (better(kpi) === 'higher') ? ' up' : ' down';
-    return `<span class="vtk-delta${good}" title="${esc(`change over 7 d${base}`)}">${esc(signed(s.change, kpi))} <small>· 7 d</small></span>`;
+    const change = isMinutes(kpi) ? `${s.change > 0 ? '+' : '−'}${VT.fmtMinutes(Math.abs(s.change))}` : signed(s.change, kpi);
+    return `<span class="vtk-delta${good}" title="${esc(`change over 7 d${base}${isMinutes(kpi) ? ` (${VT.exactMinutes(s.change)})` : ''}`)}">${esc(change)} <small>· 7 d</small></span>`;
   }
   function tileValue(s, kpi) {
     const v = s && s.latest ? s.latest.value : null;
     if (!num(v)) return '<span class="unk-big">not measured</span>';
-    const unit = kpi.unit && kpi.format !== 'percent' ? `<span class="vtk-unit">${esc(kpi.unit)}</span>` : '';
+    const unit = kpi.unit && kpi.format !== 'percent' && !isMinutes(kpi) ? `<span class="vtk-unit">${esc(kpi.unit)}</span>` : '';
     const hollow = s.latest && HOLLOW_STATUS.has(s.latest.status) ? ` <span class="vtk-status" title="${esc(s.latest.status)}: a hollow mark">${esc(s.latest.status)}</span>` : '';
+    if (isMinutes(kpi)) return `<b title="${esc(VT.exactMinutes(v))}" data-testid="vtk-minutes">${esc(VT.fmtMinutes(v))}</b>${hollow}`;
     return `<b>${esc(fmt(v, kpi))}</b>${unit}${hollow}`;
   }
   // ------------------------------------------------------------------ VT-076: a lines KPI's legend, spark and table
@@ -1942,10 +1947,21 @@
       ].concat(whole(p) ? [] : [['slice', esc(sliceName(p.slice))]])
         .concat(countsFor(kpi, p) ? [] : [['counted', `<span class="faint">no: its role is ${esc(lab.role || 'none')}, the headline counts ${esc(kpi.headline_role)} only</span>`]])
         .map(([k, v]) => `<span class="faint">${k}</span><span>${v}</span>`).join('');
+      const head = `<div class="vtk-card" data-testid="vtk-point"><div class="vtk-dd-title"><h2>${esc(kpi.title || kpi.id)} · ${esc(when(p.t))}</h2></div>
+        <div class="pg-kvl vtk-kv">${kv}</div><p class="vtk-formula-line">${this._formula(kpi, ids)}</p></div>`;
+      if (kpi.group === 'Tests') {
+        // WHY not runs (round 5): a Tests point is computed over the test history window, not over runs this page lists
+        // (the spec runs stay out of the KPI refs, so the Results tab stays clean); it names that window's newest commit
+        // and opens the History view, where every cell behind it is
+        const track = (this.doc && this.doc.track) || '';
+        return `${head}<h3 class="vtk-h3">The window behind this point <span class="faint">· the test history, not a run list</span></h3>
+          <div class="vtk-card vtk-window" data-testid="vtk-point-window"><p>Computed over the release branch's newest first-parent commits, up to
+          ${src.code_sha ? `<code data-testid="vtk-point-sha" title="${esc(src.code_sha)}">${esc(String(src.code_sha).slice(0, 7))}</code>` : '<span class="faint">a commit the point does not name</span>'}${kpi.formula ? ` · <span class="faint">${esc(kpi.formula)}</span>` : ''}.</p>
+          <p><a href="#/track/${encodeURIComponent(track)}?tab=spec&view=history" data-testid="vtk-point-history">Open the Spec tab's History view</a> <span class="faint">· every test at every commit in that window</span></p></div>`;
+      }
       const runs = ids.length ? this._later(getJson(this._q('runs', { ids: ids.join(',') }))) : null;
       const table = ids.length ? this._runTable(runs, 'Reading its runs…') : '<p class="faint">This point names no runs.</p>';
-      return `<div class="vtk-card" data-testid="vtk-point"><div class="vtk-dd-title"><h2>${esc(kpi.title || kpi.id)} · ${esc(when(p.t))}</h2></div>
-        <div class="pg-kvl vtk-kv">${kv}</div><p class="vtk-formula-line">${this._formula(kpi, ids)}</p></div>
+      return `${head}
         <h3 class="vtk-h3">Runs behind this point <span class="faint">· exactly its source.run_ids (${ids.length})</span></h3>${table}<div class="vtk-break"></div>`;
     }
     /** A /kpi/runs answer as the clickable run table (a row opens the run and its items). */

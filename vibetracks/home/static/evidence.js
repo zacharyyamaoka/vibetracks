@@ -62,7 +62,9 @@
     blocks.push(`<section class="ev-b" data-testid="ev-pareto"><h4>Failure Pareto <span class="faint">· by failure mode, from rows (${failed.length} failed of ${rows.length})</span></h4>
       ${pareto.length ? `<div class="ev-par">${pareto.map(([mode, n]) => {
         run_ += n;
-        const share = Math.round((n / failed.length) * 100), cum = Math.round((run_ / failed.length) * 100);
+        // the running share never reads 100 % before the last failure is counted (round 5: render truthfully)
+        const share = Math.round((n / failed.length) * 100), part = run_ / failed.length;
+        const cum = (part * 100).toFixed(VT.pctDigits ? VT.pctDigits(part, 0) : 0);
         return `<div class="ev-pr" data-testid="ev-pareto-row" data-mode="${esc(mode)}" data-count="${n}"><span class="ell">${esc(mode)}</span><span class="ev-pbar"><b style="width:${share}%"></b></span><span class="num">${n}</span><span class="faint num" title="the running share of failures">${cum} %</span></div>`;
       }).join('')}</div>` : `<p class="${known ? 'faint' : 'unk'}">${known ? 'No failures in these rows.' : 'not measured: the rows record no success or failure'}</p>`}</section>`);
     // worst cases: failures first, then the slowest

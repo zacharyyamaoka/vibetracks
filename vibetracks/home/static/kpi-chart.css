@@ -193,3 +193,4 @@ vt-kpi-progress { display: block; min-width: 0; margin: 4px 0 6px; }
 .vtk-group { margin-top: 12px; }
 .vtk-gt { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; font-size: var(--fs-footnote); }
 .vtk-gt b { font-weight: 600; color: var(--ink); }
+.vtk-window a { color: var(--accent-ink); }

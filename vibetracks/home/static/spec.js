@@ -228,9 +228,10 @@
       const k = rows[id] || {};
       const l = k.latest || null;
       const value = l && typeof l.value === 'number' ? l.value : null;
-      const shown = value == null ? null : format === 'percent' ? VT.fmtKpi(value, { format }) : `${VT.fmtKpi(value, {})} min`;
+      const shown = value == null ? null : format === 'percent' ? VT.fmtKpi(value, { format }) : VT.fmtMinutes(value);
       const target = typeof k.target === 'number' ? ` · target ${format === 'percent' ? VT.fmtKpi(k.target, { format }) : k.target}` : '';
-      const title = `${k.title || word}${value == null ? ': not measured (no counted point)' : `: ${shown}, n = ${l.n == null ? '?' : l.n}${l.t ? ` · ${l.t}` : ''}`}${target}`;
+      const exact = value != null && format === 'min' ? ` (${VT.exactMinutes(value)})` : '';
+      const title = `${k.title || word}${value == null ? ': not measured (no counted point)' : `: ${shown}${exact}, n = ${l.n == null ? '?' : l.n}${l.t ? ` · ${l.t}` : ''}`}${target}`;
       return `<span class="vst-hchip${value == null ? ' unk' : ''}" data-testid="vt-spec-health-chip" data-kpi="${esc(id)}" data-value="${value == null ? '' : esc(String(l.value))}" data-n="${l && l.n != null ? esc(String(l.n)) : ''}" title="${esc(title)}">`
         + `<span class="faint">${esc(word)}</span> ${value == null ? '<i>not measured</i>' : `<b>${esc(shown)}</b><span class="faint">n=${esc(l.n == null ? '?' : l.n)}</span>`}</span>`;
     }).join('');
@@ -436,6 +437,15 @@
       return typeof s.pass === 'number' ? `${s.pass}/${s.pass + (s.fail || 0) + (s.notrun || 0)}` : 'not measured';
     },
     tab(t) {
+      // a link may ask for a view (the Tests KPI drill-down opens History: ?tab=spec&view=history); taken once, then the
+      // URL forgets it so the segmented control decides again
+      const asked = VT.route && VT.route.query ? VT.route.query.view : null;
+      if (asked && VIEWS.some(([id]) => id === asked)) {
+        look.view = asked;
+        saveLook();
+        delete VT.route.query.view;
+        try { window.history.replaceState(null, '', `#/track/${encodeURIComponent(t.id)}?tab=spec`); } catch (e) { /* file:// */ }
+      }
       const file = VT.B.track(t.id).data || {};
       const spec = file.spec || null;
       // the head: the release counts, then the health chips (the Tests group's counted rows), in every view
