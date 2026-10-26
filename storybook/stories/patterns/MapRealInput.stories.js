@@ -7,7 +7,7 @@ import { PATTERN } from '../_shared/layers.js';
 
 export default {
   title: 'Patterns/Map under real input',
-  tags: ['autodocs'],
+  tags: ['autodocs', 'serial'],   // vitest.config.js runs the 'serial' stories after the rest, one file at a time
   parameters: { ...PATTERN.parameters, home: false, docs: { description: { component: '`<vt-map>` driven by Chromium\'s own mouse and keyboard (CDP), not synthetic events: the period slider dragged and stepped, '
     + 'the tooltip cleared on drill-down and on breadcrumb navigation. These exist because the first two interaction bugs were invisible to synthetic plays. '
     + 'In the Storybook UI the plays do nothing (there is no Vitest browser); drive the map by hand.' } } },

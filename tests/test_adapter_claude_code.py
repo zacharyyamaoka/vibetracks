@@ -476,6 +476,27 @@ class LivenessTest(unittest.TestCase):
         session = self.mac_session(pid_domain="linux:another-machine:pid:[4026531836]")
         self.assertEqual(reader.verify(session, self.root / "no-proc", "darwin", "darwin", ps=self.ps_says("")), "foreign")
 
+    def test_a_fixture_proc_root_beats_the_host_being_a_mac(self) -> None:
+        """Found on a Mac 2026-10-25: 28 tests failed because the host's darwin sent a fixture's fake pids to the real
+        ps. An explicit platform= wins; otherwise an existing proc_root wins; otherwise darwin asks ps."""
+
+        proved = [s for s in reader.read_session_files([self.home])[0]
+                  if reader.verify(s, self.proc, None, platform="linux") == "open"]
+        self.assertTrue(proved)
+        everything_dead = self.ps_says("", code=1)
+        with mock.patch.object(sys, "platform", "darwin"):
+            for session in proved:
+                self.assertEqual(reader.verify(session, self.proc, None, ps=everything_dead), "open")
+                self.assertEqual(reader.verify(session, self.root / "no-proc", None, ps=everything_dead), "dead",
+                                 "no proc_root here: darwin asks ps")
+        self.assertEqual(len(everything_dead.calls), len(proved), "ps was asked only where there was no proc_root")
+
+    def test_an_explicit_darwin_platform_asks_ps_even_when_proc_root_exists(self) -> None:
+        session = reader.read_session_files([self.home])[0][0]
+        runner = self.ps_says("", code=1)
+        self.assertEqual(reader.verify(session, self.proc, None, platform="darwin", ps=runner), "dead")
+        self.assertEqual(len(runner.calls), 1)
+
     def test_a_whole_mac_poll_lists_what_ps_proves_open(self) -> None:
         """The reported failure: on a Mac every live session read unsure, so open was 0."""
 

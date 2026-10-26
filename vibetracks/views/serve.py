@@ -373,6 +373,10 @@ def make_handler(served: Served):
             if path is None or path.suffix not in STATIC_TYPES or name == "index.html":
                 return self._json(404, {"error": f"no page file {name!r}"})
             body = path.read_bytes()
+            if name == "tokens.css":
+                # WHY the home's own filter: a face this machine lacks is not declared, so the page never asks for it
+                from ..home import api  # noqa: PLC0415 - the font lookup stays where it is, as for /font/
+                body = api._declared_fonts(body.decode("utf-8")).encode("utf-8")
             cache = "max-age=86400" if name.startswith("vendor/") else "no-cache"
             self._send(200, body, {"Content-Type": STATIC_TYPES[path.suffix], "Cache-Control": cache}, head)
 

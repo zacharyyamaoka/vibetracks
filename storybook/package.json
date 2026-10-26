@@ -6,7 +6,7 @@
   "scripts": {
     "storybook": "storybook dev --host 127.0.0.1 -p 6126 --exact-port --no-open --ci",
     "build-storybook": "storybook build -o storybook-static",
-    "test": "vitest run --project=storybook",
+    "test": "vitest run --project=storybook --project=storybook-serial",
     "fixtures": "python3 scripts/make_fixtures.py",
     "capture": "python3 scripts/capture_real.py",
     "geo": "node scripts/build_geo.mjs",
