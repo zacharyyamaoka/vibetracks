@@ -37,7 +37,8 @@ body.vt-device-page { margin: 0; background: var(--page, #fcfcfb); }
   border: 1px solid var(--line, rgba(11, 11, 11, .1)); background: transparent; color: var(--ink, #0b0b0b);
 }
 .vt-acct-card button:hover, .vt-acct-modal button:hover, .vt-acct button:hover { background: var(--hover, rgba(11, 11, 11, .05)); }
-.vt-acct-primary { width: 100%; margin: 4px 0; background: var(--ink, #0b0b0b) !important; color: var(--page, #fff) !important; border-color: transparent !important; }
+/* WHY centred explicitly: on the front page the app's own button rule (left-aligned rows) also applies */
+.vt-acct-primary { width: 100%; margin: 4px 0; justify-content: center; text-align: center; background: var(--ink, #0b0b0b) !important; color: var(--page, #fff) !important; border-color: transparent !important; }
 .vt-acct-primary:hover { opacity: .9; }
 .vt-acct-modal input {
   width: 100%; box-sizing: border-box; margin: 4px 0 8px; padding: 6px 8px; font: inherit; color: inherit;

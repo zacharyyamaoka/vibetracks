@@ -20,7 +20,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -226,21 +226,28 @@ async function code(email) {
 	return (await answer.json()).code;
 }
 
-/** On vibetracks.dev (the local Worker): sign in with the dev email code if the card asks, then approve the code. */
-async function approve(page, url, email, shot) {
+/** On vibetracks.dev (the local Worker): sign in with the dev email code if the card asks, then approve the code.
+ *  `pace` (ms) is for the recorded hero only: a beat on each state and typing a person can follow. */
+async function approve(page, url, email, shot, pace = 0) {
+	const beat = () => (pace ? sleep(pace) : null);
+	const enter = (selector, text) => (pace ? page.locator(selector).pressSequentially(text, { delay: 35 }) : page.fill(selector, text));
 	await page.goto(url);
 	await page.waitForSelector('[data-testid="vt-signin-email"], [data-testid="vt-device-approve"], [data-testid="vt-device-done"]', { timeout: 30_000 });
 	if (await page.$('[data-testid="vt-signin-email"]')) {
-		await page.fill('[data-testid="vt-signin-email"]', email);
+		await beat();
+		await enter('[data-testid="vt-signin-email"]', email);
 		await page.click('[data-testid="vt-signin-send"]');
 		await page.waitForSelector('[data-testid="vt-signin-code-step"]:not([hidden])');
-		await page.fill('[data-testid="vt-signin-code"]', await code(email));
+		await beat();
+		await enter('[data-testid="vt-signin-code"]', await code(email));
 		await page.click('[data-testid="vt-signin-verify"]');
 		await page.waitForSelector('[data-testid="vt-device-approve"]', { timeout: 30_000 });
 	}
+	await beat();
 	if (shot) await page.screenshot({ path: P("shots", shot) });
 	await page.click('[data-testid="vt-device-approve"]');
 	await page.waitForSelector('[data-testid="vt-device-done"]', { timeout: 30_000 });
+	await beat();
 	return page.textContent('[data-testid="vt-device-done"]');
 }
 
@@ -297,10 +304,15 @@ async function run() {
 	const k = keys();
 	setUpMachines();
 	const browser = await browserKit();
-	const personA = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-	const personB = await browser.newContext({ viewport: { width: 1280, height: 800 }, recordVideo: { dir: P("video"), size: { width: 1280, height: 800 } } });
+	const VIEW = { width: 1280, height: 800 };
+	const personA = await browser.newContext({ viewport: VIEW });
 	const pageA = await personA.newPage();
-	const pageB = await personB.newPage();
+	// WHY person B's browser is recorded for step 3 alone: that video is the review's hero (the page's Sign in, the
+	// approval, Synced), so it starts at the page and ends at Synced; the rest of B's steps run in a context that
+	// carries the same sign-in and records nothing
+	let hero = null;
+	let personB = null;
+	let pageB = null;
 	const roots = {};
 	try {
 		// 0. signed out: nothing
@@ -343,19 +355,25 @@ async function run() {
 		// 3. person B signs B1 in from the Vibe Tracks page's Sign in button (vt serve on B1)
 		start("b1-serve", ["python3", "-m", "vibetracks.views", "serve", "--port", "4905"], P("tmp"), envOf("B1"));
 		await ready(`${B1_PAGE}/health`);
+		hero = await browser.newContext({ viewport: VIEW, recordVideo: { dir: P("video"), size: VIEW } });
+		pageB = await hero.newPage();
+		const BEAT = 1200;
 		await pageB.goto(`${B1_PAGE}/`);
 		await pageB.waitForSelector('[data-testid="vt-home-account"]', { timeout: 30_000 });
+		await sleep(BEAT);
 		await pageB.click('[data-testid="vt-home-account"]');
 		await pageB.waitForSelector('[data-testid="vt-sync-line"]', { timeout: 30_000 });
 		await pageB.waitForSelector('[data-testid="vt-sync-signin"]', { timeout: 30_000 });
 		check("B1's page before sign-in: the status line says Sign in to sync", /Sign in to sync/.test(await pageB.textContent('[data-testid="vt-sync-line"]')));
+		await sleep(BEAT);
 		await pageB.screenshot({ path: P("shots", "02-page-sign-in-to-sync.png") });
 		await pageB.click('[data-testid="vt-sync-signin"]');
 		await pageB.waitForSelector('[data-testid="vt-sync-approve"]', { timeout: 30_000 });
+		await sleep(BEAT * 1.5);
 		await pageB.screenshot({ path: P("shots", "03-page-approve-link.png") });
 		const link = await pageB.getAttribute('[data-testid="vt-sync-approve"]', "href");
 		check("B1's page: Sign in shows the approve link (a code, never a key)", /\/device\?user_code=/.test(link || ""), link);
-		await approve(pageB, link, PEOPLE.B.email, "04-device-approve-b.png");
+		await approve(pageB, link, PEOPLE.B.email, "04-device-approve-b.png", BEAT);
 		const b1Account = await (async () => {
 			const until = Date.now() + 60_000;
 			while (Date.now() < until) {
@@ -379,9 +397,18 @@ async function run() {
 			}
 			return null;
 		})();
+		await sleep(BEAT * 2);
 		await pageB.screenshot({ path: P("shots", "05-page-synced.png") });
 		check("B1's page after approval: the status line says Synced", !!synced, synced || "never");
 		stop("b1-serve");
+		// the hero ends at Synced: close its context (that writes the video), then carry B's sign-in on unrecorded
+		const heroVideo = pageB.video();
+		const signedIn = await hero.storageState();
+		await hero.close();
+		hero = null;
+		if (heroVideo) renameSync(await heroVideo.path(), P("video", "hero-sign-in-from-the-page.webm"));
+		personB = await browser.newContext({ viewport: VIEW, storageState: signedIn });
+		pageB = await personB.newPage();
 
 		// 4. person A signs A2 in (already signed in in the browser: straight to Approve)
 		const a2 = await cliLogin("A2", pageA, PEOPLE.A.email);
@@ -490,7 +517,8 @@ async function run() {
 		const a1After = vt("A1", ["sync", "now"]);
 		check("revocation: A1 keeps syncing", a1After.code === 0, a1After.out.trim());
 	} finally {
-		await personB.close(); // writes the video
+		if (hero) await hero.close(); // a run that failed inside step 3 still writes what the video caught
+		if (personB) await personB.close();
 		await personA.close();
 		await browser.close();
 		stop("b1-serve");

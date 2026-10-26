@@ -35,8 +35,11 @@ runs it in the Python gate.
 **Check real R2 once** (the operator, with the parent token): `node worker/test/check-r2.mjs` (its header says which
 variables it reads). It proves R2 scopes the minted keys the way the Worker relies on.
 
-**Deploy:** `npm install --prefix worker`, `python3 worker/build_app.py --version <v> [--engine <dir>] [--wheel <whl>]`,
-then `npx --prefix worker wrangler deploy --config worker/wrangler.toml --var APP_VERSION:<v>`. The secrets
+**Deploy:** `npm install --prefix worker`; the engine, rebuilt byte for byte from the pinned folder-sync commit
+(`python3 scripts/build_sync_engine.py --folder-sync <checkout at that commit> --out <dir>`, which must match
+`vibetracks/sync_engine.json`); `python3 worker/build_app.py --version <v> --engine <dir> [--wheel <whl>]` (it refuses
+without `--engine`: a deploy replaces every asset, and the site would stop serving the engine); then
+`npx --prefix worker wrangler deploy --config worker/wrangler.toml --var APP_VERSION:<v>`. The secrets
 (`BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `R2_PARENT_ACCESS_KEY_ID`,
 `R2_PARENT_SECRET_ACCESS_KEY`, and `SIGN_UP_EMAILS`, the invite list: only those emails can create an account, since an
 account is storage; unset, nobody new can, and `*` lets anyone) are `wrangler secret put` values, never in

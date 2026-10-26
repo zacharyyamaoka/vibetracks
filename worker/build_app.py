@@ -1,6 +1,7 @@
 """Copy the page into the Worker's assets: the same page vt serve shows, versioned (PEP 0011 §4, §6; PEP 0011b).
 
-    python3 worker/build_app.py --version 0.4.0 [--out worker/public] [--wheel DIST.whl] [--engine DIR]
+    python3 worker/build_app.py --version 0.4.0 --engine DIR [--out worker/public] [--wheel DIST.whl]
+    python3 worker/build_app.py --version 0.0.0-test --no-engine --out DIR     (a layout test only, never a deploy)
 
 Writes, from ``vibetracks/home/static`` and ``worker/site``:
 
@@ -121,8 +122,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "public")
     parser.add_argument("--wheel", type=Path, help="publish this vibetracks wheel at /dl/ and make the installers use it")
     parser.add_argument("--engine", type=Path, help="the folder scripts/build_sync_engine.py wrote the engine into")
+    parser.add_argument("--no-engine", action="store_true", help="build without the engine (a layout test, never a deploy)")
     parser.add_argument("--public-url", default="https://vibetracks.dev")
     args = parser.parse_args(argv)
+    # WHY --engine is required: a deploy replaces every asset, so a build without the engine would take
+    # /dl/folder-sync/ off vibetracks.dev and every new machine's `vt sync engine --install` would fail
+    if args.engine is None and not args.no_engine:
+        parser.error("--engine DIR is required (scripts/build_sync_engine.py --out DIR); --no-engine only for a layout test")
     counts = build(args.version, args.out.resolve(), args.wheel, args.engine, args.public_url)
     print(f"build_app: {counts['page']} page files, {counts['site']} site files, {counts['vendor']} vendored files and "
           f"{counts['dl']} downloads -> {args.out}")

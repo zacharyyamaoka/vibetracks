@@ -84,7 +84,7 @@ class WorkerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             result = subprocess.run(["python3", str(WORKER / "build_app.py"), "--version", "0.0.0-test", "--out",
-                                     str(out)], capture_output=True, text=True, timeout=120)
+                                     str(out), "--no-engine"], capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
             app = out / "app" / "0.0.0-test"
             self.assertIn('src="static/app.js"', (app / "index.html").read_text(encoding="utf-8"))
@@ -106,6 +106,16 @@ class WorkerTest(unittest.TestCase):
             # WHY CRLF: cmd.exe reads labels and goto across LF-only lines unreliably
             self.assertIn(b"\r\n", (out / "dl" / "install.cmd").read_bytes())
 
+    def test_a_deploy_build_needs_the_engine(self) -> None:
+        """A deploy replaces every asset: a build without --engine would take /dl/folder-sync/ off the site."""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(["python3", str(WORKER / "build_app.py"), "--version", "0.0.0-test", "--out", tmp],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("--engine DIR is required", result.stderr)
+            self.assertFalse((Path(tmp) / "app").exists(), "nothing is built when the engine is missing")
+
     def test_unpublished_installer_refuses_before_running_anything(self) -> None:
         """The served install.sh with no wheel and no VT_INSTALL_FROM stops at its first line of work: uv is never run,
         so nothing is fetched from any index. With VT_INSTALL_FROM it runs uv with exactly that source."""
@@ -113,7 +123,7 @@ class WorkerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out, bin_dir, calls = Path(tmp) / "out", Path(tmp) / "bin", Path(tmp) / "uv-calls"
             result = subprocess.run(["python3", str(WORKER / "build_app.py"), "--version", "0.0.0-test", "--out",
-                                     str(out)], capture_output=True, text=True, timeout=120)
+                                     str(out), "--no-engine"], capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
             bin_dir.mkdir()
             fake_uv = bin_dir / "uv"
@@ -136,7 +146,8 @@ class WorkerTest(unittest.TestCase):
             out, wheel = Path(tmp) / "out", Path(tmp) / "vibetracks-0.4.0-py3-none-any.whl"
             wheel.write_bytes(b"PK\x03\x04 not really a wheel")
             result = subprocess.run(["python3", str(WORKER / "build_app.py"), "--version", "0.0.0-test", "--out",
-                                     str(out), "--wheel", str(wheel)], capture_output=True, text=True, timeout=120)
+                                     str(out), "--wheel", str(wheel), "--no-engine"], capture_output=True, text=True,
+                                    timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
             url = "https://vibetracks.dev/dl/vibetracks-0.4.0-py3-none-any.whl"
             self.assertIn(f"VT_INSTALL_FROM:-{url}}}", (out / "dl" / "install.sh").read_text(encoding="utf-8"))
