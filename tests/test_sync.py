@@ -152,7 +152,7 @@ class FakeDev:
             if user is None or bearer in self.revoked or self.credentials == "401":
                 return 401, {"error": "signed_out"}
             if self.credentials == "503":
-                return 503, {"error": "not_configured"}
+                return 503, {"error": "not_configured", "why": "sync storage is not set up on vibetracks.dev yet"}
             if self.credentials == "bad":
                 return 200, {}
             return 200, {"Version": 1, "AccessKeyId": "AKIAFAKEKEYID", "SecretAccessKey": "r2-secret-for-tests",
@@ -597,8 +597,11 @@ class CredentialsTest(SyncCase):
         for mode in ("503", "bad"):
             with self.subTest(mode):
                 self.dev.credentials = mode
-                code, out, _ = self.credentials()
+                code, out, err = self.credentials()
                 self.assertEqual((code, out), (4, ""))
+                if mode == "503":
+                    # the Worker's sentence, not its code: what the operator's guide tells a person to look for
+                    self.assertIn("sync storage is not set up on vibetracks.dev yet", err)
 
     def test_not_signed_in_at_all_is_exit_3(self) -> None:
         code, out, err = self.credentials()

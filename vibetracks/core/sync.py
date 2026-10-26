@@ -326,7 +326,9 @@ def call(method: str, url: str, body: Any = None, bearer: str | None = None) -> 
 
 def _reason(body: Any, status: int) -> str:
     if isinstance(body, dict):
-        for key in ("error_description", "message", "error"):
+        # WHY "why" first: vibetracks.dev's own errors say what is wrong in a sentence there ("sync storage is not set
+        # up on vibetracks.dev yet"), where `not_configured` alone tells a person nothing
+        for key in ("why", "error_description", "message", "error"):
             if isinstance(body.get(key), str) and body[key]:
                 return body[key]
     return f"HTTP {status}"
