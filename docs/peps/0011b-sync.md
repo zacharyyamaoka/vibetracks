@@ -115,18 +115,25 @@ that is a person handling a secret (gate 2).
    only: `{bucket: folder-sync, scope: object-read-write, paths: {prefixPaths: ["users/<id>/"]}, sub, iss, aud, iat,
    exp: +15 min}`. folder-sync caches the keys in `~/.folder-sync/session.json` (0600) and asks again when less than
    `min(5 min, a third of their life)` is left: every ~10 minutes.
-5. **The layout.** Everything one person's machines write starts with their root (folder-sync's contract, amended):
+5. **A next machine joins by itself.** `vt init` on any new machine makes it the writer of an empty `home`. At its first
+   sign-in (and every 5 minutes after), vt asks folder-sync which spaces the account holds (`folder-sync projects`): a
+   space it lacks is added at `~/vt/<name>`, and a same-named space it only just made (no note of its own, vt init's
+   stub `space.yaml`, which is moved to `<vt home>/replaced/`) is unpinned. Once the round has brought the other
+   machines' copies, the one copy that holds `space.yaml` and notes becomes the pinned writer. A machine with notes of
+   its own is never moved; two writers are left to the person (`vt space set-writer`), and said. WHY: without it the
+   person's second machine shows none of their tracks until they run `vt space join`, which is thinking about sync.
+6. **The layout.** Everything one person's machines write starts with their root (folder-sync's contract, amended):
    `users/<id>/<space>/hosts/<host-id>/…` (each machine's files and manifest) and `users/<id>/_trash/<space>/…`. Two
    people's `home` spaces never meet.
-6. **It runs by itself.** `vt service run` (installed at login on Linux, macOS and Windows) and `vt serve`'s tick run a
+7. **It runs by itself.** `vt service run` (installed at login on Linux, macOS and Windows) and `vt serve`'s tick run a
    sync pass at most every 30 s, on every machine, in a thread of its own so a long first upload never holds back the
    10 s ingest. `vt sync now` and the first pass after a sign-in also look for new machines at once (`folder-sync sync
    --discover`); otherwise a new machine is found within 5 minutes.
-7. **One status line** in the page's settings menu: `Synced · 2 min ago`, `Syncing…`, `Offline · last synced 12:04`, or
+8. **One status line** in the page's settings menu: `Synced · 2 min ago`, `Syncing…`, `Offline · last synced 12:04`, or
    `Sign in to sync` with a **Sign in** button (it starts the device flow and shows `Approve ABCD-EFGH at <link>`).
-8. **Online.** vibetracks.dev signs the person in with Google and reads the exports their machines synced, under their
+9. **Online.** vibetracks.dev signs the person in with Google and reads the exports their machines synced, under their
    root only, with a read-only key it mints per request for that root. The page is the same page `vt serve` shows.
-9. **Revoking.** The account page lists every device (machines and browsers); **Sign out this device** deletes that
+10. **Revoking.** The account page lists every device (machines and browsers); **Sign out this device** deletes that
    session. The machine's next refresh is refused (401 → `vt sync credentials` exits 3 → folder-sync exits 4 and drops
    its cached keys), so it stops within ~10 minutes, and any copy of its last key dies by the key's expiry (15 min). The
    emergency lever, for everyone at once: roll the parent R2 key in the R2 dashboard (every derived key dies at once).
@@ -141,12 +148,12 @@ that is a person handling a secret (gate 2).
 | 1 | R2 itself (the stand-in in tests) | Cloudflare; folder-sync `e2e/r2standin` | the stand-in's own suite: 10 mutations of its rules, each red; folder-sync `e2e/scoped_test.go`: three machines, two people, every request inside its root |
 | 1 | A folder never moves to another root; the owner check | folder-sync `internal/syncer` (`ErrRootChanged`); `vibetracks/core/sync.py` | folder-sync unit and e2e; `tests/test_sync.py` |
 | 2 | No key on a person's screen | `vt login` shows a code; `vt sync credentials` refuses a terminal; keys only in 0600 files | `tests/test_sync.py`; the proof: no parent secret anywhere in any HOME, session files 0600 |
-| 3 | Revocation | Better Auth sessions; `/api/devices/revoke`; the credentials endpoint checks the session each call | unit: a revoked machine gets 401; the proof (keys living 45 s there): A2 stopped 24 s after it was signed out on the account page, A1 kept syncing |
+| 3 | Revocation | Better Auth sessions; `/api/devices/revoke`; the credentials endpoint checks the session each call | unit: a revoked machine gets 401; the proof (keys living 45 s there): A2 stopped 25 s after it was signed out on the account page, A1 kept syncing |
 
 The end-to-end proof (`worker/test/sync-proof.mjs`) runs two people on three machines (three HOME folders), the real
 Worker under `wrangler dev` (Better Auth on a local D1; email codes stand in for Google), the pinned engine installed
 from the Worker's `/dl/`, and `rclone serve s3` behind the R2 stand-in, with a headless Chromium for every step a person
-takes. 55 checks, all green; the run log, screenshots and the video are in the review report.
+takes, A2 joining the account's spaces by itself. 56 checks, all green; the run log, screenshots and the video are in the review report.
 
 ## The pinned engine
 
@@ -176,6 +183,8 @@ person installs Vibe Tracks and signs in; they never install folder-sync.
 - **Revocation is not instant** for a key already handed out: ≤ ~10 min until the machine stops asking, ≤ 15 min until
   its last key expires. Rolling the parent R2 key is the instant, everyone-at-once lever.
 - **A new machine is found within 5 minutes** by the others (folder-sync's cost model), at once on `vt sync now`.
+- **A space with no note yet has no writer on a next machine** until one of the person's machines writes a note; a
+  person who writes notes on two machines of one space first is asked to pick (`vt space set-writer`).
 - **One person per computer account.** A second person on the same computer account is refused (gate 1); they use their
   own computer account.
 - **The online view needs a share.** vibetracks.dev shows the exports a person's writer host makes (`shares/me.yaml`).

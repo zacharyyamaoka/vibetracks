@@ -204,13 +204,9 @@ function setUpMachines() {
 			mustVt(m, ["space", "join", space("work"), "--writer", "self", "--name", "work"]);
 		} else if (m === "B1") {
 			copySpace(join(REPO, "fixtures", "accounts", "sister", "home"), space("home"));
-		} else {
-			// A's second machine: the same two spaces, their notes read from A1's copy (A1 is the writer)
-			mustVt(m, ["space", "join", space("home"), "--writer", MACHINES.A1.id, "--name", "home", "--force"]);
-			mustVt(m, ["space", "join", space("work"), "--writer", MACHINES.A1.id, "--name", "work"]);
-			// vt init wrote its own space.yaml while this machine was its writer; the writer's copy is the one read now
-			rmSync(join(space("home"), "space.yaml"), { force: true });
 		}
+		// A2, A's second machine, gets nothing else: vt init made it the writer of an empty home, as on any new machine,
+		// and its first sign-in must join it to A's spaces (home and work) and follow A1, with nothing typed
 		const engine = mustVt(m, ["sync", "engine", "--install", "--json"]);
 		const info = JSON.parse(engine.out.trim().split("\n").pop());
 		check(`${m}: the pinned engine installs from the Worker's /dl/ and checks out`, info.installed_now && info.path.startsWith(homeOf(m)) && /folder-sync v0-/.test(info.version || ""), info);
@@ -390,6 +386,11 @@ async function run() {
 		// 4. person A signs A2 in (already signed in in the browser: straight to Approve)
 		const a2 = await cliLogin("A2", pageA, PEOPLE.A.email);
 		check("A2: vt login exits 0", a2.exit === 0, a2.out.split("\n").slice(-2).join(" · "));
+		const a2Config = readFileSync(join(homeOf("A2"), ".vibetracks", "config.toml"), "utf8");
+		const pinned = (name) => (new RegExp(`\\[spaces\\.${name}\\][^\\[]*writer = "([^"]+)"`).exec(a2Config) || [])[1];
+		check("A2's first sign-in joined A's spaces (home and work) and follows A1, with nothing typed",
+			pinned("home") === MACHINES.A1.id && pinned("work") === MACHINES.A1.id && !existsSync(join(homeOf("A2"), "vt", "home", "space.yaml")),
+			{ home: pinned("home"), work: pinned("work") });
 
 		// 5. converge: A1 -> A2 (notes, the export), then A2 -> A1 (a memory written on A2)
 		mustVt("A1", ["sync", "now"]);

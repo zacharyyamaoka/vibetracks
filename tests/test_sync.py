@@ -211,6 +211,13 @@ if verb == "sync":
     if code:
         sys.stderr.write(control.get("stderr", "sync failed") + "\n")
     sys.exit(code)
+if verb == "projects":
+    code = control.get("projects_exit", 0)
+    if code:
+        sys.stderr.write(control.get("stderr", "projects failed") + "\n")
+        sys.exit(code)
+    print(json.dumps({{"schema": "folder-sync-projects/1", "root": "users/AbC123/", "projects": control.get("projects", [])}}))
+    sys.exit(0)
 if verb == "status":
     projects = []
     for folder, code in folders().items():
@@ -244,7 +251,10 @@ class Engine:
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
     def verbs(self) -> list[str]:
-        return [call["argv"][0] for call in self.calls() if call["argv"][0] != "version"]
+        """The rounds' verbs: ``version`` and the account's space listing (``projects``) are left out; the joining
+        tests read those through ``calls()``."""
+
+        return [call["argv"][0] for call in self.calls() if call["argv"][0] not in ("version", "projects")]
 
 
 # ---------------------------------------------------------------- one fake machine
@@ -824,6 +834,123 @@ class EngineTest(SyncCase):
 
 
 # ---------------------------------------------------------------- the pass
+
+
+@POSIX_ONLY
+class JoinTest(SyncCase):
+    """A person's second machine takes part in the spaces their account already holds, with nothing typed (PEP 0011b):
+    the spaces it lacks are added, a same-named space it only just made with vt init follows the machine that writes
+    it, and a machine that already has notes of its own is never moved."""
+
+    PEER = "22222222-2222-4222-8222-222222222222"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.use_engine()
+        self.me = cfg.ensure_host()[0]["id"]
+        self.sign_in_state()
+
+    def vt_init_home(self) -> Path:
+        """What vt init leaves on a new machine: home, pinned to this machine, an empty tracks/ and the stub."""
+
+        folder = self.home / "vt" / "home"
+        (folder / "tracks").mkdir(parents=True)
+        (folder / "space.yaml").write_text(f"schema: vt-space/1\nname: home\nowner: {OWNER['email']}\n"
+                                           f"owner_hosts: [{self.me}]\n", encoding="utf-8")
+        config = cfg.read_config()
+        config.set_space("home", folder, self.me)
+        config.data["home"] = "home"
+        cfg.write_config(config)
+        return folder
+
+    def peer_copy(self, folder: Path, notes: bool = True, host: str | None = None) -> None:
+        """What the first round brings: another machine's read-only copy of the space."""
+
+        peer = folder / "hosts" / (host or self.PEER)
+        (peer / "tracks").mkdir(parents=True, exist_ok=True)
+        (peer / "space.yaml").write_text("schema: vt-space/1\nname: home\n", encoding="utf-8")
+        if notes:
+            (peer / "tracks" / "side-project.md").write_text("---\nvibe-track: 1\n---\n", encoding="utf-8")
+
+    def tick(self, discover: bool = False) -> dict:
+        return sync.tick(config=cfg.read_config(), now=NOW, discover=discover)
+
+    def test_a_first_machine_keeps_its_spaces_when_the_account_has_none(self) -> None:
+        folder = self.vt_init_home()
+        self.engine.control({"projects": []})
+        self.assertEqual(self.tick()["state"], "synced")
+        self.assertEqual(cfg.read_config().spaces["home"].writer, self.me)
+        self.assertTrue((folder / "space.yaml").is_file())
+        self.assertIn(["projects", "--json"], [c["argv"] for c in self.engine.calls()])
+
+    def test_a_second_machine_follows_the_writer_and_joins_the_spaces_it_lacks(self) -> None:
+        home = self.vt_init_home()
+        self.peer_copy(home)      # the round brings the first machine's copy of home
+        self.engine.control({"projects": ["home", "work"]})
+        doc = self.tick(discover=True)
+        config = cfg.read_config()
+        self.assertEqual(config.spaces["home"].writer, self.PEER, doc.get("notes"))
+        self.assertFalse((home / "space.yaml").exists(), "vt init's stub left the space (it would publish as a copy)")
+        self.assertEqual(len(list((self.vt_home / "replaced").glob("home-space.yaml.*"))), 1, "moved aside, never deleted")
+        work = self.home / "vt" / "work"
+        self.assertEqual(config.spaces["work"].path, work)
+        self.assertIsNone(config.spaces["work"].writer, "no copy of work yet: its writer waits for one")
+        self.assertIn(["sync", "--once", "--discover", "--dir", str(work)], [c["argv"] for c in self.engine.calls()],
+                      "a joined space syncs in the same pass")
+        self.peer_copy(work)      # the next round brings work's copy
+        self.tick()
+        self.assertEqual(cfg.read_config().spaces["work"].writer, self.PEER)
+        self.assertTrue(any("follows" in note for note in self.status_file().get("notes", [])))
+
+    def test_a_machine_with_notes_of_its_own_is_never_moved(self) -> None:
+        home = self.vt_init_home()
+        (home / "tracks" / "mine.md").write_text("---\nvibe-track: 1\n---\n", encoding="utf-8")
+        self.peer_copy(home)
+        self.engine.control({"projects": ["home"]})
+        self.tick(discover=True)
+        self.assertEqual(cfg.read_config().spaces["home"].writer, self.me)
+        self.assertTrue((home / "space.yaml").is_file())
+
+    def test_a_copy_without_notes_is_another_follower_never_the_writer(self) -> None:
+        home = self.vt_init_home()
+        self.peer_copy(home, notes=False)
+        self.engine.control({"projects": ["home"]})
+        self.tick(discover=True)
+        self.assertIsNone(cfg.read_config().spaces["home"].writer)
+
+    def test_two_machines_that_both_write_a_space_are_left_to_the_person(self) -> None:
+        home = self.vt_init_home()
+        self.peer_copy(home)
+        self.peer_copy(home, host="33333333-3333-4333-8333-333333333333")
+        self.engine.control({"projects": ["home"]})
+        self.tick(discover=True)
+        self.assertIsNone(cfg.read_config().spaces["home"].writer)
+        self.assertTrue(any("vt space set-writer" in note for note in self.status_file().get("notes", [])))
+
+    def test_a_folder_with_files_in_it_is_never_taken_over(self) -> None:
+        self.vt_init_home()
+        stray = self.home / "vt" / "work"
+        stray.mkdir(parents=True)
+        (stray / "notes.txt").write_text("not a space\n", encoding="utf-8")
+        self.engine.control({"projects": ["work"]})
+        self.tick(discover=True)
+        self.assertNotIn("work", cfg.read_config().spaces)
+        self.assertTrue(any("not joined" in note for note in self.status_file().get("notes", [])))
+
+    def test_the_account_is_asked_at_most_every_five_minutes_unless_asked_now(self) -> None:
+        self.vt_init_home()
+        self.engine.control({"projects": []})
+        self.tick()
+        self.tick()
+        asked = [c for c in self.engine.calls() if c["argv"][0] == "projects"]
+        self.assertEqual(len(asked), 1, "the second pass within 5 minutes does not ask again")
+        self.tick(discover=True)
+        self.assertEqual(len([c for c in self.engine.calls() if c["argv"][0] == "projects"]), 2)
+
+    def test_signed_out_while_asking_is_signed_out(self) -> None:
+        self.vt_init_home()
+        self.engine.control({"projects_exit": 4, "stderr": "this machine is signed out"})
+        self.assertEqual(self.tick(discover=True)["state"], "signed_out")
 
 
 @POSIX_ONLY

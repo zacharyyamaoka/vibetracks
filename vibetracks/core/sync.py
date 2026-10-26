@@ -70,6 +70,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import config as cfg
+from . import space as spaces_mod
 
 UTC = timezone.utc
 DEFAULT_SERVER = "https://vibetracks.dev"
@@ -699,6 +700,104 @@ def _row(ok: bool | None, error: str | None = None, last: dict[str, Any] | None 
             "peers": len(peers) if isinstance(peers, list) else peers}
 
 
+# ---------------------------------------------------------------- a second machine joins the person's spaces
+
+#: How often a pass asks which spaces the account holds (one LIST); ``vt sync now`` and a sign-in ask at once.
+SPACES_EVERY_S = 300
+
+
+def _account_spaces(engine: Path, env: dict[str, str]) -> tuple[list[str] | None, int]:
+    """The spaces this person's machines sync (folder-sync ``projects`` under the account root): ``(names, exit)``."""
+
+    done = _run([str(engine), "projects", "--json"], env, SMALL_TIMEOUT_S)
+    doc = _json(done.stdout.encode("utf-8")) if done.returncode == 0 else None
+    names = doc.get("projects") if isinstance(doc, dict) else None
+    if not isinstance(names, list):
+        return None, done.returncode or 1
+    return [n for n in names if isinstance(n, str) and cfg.space_name_problem(n) is None], 0
+
+
+def _own_notes(root: Path) -> bool:
+    try:
+        return any((root / "tracks").glob("*.md"))
+    except OSError:
+        return False
+
+
+def _init_stub(root: Path, me: str | None) -> bool:
+    """Whether ``space.yaml`` is the stub ``vt init`` writes on a new machine: its keys only, this machine alone."""
+
+    data = spaces_mod._space_yaml(root / "space.yaml")
+    return (isinstance(data, dict) and me is not None and data.get("owner_hosts") == [me]
+            and set(data) <= {"schema", "name", "owner", "owner_hosts"})
+
+
+def join_account_spaces(config: cfg.Config, names: list[str], me: str | None) -> list[str]:
+    """This machine takes part in every space the account already holds (PEP 0011b).
+
+    - A space it does not have is added at ``~/vt/<name>``, with no writer pinned yet: the first round brings the
+      other machines' copies, and :func:`follow_writers` pins the one that writes it.
+    - A space of the same name this machine only just made (``vt init``: no note of its own, and the stub space.yaml) is
+      unpinned the same way, and the stub is moved to ``<vt home>/replaced/`` (never deleted).
+
+    WHY: ``vt init`` on a second machine makes itself the writer of an empty ``home``; without this the person would
+    see none of their tracks there until they ran ``vt space join`` by hand: thinking about sync."""
+
+    notes: list[str] = []
+    changed = False
+    for name in names:
+        entry = config.spaces.get(name)
+        if entry is None:
+            path = Path.home() / "vt" / name
+            try:
+                busy = path.exists() and any(path.iterdir())
+            except OSError:
+                busy = True
+            if busy:
+                notes.append(f"{name}: {path} already holds files and is not a space here; not joined")
+                continue
+            path.mkdir(parents=True, exist_ok=True)
+            config.set_space(name, path, None)
+            changed = True
+            notes.append(f"joined {name} ({path})")
+        elif entry.writer == me and not _own_notes(entry.path) and _init_stub(entry.path, me):
+            aside = home() / "replaced" / f"{name}-space.yaml.{_now().strftime('%Y%m%dT%H%M%SZ')}"
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(entry.path / "space.yaml", aside)
+            config.data["spaces"][name].pop("writer", None)
+            changed = True
+            notes.append(f"{name}: another of your machines has it; this machine follows that one")
+    if changed:
+        cfg.write_config(config)
+    return notes
+
+
+def follow_writers(config: cfg.Config) -> list[str]:
+    """Pin the writer of each space that has none: the one other machine whose copy holds ``space.yaml`` and notes.
+    Two such machines are left to the person (``vt space set-writer``), and said."""
+
+    notes: list[str] = []
+    changed = False
+    for name, entry in sorted(config.spaces.items()):
+        if entry.writer is not None:
+            continue
+        try:
+            peers = sorted(p for p in (entry.path / "hosts").iterdir() if p.is_dir() and cfg.HOST_ID.match(p.name))
+        except OSError:
+            peers = []
+        writers = [p.name for p in peers if (p / "space.yaml").is_file() and _own_notes(p)]
+        if len(writers) == 1:
+            config.set_space(name, entry.path, writers[0])
+            changed = True
+            notes.append(f"{name}: follows {writers[0]}")
+        elif len(writers) > 1:
+            notes.append(f"{name}: {len(writers)} of your machines write it; pick one with vt space set-writer "
+                         f"<machine> --space {name}")
+    if changed:
+        cfg.write_config(config)
+    return notes
+
+
 def tick(*, config: cfg.Config, now: datetime, discover: bool = False) -> dict[str, Any]:
     """One sync pass: the ``vt service`` seam (``tick(*, config, now)``). Never raises for a sync that can't happen; it
     says so in ``sync.json``. A pass already running in this process answers ``syncing`` and does nothing.
@@ -730,6 +829,16 @@ def _pass(config: cfg.Config, now: datetime, discover: bool = False) -> dict[str
     ran: dict[str, Path] = {}
     signed_out = busy = False
     problems: list[str] = []
+    notes: list[str] = []
+    me = cfg.this_host_or_none()
+    checked = parse_stamp(previous.get("spaces_checked"))
+    if discover or checked is None or (now - checked).total_seconds() >= SPACES_EVERY_S:
+        names, code = _account_spaces(engine, env)
+        if names is not None:
+            notes += join_account_spaces(config, names, me)
+            config = cfg.read_config()
+            write_status(spaces_checked=stamp(now))
+        signed_out = code == EXIT_SIGNED_OUT
     for name, entry in sorted(config.spaces.items()):
         folder = entry.path
         if not folder.is_dir():
@@ -775,6 +884,10 @@ def _pass(config: cfg.Config, now: datetime, discover: bool = False) -> dict[str
                 row["error"] = _scrub(str(last.get("error") or "the last round failed"))
                 problems.append(row["error"])
             rows[name] = {**_row(row["ok"], row["error"], last)}
+        # the copies this round brought name the writer of any space this machine joined
+        notes += follow_writers(cfg.read_config())
+    if notes:
+        write_status(notes=notes[-10:])
     if signed_out:
         if auth.get("state") != "signed_out":
             write_auth("signed_out", SIGNED_OUT_CREDENTIALS)
