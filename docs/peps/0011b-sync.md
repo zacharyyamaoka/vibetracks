@@ -68,7 +68,7 @@ hex SHA-256 of the JWT and the session token `base64("jwt/" + JWT)`; it can neve
 no maximum lifetime and does not spell out how a prefix scope treats a listing's `prefix` or a copy's source. The local
 stand-in (folder-sync `e2e/r2standin`) assumes the strict reading of both (a listing's prefix and a copy's source must
 lie inside the scope), so a client that passes it asks R2 for no more than it was given. Real R2 is verified once with
-`node worker/test/check-r2.mjs` (the operator's guide, step A.6).
+`node worker/test/check-r2.mjs` (the operator's setup guide, step A3), before the parent key goes into the Worker.
 
 ## Decision 2: sign-in
 
@@ -130,7 +130,9 @@ that is a person handling a secret (gate 2).
 7. **It runs by itself.** `vt service run` (installed at login on Linux, macOS and Windows) and `vt serve`'s tick run a
    sync pass at most every 30 s, on every machine, in a thread of its own so a long first upload never holds back the
    10 s ingest. `vt sync now` and the first pass after a sign-in also look for new machines at once (`folder-sync sync
-   --discover`); otherwise a new machine is found within 5 minutes.
+   --discover`); otherwise a new machine is found within 5 minutes. One pass at a time per vt home, across processes
+   (an OS lock on `<vt home>/sync.lock`): the installer starts the service before `vt login`, so a new machine's first
+   pass would otherwise run twice at once.
 8. **One status line** in the page's settings menu: `Synced · 2 min ago`, `Syncing…`, `Offline · last synced 12:04`, or
    `Sign in to sync` with a **Sign in** button (it starts the device flow and shows `Approve ABCD-EFGH at <link>`).
 9. **Online.** vibetracks.dev signs the person in with Google and reads the exports their machines synced, under their
@@ -155,7 +157,9 @@ that is a person handling a secret (gate 2).
 The end-to-end proof (`worker/test/sync-proof.mjs`) runs two people on three machines (three HOME folders), the real
 Worker under `wrangler dev` (Better Auth on a local D1; email codes stand in for Google), the pinned engine installed
 from the Worker's `/dl/`, and `rclone serve s3` behind the R2 stand-in, with a headless Chromium for every step a person
-takes, A2 joining the account's spaces by itself. 56 checks, all green; the run log, screenshots and the video are in the review report.
+takes. A2 is a fresh machine as the installer leaves it (its `vt service` already running, no rclone yet) and joins the
+account's spaces by itself. 57 checks, all green (2026-10-25); the run log, screenshots and the hero video (person B's
+page sign-in) are in the setup guide's proof section.
 
 ## The pinned engine
 
@@ -194,6 +198,13 @@ person installs Vibe Tracks and signs in; they never install folder-sync.
 - **Unverified here:** real R2's handling of a listing's prefix and a copy's source under a prefix scope (the stand-in
   is strict; `check-r2.mjs` checks the real thing); Windows (folder-sync's Windows path is unit-tested, not run there);
   the Workers CPU budget for a large evidence file (files over 1 MB are size-checked, not hashed).
+- **The installers need a source until a wheel is published.** vibetracks.dev serves no wheel yet (the wheel still
+  carries private paths, PEP 0011 §8/§9), and no one owns `vibetracks` on PyPI, so the served `install.sh` and
+  `install.cmd` refuse without `VT_INSTALL_FROM` instead of falling back to that name (`worker/build_app.py`).
+- **vibetracks.dev's Cloudflare zone refuses Python-urllib's default User-Agent** (403, measured 2026-10-25). vt sends
+  its own on every request, tested; a stricter bot setting on the zone could still challenge machines.
+- **Trash under each root** (`users/<id>/_trash/`): R2 lifecycle rules match a fixed prefix, so a 30-day expiry is
+  one rule per person.
 
 Decision record: this file. The WHY comments at the seams point here: `worker/src/creds.ts`, `worker/src/app.ts`,
 `worker/src/auth.ts`, `vibetracks/core/sync.py`, folder-sync `internal/creds/process.go`.

@@ -10,7 +10,8 @@
 // Ports (all 127.0.0.1): 4901 the Worker (inspector 4902), 4905 B1's vt serve, 4910 the R2 stand-in, 4911 the store.
 // What it proves, each a line of proof.json:
 // - person A signs two machines in with `vt login` (a code, approved in the browser), person B one machine with the
-//   page's Sign in button; nobody types a key;
+//   page's Sign in button; nobody types a key. A2 is a fresh machine as the installer leaves it: its vt service already
+//   running (it races the sign-in for the first pass) and no rclone yet (folder-sync downloads the pinned one);
 // - A's two machines converge both ways (a note from A1 reaches A2; a memory written on A2 reaches A1's state);
 // - B never sees A and A never sees B: in the store (each root holds one person's machines), in each machine's folder,
 //   through each person's own keys (direct S3 probes refused), and online (each page shows only its person's tracks);
@@ -146,7 +147,7 @@ async function up() {
 
 async function down() {
 	need();
-	for (const name of ["b1-serve", "site", "gate", "store"]) stop(name);
+	for (const name of ["a2-service", "b1-serve", "site", "gate", "store"]) stop(name);
 	console.log("down: stopped what up started (by its recorded process groups)");
 }
 
@@ -158,7 +159,10 @@ function envOf(m) {
 	const home = homeOf(m);
 	return {
 		PATH: "/usr/bin:/bin", HOME: home, USERPROFILE: home, LANG: "C.UTF-8", TMPDIR: P("tmp"),
-		PYTHONPATH: REPO, PYTHONDONTWRITEBYTECODE: "1", VT_SERVER: SITE, VT_ENGINE_BASE: `${SITE}/dl`, FOLDER_SYNC_RCLONE: RCLONE,
+		PYTHONPATH: REPO, PYTHONDONTWRITEBYTECODE: "1", VT_SERVER: SITE, VT_ENGINE_BASE: `${SITE}/dl`,
+		// WHY A2 gets no rclone: it is the fresh machine, so folder-sync installs the pinned rclone itself
+		// (downloads.rclone.org, checksum-pinned) in its first command, as on a person's new Mac
+		...(m === "A2" ? {} : { FOLDER_SYNC_RCLONE: RCLONE }),
 	};
 }
 
@@ -410,14 +414,33 @@ async function run() {
 		personB = await browser.newContext({ viewport: VIEW, storageState: signedIn });
 		pageB = await personB.newPage();
 
-		// 4. person A signs A2 in (already signed in in the browser: straight to Approve)
+		// 4. person A signs A2 in (already signed in in the browser: straight to Approve), the way the installer leaves a
+		// new machine: its vt service already running, so the service and the sign-in race for the first pass, and no
+		// rclone yet, so folder-sync's first command installs it
+		start("a2-service", ["python3", "-m", "vibetracks", "service", "run"], P("tmp"), envOf("A2"));
 		const a2 = await cliLogin("A2", pageA, PEOPLE.A.email);
 		check("A2: vt login exits 0", a2.exit === 0, a2.out.split("\n").slice(-2).join(" · "));
-		const a2Config = readFileSync(join(homeOf("A2"), ".vibetracks", "config.toml"), "utf8");
-		const pinned = (name) => (new RegExp(`\\[spaces\\.${name}\\][^\\[]*writer = "([^"]+)"`).exec(a2Config) || [])[1];
-		check("A2's first sign-in joined A's spaces (home and work) and follows A1, with nothing typed",
+		const pinnedIn = (text, name) => (new RegExp(`\\[spaces\\.${name}\\][^\\[]*writer = "([^"]+)"`).exec(text) || [])[1];
+		const a2Config = await (async () => {
+			// whichever process got the first pass joins: wait for it
+			const until = Date.now() + 180_000;
+			let text = "";
+			while (Date.now() < until) {
+				text = readFileSync(join(homeOf("A2"), ".vibetracks", "config.toml"), "utf8");
+				if (pinnedIn(text, "home") && pinnedIn(text, "work")) break;
+				await sleep(1000);
+			}
+			return text;
+		})();
+		const pinned = (name) => pinnedIn(a2Config, name);
+		check("A2's first sign-in joined A's spaces (home and work) and follows A1, with nothing typed, its service running",
 			pinned("home") === MACHINES.A1.id && pinned("work") === MACHINES.A1.id && !existsSync(join(homeOf("A2"), "vt", "home", "space.yaml")),
 			{ home: pinned("home"), work: pinned("work") });
+		check("A2: folder-sync installed the pinned rclone itself (its first command on a fresh machine)",
+			existsSync(join(homeOf("A2"), ".folder-sync", "bin", "rclone")) && !readdirSync(join(homeOf("A2"), ".folder-sync", "bin")).some((n) => n.endsWith(".download")),
+			readdirSync(join(homeOf("A2"), ".folder-sync", "bin")));
+		stop("a2-service");
+		await sleep(1500);
 
 		// 5. converge: A1 -> A2 (notes, the export), then A2 -> A1 (a memory written on A2)
 		mustVt("A1", ["sync", "now"]);
@@ -522,6 +545,7 @@ async function run() {
 		await personA.close();
 		await browser.close();
 		stop("b1-serve");
+		stop("a2-service");
 	}
 
 	// 10. the mutation: a Worker that mints without the prefix scope lets B's keys read A's files

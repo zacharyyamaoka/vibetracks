@@ -216,7 +216,10 @@ if verb == "projects":
     if code:
         sys.stderr.write(control.get("stderr", "projects failed") + "\n")
         sys.exit(code)
-    print(json.dumps({{"schema": "folder-sync-projects/1", "root": "users/AbC123/", "projects": control.get("projects", [])}}))
+    if control.get("projects_preamble"):
+        print(control["projects_preamble"])    # an older engine's rclone install line, on stdout
+    print(json.dumps({{"schema": "folder-sync-projects/1", "root": "users/AbC123/", "projects": control.get("projects", [])}},
+                     indent=control.get("projects_indent")))
     sys.exit(0)
 if verb == "status":
     projects = []
@@ -912,6 +915,36 @@ class JoinTest(SyncCase):
         self.tick()
         self.assertEqual(cfg.read_config().spaces["work"].writer, self.PEER)
         self.assertTrue(any("follows" in note for note in self.status_file().get("notes", [])))
+
+    def test_a_new_machine_joins_even_when_the_engine_printed_its_rclone_install_first(self) -> None:
+        """On a new machine `projects --json` is folder-sync's first command, so it installs rclone first; an engine that
+        put that line on stdout (before folder-sync 91bb2a2) must not cost the machine its first join."""
+
+        home = self.vt_init_home()
+        self.peer_copy(home)
+        self.engine.control({"projects": ["home", "work"], "projects_indent": 2,
+                             "projects_preamble": "Installing rclone v1.75.2 into /x/.folder-sync/bin (checksum-pinned)…"})
+        self.tick(discover=True)
+        config = cfg.read_config()
+        self.assertEqual(config.spaces["home"].writer, self.PEER)
+        self.assertIn("work", config.spaces)
+
+    def test_a_pass_already_running_in_another_process_is_left_to_finish(self) -> None:
+        """WHY: the installer starts vt service before vt login, and vt serve ticks too; one pass at a time per vt home,
+        across processes, or a new machine's first pass runs twice at once (two inits, two config.toml writes)."""
+
+        import fcntl
+
+        self.vt_init_home()
+        self.engine.control({"projects": []})
+        self.vt_home.mkdir(parents=True, exist_ok=True)
+        with open(self.vt_home / sync.PASS_LOCK_FILE, "a+", encoding="utf-8") as other:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)      # another process's pass holds it
+            doc = self.tick()
+            self.assertEqual((doc["state"], doc.get("busy")), ("syncing", True))
+            self.assertEqual(self.engine.calls(), [], "nothing ran while the other pass held the lock")
+            fcntl.flock(other, fcntl.LOCK_UN)
+        self.assertEqual(self.tick()["state"], "synced", "the next pass runs once the other one is done")
 
     def test_a_machine_with_notes_of_its_own_is_never_moved(self) -> None:
         home = self.vt_init_home()

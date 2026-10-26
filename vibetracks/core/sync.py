@@ -675,6 +675,51 @@ def engine_env() -> dict[str, str]:
 # ---------------------------------------------------------------- the pass (contract §7)
 
 _PASS_LOCK = threading.Lock()
+PASS_LOCK_FILE = "sync.lock"
+
+
+@contextlib.contextmanager
+def _pass_lock_held() -> Any:
+    """One sync pass at a time for this vt home, across processes: an OS lock on an open handle of ``sync.lock``
+    (``flock``, or ``msvcrt.locking`` on Windows; released by the kernel if the process dies, like ``ingest.lock``).
+    Yields False, holding nothing, when another process is in a pass.
+
+    WHY across processes: the installer starts ``vt service`` before ``vt login``, and ``vt serve``'s tick runs too, so
+    two processes would otherwise run a new machine's first pass together: the same ``folder-sync init`` and first
+    downloads twice, and two read-modify-writes of ``config.toml`` (joining spaces, pinning writers) racing."""
+
+    folder = home()
+    folder.mkdir(parents=True, exist_ok=True)
+    handle = open(folder / PASS_LOCK_FILE, "a+", encoding="utf-8")
+    locked = False
+    try:
+        try:
+            if os.name == "nt":
+                import msvcrt  # noqa: PLC0415
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl  # noqa: PLC0415
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked = True
+        except OSError:
+            pass
+        yield locked
+    finally:
+        if locked:
+            with contextlib.suppress(OSError):
+                if os.name == "nt":
+                    import msvcrt  # noqa: PLC0415
+
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl  # noqa: PLC0415
+
+                    fcntl.flock(handle, fcntl.LOCK_UN)
+        handle.close()
 
 
 def _last_line(text: str) -> str:
@@ -682,9 +727,21 @@ def _last_line(text: str) -> str:
     return lines[-1] if lines else ""
 
 
+def _json_doc(stdout: str) -> Any:
+    """The JSON document an engine command printed: all of stdout, else from its first line that opens one. WHY: an
+    engine older than the pinned one printed rclone's install line on stdout before ``projects --json``'s document."""
+
+    doc = _json(stdout.encode("utf-8"))
+    if doc is not None:
+        return doc
+    lines = stdout.splitlines()
+    first = next((i for i, line in enumerate(lines) if line.lstrip().startswith("{")), None)
+    return _json("\n".join(lines[first:]).encode("utf-8")) if first is not None else None
+
+
 def _projects(engine: Path, env: dict[str, str]) -> list[dict[str, Any]]:
     done = _run([str(engine), "status", "--json"], env, SMALL_TIMEOUT_S)
-    doc = _json(done.stdout.encode("utf-8")) if done.returncode == 0 else None
+    doc = _json_doc(done.stdout) if done.returncode == 0 else None
     projects = doc.get("projects") if isinstance(doc, dict) else None
     return [p for p in projects if isinstance(p, dict)] if isinstance(projects, list) else []
 
@@ -710,8 +767,9 @@ SPACES_EVERY_S = 300
 def _account_spaces(engine: Path, env: dict[str, str]) -> tuple[list[str] | None, int]:
     """The spaces this person's machines sync (folder-sync ``projects`` under the account root): ``(names, exit)``."""
 
-    done = _run([str(engine), "projects", "--json"], env, SMALL_TIMEOUT_S)
-    doc = _json(done.stdout.encode("utf-8")) if done.returncode == 0 else None
+    # WHY INIT_TIMEOUT_S: on a new machine this is folder-sync's first command, so it downloads rclone first
+    done = _run([str(engine), "projects", "--json"], env, INIT_TIMEOUT_S)
+    doc = _json_doc(done.stdout) if done.returncode == 0 else None
     names = doc.get("projects") if isinstance(doc, dict) else None
     if not isinstance(names, list):
         return None, done.returncode or 1
@@ -810,7 +868,11 @@ def tick(*, config: cfg.Config, now: datetime, discover: bool = False) -> dict[s
     if not _PASS_LOCK.acquire(blocking=False):
         return {"state": "syncing", "text": "Syncing…", "busy": True}
     try:
-        return _pass(config, now, discover)
+        with _pass_lock_held() as held:
+            if not held:
+                # another process (vt service, vt serve, a sign-in) is in a pass: it writes sync.json when done
+                return {"state": "syncing", "text": "Syncing…", "busy": True}
+            return _pass(config, now, discover)
     finally:
         _PASS_LOCK.release()
 
