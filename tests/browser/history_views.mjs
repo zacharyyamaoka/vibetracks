@@ -15,7 +15,7 @@
 //   4. the parent track `t-history-parent` has a Commits tab whose "first bad commit" chip sits inside the 9th
 //      commit's row;
 //   5. no control in either view is dead: every cell click opens the peek, and the Commits tab's rows are on screen.
-// View contract (data-testid): vt-spec-history, vt-history-col[data-sha], vt-history-cell[data-sha][data-test]
+// View contract (data-testid): vt-spec-health, vt-spec-health-chip[data-kpi][data-value][data-n], vt-spec-history, vt-history-col[data-sha], vt-history-cell[data-sha][data-test]
 // [data-state], vt-commit-ledger, vt-ledger-row[data-sha], vt-first-bad. Every server it starts is stopped by its pid.
 // A missing Playwright or browser is a SKIP (exit 0, said loudly), never a pass.
 
@@ -69,6 +69,25 @@ try {
 
   // 1. History view on the Spec tab: 12 columns in first-parent order
   await page.goto(`${base}/#/track/t-history?tab=spec`)
+
+  // 1a. the Spec tab head carries the four health chips (V2, Zach: "working towards like 100% green at all times"),
+  // each showing vt state's counted value and its n, never a number the page computed: the oracle is the bundle's own
+  // tracks/t-history.json kpis rows (null reads "not measured").
+  const chipsWanted = ['main_green', 'red_broken', 'red_flaky_only', 'time_to_signal_min']
+  const healthBox = page.getByTestId('vt-spec-health')
+  await healthBox.first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
+  check(!!(await box(healthBox)), 'the Spec tab head shows the health chips')
+  const kpiRows = Object.fromEntries((track?.kpis || []).map((k) => [k.id, k]))
+  for (const id of chipsWanted) {
+    const chip = page.locator(`[data-testid="vt-spec-health-chip"][data-kpi="${id}"]`)
+    const seen = !!(await box(chip))
+    const latest = kpiRows[id]?.latest || null
+    const value = latest && latest.value !== null && latest.value !== undefined ? String(latest.value) : null
+    const attrs = seen ? await chip.first().evaluate((e) => [e.dataset.value ?? null, e.dataset.n ?? null, e.innerText]) : [null, null, '']
+    const valueOk = value === null ? (attrs[0] === null || attrs[0] === '') && /not measured/i.test(attrs[2]) : attrs[0] === value
+    const nOk = value === null || attrs[1] === String(latest.n)
+    check(seen && valueOk && nOk, `chip ${id} shows vt state's value ${value ?? 'not measured'} with n ${latest?.n ?? '—'} (page: ${JSON.stringify(attrs.slice(0, 2))})`)
+  }
   await click(page.getByRole('button', { name: 'History' }), 'the Spec tab\'s "History" view button')
   const history = page.getByTestId('vt-spec-history')
   await history.first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
