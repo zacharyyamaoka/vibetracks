@@ -24,13 +24,12 @@ binding = "ASSETS"
 # WHY: every request runs the Worker first (sessions, policies, no-referrer); an asset never skips it
 run_worker_first = true
 
-# Users, sessions (each machine's device grant) and pending device codes. Created once with
-#   npx --prefix worker wrangler d1 create vibetracks-accounts
-# and its id written here; the tables: npx --prefix worker wrangler d1 migrations apply DB --remote --config worker/wrangler.toml
+# Users, sessions (each machine's device grant) and pending device codes. Created 2026-10-25 (wrangler d1 create
+# vibetracks-accounts, region WNAM); the tables: npx --prefix worker wrangler d1 migrations apply DB --remote --config worker/wrangler.toml
 [[d1_databases]]
 binding = "DB"
 database_name = "vibetracks-accounts"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "cc44f1f9-9f53-43ea-8c2a-dd32211f1607"
 migrations_dir = "migrations"
 
 # No R2 binding (0011b): the Worker reads each person's files through a temporary credential R2 scopes to that
