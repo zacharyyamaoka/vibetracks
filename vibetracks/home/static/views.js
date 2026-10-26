@@ -66,7 +66,7 @@
     const strip = VT.ui.spinStrip({ days: f ? f.worked_daily || [] : null, lastWrite: t.last_producer_write || null, observed: mv.word != null });
     // WHY "agents not ingested" (V-10, contract F): with state.json's inputs [] no agent event was read on this machine,
     // so "no activity in 7 d" would claim a quiet week nobody observed
-    const ingested = VT.B.ingested();
+    const ingested = VT.B.notIngested(t) ? false : VT.B.ingested();
     const subtree = sub && (sub.worked_s_24h !== undefined || sub.last_activity !== undefined);
     const w24 = subtree ? sub.worked_s_24h : mv.worked_s_24h, last = subtree ? sub.last_activity : mv.last_activity;
     let line;
@@ -105,19 +105,23 @@
   const COLS = [['moving', 'Moving · 7 d'], ['improving', 'Improving'], ['waiting', 'Waiting'], ['state', 'State'], ['agents', 'Agents'], ['target', 'Due'], ['health', 'Health']];
   const WIDTH = { moving: '118px', improving: '150px', waiting: '112px', state: '150px', agents: '112px', target: '60px', health: '94px' };
   /** The agents on a track now, as state.json counts them (sessions.live, .working): the rows are the track file's. */
+  // WHY four words (V-10; polish W-10, K-07): nothing ingested here is "not ingested", a live file past its ttl is "live
+  // unknown" (vt state's why in the tooltip), and only a known 0 is "no agents": unknown is never idle and never 0
   function agentsText(t) {
     const live = t.sessions_live, working = t.sessions_working;
-    if (live == null) return notShared(t) ? 'not in this share' : 'agents unknown';
-    // WHY (V-10): a live count of 0 with nothing ingested is not "no agents"; it was never observed
-    if (VT.B.ingested() === false) return 'not ingested';
+    if (live == null && notShared(t)) return 'not in this share';
+    if (VT.B.notIngested(t)) return 'not ingested';
+    if (live == null) return 'live unknown';
     if (!live) return 'no agents';
     return `${live} agent${live === 1 ? '' : 's'}${working ? ` · ${working} working` : ''}`;
   }
   function agentsCell(t) {
     const live = t.sessions_live;
+    const why = (t.summary && t.summary.sessions && t.summary.sessions.why) || null;
     const title = live == null && notShared(t) ? 'this share leaves agent sessions out'
-      : VT.B.ingested() === false ? 'no agent events ingested on this machine yet (vt serve or vt tick ingests)'
-        : live ? `${live} live session${live === 1 ? '' : 's'} joined this track (the Agents tab lists them)` : 'no live session joined this track';
+      : VT.B.notIngested(t) ? why || 'no agent events ingested on this machine yet (vt serve or vt tick ingests)'
+        : live == null ? VT.B.liveWhy(t)
+          : live ? `${live} live session${live === 1 ? '' : 's'} joined this track (the Agents tab lists them)` : 'no live session joined this track';
     return `<a class="agn${live ? '' : ' none'}" data-testid="vt-home-agents" href="#/track/${encodeURIComponent(t.id)}?tab=agents" title="${esc(title)}">${esc(agentsText(t))}</a>`;
   }
   /** A session row's work: its own worked time (the track file's) and last activity. */
@@ -391,7 +395,7 @@
         <div class="bar">${[['active', 'Active'], ['done', 'Done'], ['all', 'All tracks']].map(([k, l]) => `<button class="pill ${S.tabset === k ? 'on' : ''}" data-act="tabset" data-id="${k}">${l}</button>`).join('')}
           <span class="spacer"></span>${fresh}<button class="btn icon" data-act="refresh" title="Refresh now" aria-label="Refresh">${VT.ui.icon({ name: 'refresh' })}</button><button class="btn ${VT.pop === 'display' ? 'on' : ''}" data-act="pop" data-id="display" data-testid="vt-home-display-button">${VT.ui.icon({ name: 'display' })}Display</button></div>
         ${body}
-        <div class="foot" data-testid="vt-home-foot">Computed by vt state from the spaces' files, never from what an agent says; this page only shows it · bundle generated ${esc(b.generated_at || 'unknown')}${b.vt ? ` by vt ${esc(b.vt)}` : ''}${problems.length ? ` · ${problems.length} problem${problems.length > 1 ? 's' : ''}: ${esc(problems.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join('; '))}` : ''}</div></div>`;
+        <div class="foot" data-testid="vt-home-foot">Computed by vt state from the spaces' files, never from what an agent says; this page only shows it · bundle generated ${esc(b.generated_at || 'unknown')}${b.vt ? ` by vt ${esc(b.vt)}` : ''}${problems.length ? ` · ${problems.length} problem${problems.length > 1 ? 's' : ''}: ${esc(problems.map(VT.B.problemText).join('; '))}` : ''}</div></div>`;
     },
     popover(pop) { return pop === 'display' ? displayPop() : ''; },
     key(ev) {

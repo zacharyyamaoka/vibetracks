@@ -31,7 +31,7 @@ window.addEventListener('hashchange', () => {
   if (stack.length) current.el.show(current.track, stack, current.doc);
 });
 
-export default {
+const meta = {
   title: 'Patterns/KPI drill-down',
   tags: ['autodocs'],
   parameters: { home: false, docs: { description: { component: 'The KPI view inside the side peek: the focused panel larger with the other L0/L1 panels, presets, run order ↔ time, slice-by with a breakdown, the formula line, then a point\'s runs, a run\'s items with media, an item.' } } },
@@ -65,6 +65,7 @@ export default {
     return f;
   },
 };
+export default meta;
 
 const drill = (root) => root.querySelector('vt-kpi-drilldown');
 
@@ -98,21 +99,32 @@ export const SliceByEnv = {
 // ---------------------------------------------------------------- lane K2: moving slices, a bench_version slice, the run strip
 const moving = (el) => [...el.querySelectorAll('.vtk-moving > [data-testid="vtk-moving-item"]')];
 
+// vt state's kpis[].moving for the synthetic sppm (K-08), as the track file carries it: the 7-day window's counted slice
+// series, ranked by vt state by relative change (graspnet1b/seen 14.67 → 17.24 moved most, clutter6d/hard least).
+// WHY the doc carries it and the drill ranks nothing (polish W-05, P6): this story used to check the browser's own
+// first → last ranking over the rows, which the polish round deleted; the list is now vt state's, shown as written.
+const MOVING = { window_d: 7, slices: [
+  { slice: { env: 'graspnet1b/seen' }, facet: 'env', value: 'graspnet1b/seen', from: 14.67, to: 17.24, change: 2.57, from_t: '2026-10-02T03:27:10-07:00', to_t: '2026-10-07T09:33:06-07:00', points: 9, model: 'M4.dense-ft' },
+  { slice: { env: 'graspnet1b/novel' }, facet: 'env', value: 'graspnet1b/novel', from: 14.1, to: 15.95, change: 1.85, from_t: '2026-10-02T03:27:10-07:00', to_t: '2026-10-07T09:33:06-07:00', points: 9, model: 'M4.dense-ft' },
+  { slice: { env: 'clutter6d/hard' }, facet: 'env', value: 'clutter6d/hard', from: 14.46, to: 14.61, change: 0.15, from_t: '2026-10-02T03:27:10-07:00', to_t: '2026-10-07T09:33:06-07:00', points: 9, model: 'M4.dense-ft' }] };
 export const MovingSlices = {
   name: 'KPI · moving slices',
+  render: (args, ctx) => {
+    const syn = DOCS.syn;
+    const had = syn.summary.sppm.moving;
+    syn.summary.sppm.moving = MOVING;
+    try { return meta.render(args, ctx); } finally { if (had === undefined) delete syn.summary.sppm.moving; else syn.summary.sppm.moving = had; }
+  },
   play: async ({ canvasElement }) => {
     const el = drill(canvasElement);
     await drawn(await until(() => el.querySelector('vt-kpi-progress')));
-    // hand count (scripts/make_kpi_fixture.py: SPPM per env at every build; the sealed {bench_version: v2} reading is
-    // one point, so it never moves): All → 3, ranked by RELATIVE change (dispatcher ruling, Oct 14): clutter6d/hard
-    // 8.16 → 14.61 (+79 %), graspnet1b/novel 10.21 → 15.95 (+56 %), graspnet1b/seen 11.34 → 17.25 (+52 %)
-    await expect(moving(el).length).toBe(3);
-    await expect(moving(el).map((b) => b.dataset.value)).toEqual(['clutter6d/hard', 'graspnet1b/novel', 'graspnet1b/seen']);
-    await expect(moving(el)[0].textContent.replace(/\s+/g, ' ').trim()).toBe('env clutter6d/hard · M4.dense-ft 8.16 → 14.6 picks/min');
-    // the window changes the hint: in the last 7 days graspnet1b/seen moved most (14.67 → 17.25, +18 %), clutter6d/hard least (+1 %)
+    // vt state's list, in its order and with its numbers
+    await expect(moving(el).map((b) => b.dataset.value)).toEqual(MOVING.slices.map((s) => s.value));
+    await expect(moving(el)[0].textContent.replace(/\s+/g, ' ').trim()).toBe('env graspnet1b/seen · M4.dense-ft 14.7 → 17.2 picks/min');
+    // the drill's window preset re-ranks nothing: vt state's list is its own 7-day window
     el.querySelector('[data-testid="vtk-window-7d"]').click();
-    await until(() => moving(el)[0] && moving(el)[0].dataset.value === 'graspnet1b/seen');
-    await expect(moving(el).map((b) => b.dataset.value)).toEqual(['graspnet1b/seen', 'graspnet1b/novel', 'clutter6d/hard']);
+    await until(() => el.querySelector('[data-testid="vtk-window-7d"]').getAttribute('aria-pressed') === 'true');
+    await expect(moving(el).map((b) => b.dataset.value)).toEqual(MOVING.slices.map((s) => s.value));
     // one click slices by that facet and value: the breakdown row is picked and its emitted series listed
     moving(el)[0].click();
     await until(() => el.querySelector('[data-testid="vtk-slice-series"]'));

@@ -145,12 +145,60 @@
     return !!(owner && b.capabilities && b.capabilities[name] === true);
   };
   B.owner = () => !!(B.bundle && B.bundle.audience && B.bundle.audience.kind === 'owner');
+  // ------------------------------------------------------------------ ref names (polish W-08, K-09)
+  /** Whether a ref is host-local: a {local} or {repo, path} root vt serve maps on this machine only (f/local/<key>…). */
+  B.isLocal = (ref) => typeof ref === 'string' && ref.startsWith('f/local/');
+  /** A ref's file name for a reader: a host-local ref's from the track file's refs.names (its own file name, never a
+   *  path), else its last segment when it has one past the key; null for a host-local FILE root with no name given.
+   *  WHY: a FILE root's ref ends in its 16-hex key, which means nothing to a reader (grasping's README panel read
+   *  its f/local/<key>; detection's reports were two keys). */
+  B.refName = (ref, refs) => {
+    if (typeof ref !== 'string' || !ref) return null;
+    const names = (refs && refs.names) || {};
+    if (B.isLocal(ref)) {
+      if (typeof names[ref] === 'string' && names[ref]) return names[ref];
+      const rest = ref.split('/').slice(3);
+      return rest.length ? rest[rest.length - 1] : null;
+    }
+    return ref.split('/').pop() || null;
+  };
+  /** What a part prints for a ref: its file name, and "on this machine only" for a host-local one; never the key. */
+  B.refLabel = (ref, refs) => {
+    const name = B.refName(ref, refs);
+    if (!B.isLocal(ref)) return name || '';
+    return name ? `${name} · on this machine only` : 'a file on this machine only';
+  };
+  /** A vt-state problem as words: "where: what" (vt-state-1 and vt-state-track-1 problems are {where, what}); a plain
+   *  string as written. WHY (polish W-07): the track page printed the object with JSON.stringify, so a reader saw
+   *  {"where":…,"what":…}; the page shows words, never a data structure. */
+  B.problemText = (p) => {
+    if (p == null) return '';
+    if (typeof p !== 'object') return String(p);
+    const where = typeof p.where === 'string' && p.where ? p.where : null;
+    const what = typeof p.what === 'string' && p.what ? p.what : null;
+    if (where || what) return [where, what].filter(Boolean).join(': ');
+    return Object.entries(p).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k} ${v}`).join(', ');
+  };
   /** Whether this machine has ingested any agent event (V-10, contract F): false when state.json's inputs is [] (no
    *  events folder in any space and no pending.jsonl), true when it lists one, null when the bundle does not say (an
    *  export drops inputs). WHY: an empty inputs list is "not observed", never "no agent worked" (null, never 0). */
   B.ingested = (state) => {
     const s = state && state.schema ? state : B.state;
     return s && Array.isArray(s.inputs) ? s.inputs.length > 0 : null;
+  };
+  /** Whether a track's agent sessions were never observed here: state.json's inputs [] (above), or the track summary's
+   *  own word for it, sessions.total_7d null (contract F: null only when nothing was ingested). WHY the summary too
+   *  (polish W-10): an export, or a state.json without its inputs list, still carries the summary's null, and the page
+   *  said "No agent matched this track" for agents nobody observed. */
+  B.notIngested = (t) => {
+    if (B.ingested() === false) return true;
+    const s = t && (t.summary || t).sessions;
+    return !!(s && typeof s === 'object' && Object.prototype.hasOwnProperty.call(s, 'total_7d') && s.total_7d === null);
+  };
+  /** Why a track's live count is unknown, in vt state's words (sessions.why, K-07), or null when it is known. */
+  B.liveWhy = (t) => {
+    const s = t && (t.summary || t).sessions;
+    return s && typeof s === 'object' && s.live === null ? (s.why || 'live unknown') : null;
   };
 
   // ------------------------------------------------------------------ track files

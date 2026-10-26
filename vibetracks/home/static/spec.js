@@ -336,10 +336,14 @@
   // run block, so "is a run going" is live state only vt serve knows (GET processes, read by the run panel). Local
   // only: a bundle without the processes capability (an export) shows no run status, never a stale one.
   const LIVE_PROC = (p) => p && (p.state === 'running' || p.state === 'queued');
+  // WHY 'spec-run' first (polish W-11): vt spec run registers its process as kind "spec-run" (vibetracks/spec/cli.py and
+  // api.py); this read only "spec", so the tab never showed a run in progress or the last run. "spec" stays for records
+  // an older vt wrote.
+  const SPEC_KINDS = new Set(['spec-run', 'spec']);
   /** This track's processes as the run panel last read them (newest first), or null when the bundle shows none. */
   function procsOf(track) {
     if (!(VT.B && VT.B.can('processes')) || !VT.panel || typeof VT.panel.state !== 'function') return null;
-    return (VT.panel.state().list || []).filter((p) => p && p.track === track && (!p.kind || p.kind === 'spec'));
+    return (VT.panel.state().list || []).filter((p) => p && p.track === track && (!p.kind || SPEC_KINDS.has(p.kind)));
   }
   const procSecs = (p) => { const a = Date.parse(p.started_at || ''), b = p.ended_at ? Date.parse(p.ended_at) : Date.now(); return isNaN(a) || isNaN(b) ? null : Math.max(0, (b - a) / 1000); };
   function head(t, doc, busy) {
@@ -371,7 +375,7 @@
           + `<button class="btn vst-runall" data-act="specrun" data-mode="debug" data-suites="all" data-testid="vt-spec-rerun-all-debug" ${busy ? 'disabled' : ''} title="Re-run every suite with debug: a screenshot per check, video and a trace">${DEBUG}With debug</button>` : ''}</div>
       <div class="vst-suites">${(doc.suites || []).map((s) => suiteChip(s, h)).join('')}</div>
       ${status ? `<div class="vst-status">${status}</div>` : ''}
-      ${(doc.problems || []).length ? `<ul class="vst-problems" data-testid="vt-spec-problems">${doc.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+      ${(doc.problems || []).length ? `<ul class="vst-problems" data-testid="vt-spec-problems">${doc.problems.map((p) => `<li>${esc(VT.B.problemText(p))}</li>`).join('')}</ul>` : ''}
     </section>`;
   }
 

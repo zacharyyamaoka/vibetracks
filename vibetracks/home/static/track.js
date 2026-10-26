@@ -269,12 +269,12 @@
       const t = r.track, lag = !!r.lag;
       return `<div class="pg-tr lg-row${lag ? ' lag' : ''}" data-testid="vt-ledger-row" data-track-id="${esc(t.id)}" data-lag="${lag}">
         <div class="nm">${lag ? '<span class="pg-tag lg-tag">lagging</span>' : VT.ui.statusDot({ kind: VT.trackDot(t), title: VT.dotTitle(t) })}<span class="t2"><a class="t" href="#/track/${encodeURIComponent(t.id)}">${esc(t.title)}</a><small>${lag ? (readIn ? `the project's headline, read in ${esc(readIn)}` : 'the project\'s own headline') : 'leading'}</small></span></div>
-        <div class="lg-c">${val(t)}</div><div class="lg-c pg-x">${chg(t)}</div>
-        <div class="pg-x">${VT.ui.spinStrip ? VT.ui.spinStrip({ days: r.days, lastWrite: t.last_producer_write || null, observed: !!(t.answer && t.answer.moving && t.answer.moving.word != null) }) : ''}</div>
-        <div class="pg-x">${wait(t)}</div><div>${VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true }))}</div></div>`;
+        <div class="lg-c">${val(t)}</div><div class="lg-c pg-x lg-chg">${chg(t)}</div>
+        <div class="pg-x lg-spin">${VT.ui.spinStrip ? VT.ui.spinStrip({ days: r.days, lastWrite: t.last_producer_write || null, observed: !!(t.answer && t.answer.moving && t.answer.moving.word != null) }) : ''}</div>
+        <div class="pg-x lg-wait">${wait(t)}</div><div>${VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true }))}</div></div>`;
     };
     return `<section class="lg" data-testid="vt-ledger"><p class="lg-verdict" data-testid="vt-ledger-verdict">${esc(verdict)}</p>
-      <div class="pg-tbl pg-ledger"><div class="pg-th"><div>Track</div><div>Headline now</div><div class="pg-x">7-day change</div><div class="pg-x">Moving · 7 d</div><div class="pg-x">Waiting</div><div>State</div></div>
+      <div class="pg-tbl pg-ledger"><div class="pg-th"><div>Track</div><div>Headline now</div><div class="pg-x lg-chg">7-day change</div><div class="pg-x lg-spin">Moving · 7 d</div><div class="pg-x lg-wait">Waiting</div><div>State</div></div>
       ${row(Object.assign({ lag: true }, project))}${rows.map(row).join('') || '<div class="pg-tr pg-none-row faint">No sub-tracks yet.</div>'}</div></section>`;
   };
   function ledger(t) {
@@ -291,7 +291,7 @@
     const project = !t.parent && (t.children || []).length > 0;
     const parts = defineParts(t, d);
     const has = (key) => parts.find((x) => x.key.startsWith(key)).have;
-    const info = refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null }
+    const info = refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null, label: VT.B.refLabel(refs.readme, refs) }
       : refs.note ? { path: refs.note, href: VT.B.ref(refs.note), mtime: null, note: true } : null;
     let h = VT.readme ? VT.readme.block(t, info) : '';
     h += VT.ui.defineCard({ track: t.id, parts });
@@ -445,11 +445,12 @@
    *   inputs); false makes an empty list say "not ingested", never "no agent matched"
    * @property {boolean} [notShared] this bundle is a share that leaves session rows out
    * @property {Object<string, boolean>} [open] sids whose subagent rows are unfolded (VT.S.agOpen)
+   * @property {string|null} [liveWhy] vt state's why when the track's live count is unknown (sessions.why, K-07)
    */
   /** Every agent session matched to a track in the last 7 days, live ones first: provider, model, account, the rule
    *  that joined it, its state, hours worked and how to open it. A subagent's row folds under its parent's (the row's
    *  `parent`, contract F), one indent in. @param {AgentsTableProps} props */
-  VT.ui.agentsTable = ({ sessions, agents, ingested = null, notShared = false, open = {} } = {}) => {
+  VT.ui.agentsTable = ({ sessions, agents, ingested = null, notShared = false, open = {}, liveWhy = null } = {}) => {
     const at = (s) => Math.max(s.last_action ? Date.parse(s.last_action.ts) : 0, s.remote && s.remote.last_event_ts ? Date.parse(s.remote.last_event_ts) : 0);
     const now = (s) => s.live || (s.remote && s.remote.current);
     const order = (a, b) => (now(b) ? 1 : 0) - (now(a) ? 1 : 0) || at(b) - at(a);
@@ -486,7 +487,10 @@
     };
     roots.forEach((s) => walk(s, 0));
     const info = agents || {};
-    return `<div class="pg-tbl pg-tagents" data-testid="vt-track-agents"><div class="pg-th"><div>Agent · branch / folder</div><div class="pg-x">Provider</div><div class="pg-x">Model</div><div class="pg-x">Account</div><div class="pg-x">Joined by</div><div>State</div><div class="pg-x">Worked</div><div class="pg-x">Open</div></div>
+    // WHY a line above the rows (polish W-10): every row reads "live unknown" when the live file is past its ttl; vt
+    // state's why says which machine's file and from when, once
+    const unknown = liveWhy ? `<p class="pg-note" data-testid="vt-agents-live-why">${esc(liveWhy)}</p>` : '';
+    return `${unknown}<div class="pg-tbl pg-tagents" data-testid="vt-track-agents"><div class="pg-th"><div>Agent · branch / folder</div><div class="pg-x ag-prov">Provider</div><div class="pg-x ag-model">Model</div><div class="pg-x ag-acct">Account</div><div class="pg-x ag-join">Joined by</div><div>State</div><div class="pg-x ag-work">Worked</div><div class="pg-x ag-open">Open</div></div>
       ${rows.map(({ s, depth, n, unfolded }) => {
         // no title: the first 8 characters of the agent's own id (a sid reads "<agent>:<native id>")
         const title = s.title || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
@@ -507,13 +511,13 @@
         const fold = n ? `<button class="ag-fold" data-act="agfold" data-id="${esc(s.id)}" data-testid="vt-agent-fold" aria-expanded="${unfolded}" title="${unfolded ? 'Fold' : 'Show'} its ${plural(n, 'subagent')}">${VT.ui.icon({ name: 'caret' })}${plural(n, 'subagent')}</button>` : '';
         return `<div class="pg-tr${now(s) ? '' : ' ended'}${depth ? ' ag-sub' : ''}" data-testid="vt-track-agent" data-session-id="${esc(s.id)}" data-depth="${depth}"${s.parent ? ` data-parent="${esc(s.parent)}"` : ''} data-live="${s.live === true ? 'true' : s.live === false ? 'false' : 'unknown'}" style="--depth:${depth}">
           <div class="nm">${VT.ui.statusDot({ kind: VT.sessionDot(s), title: status })}<span class="t2"><span class="t" title="${esc(title + ' · ' + (s.cwd || ''))}">${esc(title)}</span><small title="${esc(where)}">${esc(where)}${s.subagent_files ? ' · ' + plural(s.subagent_files, 'subagent file') : ''}</small>${fold}</span></div>
-          <div class="pg-x wk">${provider(s, i)}</div>
-          <div class="pg-x wk"><span title="${esc(i.model_source || '')}">${model ? esc(model) : '<span class="unk">unknown</span>'}</span></div>
-          <div class="pg-x wk"><span>${esc(s.remote ? s.remote.host + ' · ' + (s.account || 'unknown') : s.account)}</span></div>
-          <div class="pg-x wk">${join}</div>
+          <div class="pg-x wk ag-prov">${provider(s, i)}</div>
+          <div class="pg-x wk ag-model"><span title="${esc(i.model_source || '')}">${model ? esc(model) : '<span class="unk">unknown</span>'}</span></div>
+          <div class="pg-x wk ag-acct"><span>${esc(s.remote ? s.remote.host + ' · ' + (s.account || 'unknown') : s.account)}</span></div>
+          <div class="pg-x wk ag-join">${join}</div>
           <div><span class="stw ${esc(s.state.word)}" title="${esc(status)}">${esc(VT.WORD[s.state.word] || s.state.word)}</span>${asof}</div>
-          <div class="pg-x">${worked}</div>
-          <div class="pg-open">${VT.openLinks(s)}</div></div>`;
+          <div class="pg-x ag-work">${worked}</div>
+          <div class="pg-open ag-open">${VT.openLinks(s)}</div></div>`;
       }).join('')}</div>`;
   };
 
@@ -581,20 +585,24 @@
    * @typedef {Object} ReportsListProps
    * @property {string[]} reports the track file's refs.reports: bundle refs, newest first as vt state lists them
    * @property {number} [selected=0] the report shown
+   * @property {Object<string, string>} [names] the track file's refs.names: a host-local ref's file name (K-09)
    */
   /** The Reports tab's list: one row per report the note's vibe-reports globs matched; the selected one is shown below
-   *  in a sandboxed frame (its scripts run in an opaque origin), and every one opens on its own. @param {ReportsListProps} props */
-  VT.ui.reportsList = ({ reports = [], selected = 0 } = {}) => {
+   *  in a sandboxed frame (its scripts run in an opaque origin), and every one opens on its own. A host-local report is
+   *  named by its file name and "on this machine only", never by its key (polish W-08). @param {ReportsListProps} props */
+  VT.ui.reportsList = ({ reports = [], selected = 0, names = {} } = {}) => {
     if (!reports.length) return '<div class="empty-state">No report matches this track\'s vibe-reports.</div>';
     return `<div class="rp-list" data-testid="vt-reports" role="list">${reports.map((ref, i) => {
-      const name = String(ref).split('/').pop();
-      return `<div class="rp-row${i === selected ? ' on' : ''}" role="listitem" data-testid="vt-report" data-ref="${esc(ref)}"><button class="rp-pick" data-act="rppick" data-id="${i}" aria-pressed="${i === selected}">${VT.ui.icon({ name: 'open' })}<span class="ell">${esc(name)}</span></button><small class="faint ell" title="${esc(ref)}">${esc(ref)}</small><a class="openag" href="${esc(VT.B.ref(ref) || '#')}" target="_blank" rel="noopener" data-testid="vt-report-open">Open on its own</a></div>`;
+      const local = VT.B.isLocal(ref);
+      const name = VT.B.refName(ref, { names }) || 'a report';
+      const where = local ? 'on this machine only' : String(ref);
+      return `<div class="rp-row${i === selected ? ' on' : ''}" role="listitem" data-testid="vt-report" data-ref="${esc(ref)}"><button class="rp-pick" data-act="rppick" data-id="${i}" aria-pressed="${i === selected}">${VT.ui.icon({ name: 'open' })}<span class="ell">${esc(name)}</span></button><small class="faint ell" title="${esc(where)}">${esc(where)}</small><a class="openag" href="${esc(VT.B.ref(ref) || '#')}" target="_blank" rel="noopener" data-testid="vt-report-open">Open on its own</a></div>`;
     }).join('')}</div>`;
   };
   function reportsTab(t, d, r) {
     const list = (d.refs && d.refs.reports) || [];
     const i = Math.max(0, Math.min(list.length - 1, parseInt(r.query.report || '0', 10) || 0));
-    return `${VT.ui.reportsList({ reports: list, selected: i })}${list.length && VT.keep ? `${VT.keep.slot(`report:${t.id}`, { mode: 'slot', cls: 'pg-tabframe-slot', testid: 'vt-report-slot' })}
+    return `${VT.ui.reportsList({ reports: list, selected: i, names: (d.refs && d.refs.names) || {} })}${list.length && VT.keep ? `${VT.keep.slot(`report:${t.id}`, { mode: 'slot', cls: 'pg-tabframe-slot', testid: 'vt-report-slot' })}
       <div class="pg-note">The report as its track wrote it, sandboxed: its scripts run; it cannot reach this page.</div>` : ''}`;
   }
   const reportFrames = new Map();
@@ -614,7 +622,7 @@
       frame.dataset.testid = 'vt-report-frame';
       reportFrames.set(t.id, frame);
     }
-    frame.title = String(list[i]).split('/').pop();
+    frame.title = VT.B.refName(list[i], d.refs) || 'a report';
     if (frame.getAttribute('src') !== src) frame.setAttribute('src', src);
     VT.keep.mount(`report:${t.id}`, frame, { mode: 'slot' });
   }
@@ -726,11 +734,11 @@
     const d = {
       file: f, generated_at: VT.B.bundle ? VT.B.bundle.generated_at : null,
       files: {
-        readme: refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null } : null,
-        tabs: (refs.tabs || []).map((x, i) => ({ i, title: x.title, path: x.ref, href: VT.B.ref(x.ref), mtime: null })),
+        readme: refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null, label: VT.B.refLabel(refs.readme, refs) } : null,
+        tabs: (refs.tabs || []).map((x, i) => ({ i, title: x.title, path: x.ref, href: VT.B.ref(x.ref), mtime: null, label: VT.B.refLabel(x.ref, refs) })),
         // a producer folder with a catalog: the Results tab and the KPI head (kpi-chart.js reads it)
         kpi: (refs.kpi || []).some((k) => k && k.catalog),
-        problems: (f.problems || []).map((p) => (typeof p === 'string' ? p : JSON.stringify(p))),
+        problems: (f.problems || []).map(VT.B.problemText),
       },
       // the hard gates: vt state's latest verdict on each, in the file's order (by `order` when the producer set one)
       kpis: { soft: [], summary: null, rung: null, unknown: (f.kpis || []).length ? null : 'this track has no KPI in the bundle',
@@ -808,7 +816,10 @@
     const covering = VT.B.owner() ? VT.B.sharesOf(t.id) : null;   // the shares vt serve says cover it (owner only)
     const rounds = d && d.audits ? (d.audits.rounds || []).length : null;
     const reports = d && d.refs ? (d.refs.reports || []).length : null;
-    const note = { agents: live == null ? null : `${live} live`, auditor: rounds == null ? '' : plural(rounds, 'round'), spec: VT.spec ? VT.spec.note(t.id) : null,
+    // WHY (polish W-10, K-07): a null live count is unknown (nothing ingested, or a live file past its ttl), said so;
+    // "0 live" would claim no agent runs. A share that drops sessions has no summary to say it: no note.
+    const agentsNote = live != null ? `${live} live` : VT.B.notIngested(t) ? 'not ingested' : VT.B.liveWhy(t) ? 'live unknown' : null;
+    const note = { agents: agentsNote, auditor: rounds == null ? '' : plural(rounds, 'round'), spec: VT.spec ? VT.spec.note(t.id) : null,
       reports: reports ? String(reports) : null };
     const tabs = tabsFor(d).map((k) => {
       const custom = customOf(d, k);
@@ -818,7 +829,7 @@
     const ancestors = ancestorsAll.slice(1).map((a) => ({ id: a.id, title: a.title }));
     return VT.ui.trackHeader({
       id: t.id, title: t.title, purpose: null, mode: null, showMode: false, project: p ? { id: p.id, name: p.name } : null, ancestors,
-      topLevel: !p, canRename: VT.canRename ? VT.canRename() : false, freshness: VT.B.freshness(), ingested: VT.B.ingested(),
+      topLevel: !p, canRename: VT.canRename ? VT.canRename() : false, freshness: VT.B.freshness(), ingested: VT.B.notIngested(t) ? false : VT.B.ingested(),
       state: VT.stateProps(t), health: t.health.color, lastAction: t.last_action ? t.last_action.ts : null, clankHref: null,
       needs: t.state.word === 'needs_you' ? { href: `#/review?track=${encodeURIComponent(t.id)}`, blocking: n.blocking, open: n.open,
         questions: 0, waitingSessions: 0, why: n.why || t.state.why, waitingSeconds: VT.needAge(t), unknownAges: 0 } : null,
@@ -863,7 +874,7 @@
     if (c.missing) return `<p class="pg-p"><span class="unk pg-wrap">The note declares ${esc(c.path)}, which does not exist.</span></p>`;
     if (c.too_big) return `<p class="pg-p"><span class="unk pg-wrap">${esc(c.path)} is ${esc((c.bytes / 1048576).toFixed(1))} MB, over the 8 MB a custom tab is shown up to.</span></p>`;
     return `${VT.keep.slot(`tab:${t.id}:${c.i}`, { mode: 'slot', cls: 'pg-tabframe-slot', testid: 'vt-custom-slot' })}
-      <div class="pg-note">${esc(c.title)} · the track's own page, sandboxed (its scripts run; it cannot reach this page) · <span title="${esc(c.path)}">${esc(String(c.path).split('/').pop())}</span>${c.mtime != null ? ` · updated ${esc(VT.ago(new Date(c.mtime * 1000).toISOString()))}` : ''}</div>`;
+      <div class="pg-note">${esc(c.title)} · the track's own page, sandboxed (its scripts run; it cannot reach this page) · <span title="${esc(VT.B.isLocal(c.path) ? c.label : c.path)}">${esc(c.label || String(c.path).split('/').pop())}</span>${c.mtime != null ? ` · updated ${esc(VT.ago(new Date(c.mtime * 1000).toISOString()))}` : ''}</div>`;
   }
   function mountCustom(t, d, k) {
     const c = customOf(d, k);
@@ -915,7 +926,8 @@
       else if (tab === 'activity') body = activity(t, d, r);
       else if (tab === 'reports') body = reportsTab(t, d, r);
       else if (tab === 'agents') {
-        body = VT.ui.agentsTable({ sessions: t.sessions, agents: d.agents, ingested: VT.B.ingested(), open: S.agOpen || {},
+        body = VT.ui.agentsTable({ sessions: t.sessions, agents: d.agents, ingested: VT.B.notIngested(t) ? false : VT.B.ingested(), open: S.agOpen || {},
+          liveWhy: VT.B.liveWhy(t),
           // a share that leaves session rows out carries no sessions key in the track file (PEP 0011 §4)
           notShared: !VT.B.owner() && !Object.prototype.hasOwnProperty.call(d.file, 'sessions') });
       }

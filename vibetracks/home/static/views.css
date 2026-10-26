@@ -175,6 +175,17 @@ button.zopt:hover { background: var(--hover); box-shadow: 0 0 0 1px var(--alpha-
 .lg-c small { font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lg-v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 760px) { .pg-ledger { --cols: minmax(0, 1fr) minmax(0, 120px) auto; } }
+/* WHY on the main area's width (polish W-02): beside the open side panel the main area is ~730 px, and the fixed columns
+   gave "Headline now" its full width first and every track title 0 px. The spin strip and Waiting drop out first, then
+   the 7-day change, so the title always keeps room. */
+@container main (max-width: 1000px) {
+  .pg-ledger { --cols: minmax(0, 1fr) minmax(0, 150px) 96px 150px; }
+  .pg-ledger .lg-spin, .pg-ledger .lg-wait { display: none; }
+}
+@container main (max-width: 640px) {
+  .pg-ledger { --cols: minmax(0, 1fr) minmax(0, 120px) auto; }
+  .pg-ledger .lg-chg { display: none; }
+}
 /* the track header's Share button */
 .pg-share { margin-left: auto; }
 

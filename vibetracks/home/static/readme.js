@@ -113,10 +113,13 @@
   function block(t, info) {
     if (!info) return '';
     const updated = info.mtime != null ? `updated ${VT.ago ? VT.ago(new Date(info.mtime * 1000).toISOString()) : ''}` : '';
-    const src = info.note ? 'the note\'s body' : updated || info.path;
-    const head = (extra) => `<div class="vt-rd-h"><span class="vt-rd-l">README</span><span class="vt-rd-src" title="${esc(info.path)}">${esc(src)}</span>${extra || ''}</div>`;
-    if (info.missing) return `<section class="vt-rd vt-rd-msg" data-testid="vt-readme">${head()}<p class="pg-p unk pg-wrap">The note declares a README that does not exist: ${esc(info.path)}</p></section>`;
-    if (info.too_big) return `<section class="vt-rd vt-rd-msg" data-testid="vt-readme">${head()}<p class="pg-p unk pg-wrap">The README is ${esc(Math.round(info.bytes / 1024))} KB, over the 256 KB a README is shown up to: ${esc(info.path)}</p></section>`;
+    // WHY info.label (polish W-08): a host-local README's ref is an opaque key; the reader gets its file name and "on
+    // this machine only" (track.js, VT.B.refLabel), never the key, in the text or its hover
+    const where = info.label || info.path;
+    const src = info.note ? 'the note\'s body' : updated || where;
+    const head = (extra) => `<div class="vt-rd-h"><span class="vt-rd-l">README</span><span class="vt-rd-src" title="${esc(where)}">${esc(src)}</span>${extra || ''}</div>`;
+    if (info.missing) return `<section class="vt-rd vt-rd-msg" data-testid="vt-readme">${head()}<p class="pg-p unk pg-wrap">The note declares a README that does not exist: ${esc(where)}</p></section>`;
+    if (info.too_big) return `<section class="vt-rd vt-rd-msg" data-testid="vt-readme">${head()}<p class="pg-p unk pg-wrap">The README is ${esc(Math.round(info.bytes / 1024))} KB, over the 256 KB a README is shown up to: ${esc(where)}</p></section>`;
     const e = load(t, info);
     if (e.empty) return '';
     if (e.html == null) return `<section class="vt-rd" data-testid="vt-readme" data-state="${e.error ? 'error' : 'loading'}">${head()}<p class="pg-p ${e.error ? 'unk pg-wrap' : 'faint'}">${e.error ? 'The README could not be read: ' + esc(e.error) : 'Reading the README…'}</p></section>`;
