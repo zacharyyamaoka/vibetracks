@@ -448,20 +448,29 @@
       add(g.bound.value, 'gate', `gate ${op} ${fmt(g.bound.value, p.kpi)}`, `gate ${op} ${withUnit(g.bound.value, p.kpi)}`);
     }
     if (p.target != null) add(p.target, 'target', `target ${fmt(p.target, p.kpi)}`, `target ${withUnit(p.target, p.kpi)}`);
+    // a label's wordings, longest first: where the full words find no free spot (W-03) a shorter one is drawn, an explicit
+    // ellipsis and the full text on hover (truthful rendering: never clipped silently), the value alone last
+    const clip = (str, n) => (str.length > n ? `${str.slice(0, n - 1).trimEnd()}…` : str);
+    const shorter = (label, value) => [...new Set([28, 18, 10].map((k) => `${clip(label, k)} · ${value}`))];
     for (const g of groups) {
-      if (inside(g.value)) out.marks.push({ value: g.value, kind: g.kind, text: g.texts.join(' · ') });
-      else out.edges.push({ kind: g.kind, top: g.value > ymax, text: `${g.value > ymax ? '↑' : '↓'} ${g.edgeTexts.join(' · ')}` });
+      // withUnit: the words with their unit ("target 1 mm"), for a label with room for them (the mini chart, W-12)
+      const arrow = g.value > ymax ? '↑' : '↓';
+      if (inside(g.value)) out.marks.push({ value: g.value, kind: g.kind, text: g.texts.join(' · '), withUnit: g.edgeTexts.join(' · ') });
+      else out.edges.push({ kind: g.kind, top: g.value > ymax, text: `${arrow} ${g.edgeTexts.join(' · ')}`, words: [`${arrow} ${g.edgeTexts.join(' · ')}`, `${arrow} ${g.texts.join(' · ')}`] });
     }
     const ref = p.refs[p.refs.length - 1];
     if (ref) {
       const text = `${p.refWord} ${withUnit(ref.value, p.kpi)}`;
+      const arrow = ref.value > ymax ? '↑' : '↓';
       if (inside(ref.value)) out.ref = { value: ref.value, text };
-      else out.edges.push({ kind: 'ref', top: ref.value > ymax, text: `${ref.value > ymax ? '↑' : '↓'} ${text}` });
+      else out.edges.push({ kind: 'ref', top: ref.value > ymax, text: `${arrow} ${text}`, words: [`${arrow} ${text}`, `${arrow} ${p.refWord.replace(' (oracle)', '')} ${fmt(ref.value, p.kpi)}`] });
     }
     for (const l of p.lines) {
-      const text = `${l.label || 'reference'} · ${withUnit(l.value, p.kpi)}`;
-      if (inside(l.value)) out.lines.push({ value: l.value, text, label: l.label || 'reference' });
-      else out.edges.push({ kind: 'line', top: l.value > ymax, text: `${l.value > ymax ? '↑' : '↓'} ${text}` });
+      const label = l.label || 'reference', value = withUnit(l.value, p.kpi);
+      const text = `${label} · ${value}`;
+      const arrow = l.value > ymax ? '↑' : '↓';
+      if (inside(l.value)) out.lines.push({ value: l.value, text, label, words: [text].concat(shorter(label, value), [value]) });
+      else out.edges.push({ kind: 'line', top: l.value > ymax, text: `${arrow} ${text}`, words: [`${arrow} ${text}`].concat(shorter(label, value).map((t) => `${arrow} ${t}`), [`${arrow} ${value}`]) });
     }
     return out;
   };
@@ -526,6 +535,43 @@
     if (shape === 'diamond') return `<path d="M${x.toFixed(1)},${(y - 4.4).toFixed(1)}l4.4,4.4l-4.4,4.4l-4.4,-4.4z" class="${cls}"/>`;
     return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" class="${cls}"/>`;
   }
+  // ------------------------------------------------------------------ labels that never overprint (polish W-03)
+  // WHY (Zach's bar, "the graphs are tracking"; round 2's provers): the latest value's label was drawn over the oracle's
+  // label (grasping: the value and the word ran together), over the points logged after it (ruckig: four lane points
+  // under the latest label), and a reference line's label over the marks it crossed (aruco-studio). Every label is now a
+  // box placed at the first of its candidate spots that sits on no mark and no label already placed; a label that may be
+  // left out (its line keeps its hover title) is, when no spot is free; one that must show takes the spot it overlaps
+  // least. The measure is the browser's own boxes (Pages/Track · Polish (views), W-03).
+  /** Whether two boxes {x0, y0, x1, y1} overlap. */
+  const meets = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  /** The first candidate ({box, …}) inside `bounds` that meets none of `taken`; else, when `must`, the one meeting the
+   *  fewest (flagged overlap); else null. */
+  K.place = function place(cands, taken, bounds, must) {
+    let best = null, fewest = Infinity;
+    for (const c of cands) {
+      const b = c.box;
+      const out = bounds && (b.x0 < bounds.x0 || b.x1 > bounds.x1 || b.y0 < bounds.y0 || b.y1 > bounds.y1);
+      const hits = taken.reduce((n, t) => n + (meets(b, t) ? 1 : 0), 0) + (out ? 1000 : 0);
+      if (!hits) return c;
+      if (hits < fewest) { fewest = hits; best = c; }
+    }
+    return must && best ? Object.assign({ overlap: true }, best) : null;
+  };
+  let measureCtx = null;
+  /** A text's width in px in the page's own font (the same fallback the page renders with). */
+  K.textWidth = function textWidth(text, px, weight) {
+    if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+    const fam = (getComputedStyle(document.documentElement).getPropertyValue('--font') || '').trim() || 'system-ui, sans-serif';
+    measureCtx.font = `${weight || 400} ${px}px ${fam}`;
+    return measureCtx.measureText(String(text)).width;
+  };
+  /** An SVG text's box from its anchor (x, baseline y): the em box with room for ascent and descent, 1 px around. */
+  function svgTextBox(text, x, y, px, weight, anchor) {
+    const w = K.textWidth(text, px, weight);
+    const x0 = anchor === 'end' ? x - w : anchor === 'middle' ? x - w / 2 : x;
+    return { x0: x0 - 1, x1: x0 + w + 1, y0: y - px - 1, y1: y + px * 0.3 + 1 };
+  }
+
   /** The small progress chart: the ruckig pattern in plain SVG (no library: it is redrawn on every poll). */
   K.miniSvg = function miniSvg(doc, kpiId, w, h) {
     const m = K.model(doc, [kpiId], { window: 'all', x: 'run', focus: kpiId });
@@ -545,24 +591,67 @@
     const Y = (v) => pad.t + (1 - (L(Math.min(v, hi)) - a) / (b - a)) * (h - pad.t - pad.b);
     const unL = (u) => (panel.log ? Math.exp(u) : u);
     const fl = K.frameLines(panel, unL(a), unL(b));
-    let out = '';
-    for (const g of fl.marks) out += `<g><title>${esc(g.text)}</title><line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(g.value).toFixed(1)}" y2="${Y(g.value).toFixed(1)}" class="vtk-gate" data-line="${g.kind}"/></g>`;
-    for (const l of fl.lines) out += `<g><title>${esc(l.text)}</title><line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(l.value).toFixed(1)}" y2="${Y(l.value).toFixed(1)}" class="vtk-refline"/><text x="${pad.l + 2}" y="${(Y(l.value) - 3).toFixed(1)}" class="vtk-t3">${esc(l.text)}</text></g>`;
-    if (fl.ref) out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(fl.ref.value).toFixed(1)}" y2="${Y(fl.ref.value).toFixed(1)}" class="vtk-ref"/><text x="${w - pad.r + 4}" y="${(Y(fl.ref.value) + 3).toFixed(1)}" class="vtk-t3"><title>${esc(fl.ref.text)}</title>${esc(panel.refWord.replace(' (oracle)', ''))}</text>`;
-    // a line outside the domain: an edge label hanging from the top (↑) or standing on the bottom (↓), like "↑ 1.56"
-    const plotW = w - pad.l - pad.r, plotH = h - pad.t - pad.b;
-    const marks = pts.map((q) => ({ fx: (X(q.b) - pad.l) / plotW, fy: 1 - (Y(q.v) - pad.t) / plotH }));
+    // the marks are fixed: every label is placed around them (a marker is at most 8.8 px across; 1 px of air)
+    const taken = pts.map((q) => ({ x0: X(q.b) - 5.4, x1: X(q.b) + 5.4, y0: Y(q.v) - 5.4, y1: Y(q.v) + 5.4 }));
+    const bounds = { x0: 0, y0: 0, x1: w, y1: h };
+    const texts = [];
+    /** Places a label: cands are [x, baseline y, anchor, text?]; returns the spot (and keeps its box) or null. */
+    const put = (text, px, weight, cands, must, attrs) => {
+      const spot = K.place(cands.map(([x, y, anchor, t]) => ({ x, y, anchor, text: t || text, box: svgTextBox(t || text, x, y, px, weight, anchor) })), taken, bounds, must);
+      if (!spot) return null;
+      taken.push(spot.box);
+      // a shorter wording keeps the full words on hover
+      const full = spot.text !== text ? `<title>${esc(text)}</title>` : '';
+      texts.push(`<text x="${spot.x.toFixed(1)}" y="${spot.y.toFixed(1)}"${spot.anchor !== 'start' ? ` text-anchor="${spot.anchor}"` : ''} ${attrs}>${full}${esc(spot.text)}</text>`);
+      return spot;
+    };
+    const L0 = pad.l + 2, R0 = w - pad.r - 2, MID = (pad.l + w - pad.r) / 2, Q1 = (3 * pad.l + w - pad.r) / 4, Q3 = (pad.l + 3 * (w - pad.r)) / 4;
+    /** The spots beside a horizontal line at y, each wording in turn: above or below it, at its ends, middle and quarters. */
+    const along = (y, words) => words.flatMap((t) => [[L0, 'start'], [R0, 'end'], [MID, 'middle'], [Q1, 'middle'], [Q3, 'middle']]
+      .flatMap(([x, anchor]) => [[x, y - 3, anchor, t], [x, y + 12, anchor, t]]));
+    let lines = '';
+    // 1. the latest value: the one label that must show; right of its mark first (the ruckig pattern)
     const last = pts.find((q) => q.latest);
     const lastText = last ? fmt(last.v, panel.kpi) : '';
-    // the latest value's label, which an edge label must never sit on (V-06)
-    const avoid = last ? { fx0: (X(last.b) - pad.l) / plotW, fx1: (X(last.b) + 7 + lastText.length * 7 - pad.l) / plotW, fy: 1 - (Y(last.v) - pad.t) / plotH } : null;
-    const stack = {};
-    for (const e of fl.edges) {
-      const side = edgeSide(marks, e.top, (e.text.length * 5.6) / Math.max(1, plotW), avoid);
-      const k = (stack[`${side}${e.top}`] = (stack[`${side}${e.top}`] || 0) + 1) - 1;
-      const y = e.top ? pad.t + 9 + 12 * k : h - pad.b - 3 - 12 * k;
-      out += `<text x="${side === 'left' ? pad.l + 2 : w - pad.r - 2}" y="${y.toFixed(1)}" text-anchor="${side === 'left' ? 'start' : 'end'}" class="vtk-t3 vtk-edge" data-edge="${e.kind}">${esc(e.text)}</text>`;
+    if (last) {
+      const x = X(last.b), y = Y(last.v);
+      put(lastText, 12, 600, [[x + 7, y + 4, 'start'], [x, y - 10, 'middle'], [x, y + 18, 'middle'], [x - 7, y + 4, 'end'], [x + 5, y - 9, 'start'],
+        [x + 5, y + 17, 'start'], [x - 5, y - 9, 'end'], [x - 5, y + 17, 'end'], [x, y - 22, 'middle'], [x, y + 30, 'middle']], true,
+      'class="vtk-t1" data-testid="vtk-mini-latest"');
     }
+    // 2. a line outside the domain: an edge label hanging from the top (↑) or standing on the bottom (↓), like "↑ 1.56";
+    //    it must show (an off-axis target is never invisible, V-06), at the end with fewer marks first
+    const plotW = w - pad.l - pad.r, plotH = h - pad.t - pad.b;
+    const fracs = pts.map((q) => ({ fx: (X(q.b) - pad.l) / plotW, fy: 1 - (Y(q.v) - pad.t) / plotH }));
+    for (const e of fl.edges) {
+      const side = edgeSide(fracs, e.top, K.textWidth(e.text, 11) / Math.max(1, plotW), null);
+      const sides = side === 'left' ? ['left', 'right'] : ['right', 'left'];
+      const at = { left: [L0, 'start'], right: [R0, 'end'], middle: [MID, 'middle'] };
+      const cands = (e.words || [e.text]).flatMap((t) => [0, 1, 2].flatMap((k) => sides.concat(['middle']).map((sd) => [at[sd][0], e.top ? pad.t + 9 + 12 * k : h - pad.b - 3 - 12 * k, at[sd][1], t])));
+      put(e.text, 11, 400, cands, true, `class="vtk-t3 vtk-edge" data-edge="${esc(e.kind)}"`);
+    }
+    // 3. the oracle: a dotted line at its latest value, its word in the right margin beside it (up or down a row when
+    //    another label is there), left out when no row is free (the line's hover title keeps it)
+    if (fl.ref) {
+      const y = Y(fl.ref.value), x = w - pad.r + 4;
+      lines += `<g><title>${esc(fl.ref.text)}</title><line x1="${pad.l}" x2="${w - pad.r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="vtk-ref"/></g>`;
+      const word = panel.refWord.replace(' (oracle)', '');
+      put(word, 11, 400, [[x, y + 3, 'start'], [x, y - 9, 'start'], [x, y + 15, 'start'], [x, y - 21, 'start'], [x, y + 27, 'start']], false, 'class="vtk-t3" data-label="ref"');
+    }
+    // 4. gates and the target: a dashed line each, labelled beside it with its unit ("target 1 mm", W-12) where there
+    //    is room, else without the unit, else not at all (the line's hover title keeps it)
+    for (const g of fl.marks) {
+      const y = Y(g.value);
+      lines += `<g><title>${esc(g.text)}</title><line x1="${pad.l}" x2="${w - pad.r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="vtk-gate" data-line="${g.kind}"/></g>`;
+      put(g.withUnit, 11, 400, along(y, [g.withUnit, g.text]), false, `class="vtk-t3" data-label="${esc(g.kind)}"`);
+    }
+    // 5. the catalog's static reference lines: the same, its words first, the value alone if nothing else fits
+    for (const l of fl.lines) {
+      const y = Y(l.value);
+      lines += `<g><title>${esc(l.text)}</title><line x1="${pad.l}" x2="${w - pad.r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="vtk-refline"/></g>`;
+      put(l.text, 11, 400, along(y, l.words || [l.text]), false, 'class="vtk-t3" data-label="refline"');
+    }
+    let out = lines;
     for (const lane of m.lanes) {
       const line = pts.filter((q) => q.lane === lane).map((q) => `${X(q.b).toFixed(1)},${Y(q.v).toFixed(1)}`);
       if (line.length > 1) out += `<polyline points="${line.join(' ')}" class="vtk-lane"/>`;
@@ -577,7 +666,7 @@
         ? markerSvg(q.shape, X(q.b), Y(q.v), `vtk-mk ln-${q.line % LINE_SLOTS}${q.hollow ? ' hollow' : ''}${q.lineLatest ? ' line-latest' : ''}`)
         : markerSvg(q.shape, X(q.b), Y(q.v), `vtk-mk${q.hollow ? ' hollow' : ''}${q.uncounted ? ' uncounted' : ''}${q.latest ? ' latest' : ''}`);
     }
-    if (last) out += `<text x="${(X(last.b) + 7).toFixed(1)}" y="${(Y(last.v) + 4).toFixed(1)}" class="vtk-t1" data-testid="vtk-mini-latest">${esc(lastText)}</text>`;
+    out += texts.join('');
     // WHY "latest not measured" when vt state has no latest: the tile beside it says "not measured", and a chart that
     // still named its last drawn point "latest" contradicted it (V-03: a track whose every point was an uncounted lane run)
     const counted = pts.filter((q) => !q.uncounted).length;
@@ -949,6 +1038,8 @@
       const series = [];
       const counts = {};
       const edges = {};
+      // what each panel's labels are placed among, read by _avoid once the chart is laid out (polish W-03)
+      const lays = [];
       m.panels.forEach((p, i) => {
         const clipHi = p.clip ? p.clip[1] : null;
         const lastX = timeMode ? xMax : nB - 0.5;
@@ -957,6 +1048,9 @@
         // the frame series: reference lines (gates, target, the catalog's static lines) and bench separators
         const lines = [];
         const ya = yAxis[i];
+        const lay = { i, firstX, lastX, yTop: ya.max, yBottom: num(ya.min) ? ya.min : ya.max, sliced: !!p.sliced, frame: null, gates: [], reflines: [],
+          ref: null, edge: null, edges: [], lanes: [], lineSeries: [] };
+        lays.push(lay);
         const frac = (v) => {
           const lo = ya.min, hi = ya.max;
           if (!num(lo) || !num(hi) || hi === lo) return 0.5;
@@ -966,8 +1060,10 @@
         // gates and the target: one line per value, its label naming every line there (K.frameLines, V-06)
         for (const g of fl.marks) {
           const gate = g.kind === 'gate';
-          lines.push({ name: g.kind, yAxis: g.value, lineStyle: { type: gate ? [4, 3] : [2, 3], color: gate ? th.ink2 : th.ink3, width: 1 },
-            label: { show: true, position: where(g.value), formatter: g.text, color: gate ? th.ink2 : th.ink3, fontSize: 11, fontFamily: th.font } });
+          const datum = { name: g.kind, yAxis: g.value, lineStyle: { type: gate ? [4, 3] : [2, 3], color: gate ? th.ink2 : th.ink3, width: 1 },
+            label: { show: true, position: where(g.value), formatter: g.text, color: gate ? th.ink2 : th.ink3, fontSize: 11, lineHeight: 13, distance: 5, fontFamily: th.font } };
+          lay.gates.push({ index: lines.length, datum, text: g.text, first: where(g.value) });
+          lines.push(datum);
         }
         // a static reference line (catalog reference_lines): dash-dot, labelled at the end with fewer marks near it
         // (V-06: a reference line's label sat on three marks at the right), and never at the left when a gate or target
@@ -978,13 +1074,17 @@
           const f = frac(l.value);
           const blocked = fl.marks.some((g) => Math.abs(frac(g.value) - f) < 0.1);
           const end = blocked || near(f, false) <= near(f, true);
-          lines.push({ name: 'reference-line', yAxis: l.value, lineStyle: { type: [6, 3, 1, 3], color: th.ink3, width: 1 },
-            label: { show: true, position: `${end ? 'insideEnd' : 'insideStart'}${f > 0.82 ? 'Bottom' : 'Top'}`, formatter: narrow ? fmt(l.value, p.kpi) : l.text, color: th.ink3, fontSize: 11, fontFamily: th.font } });
+          const first = `${end ? 'insideEnd' : 'insideStart'}${f > 0.82 ? 'Bottom' : 'Top'}`;
+          const datum = { name: 'reference-line', yAxis: l.value, lineStyle: { type: [6, 3, 1, 3], color: th.ink3, width: 1 },
+            label: { show: true, position: first, formatter: narrow ? fmt(l.value, p.kpi) : l.text, color: th.ink3, fontSize: 11, lineHeight: 13, distance: 5, fontFamily: th.font } };
+          lay.reflines.push({ index: lines.length, datum, first, words: narrow ? [fmt(l.value, p.kpi)] : (l.words || [l.text]) });
+          lines.push(datum);
         }
         // a bench_version change: a plain separator; its words ride the event row ("bench v2: harder clutter")
         for (const s of m.benches) lines.push({ xAxis: s.x, lineStyle: { type: 'solid', color: th.ink3, opacity: 0.45, width: 1 }, label: { show: false } });
-        series.push({ id: `frame-${p.id}`, type: 'line', xAxisIndex: i, yAxisIndex: i, data: [], silent: true, symbol: 'none',
-          markLine: { silent: true, symbol: 'none', animation: false, data: lines } });
+        lay.frame = { id: `frame-${p.id}`, type: 'line', xAxisIndex: i, yAxisIndex: i, data: [], silent: true, symbol: 'none',
+          markLine: { silent: true, symbol: 'none', animation: false, data: lines } };
+        series.push(lay.frame);
         // the oracle: a dotted line at its latest value, stepping only where its value changed between builds; never a
         // mark. A change with no build after it (re-measured after the last one) is no step: the line keeps its latest
         // value across, and the tooltip holds the history.
@@ -1006,9 +1106,11 @@
             const v = inDomain(s.value) ? s.value : '-';
             data.push([s.x, v], [k + 1 < segs.length ? segs[k + 1].x : lastX, v]);
           });
-          series.push({ id: `ref-${p.id}`, name: p.refWord, type: 'line', xAxisIndex: i, yAxisIndex: i, data, symbol: 'none', silent: true, connectNulls: false,
+          const refSeries = { id: `ref-${p.id}`, name: p.refWord, type: 'line', xAxisIndex: i, yAxisIndex: i, data, symbol: 'none', silent: true, connectNulls: false,
             lineStyle: { type: [1, 3], width: 1.5, color: th.ink2, cap: 'round' }, z: 1,
-            endLabel: { show: true, formatter: () => fl.endText, color: th.ink2, fontSize: 11, lineHeight: 13, fontFamily: th.font, distance: 4 } });
+            endLabel: { show: true, formatter: () => fl.endText, color: th.ink2, fontSize: 11, lineHeight: 13, fontFamily: th.font, distance: 4 } };
+          lay.ref = { series: refSeries, endText: fl.endText, endW: fl.endW };
+          series.push(refSeries);
         }
         // a reference outside the domain: an edge label inside the panel's left end, "↑ oracle 40 s" hanging from the
         // top or "↓ oracle 1.4" standing on the bottom, the convention of the clipped points' "↑ value"
@@ -1027,8 +1129,10 @@
               label: { formatter: e.text, position: side === 'left' ? 'right' : 'left', align: side === 'left' ? 'left' : 'right',
                 verticalAlign: e.top ? 'top' : 'bottom', offset: [0, e.top ? 3 + 14 * k : -3 - 14 * k] } };
           });
-          series.push({ id: `edge-${p.id}`, type: 'scatter', xAxisIndex: i, yAxisIndex: i, data, symbolSize: 0, silent: true, clip: false, z: 4,
-            label: { show: true, distance: 4, color: th.ink2, fontSize: 11, fontFamily: th.font } });
+          lay.edge = { id: `edge-${p.id}`, type: 'scatter', xAxisIndex: i, yAxisIndex: i, data, symbolSize: 0, silent: true, clip: false, z: 4,
+            label: { show: true, distance: 4, color: th.ink2, fontSize: 11, lineHeight: 13, fontFamily: th.font } };
+          lay.edges = fl.edges;
+          series.push(lay.edge);
           edges[p.id] = fl.edges.map((e) => e.text);
         }
         let drawn = 0;
@@ -1044,13 +1148,15 @@
               symbolRotate: 0, itemStyle: q.hollow ? { color: th.surface, borderColor: color, borderWidth: q.uncounted ? 1.2 : 1.6 } : { color, borderColor: th.surface, borderWidth: 1 } };
             if (q.uncounted) item.uncounted = q.uncounted;
             if (off) item.itemStyle = { color: th.ink3, borderWidth: 0 };
-            if (q.latest && !off) item.label = { show: true, position: 'right', distance: 8, formatter: fmt(q.v, p.kpi), color: th.ink, fontWeight: 600, fontSize: 12, fontFamily: th.font };
+            if (q.latest && !off) item.label = { show: true, position: 'right', distance: 8, formatter: fmt(q.v, p.kpi), color: th.ink, fontWeight: 600, fontSize: 12, lineHeight: 15, fontFamily: th.font };
             return item;
           });
           // a sliced-only KPI (V-04): each slice is its own lane, labelled with its slice at its last point
-          series.push({ id: `lane-${p.id}-${lane}`, name: lane, type: 'line', xAxisIndex: i, yAxisIndex: i, data, connectNulls: true, showAllSymbol: true,
+          const laneSeries = { id: `lane-${p.id}-${lane}`, name: lane, type: 'line', xAxisIndex: i, yAxisIndex: i, data, connectNulls: true, showAllSymbol: true,
             lineStyle: { width: 1.25, color: th.ink3, opacity: 0.6 }, emphasis: { scale: 1.5, focus: 'none' }, z: 3, animation: false,
-            endLabel: p.sliced ? { show: true, formatter: Object.keys(pts[0].p.slice).sort().map((k) => pts[0].p.slice[k]).join(' · '), color: th.ink2, fontSize: 11, fontFamily: th.font, distance: 6 } : undefined });
+            endLabel: p.sliced ? { show: true, formatter: Object.keys(pts[0].p.slice).sort().map((k) => pts[0].p.slice[k]).join(' · '), color: th.ink2, fontSize: 11, lineHeight: 13, fontFamily: th.font, distance: 6 } : undefined };
+          lay.lanes.push(laneSeries);
+          series.push(laneSeries);
         }
         // VT-076: one line per value, in its slot's colour and marker shape, 2 px; a line with no number draws nothing
         // (null is never 0: the legend and the table say "not measured")
@@ -1067,13 +1173,13 @@
             if (q.lineLatest) item.lineLatest = true;
             return item;
           });
-          series.push({ id: `line-${p.id}-${l.slot}`, name: l.name, type: 'line', xAxisIndex: i, yAxisIndex: i, data, connectNulls: true, showAllSymbol: true,
+          series.push(lay.lineSeries[lay.lineSeries.push({ id: `line-${p.id}-${l.slot}`, name: l.name, type: 'line', xAxisIndex: i, yAxisIndex: i, data, connectNulls: true, showAllSymbol: true,
             // z 6: above the gate and target lines (ECharts draws a markLine at z 5), so they never cross a line's label
             lineStyle: { width: 2, color }, itemStyle: { color }, emphasis: { focus: 'series', scale: 1.4 }, z: 6, animation: false,
             // on the surface's colour, so a gate or target line through it never strikes the value out
             endLabel: ends && l.latest ? { show: true, formatter: lineText(p, l), color: th.ink2, fontSize: 11, fontFamily: th.font, distance: 6,
               backgroundColor: th.surface, padding: [1, 3], borderRadius: 3 } : undefined,
-            labelLayout: { moveOverlap: 'shiftY' } });
+            labelLayout: { moveOverlap: 'shiftY' } }) - 1]);
         }
         counts[p.id] = drawn;
         // the run strip: one small mark per run, shape by lane, hollow when the producer did not count it
@@ -1142,7 +1248,135 @@
       this.dataset.zoomed = this._zoom ? 'true' : 'false';
       this._tops = tops; this._th = th; this._narrow = narrow; this._left = left; this._right = right;
       this._strips = m.strip ? m.panels.map((_, i) => P + i) : [];
+      this._lays = lays;
+      this._avoid();
       this._placeLabels();
+    }
+    /** Places every label of every panel so that none sits on a mark or on another label (polish W-03; the mini chart's
+     *  rule, K.place): first the oracle's end label, fixed beside its line in the right margin; then the edge labels
+     *  (they must show: an off-axis line is never invisible), the latest value (it must show), the gate and target
+     *  labels (they must show), the catalog's reference lines (shorter words, else left out: the legend names them),
+     *  and a sliced KPI's lane names (moved up or down a row). Boxes are pixels, read after the chart is laid out, and
+     *  again after a zoom. A box is a label's line box (ECharts centres the glyphs in it) with a pixel of air. */
+    _avoid() {
+      const ec = this.chart, lays = this._lays;
+      if (!ec || !lays) return;
+      const W = this._host.clientWidth;
+      const patches = {};
+      const patch = (s, fields) => { patches[s.id] = Object.assign(patches[s.id] || { id: s.id }, fields); };
+      const lb = (x0, y0, w, h) => ({ x0: x0 - 1, y0: y0 - 1, x1: x0 + w + 1, y1: y0 + h + 1 });
+      const POS = ['insideStartTop', 'insideStartBottom', 'insideEndTop', 'insideEndBottom', 'insideMiddleTop', 'insideMiddleBottom'];
+      for (const lay of lays) {
+        const i = lay.i;
+        const rect = ec.getModel().getComponent('grid', i).coordinateSystem.getRect();
+        const px = (v) => ec.convertToPixel({ xAxisIndex: i, yAxisIndex: i }, v);
+        const inX = (x) => num(x) && x >= rect.x - 1 && x <= rect.x + rect.width + 1;
+        const taken = [], centers = [];
+        for (const s of lay.lanes.concat(lay.lineSeries)) {
+          for (const d of s.data) {
+            const [x, y] = px(d.value);
+            if (!inX(x) || !num(y)) continue;
+            const r = (d.symbolSize || 8) / 2 + 1;
+            taken.push({ x0: x - r, x1: x + r, y0: y - r, y1: y + r });
+            centers.push({ fx: (x - rect.x) / (rect.width || 1), fy: 1 - (y - rect.y) / (rect.height || 1) });
+          }
+        }
+        const bounds = { x0: rect.x, y0: rect.y - 1, x1: W - 1, y1: rect.y + rect.height + 1 };
+        // 1. the oracle's end label, beside the end of its dotted line
+        if (lay.ref) {
+          const d = lay.ref.series.data, end = d[d.length - 1];
+          if (end && num(end[1])) {
+            const [x, y] = px(end);
+            const n = String(lay.ref.endText).split('\n').length;
+            taken.push(lb(x + 4, y - 6.5 * n, lay.ref.endW || 0, 13 * n));
+          }
+        }
+        // 2. the edge labels: the end with fewer marks first, then the other, then the middle; a row lower each time
+        if (lay.edge) {
+          const data = lay.edges.map((e) => {
+            const pref = edgeSide(centers, e.top, K.textWidth(e.text, 11) / Math.max(1, rect.width), null);
+            const sides = (pref === 'left' ? ['left', 'right'] : ['right', 'left']).concat(['middle']);
+            const yv = e.top ? lay.yTop : lay.yBottom;
+            const cands = [];
+            for (const t of e.words || [e.text]) {
+              const w = K.textWidth(t, 11);
+              for (const k of [0, 1, 2]) {
+                for (const sd of sides) {
+                  const xv = sd === 'left' ? lay.firstX : sd === 'right' ? lay.lastX : (lay.firstX + lay.lastX) / 2;
+                  const [ax, ay] = px([xv, yv]);
+                  const x0 = sd === 'left' ? ax + 4 : sd === 'right' ? ax - 4 - w : ax - w / 2;
+                  const y0 = e.top ? ay + 3 + 14 * k : ay - 3 - 14 * k - 13;
+                  cands.push({ t, sd, k, xv, yv, box: lb(x0, y0, w, 13) });
+                }
+              }
+            }
+            const c = K.place(cands, taken, bounds, true);
+            taken.push(c.box);
+            return { value: [c.xv, c.yv], edge: e.kind, side: c.sd,
+              label: { formatter: c.t, position: c.sd === 'right' ? 'left' : 'right', distance: c.sd === 'middle' ? 0 : 4,
+                align: c.sd === 'left' ? 'left' : c.sd === 'right' ? 'right' : 'center', verticalAlign: e.top ? 'top' : 'bottom', offset: [0, e.top ? 3 + 14 * c.k : -3 - 14 * c.k] } };
+          });
+          patch(lay.edge, { data });
+        }
+        // 3. the latest value: right of its mark first, then above, below, left, a row up or down, further
+        for (const s of lay.lanes) {
+          const k = s.data.findIndex((d) => d.label && d.label.show);
+          if (k < 0) continue;
+          const d = s.data[k];
+          const [cx, cy] = px(d.value);
+          if (!inX(cx) || !num(cy)) continue;
+          const w = K.textWidth(d.label.formatter, 12, 600), h = 15, r = (d.symbolSize || 8) / 2 + 1;
+          const C = (position, distance, dy) => {
+            const x0 = position === 'right' ? cx + r + distance : position === 'left' ? cx - r - distance - w : cx - w / 2;
+            const y0 = (position === 'top' ? cy - r - distance - h : position === 'bottom' ? cy + r + distance : cy - h / 2) + (dy || 0);
+            return { position, distance, offset: [0, dy || 0], box: lb(x0, y0, w, h) };
+          };
+          const c = K.place([C('right', 8), C('top', 6), C('bottom', 6), C('left', 8), C('right', 8, -14), C('right', 8, 14), C('left', 8, -14), C('left', 8, 14),
+            C('top', 22), C('bottom', 22)], taken, bounds, true);
+          taken.push(c.box);
+          const data = s.data.slice();
+          data[k] = Object.assign({}, d, { label: Object.assign({}, d.label, { position: c.position, distance: c.distance, offset: c.offset }) });
+          patch(s, { data });
+        }
+        // 4. the gate and target labels, 5. the reference lines': inside the plot along their line, above or below it
+        if (lay.frame && (lay.gates.length || lay.reflines.length)) {
+          const at = (position, text, yPix) => {
+            const w = K.textWidth(text, 11);
+            const x0 = position.startsWith('insideStart') ? rect.x + 5 : position.startsWith('insideEnd') ? rect.x + rect.width - 5 - w : rect.x + rect.width / 2 - w / 2;
+            return { position, text, box: lb(x0, position.endsWith('Top') ? yPix - 5 - 13 : yPix + 5, w, 13) };
+          };
+          const order = (first) => [first].concat(POS.filter((x) => x !== first));
+          const ml = lay.frame.markLine.data.slice();
+          for (const g of lay.gates) {
+            const y = px([lay.firstX, g.datum.yAxis])[1];
+            const c = K.place(order(g.first).map((pos) => at(pos, g.text, y)), taken, bounds, true);
+            taken.push(c.box);
+            ml[g.index] = Object.assign({}, g.datum, { label: Object.assign({}, g.datum.label, { position: c.position }) });
+          }
+          for (const l of lay.reflines) {
+            const y = px([lay.firstX, l.datum.yAxis])[1];
+            const c = K.place(l.words.flatMap((t) => order(l.first).map((pos) => at(pos, t, y))), taken, bounds, false);
+            if (c) taken.push(c.box);
+            ml[l.index] = Object.assign({}, l.datum, { label: Object.assign({}, l.datum.label, c ? { position: c.position, formatter: c.text } : { show: false }) });
+          }
+          patch(lay.frame, { markLine: { silent: true, symbol: 'none', animation: false, data: ml } });
+        }
+        // 6. a sliced KPI's lane names at their last points, up or down a row when another label or a mark is there; a
+        //    name with no free row is left out (the legend under the chart names every lane, with its marker)
+        if (lay.sliced) {
+          for (const s of lay.lanes) {
+            if (!s.endLabel || !s.endLabel.show || !s.data.length) continue;
+            const [x, y] = px(s.data[s.data.length - 1].value);
+            if (!inX(x) || !num(y)) continue;
+            const w = K.textWidth(s.endLabel.formatter, 11);
+            const c = K.place([0, -13, 13, -26, 26, -39, 39].map((dy) => ({ dy, box: lb(x + 6, y - 6.5 + dy, w, 13) })), taken, bounds, false);
+            if (c) taken.push(c.box);
+            patch(s, { endLabel: Object.assign({}, s.endLabel, c ? { offset: [0, c.dy] } : { show: false }) });
+          }
+        }
+      }
+      const list = Object.values(patches);
+      if (list.length) ec.setOption({ series: list });
     }
     // ---------------------------------------------------------------- the run strip: click or brush (lane K2)
     /** The strip (grid index) under a host-relative point, with 3 px of slack, or -1. */
@@ -1218,6 +1452,8 @@
         this._zoom = [lo, Math.max(lo, hi)];
       }
       this.dataset.zoomed = this._zoom ? 'true' : 'false';
+      // a zoom moves every mark: the labels are placed again among them (W-03)
+      this._avoid();
       this._placeLabels();
       this.dispatchEvent(new CustomEvent('vtk-zoom', { bubbles: true, detail: { zoomed: !!this._zoom } }));
     }
