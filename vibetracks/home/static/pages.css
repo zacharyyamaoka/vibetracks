@@ -49,6 +49,23 @@
 .pg-tses { --cols: minmax(0, 1fr) 170px 96px 140px 180px; }
 .pg-tagents { --cols: minmax(0, 1.4fr) 88px 118px 76px minmax(0, 1fr) 84px 150px 118px; }
 .pg-tagents .pg-open { justify-content: flex-end; }
+/* WHY tiers on the main area's width, never the window's (polish W-02): with the V2 side panel open beside a 1440 px
+   window the main area is ~730 px, and the six fixed columns squeezed "Agent · branch / folder" and "Joined by" to 0 px
+   while Open sat under the panel. As main narrows the lowest-priority columns drop out, Account and Provider first,
+   then Model (Open moves under the row, as on a phone), then Joined by and Worked; .main is the container (home.css). */
+@container main (max-width: 1180px) {
+  .pg-tagents { --cols: minmax(0, 1.4fr) 118px minmax(0, 1fr) 84px 150px 118px; }
+  .pg-tagents .ag-prov, .pg-tagents .ag-acct { display: none; }
+}
+@container main (max-width: 980px) {
+  .pg-tagents { --cols: minmax(0, 1.4fr) minmax(0, 1fr) 84px 140px; }
+  .pg-tagents .ag-model, .pg-tagents .pg-th .ag-open { display: none; }
+  .pg-tagents .pg-open { grid-column: 1 / -1; justify-content: flex-start; padding: 0 0 4px 20px; }
+}
+@container main (max-width: 640px) {
+  .pg-tagents { --cols: minmax(0, 1fr) auto; }
+  .pg-tagents .ag-join, .pg-tagents .ag-work { display: none; }
+}
 /* a subagent's row, one indent in under its parent's (V-10: by the row's parent field); the parent's "N subagents" folds them */
 .pg-tagents .pg-tr.ag-sub > .nm { padding-left: calc(var(--depth, 0) * 20px); }
 .ag-fold { display: inline-flex; align-items: center; gap: 2px; align-self: flex-start; margin: 2px 0 0; padding: 0 6px 0 2px; border: 0; border-radius: 6px;

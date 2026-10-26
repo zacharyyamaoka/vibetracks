@@ -36,7 +36,8 @@
 .vst-status { margin-top: 8px; font-size: var(--fs-footnote); }
 .vst-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
 .vst-busy i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); animation: 1.2s ease-in-out infinite dframe-dot-blink; }
-.vst-problems { margin: 8px 0 0; padding-left: 18px; font-size: var(--fs-footnote); color: var(--warn-ink); }
+/* overflow-wrap: a problem may name a long test id with no break in it; it wraps, it never widens the page (W-02) */
+.vst-problems { margin: 8px 0 0; padding-left: 18px; font-size: var(--fs-footnote); color: var(--warn-ink); overflow-wrap: anywhere; }
 
 /* ------------------------------------------------------------------ the views (home.css .seg) and Flat's bar */
 .vst-views { margin: 0 0 8px; }
@@ -102,6 +103,18 @@
 .vst-row:hover .vst-run, .vst-row:focus-within .vst-run, .vst-row.k-track .vst-run { opacity: 1; }
 .vst-run.vst-dbg { padding: 0 6px; }
 @media (hover: none) { .vst-tw, .vst-run { opacity: 1; } .vst-run span { display: none; } }
+/* WHY on the main area's width (polish W-02): on a phone the tree's rows ran 300 px past the window (the page scrolled
+   sideways) and beside the open side panel the status words measured 0 px. A narrow main area keeps a row to its title,
+   its dot, its counts and icon-only re-run buttons; the notes beside the title (status, other parents, features, the
+   stale run, the bug count's words) keep their hover title on the row's parts that stay. */
+@container main (max-width: 760px) {
+  .vst-st, .vst-name, .vst-also, .vst-feats, .vst-ran { display: none; }
+  .vst-bugs { font-size: 0; gap: 0; }
+  .vst-run span { display: none; }
+  .vst-run { padding: 0 5px; }
+  .vst-n { min-width: 0; }
+  .vst-row { gap: 5px; }
+}
 
 /* ------------------------------------------------------------------ the side peek's pages */
 .vsp { padding: 4px 2px 18px; font-size: var(--fs-body); color: var(--ink); min-width: 0; }

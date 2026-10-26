@@ -614,6 +614,8 @@ function bigTree() {
   const feature = { id: 'feature:CL-2', kind: 'feature', title: 'A feature with a long title that runs past the window', feature: { id: 'CL-2', status: 'review', path: 'features/CL-2.md' },
     children: [Object.assign(clone(check), { id: 'unit:tests/test_claim.py::test_two' })], state: 'pass', total: 3, passed: 3, failed: 0, skipped: 0, stale: 0, suites: ['unit'], bugs: { total: 1, failing: 0 } };
   area.children.push(feature);
+  // a tree problem naming a long test id with no break in it (the real vibetracks tree's ran 250 px past a phone)
+  t.problems = ['12 checks name CL-9, which has no feature note: tests/test_a_rather_long_module_name.py::TestTheWholeThing::test_one_thing_and_another'];
   return t;
 }
 export const W02SpecPhone = {

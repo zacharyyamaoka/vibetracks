@@ -269,12 +269,12 @@
       const t = r.track, lag = !!r.lag;
       return `<div class="pg-tr lg-row${lag ? ' lag' : ''}" data-testid="vt-ledger-row" data-track-id="${esc(t.id)}" data-lag="${lag}">
         <div class="nm">${lag ? '<span class="pg-tag lg-tag">lagging</span>' : VT.ui.statusDot({ kind: VT.trackDot(t), title: VT.dotTitle(t) })}<span class="t2"><a class="t" href="#/track/${encodeURIComponent(t.id)}">${esc(t.title)}</a><small>${lag ? (readIn ? `the project's headline, read in ${esc(readIn)}` : 'the project\'s own headline') : 'leading'}</small></span></div>
-        <div class="lg-c">${val(t)}</div><div class="lg-c pg-x">${chg(t)}</div>
-        <div class="pg-x">${VT.ui.spinStrip ? VT.ui.spinStrip({ days: r.days, lastWrite: t.last_producer_write || null, observed: !!(t.answer && t.answer.moving && t.answer.moving.word != null) }) : ''}</div>
-        <div class="pg-x">${wait(t)}</div><div>${VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true }))}</div></div>`;
+        <div class="lg-c">${val(t)}</div><div class="lg-c pg-x lg-chg">${chg(t)}</div>
+        <div class="pg-x lg-spin">${VT.ui.spinStrip ? VT.ui.spinStrip({ days: r.days, lastWrite: t.last_producer_write || null, observed: !!(t.answer && t.answer.moving && t.answer.moving.word != null) }) : ''}</div>
+        <div class="pg-x lg-wait">${wait(t)}</div><div>${VT.ui.stateWord(Object.assign(VT.stateProps(t), { plain: true }))}</div></div>`;
     };
     return `<section class="lg" data-testid="vt-ledger"><p class="lg-verdict" data-testid="vt-ledger-verdict">${esc(verdict)}</p>
-      <div class="pg-tbl pg-ledger"><div class="pg-th"><div>Track</div><div>Headline now</div><div class="pg-x">7-day change</div><div class="pg-x">Moving · 7 d</div><div class="pg-x">Waiting</div><div>State</div></div>
+      <div class="pg-tbl pg-ledger"><div class="pg-th"><div>Track</div><div>Headline now</div><div class="pg-x lg-chg">7-day change</div><div class="pg-x lg-spin">Moving · 7 d</div><div class="pg-x lg-wait">Waiting</div><div>State</div></div>
       ${row(Object.assign({ lag: true }, project))}${rows.map(row).join('') || '<div class="pg-tr pg-none-row faint">No sub-tracks yet.</div>'}</div></section>`;
   };
   function ledger(t) {
@@ -490,7 +490,7 @@
     // WHY a line above the rows (polish W-10): every row reads "live unknown" when the live file is past its ttl; vt
     // state's why says which machine's file and from when, once
     const unknown = liveWhy ? `<p class="pg-note" data-testid="vt-agents-live-why">${esc(liveWhy)}</p>` : '';
-    return `${unknown}<div class="pg-tbl pg-tagents" data-testid="vt-track-agents"><div class="pg-th"><div>Agent · branch / folder</div><div class="pg-x">Provider</div><div class="pg-x">Model</div><div class="pg-x">Account</div><div class="pg-x">Joined by</div><div>State</div><div class="pg-x">Worked</div><div class="pg-x">Open</div></div>
+    return `${unknown}<div class="pg-tbl pg-tagents" data-testid="vt-track-agents"><div class="pg-th"><div>Agent · branch / folder</div><div class="pg-x ag-prov">Provider</div><div class="pg-x ag-model">Model</div><div class="pg-x ag-acct">Account</div><div class="pg-x ag-join">Joined by</div><div>State</div><div class="pg-x ag-work">Worked</div><div class="pg-x ag-open">Open</div></div>
       ${rows.map(({ s, depth, n, unfolded }) => {
         // no title: the first 8 characters of the agent's own id (a sid reads "<agent>:<native id>")
         const title = s.title || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
@@ -511,13 +511,13 @@
         const fold = n ? `<button class="ag-fold" data-act="agfold" data-id="${esc(s.id)}" data-testid="vt-agent-fold" aria-expanded="${unfolded}" title="${unfolded ? 'Fold' : 'Show'} its ${plural(n, 'subagent')}">${VT.ui.icon({ name: 'caret' })}${plural(n, 'subagent')}</button>` : '';
         return `<div class="pg-tr${now(s) ? '' : ' ended'}${depth ? ' ag-sub' : ''}" data-testid="vt-track-agent" data-session-id="${esc(s.id)}" data-depth="${depth}"${s.parent ? ` data-parent="${esc(s.parent)}"` : ''} data-live="${s.live === true ? 'true' : s.live === false ? 'false' : 'unknown'}" style="--depth:${depth}">
           <div class="nm">${VT.ui.statusDot({ kind: VT.sessionDot(s), title: status })}<span class="t2"><span class="t" title="${esc(title + ' · ' + (s.cwd || ''))}">${esc(title)}</span><small title="${esc(where)}">${esc(where)}${s.subagent_files ? ' · ' + plural(s.subagent_files, 'subagent file') : ''}</small>${fold}</span></div>
-          <div class="pg-x wk">${provider(s, i)}</div>
-          <div class="pg-x wk"><span title="${esc(i.model_source || '')}">${model ? esc(model) : '<span class="unk">unknown</span>'}</span></div>
-          <div class="pg-x wk"><span>${esc(s.remote ? s.remote.host + ' · ' + (s.account || 'unknown') : s.account)}</span></div>
-          <div class="pg-x wk">${join}</div>
+          <div class="pg-x wk ag-prov">${provider(s, i)}</div>
+          <div class="pg-x wk ag-model"><span title="${esc(i.model_source || '')}">${model ? esc(model) : '<span class="unk">unknown</span>'}</span></div>
+          <div class="pg-x wk ag-acct"><span>${esc(s.remote ? s.remote.host + ' · ' + (s.account || 'unknown') : s.account)}</span></div>
+          <div class="pg-x wk ag-join">${join}</div>
           <div><span class="stw ${esc(s.state.word)}" title="${esc(status)}">${esc(VT.WORD[s.state.word] || s.state.word)}</span>${asof}</div>
-          <div class="pg-x">${worked}</div>
-          <div class="pg-open">${VT.openLinks(s)}</div></div>`;
+          <div class="pg-x ag-work">${worked}</div>
+          <div class="pg-open ag-open">${VT.openLinks(s)}</div></div>`;
       }).join('')}</div>`;
   };
 
