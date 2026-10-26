@@ -1,0 +1,101 @@
+/* Test history (docs/peps/0012 §4): the Spec tab's History view (spec-history.js) and a parent track's Commits tab
+   (commit-ledger.js). Tokens only (tokens.css), so light, dark and a pinned theme follow the page, plus one of its own:
+   flaky, a purple. WHY its own colour: a flake is neither a pass nor a regression, and green or red would say one. */
+
+:root { --vt-flaky: #7c5fd3; --vt-flaky-ink: #5a3fb0; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --vt-flaky: #a48be8; --vt-flaky-ink: #b9a5ef; }
+}
+:root[data-theme="dark"] { --vt-flaky: #a48be8; --vt-flaky-ink: #b9a5ef; }
+
+/* ------------------------------------------------------------------ History: tests down, commits across */
+.vsh-tab { min-width: 0; }
+/* the grid scrolls sideways inside its own box; the page never widens (30 commits fit at 1280 px) */
+/* position: relative, so the visually hidden head (.sr, absolute) is clipped by the box and never widens the page */
+.vsh-wrap { overflow-x: auto; min-width: 0; padding-bottom: 2px; position: relative; }
+.vsh { border-collapse: separate; border-spacing: 2px; font-size: var(--fs-body); }
+.vsh th, .vsh td { padding: 0; }
+.vsh-name { text-align: left; font-weight: 400; padding-right: 12px !important; max-width: min(460px, 45vw); min-width: 140px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; position: sticky; left: 0; z-index: 1; background: var(--page); }
+.vsh-corner { vertical-align: bottom; font-size: var(--fs-caption); padding-bottom: 4px !important; }
+.vsh-t { color: var(--ink); }
+.vsh-file { margin-left: 8px; color: var(--ink-3); font: 11px/1 var(--mono); }
+/* WHY vertical sha heads: a 7-character sha under each of 30 narrow columns, read bottom to top */
+.vsh-col { vertical-align: bottom; padding-bottom: 4px !important; }
+.vsh-sha { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); font: 500 10.5px/1 var(--mono); color: var(--ink-3); }
+.vsh-col:hover .vsh-sha { color: var(--ink); }
+.vsh-area th { text-align: left; color: var(--ink); font-weight: 500; padding: 8px 0 2px !important; position: sticky; left: 0; background: var(--page); }
+.vsh-note { padding-left: 10px !important; white-space: nowrap; font-size: var(--fs-footnote); }
+.vsh-red { color: var(--danger-ink); }
+.vsh-red code { font: 11.5px var(--mono); }
+.vsh-flake { color: var(--vt-flaky-ink); padding: 0 6px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--vt-flaky); font-size: var(--fs-caption); }
+.vsh-row:hover .vsh-name { background: var(--hover); }
+
+/* a cell: 16 x 18, the state as its fill; every cell is a button that opens the peek */
+.vsh-c { display: block; width: 16px; height: 18px; border-radius: 3px; border: 0; padding: 0; cursor: pointer; background: transparent; }
+i.vsh-c, span.vsh-c { display: inline-block; cursor: default; }
+.vsh-c.pass { background: color-mix(in srgb, var(--success-ink) 60%, transparent); }
+.vsh-c.fail { background: var(--danger); }
+.vsh-c.flaky { background: var(--vt-flaky); }
+.vsh-c.skip { background: var(--alpha-2); }
+.vsh-c.infra { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--warn) 75%, transparent) 0 3px, transparent 3px 6px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+.vsh-c.none { box-shadow: inset 0 0 0 1px var(--alpha-3); }
+button.vsh-c:hover { outline: 2px solid var(--ink-3); outline-offset: 1px; }
+button.vsh-c:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.vsh-c.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
+/* the commit strip: one thin mark per commit, its state over every suite */
+.vsh-crow .vsh-name { font-size: var(--fs-caption); }
+.vsh-cs { vertical-align: middle; }
+.vsh-cm { display: block; width: 16px; height: 4px; border-radius: 2px; }
+.vsh-cm.green { background: color-mix(in srgb, var(--success-ink) 60%, transparent); }
+.vsh-cm.broken { background: var(--danger); }
+.vsh-cm.flaky_only { background: var(--vt-flaky); }
+.vsh-cm.undecided { background: var(--alpha-3); }
+.vsh-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 8px 0 0; font-size: var(--fs-footnote); color: var(--ink-2); }
+.vsh-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.vsh-legend i.vsh-c { width: 12px; height: 12px; }
+.vsh-lane { margin-top: 10px; }
+.vsh-lruns { display: flex; flex-wrap: wrap; gap: 4px 12px; flex-basis: 100%; }
+.vsh-lrun code { font: 11.5px var(--mono); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* the peek */
+.vsh-kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 10px 0; font-size: var(--fs-body); }
+.vsh-kv dt { color: var(--ink-3); }
+.vsh-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.vsh-kv code, .vsh-peek .vsp-kick code { font: 12px var(--mono); }
+.vsh-kv a { color: var(--accent-ink); }
+.vsh-peek .vsp-kick .vsh-c { width: 12px; height: 12px; }
+
+/* ------------------------------------------------------------------ Commits: commits down, child suites across */
+.vcl { min-width: 0; }
+.vcl-sec .pg-h2 { margin-top: 8px; }
+.vcl-wrap { overflow-x: auto; min-width: 0; }
+.vcl-t { width: 100%; border-collapse: collapse; font-size: var(--fs-body); }
+.vcl-t th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: var(--fs-footnote); padding: 4px 8px; border-bottom: 1px solid var(--line);
+  vertical-align: bottom; white-space: nowrap; }
+.vcl-t td { padding: 0 8px; height: 30px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.vcl-row:hover td { background: var(--hover); }
+.vcl-row.bad td { background: color-mix(in srgb, var(--danger) 6%, transparent); }
+.vcl-row.first td { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.vcl-sha { width: 1%; white-space: nowrap; }
+.vcl-sha code { font: 12px var(--mono); color: var(--ink-2); }
+/* WHY max-width 0: a table cell only ellipsizes its text when the column cannot grow past the table */
+td.vcl-title { max-width: 0; width: 100%; }
+.vcl-tw { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vcl-tt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.vcl-first { flex: none; padding: 0 7px; line-height: 18px; border-radius: 9px; background: var(--danger); color: #fff; font-size: var(--fs-caption);
+  font-weight: 500; white-space: nowrap; }
+.vcl-when { width: 1%; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-footnote); }
+.vcl-col { width: 1%; text-align: center !important; }
+.vcl-col a { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; color: inherit; text-decoration: none; }
+.vcl-col a:hover .vcl-tk { color: var(--ink); text-decoration: underline; }
+.vcl-tk { color: var(--ink-2); font-weight: 500; }
+.vcl-su { color: var(--ink-3); font-weight: 400; font-size: var(--fs-caption); }
+.vcl-cell { width: 1%; text-align: center; }
+.vcl-g { display: inline-block; width: 18px; height: 18px; border-radius: 3px; text-align: center; font: 700 12px/18px var(--font); }
+.vcl-g.green { color: var(--success-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success-ink) 40%, transparent); }
+.vcl-g.broken { color: #fff; background: var(--danger); }
+.vcl-g.flaky_only { color: #fff; background: var(--vt-flaky); }
+.vcl-g.undecided { color: var(--ink-2); background: var(--alpha-2); }
+.vcl-g.none { box-shadow: inset 0 0 0 1px var(--alpha-2); }

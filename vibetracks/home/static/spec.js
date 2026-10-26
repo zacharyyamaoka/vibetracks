@@ -44,7 +44,8 @@
    now ... One issue: if you allow multiple entries, you can get double counting." A small segmented control picks one
    of four views of the same tests, remembered in localStorage: By feature (the tree; a feature sits under each of its
    areas), Flat (every test once, with a filter and a sort), By suite / file, and Failing first (the tree, each level
-   ordered fail → not run yet → pass → no tests, failing branches open). A row placed under more than one parent says
+   ordered fail → not run yet → pass → no tests, failing branches open); a fifth, History, is the release branch's commits
+   by test (spec-history.js, PEP 0012 §4), offered when the bundle names a history grid. A row placed under more than one parent says
    "also under …"; every count is over distinct tests, so a second placement never adds to a total.
 
    DEBUG RUNS. Every row has Re-run and Re-run with debug (POST act/rerun with mode: 'debug'): the browser harnesses
@@ -62,8 +63,9 @@
   const RERUN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>';
   const BUG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 2 1.9 1.9M14.1 3.9 16 2M9 7.1v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6zM12 20v-9M6.5 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M21 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>';
   const DEBUG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10.5 20 7.5v9l-5-3z"/><rect x="3" y="6.5" width="12" height="11" rx="2"/></svg>';
-  /** The four views of the same tests (the Spec tab's segmented control). */
-  const VIEWS = [['feature', 'By feature'], ['flat', 'Flat'], ['suite', 'By suite / file'], ['failing', 'Failing first']];
+  /** The views of the same tests (the Spec tab's segmented control). History, the fifth, is the release branch's
+   *  commits by test (spec-history.js, PEP 0012 §4): offered only where the bundle names a history grid. */
+  const VIEWS = [['feature', 'By feature'], ['flat', 'Flat'], ['suite', 'By suite / file'], ['failing', 'Failing first'], ['history', 'History']];
   const SORTS = {
     state: ['Failing first', (a, b) => (RANK[a.state] - RANK[b.state]) || bySuite(a, b)],
     name: ['Name', (a, b) => String(label(a)).localeCompare(String(label(b))) || bySuite(a, b)],
@@ -209,8 +211,9 @@
       ? `<details class="vst-failing" data-testid="vt-spec-failing"><summary>${s.failing.length} failing in the release run${s.failing.length >= 20 ? ' (the first 20)' : ''}</summary><ul>${s.failing.map((f) => `<li><span class="vst-dot fail" aria-hidden="true"></span><span class="ell" title="${esc(f.id)}">${esc(f.purpose || f.title || f.id)}</span>${f.purpose && f.title ? ` <small class="faint">${esc(f.title)}</small>` : ''}</li>`).join('')}</ul></details>` : '';
     return `<section class="vst-state" data-testid="vt-spec-state"><div class="vst-rel" data-testid="vt-spec-release"><span class="pg-tag">release</span><span class="faint">counted · clean runs ${branch}:</span> ${release}${notests}</div>${lane}${failing}</section>`;
   };
-  /** The segmented control over the tree: the four views, the current one pressed. */
-  VT.ui.specViews = (view = 'feature') => `<div class="seg vst-views" role="group" aria-label="View the tests" data-testid="vt-spec-views">${VIEWS.map(([id, name]) =>
+  /** The segmented control over the tree: the views, the current one pressed; History only when `history` (a control
+   *  the bundle can't back is absent, never greyed). */
+  VT.ui.specViews = (view = 'feature', { history = false } = {}) => `<div class="seg vst-views" role="group" aria-label="View the tests" data-testid="vt-spec-views">${VIEWS.filter(([id]) => id !== 'history' || history).map(([id, name]) =>
     `<button type="button" class="${id === view ? 'on' : ''}" data-act="specview" data-view="${id}" data-testid="vt-spec-view" aria-pressed="${id === view}">${esc(name)}</button>`).join('')}</div>`;
 
   function stateDot(state, title) {
@@ -410,8 +413,14 @@
     tab(t) {
       const spec = (VT.B.track(t.id).data || {}).spec || null;
       const state = VT.ui.specState({ spec });
+      // History reads the grid the bundle names (spec.history), with or without a feature tree (PEP 0012 §4)
+      const history = !!(VT.specHistory && VT.specHistory.ref(t.id));
+      const view = look.view === 'history' && !history ? 'feature' : look.view;
+      if (view === 'history') {
+        return `<div class="vst-tab" data-testid="vt-spec-tab" data-view="history">${state}${VT.ui.specViews(view, { history })}${VT.specHistory.view(t.id)}</div>`;
+      }
       if (!treeRef(t.id)) {
-        return `<div class="vst-tab" data-testid="vt-spec-tab">${state}<p class="faint pg-p" data-testid="vt-spec-notree">This bundle names no feature tree for the track yet (the spec results' tree.json).</p></div>`;
+        return `<div class="vst-tab" data-testid="vt-spec-tab">${state}${history ? VT.ui.specViews(view, { history }) : ''}<p class="faint pg-p" data-testid="vt-spec-notree">This bundle names no feature tree for the track yet (the spec results' tree.json).</p></div>`;
       }
       const e = VT.load(docUrl(t.id), 10000);
       const doc = e.data;
@@ -421,9 +430,9 @@
       const selected = peek.length ? (peek[peek.length - 1].type === 'feature' ? `feature:${peek[peek.length - 1].id}` : peek[peek.length - 1].id) : null;
       if (!doc) return `<div class="vst-tab" data-testid="vt-spec-tab">${state}${VT.ui.specTree({ error: e.error || '' })}</div>`;
       const writable = canRerun();
-      return `<div class="vst-tab" data-testid="vt-spec-tab" data-busy="${busy ? 1 : 0}" data-head="${esc(short((doc.head || {}).sha))}" data-view="${esc(look.view)}">${state}${head(t, doc, busy)}
-        ${VT.ui.specViews(look.view)}
-        ${VT.ui.specTree({ root: doc.root, view: look.view, suites: doc.suites, filter: filterText, sort: look.sort, open, busy, canRun: writable, selected })}
+      return `<div class="vst-tab" data-testid="vt-spec-tab" data-busy="${busy ? 1 : 0}" data-head="${esc(short((doc.head || {}).sha))}" data-view="${esc(view)}">${state}${head(t, doc, busy)}
+        ${VT.ui.specViews(view, { history })}
+        ${VT.ui.specTree({ root: doc.root, view, suites: doc.suites, filter: filterText, sort: look.sort, open, busy, canRun: writable, selected })}
         <p class="pg-note">Derived, never typed: features are the track's feature notes, tests link to them by a marker beside the test with its purpose (<code>@proves</code>, a story's <code>parameters.proves</code>, a harness's <code>PROVES</code>), and every state is the suite's latest run · results <span title="${esc(doc.results)}">${esc(String(doc.results).split('/').slice(-2).join('/'))}</span> · tree read ${esc(ago(doc.generated_at))}</p></div>`;
     },
     after(main, t) {
