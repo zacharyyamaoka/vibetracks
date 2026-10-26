@@ -61,6 +61,8 @@ Architecture: `claude/vibetracks-contracts` (PEPs 0010/0011). Producers and `vt 
 | `time_to_signal_min` | 1 | Time to signal, median | lower | — | median over decided commits of (first counted run's start − commit time), minutes |
 | `flaky_tests` | 1 | Flaky tests | lower | 0 | tests with ≥1 `flaky` cell in the window |
 
+All five declare `aggregate: null`: a share of commits, a median or a count of tests over the grid is not a ratio of run metrics, so no slice can recompute it (PEP 0005: shown only on the points the producer writes).
+
 - One point per KPI per spec invocation, `source.code_sha` = the newest decided commit.
 - Missing is null, never 0.
 - `main_green` is a **target line at 100%**, not a gate. Zach wants to work toward it; a gate would be red most days.
