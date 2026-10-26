@@ -1,0 +1,111 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-history",
+ "summary": {
+  "id": "t-history",
+  "space": "work",
+  "title": "History fixture",
+  "parent": "t-history-parent",
+  "children": [],
+  "status": null,
+  "priority": 1,
+  "state": {
+   "word": "stale",
+   "label": "Stale",
+   "rule": "stale",
+   "why": "no activity observed (vibe-stall-hours 24)"
+  },
+  "health": "red",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "still",
+    "worked_s_24h": null,
+    "worked_s_7d": null,
+    "last_activity": null,
+    "why": "no agent time or producer write in 24 h (none observed)"
+   },
+   "improving": {
+    "word": null,
+    "kpi": null,
+    "from": null,
+    "to": null,
+    "window_d": 7,
+    "why": "no headline KPI"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": null,
+  "destination": {
+   "status": "unset",
+   "goal": null,
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": 0,
+   "working": 0,
+   "total_7d": 0
+  },
+  "last_producer_write": null,
+  "as_of": null,
+  "detail": "tracks/t-history.json"
+ },
+ "destination": {
+  "goal": null,
+  "due": null,
+  "conditions": [],
+  "proposals": []
+ },
+ "kpis": [],
+ "gates": [],
+ "needs": [],
+ "sessions": [],
+ "worked_daily": [],
+ "timeline": [],
+ "memory": [
+  {
+   "id": "rec-fixture-0001",
+   "scope": "ancestor",
+   "track": "fixture-robotics",
+   "kind": "convention",
+   "text": "Fixture tracks never point at real loop data",
+   "why": "the repo is public",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T15:00:00Z",
+   "evidence": [],
+   "status": "current"
+  }
+ ],
+ "claims": [],
+ "spec": {
+  "pass": null,
+  "fail": null,
+  "notrun": null,
+  "notests": null,
+  "sha": null,
+  "branch": "main",
+  "t": null,
+  "lane_runs": 0,
+  "lane": null,
+  "history": "f/work/self/producers/spec-t-history/history_grid.json"
+ },
+ "refs": {
+  "note": "f/work/self/tracks/t-history.md",
+  "readme": null,
+  "kpi": [],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

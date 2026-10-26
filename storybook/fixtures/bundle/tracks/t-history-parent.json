@@ -1,0 +1,269 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-history-parent",
+ "summary": {
+  "id": "t-history-parent",
+  "space": "work",
+  "title": "History parent fixture",
+  "parent": "fixture-robotics",
+  "children": [
+   "t-history"
+  ],
+  "status": null,
+  "priority": 10,
+  "state": {
+   "word": "stale",
+   "label": "Stale",
+   "rule": "stale",
+   "why": "no activity observed (vibe-stall-hours 24)"
+  },
+  "health": "red",
+  "rollup": {
+   "word": "stale",
+   "counts": {
+    "stale": 2
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0
+   },
+   "worked_s_24h": 0,
+   "worked_s_7d": 0,
+   "live": 0,
+   "last_activity": null
+  },
+  "answer": {
+   "moving": {
+    "word": "still",
+    "worked_s_24h": 0,
+    "worked_s_7d": 0,
+    "last_activity": null,
+    "why": "no agent time or producer write in 24 h (none observed)"
+   },
+   "improving": {
+    "word": null,
+    "kpi": null,
+    "from": null,
+    "to": null,
+    "window_d": 7,
+    "why": "no headline KPI"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": null,
+  "destination": {
+   "status": "unset",
+   "goal": null,
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": 0,
+   "working": 0,
+   "total_7d": 0
+  },
+  "last_producer_write": null,
+  "as_of": null,
+  "detail": "tracks/t-history-parent.json"
+ },
+ "destination": {
+  "goal": null,
+  "due": null,
+  "conditions": [],
+  "proposals": []
+ },
+ "kpis": [],
+ "gates": [],
+ "needs": [],
+ "sessions": [],
+ "worked_daily": [
+  {
+   "date": "2026-10-03",
+   "s": 0
+  },
+  {
+   "date": "2026-10-04",
+   "s": 0
+  },
+  {
+   "date": "2026-10-05",
+   "s": 0
+  },
+  {
+   "date": "2026-10-06",
+   "s": 0
+  },
+  {
+   "date": "2026-10-07",
+   "s": 0
+  },
+  {
+   "date": "2026-10-08",
+   "s": 0
+  },
+  {
+   "date": "2026-10-09",
+   "s": 0
+  }
+ ],
+ "timeline": [],
+ "memory": [
+  {
+   "id": "rec-fixture-0001",
+   "scope": "ancestor",
+   "track": "fixture-robotics",
+   "kind": "convention",
+   "text": "Fixture tracks never point at real loop data",
+   "why": "the repo is public",
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T15:00:00Z",
+   "evidence": [],
+   "status": "current"
+  }
+ ],
+ "claims": [],
+ "spec": null,
+ "ledger": [
+  {
+   "repo": "local/fixture-history",
+   "branch": "main",
+   "commits": [
+    {
+     "sha": "01aaaaaaaaaa",
+     "title": "grasp_bench views: status refreshes on every poll",
+     "t": "2026-10-20T15:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "02aaaaaaaaaa",
+     "title": "grasp_bench: CUDA eval holds bam-gpu.lock",
+     "t": "2026-10-20T21:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "03aaaaaaaaaa",
+     "title": "grasp_bench Log.md: correct Integrate's counts",
+     "t": "2026-10-21T03:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "04aaaaaaaaaa",
+     "title": "grasp_bench tests: gallery and matrix_view",
+     "t": "2026-10-21T09:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "05aaaaaaaaaa",
+     "title": "docs: work order v5",
+     "t": "2026-10-21T15:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "06aaaaaaaaaa",
+     "title": "decision records at merge",
+     "t": "2026-10-21T21:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "07aaaaaaaaaa",
+     "title": "Merge: grasp_bench package",
+     "t": "2026-10-22T03:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "08aaaaaaaaaa",
+     "title": "kinsim: catalog joint limits as Value(...)",
+     "t": "2026-10-22T09:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "09aaaaaaaaaa",
+     "title": "kinematic_pick: joint-limit margin from the catalog",
+     "t": "2026-10-22T15:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "10aaaaaaaaaa",
+     "title": "grasp_bench viz: why-it-fails panel",
+     "t": "2026-10-22T21:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "11aaaaaaaaaa",
+     "title": "grasp_bench viz: GC6D frames on a z-up table",
+     "t": "2026-10-23T03:00:00+00:00",
+     "author": "agent"
+    },
+    {
+     "sha": "12aaaaaaaaaa",
+     "title": "Merge: grasp_bench visualization",
+     "t": "2026-10-23T09:00:00+00:00",
+     "author": "agent"
+    }
+   ],
+   "columns": [
+    {
+     "track": "t-history",
+     "suite": "tests",
+     "title": "Tests"
+    }
+   ],
+   "cells": {
+    "01aaaaaaaaaa": {
+     "t-history/tests": "green"
+    },
+    "02aaaaaaaaaa": {
+     "t-history/tests": "green"
+    },
+    "03aaaaaaaaaa": {
+     "t-history/tests": "undecided"
+    },
+    "04aaaaaaaaaa": {
+     "t-history/tests": "green"
+    },
+    "05aaaaaaaaaa": {
+     "t-history/tests": "flaky_only"
+    },
+    "06aaaaaaaaaa": {
+     "t-history/tests": "green"
+    },
+    "07aaaaaaaaaa": {
+     "t-history/tests": "green"
+    },
+    "09aaaaaaaaaa": {
+     "t-history/tests": "broken"
+    },
+    "10aaaaaaaaaa": {
+     "t-history/tests": "broken"
+    },
+    "11aaaaaaaaaa": {
+     "t-history/tests": "broken"
+    },
+    "12aaaaaaaaaa": {
+     "t-history/tests": "broken"
+    }
+   },
+   "first_bad": {
+    "t-history/tests": "09aaaaaaaaaa"
+   }
+  }
+ ],
+ "refs": {
+  "note": "f/work/self/tracks/t-history-parent.md",
+  "readme": null,
+  "kpi": [],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

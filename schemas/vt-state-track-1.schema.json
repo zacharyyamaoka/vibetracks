@@ -987,10 +987,131 @@
             },
             "tree": {
               "$ref": "#/$defs/bundle_ref"
+            },
+            "history": {
+              "$ref": "#/$defs/bundle_ref",
+              "description": "The spec producer's history_grid.json (vt-spec-history-grid/1, PEP 0012 §2.1), a ref like tree; absent until the producer writes one."
             }
           }
         }
       ]
+    },
+    "ledger": {
+      "type": "array",
+      "description": "The commit ledger (PEP 0012 §3): present only on a track whose children declare vibe-spec, one entry per repo they name, the union of those children's history grids by sha. Computed by vt state; the Commits tab only displays it.",
+      "items": {
+        "type": "object",
+        "required": [
+          "repo",
+          "branch",
+          "commits",
+          "columns",
+          "cells",
+          "first_bad"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The vibe-spec.repo the children name."
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The release branch whose first-parent line the commits are."
+          },
+          "commits": {
+            "type": "array",
+            "description": "Oldest first, by commit time.",
+            "items": {
+              "type": "object",
+              "required": [
+                "sha"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sha": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "t": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ts"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "author": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Owner bundle only; an export carries it only when the share includes run details (§6.2)."
+                }
+              }
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "track",
+                "suite",
+                "title"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "track": {
+                  "$ref": "#/$defs/id"
+                },
+                "suite": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "cells": {
+            "type": "object",
+            "description": "sha -> {\"<track>/<suite>\": the suite's state at that commit}; no counted run, no key.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "enum": [
+                  "green",
+                  "broken",
+                  "flaky_only",
+                  "undecided"
+                ]
+              }
+            }
+          },
+          "first_bad": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> the oldest commit of that column's newest run of broken states.",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
     },
     "refs": {
       "type": "object",

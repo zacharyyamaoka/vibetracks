@@ -81,7 +81,14 @@ HAND = {
     "t-claim": ("stale", "stale", "still", "improving", 0),
     "t-needs": ("needs_you", "needs", "moving", None, 3),
     "t-paused": ("paused", "person", "still", None, 0),
+    "t-history-parent": ("stale", "stale", "still", None, 0),
+    "t-history": ("stale", "stale", "still", None, 0),
 }
+#: The commit ledger's verdicts entered by hand from PEP 0012 §1 and §3 for the frozen view grid
+#: (tests/fixtures/history/history_grid.json): the suite is broken from the 9th commit on, the 8th never ran.
+HAND_LEDGER = {"t-history-parent": {"t-history/tests": "09aaaaaaaaaa"}}
+#: The frozen view grid (PEP 0012 §5, views), copied byte for byte into t-history's spec folder.
+HISTORY_SOURCE = REPO / "tests" / "fixtures" / "history" / "history_grid.json"
 
 
 def ts(when: datetime) -> str:
@@ -374,6 +381,13 @@ NOTES = {
         ("t-paused", {"vibe-title": "Paused fixture", "vibe-parent": "fixture-robotics", "vibe-priority": 9,
                       "vibe-status": "paused", "vibe-sessions": {"branches": ["claude/t-paused-*", "vt/t-paused-*"]}},
          "The paused fixture: a person's verdict wins over everything computed."),
+        ("t-history-parent", {"vibe-title": "History parent fixture", "vibe-parent": "fixture-robotics", "vibe-priority": 10,
+                              "vibe-sessions": {"branches": ["claude/t-history-*", "vt/t-history-*"]}},
+         "A parent track whose child declares vibe-spec: its Commits tab is the child's test history by commit."),
+        ("t-history", {"vibe-title": "History fixture", "vibe-parent": "t-history-parent", "vibe-priority": 1,
+                       "vibe-spec": {"repo": "local/fixture-history", "branch": "main",
+                                     "suites": {"tests": {"runner": "pytest", "title": "Tests", "start": "tests"}}}},
+         "The history fixture: a spec producer folder holding only the frozen view grid (12 first-parent commits)."),
     ],
 }
 README = """# Claim fixture: where the track stands
@@ -813,7 +827,10 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
     for tid in sorted(tracks, key=lambda t: (tracks[t].space, *priority(t))):
         track, info = tracks[tid], computed[tid]
         data, folders, needs = track.data, info["folders"], info["needs"]
-        observable = bool(data.get("vibe-sessions")) or bool(track.sessions) or bool(folders)
+        # a note's spec folder is a producer too (call 6), even before it holds a run
+        spec_folder = spaces[track.space] / f"producers/spec-{(data.get('vibe-spec') or {}).get('slug') or tid}"
+        observable = bool(data.get("vibe-sessions")) or bool(track.sessions) or bool(folders) \
+            or (isinstance(data.get("vibe-spec"), dict) and spec_folder.is_dir())
         last = last_activity(track.sessions)
         lpw = rules.last_producer_write([p for f in folders for p in f["series"]], [r for f in folders for r in f["runs"]],
                                         [n for f in folders for n in f["needs"]])
@@ -895,6 +912,11 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
             "sessions": sessions_summary(track, words),
             "last_producer_write": rules.as_written(lpw) if lpw else None, "as_of": as_of, "detail": f"tracks/{tid}.json"}
         details[tid] = detail_of(track, info, summaries[tid], conds, proposals, needs, answered, answers, recs, spaces)
+        commits = ledger_of(tid, children, tracks, spaces, priority)
+        if commits:
+            at = list(details[tid]).index("refs")
+            items = list(details[tid].items())
+            details[tid] = dict(items[:at] + [("ledger", commits)] + items[at:])
     state_doc = {"schema": "vt-state/1", "generated_on": {"host": H1, "host_name": H1_NAME, "vt": VT, "tz": "UTC"},
                  "inputs": inputs_of(sessions, recs), "tracks": list(summaries.values()),
                  "other_sessions": other_sessions, "problems": []}
@@ -1016,13 +1038,71 @@ def detail_of(track: Track, info: dict, summary: dict, conds: list, proposals: l
             "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"], "conditions": conds,
                             "proposals": proposals},
             "kpis": kpis_of(folders), "gates": gates, "needs": need_rows, "sessions": session_rows,
-            "worked_daily": worked_daily, "memory": memory, "claims": claims, "spec": None,
+            "worked_daily": worked_daily, "memory": memory, "claims": claims, "spec": spec_of(track, spaces),
             "refs": {"note": ref(space, f"tracks/{track.id}.md"),
                      "readme": ref(space, data["vibe-readme"]) if isinstance(data.get("vibe-readme"), str) else None,
                      "kpi": kpi_refs,
                      "tabs": [{"title": t["title"], "ref": ref(space, t["path"])} for t in data.get("vibe-tabs") or []],
                      "reports": reports},
             "problems": []}
+
+
+def spec_of(track: Track, spaces: dict[str, Path]) -> dict | None:
+    """Contract C's spec block for a note that declares vibe-spec, with PEP 0012 §3's history ref. The fixture's spec
+    folder holds no runs, so every count is null ("not measured") and no lane run is listed; a folder with runs would
+    need the release / lane rules, so it is refused rather than guessed."""
+
+    spec = track.data.get("vibe-spec")
+    if not isinstance(spec, dict):
+        return None
+    folder = f"producers/spec-{spec.get('slug') or track.id}"
+    if (spaces[track.space] / folder / "runs_table.jsonl").exists():
+        raise SystemExit(f"{track.id}: the stand-in spec block reads no runs; {folder} has some")
+    out = {"pass": None, "fail": None, "notrun": None, "notests": None, "sha": None, "branch": spec.get("branch"),
+           "t": None, "lane_runs": 0, "lane": None}
+    if (spaces[track.space] / folder / "history_grid.json").is_file():
+        out["history"] = ref(track.space, f"{folder}/history_grid.json")
+    return out
+
+
+def ledger_of(tid: str, children: dict[str, list[str]], tracks: dict[str, Track], spaces: dict[str, Path],
+              priority: Any) -> list[dict]:
+    """PEP 0012 §3, applied as written: per repo the children's vibe-spec names, their grids' commits by sha (oldest
+    first), a column per child suite, each cell the suite's state at the commit, and first_bad, the start of each
+    column's newest run of broken states (walked oldest to newest: green or flaky_only ends a run; undecided or no
+    run does not)."""
+
+    blocks: dict[str, dict] = {}
+    for cid in sorted(children.get(tid, []), key=priority):
+        spec = tracks[cid].data.get("vibe-spec")
+        if not isinstance(spec, dict):
+            continue
+        path = spaces[tracks[cid].space] / f"producers/spec-{spec.get('slug') or cid}" / "history_grid.json"
+        grid = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"commits": []}
+        block = blocks.setdefault(spec["repo"], {"repo": spec["repo"], "branch": grid.get("branch") or spec.get("branch"),
+                                                 "commits": [], "columns": [], "cells": {}, "first_bad": {}})
+        for suite, decl in spec["suites"].items():
+            block["columns"].append({"track": cid, "suite": suite, "title": decl.get("title") or suite})
+        for commit in grid["commits"]:
+            if all(c["sha"] != commit["sha"] for c in block["commits"]):
+                block["commits"].append({k: commit.get(k) for k in ("sha", "title", "t", "author")})
+            for suite, entry in commit["suites"].items():
+                block["cells"].setdefault(commit["sha"], {})[f"{cid}/{suite}"] = entry["state"]
+    for block in blocks.values():
+        block["commits"].sort(key=lambda c: parse(c["t"]))
+        block["cells"] = {c["sha"]: block["cells"][c["sha"]] for c in block["commits"] if c["sha"] in block["cells"]}
+        for column in block["columns"]:
+            key, run, newest = f"{column['track']}/{column['suite']}", None, None
+            for commit in block["commits"]:
+                state = block["cells"].get(commit["sha"], {}).get(key)
+                if state == "broken":
+                    run = run or commit["sha"]
+                    newest = run
+                elif state in ("green", "flaky_only"):
+                    run = None
+            if newest:
+                block["first_bad"][key] = newest
+    return [blocks[repo] for repo in sorted(blocks)]
 
 
 #: track -> its ancestors, top-level first (filled from the notes in main)
@@ -1123,6 +1203,8 @@ def main() -> None:
         write(work / "tracks" / "t-claim" / "audits" / fname, text)
     copy_producer(work / "producers" / "syn")
     write(work / "producers" / "needs-loop" / "needs.jsonl", "".join(dumps_line(n) for n in needs_lines()))
+    (work / "producers" / "spec-t-history").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(HISTORY_SOURCE, work / "producers" / "spec-t-history" / "history_grid.json")
     recs = records(note_sha)
     for day in sorted({r["ts"][:10] for r in recs}):
         write(work / "records" / H1 / f"{day}.jsonl", "".join(dumps_line(r) for r in recs if r["ts"][:10] == day))
@@ -1158,6 +1240,11 @@ def main() -> None:
                summary["answer"]["improving"]["word"], summary["answer"]["waiting"]["count"])
         if got != hand:
             raise SystemExit(f"{summary['id']}: computed {got} but the hand table says {hand}; nothing written")
+    for tid, detail in expected["details"].items():
+        got = {k: v for block in detail.get("ledger") or [] for k, v in block["first_bad"].items()}
+        if got != HAND_LEDGER.get(tid, {}):
+            raise SystemExit(f"{tid}: computed first_bad {got} but the hand table says {HAND_LEDGER.get(tid, {})}; "
+                             "nothing written")
     bundle = EXPECTED / "bundle"
     # K-12: the newest data time among the lines read (events, records, producer lines; never a live file)
     known = {"session.start", "session.update", "session.end", "turn.start", "turn.end", "beat", "ask.open", "ask.close",

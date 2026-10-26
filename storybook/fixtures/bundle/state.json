@@ -140,7 +140,8 @@
     "t-openask",
     "t-claim",
     "t-needs",
-    "t-paused"
+    "t-paused",
+    "t-history-parent"
    ],
    "status": null,
    "priority": 0,
@@ -156,7 +157,7 @@
     "counts": {
      "needs_you": 3,
      "error": 1,
-     "stale": 1,
+     "stale": 3,
      "working": 3,
      "idle": 1,
      "paused": 1
@@ -222,6 +223,63 @@
    "last_producer_write": null,
    "as_of": "2026-10-09T18:46:00Z",
    "detail": "tracks/fixture-robotics.json"
+  },
+  {
+   "id": "t-history",
+   "space": "work",
+   "title": "History fixture",
+   "parent": "t-history-parent",
+   "children": [],
+   "status": null,
+   "priority": 1,
+   "state": {
+    "word": "stale",
+    "label": "Stale",
+    "rule": "stale",
+    "why": "no activity observed (vibe-stall-hours 24)"
+   },
+   "health": "red",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "still",
+     "worked_s_24h": null,
+     "worked_s_7d": null,
+     "last_activity": null,
+     "why": "no agent time or producer write in 24 h (none observed)"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 0,
+    "working": 0,
+    "total_7d": 0
+   },
+   "last_producer_write": null,
+   "as_of": null,
+   "detail": "tracks/t-history.json"
   },
   {
    "id": "t-waiting",
@@ -779,6 +837,78 @@
    "last_producer_write": null,
    "as_of": null,
    "detail": "tracks/t-paused.json"
+  },
+  {
+   "id": "t-history-parent",
+   "space": "work",
+   "title": "History parent fixture",
+   "parent": "fixture-robotics",
+   "children": [
+    "t-history"
+   ],
+   "status": null,
+   "priority": 10,
+   "state": {
+    "word": "stale",
+    "label": "Stale",
+    "rule": "stale",
+    "why": "no activity observed (vibe-stall-hours 24)"
+   },
+   "health": "red",
+   "rollup": {
+    "word": "stale",
+    "counts": {
+     "stale": 2
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0
+    },
+    "worked_s_24h": 0,
+    "worked_s_7d": 0,
+    "live": 0,
+    "last_activity": null
+   },
+   "answer": {
+    "moving": {
+     "word": "still",
+     "worked_s_24h": 0,
+     "worked_s_7d": 0,
+     "last_activity": null,
+     "why": "no agent time or producer write in 24 h (none observed)"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": 0,
+    "working": 0,
+    "total_7d": 0
+   },
+   "last_producer_write": null,
+   "as_of": null,
+   "detail": "tracks/t-history-parent.json"
   }
  ],
  "other_sessions": 1,

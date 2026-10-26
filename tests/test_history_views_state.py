@@ -1,0 +1,145 @@
+"""Test history in ``vt state`` (docs/peps/0012 §3, §6.6; lane V): the spec block's ``history`` ref and a parent
+track's commit ledger, on the golden fixture and on hand-built grids.
+
+    python3 -m pytest -q tests/test_history_views_state.py          (from the repo root)
+
+The golden case: ``t-history`` declares vibe-spec and its spec folder holds the frozen view grid
+(tests/fixtures/history/history_grid.json, 12 first-parent commits, the suite broken from the 9th, the 8th never run);
+its parent ``t-history-parent`` carries the ledger. The numbers below are read off that grid by hand, not from the code.
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from vibetracks.core import schema, state
+
+from .test_state import FIXTURES, Scratch, context
+
+REPO = Path(__file__).resolve().parents[1]
+FROZEN = json.loads((REPO / "tests" / "fixtures" / "history" / "history_grid.json").read_text(encoding="utf-8"))
+SHA = [f"{i:02d}aaaaaaaaaa" for i in range(1, 13)]
+SUITE_STATE = {1: "green", 2: "green", 3: "undecided", 4: "green", 5: "flaky_only", 6: "green", 7: "green",
+               9: "broken", 10: "broken", 11: "broken", 12: "broken"}          # the 8th never ran: no cell
+
+
+def grid(*commits: tuple[str, str | None, dict[str, str]], branch: str = "main") -> dict:
+    """A vt-spec-history-grid/1 with only what the ledger reads: (sha, t, {suite: state})."""
+
+    return {"schema": "vt-spec-history-grid/1", "branch": branch, "window": 30, "tests": [], "lane_runs": [],
+            "commits": [{"sha": sha, "title": f"commit {sha}", "t": t, "author": "agent", "state": "green",
+                         "suites": {s: {"state": v} for s, v in suites.items()}} for sha, t, suites in commits]}
+
+
+class GoldenHistoryTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.result = state.compute(context())
+
+    def test_the_spec_block_names_the_grid_like_the_tree(self) -> None:
+        spec = self.result["tracks"]["t-history"]["spec"]
+        self.assertEqual(spec["history"], "f/work/self/producers/spec-t-history/history_grid.json")
+        served = FIXTURES / "spaces" / "work" / "producers" / "spec-t-history" / "history_grid.json"
+        self.assertEqual(json.loads(served.read_text(encoding="utf-8")), FROZEN, "the view fixture, byte for byte")
+        self.assertIsNone(spec["pass"], "no run in the folder: not measured, never 0")
+        self.assertNotIn("ledger", self.result["tracks"]["t-history"], "a leaf track has no ledger")
+
+    def test_the_parent_carries_the_ledger_of_its_childs_grid(self) -> None:
+        ledger = self.result["tracks"]["t-history-parent"]["ledger"]
+        self.assertEqual(len(ledger), 1)
+        block = ledger[0]
+        self.assertEqual((block["repo"], block["branch"]), ("local/fixture-history", "main"))
+        self.assertEqual([c["sha"] for c in block["commits"]], SHA, "oldest first, every commit of the grid")
+        self.assertEqual(set(block["commits"][0]), {"sha", "title", "t", "author"})
+        self.assertEqual(block["commits"][8]["title"], "kinematic_pick: joint-limit margin from the catalog")
+        self.assertEqual(block["columns"], [{"track": "t-history", "suite": "tests", "title": "Tests"}])
+        self.assertEqual(block["cells"], {SHA[i - 1]: {"t-history/tests": s} for i, s in SUITE_STATE.items()})
+        self.assertEqual(block["first_bad"], {"t-history/tests": SHA[8]}, "the 9th commit: broken from there on")
+
+    def test_no_other_track_gains_a_ledger_or_a_history(self) -> None:
+        for tid, doc in self.result["tracks"].items():
+            with self.subTest(tid):
+                if tid != "t-history-parent":
+                    self.assertNotIn("ledger", doc)
+                if tid != "t-history":
+                    self.assertNotIn("history", doc["spec"] or {})
+
+    def test_the_documents_validate(self) -> None:
+        for tid in ("t-history", "t-history-parent"):
+            with self.subTest(tid):
+                self.assertEqual(schema.validator("vt-state-track-1").errors(self.result["tracks"][tid]), [])
+                self.assertEqual(schema.validator("vt-state-track-1", "strict").errors(self.result["tracks"][tid]), [])
+
+
+class LedgerRuleTest(unittest.TestCase):
+    """state.ledger, the pure part: union by sha, first_bad's run rule, columns per child suite."""
+
+    def test_undecided_and_no_run_do_not_end_a_broken_run_green_does(self) -> None:
+        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "broken"}), ("b", "2026-10-02T00:00:00Z", {"u": "green"}),
+                 ("c", "2026-10-03T00:00:00Z", {"u": "broken"}), ("d", "2026-10-04T00:00:00Z", {"u": "undecided"}),
+                 ("e", "2026-10-05T00:00:00Z", {}), ("f", "2026-10-06T00:00:00Z", {"u": "broken"}))
+        block = state.ledger("local/r", [("k", {"u": "Unit"}, None, g)])
+        self.assertEqual(block["first_bad"], {"k/u": "c"}, "the newest run started at c; a's run ended at b")
+
+    def test_a_flake_ends_a_run_and_a_column_never_broken_has_no_entry(self) -> None:
+        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "broken", "v": "green"}),
+                 ("b", "2026-10-02T00:00:00Z", {"u": "flaky_only", "v": "flaky_only"}),
+                 ("c", "2026-10-03T00:00:00Z", {"u": "broken", "v": "green"}))
+        block = state.ledger("local/r", [("k", {"u": "Unit", "v": "Views"}, None, g)])
+        self.assertEqual(block["first_bad"], {"k/u": "c"})
+
+    def test_a_fixed_regression_still_names_its_newest_run(self) -> None:
+        # PEP 0012 §3 as written: the newest run of broken states, even when a later commit is green again
+        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "green"}), ("b", "2026-10-02T00:00:00Z", {"u": "broken"}),
+                 ("c", "2026-10-03T00:00:00Z", {"u": "green"}))
+        self.assertEqual(state.ledger("local/r", [("k", {"u": "U"}, None, g)])["first_bad"], {"k/u": "b"})
+
+    def test_two_children_union_by_sha_in_commit_time(self) -> None:
+        one = grid(("b", "2026-10-02T00:00:00Z", {"u": "green"}), ("c", "2026-10-03T00:00:00Z", {"u": "broken"}))
+        two = grid(("a", "2026-10-01T00:00:00Z", {"e": "green"}), ("b", "2026-10-02T00:00:00Z", {"e": "green"}))
+        block = state.ledger("local/r", [("k1", {"u": "Unit"}, None, one), ("k2", {"e": "E2E"}, None, two)])
+        self.assertEqual([c["sha"] for c in block["commits"]], ["a", "b", "c"])
+        self.assertEqual(block["columns"], [{"track": "k1", "suite": "u", "title": "Unit"},
+                                            {"track": "k2", "suite": "e", "title": "E2E"}])
+        self.assertEqual(block["cells"], {"a": {"k2/e": "green"}, "b": {"k1/u": "green", "k2/e": "green"},
+                                          "c": {"k1/u": "broken"}})
+        self.assertEqual(block["first_bad"], {"k1/u": "c"})
+
+    def test_a_child_with_no_grid_yet_still_has_its_columns(self) -> None:
+        block = state.ledger("local/r", [("k", {"u": "Unit"}, "release", None)])
+        self.assertEqual(block, {"repo": "local/r", "branch": "release", "commits": [], "cells": {}, "first_bad": {},
+                                 "columns": [{"track": "k", "suite": "u", "title": "Unit"}]})
+
+
+class SpacesTest(Scratch):
+    """A ledger computed from the notes and the folders: one per repo, only over direct children that declare vibe-spec."""
+
+    def note(self, tid: str, extra: str) -> None:
+        (self.work / "tracks" / f"{tid}.md").write_text(f"---\nvibe-track: 1\nvibe-id: {tid}\nvibe-title: {tid}\n{extra}---\n",
+                                                        encoding="utf-8")
+
+    def test_one_block_per_repo_and_an_unreadable_grid_reads_as_none(self) -> None:
+        self.note("t-history-b", "vibe-parent: t-history-parent\nvibe-priority: 2\nvibe-spec: {repo: github.com/example/other, "
+                  "suites: {e2e: {runner: harness}}}\n")
+        folder = self.work / "producers" / "spec-t-history-b"
+        folder.mkdir(parents=True)
+        (folder / "history_grid.json").write_text("{not json", encoding="utf-8")
+        result = self.compute()
+        ledger = result["tracks"]["t-history-parent"]["ledger"]
+        self.assertEqual([b["repo"] for b in ledger], ["github.com/example/other", "local/fixture-history"])
+        self.assertEqual(ledger[0]["commits"], [])
+        self.assertEqual(ledger[0]["columns"], [{"track": "t-history-b", "suite": "e2e", "title": "e2e"}])
+        self.assertIn("history", result["tracks"]["t-history-b"]["spec"], "the ref names the file; reading it is the view's")
+        self.assertEqual(schema.validator("vt-state-track-1").errors(result["tracks"]["t-history-parent"]), [])
+
+    def test_a_grandchild_does_not_feed_its_grandparents_ledger(self) -> None:
+        self.note("t-history-deep", "vibe-parent: t-history\nvibe-spec: {repo: local/deep, suites: {u: {runner: harness}}}\n")
+        result = self.compute()
+        self.assertEqual([b["repo"] for b in result["tracks"]["t-history-parent"]["ledger"]], ["local/fixture-history"])
+        self.assertEqual([b["repo"] for b in result["tracks"]["t-history"]["ledger"]], ["local/deep"])
+
+
+if __name__ == "__main__":
+    unittest.main()

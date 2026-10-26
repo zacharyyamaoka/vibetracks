@@ -26,7 +26,9 @@ sessions           none: dropped, with the timeline entries made from them · co
 memory, claims     only if included; ``by`` keeps agent and model, never the person's email
 evidence           summary: catalog and series · runs: plus runs without ``source`` and ``labels`` · media: plus
                    media and item files
-README, tabs,      only if included (the README by default); the note itself never (its front matter holds join
+test history       from evidence runs: the history grid without commit authors, failure messages or lane runs,
+                   and the ledger of shared tracks without authors; media: both whole (PEP 0012 §6.2)
+README, tabs,     only if included (the README by default); the note itself never (its front matter holds join
 reports            rules, cwds and paths)
 =================  =====================================================================================
 
@@ -318,6 +320,9 @@ def _track_spec(share: Share) -> dict:
                  "t": LEAF, "lane_runs": LEAF,
                  "lane": {"pass": LEAF, "fail": LEAF, "notrun": LEAF, "sha": LEAF, "t": LEAF}},
         "refs": {"kpi": [{"folder": LEAF, "catalog": LEAF, "series": LEAF}]},
+        "ledger": [{"repo": LEAF, "branch": LEAF, "commits": [{"sha": LEAF, "title": LEAF, "t": LEAF}],
+                    "columns": [{"track": LEAF, "suite": LEAF, "title": LEAF}], "cells": {"*": {"*": LEAF}},
+                    "first_bad": {"*": LEAF}}],
     }
     if share.include("needs") == "items":
         need = {"target": LEAF, "source": LEAF, "ask": LEAF, "question_md": LEAF, "group": LEAF, "created": LEAF,
@@ -341,8 +346,10 @@ def _track_spec(share: Share) -> dict:
     kpi_ref = spec["refs"]["kpi"][0]
     if share.evidence_at_least("runs"):
         kpi_ref["runs"] = LEAF
+        spec["spec"]["history"] = LEAF
     if share.evidence_at_least("media"):
         kpi_ref.update({"media": LEAF, "items": LEAF})
+        spec["ledger"][0]["commits"][0]["author"] = LEAF
     if share.include("readme"):
         spec["refs"]["readme"] = LEAF
     if share.include("tabs"):
@@ -407,7 +414,7 @@ class Copy:
     """One evidence file: where it comes from and how it is transformed on the way."""
 
     source: Path
-    kind: str           # "raw", "catalog", "runs"
+    kind: str           # "raw", "catalog", "runs", "history"
 
 
 @dataclass
@@ -483,7 +490,7 @@ class Projector:
             return None
         # WHY by name, not by caller: a catalog or runs table reached through any ref (a timeline entry, a facet) is
         # still projected (links, source and labels dropped)
-        kind = {"kpi_catalog.json": "catalog", "runs_table.jsonl": "runs"}.get(rest[-1], "raw")
+        kind = {"kpi_catalog.json": "catalog", "runs_table.jsonl": "runs", "history_grid.json": "history"}.get(rest[-1], "raw")
         self.copies.setdefault(path, Copy(source, kind))
         return path
 
@@ -592,8 +599,30 @@ class Projector:
         out["spec"] = ({k: copy.deepcopy(spec[k]) for k in ("pass", "fail", "notrun", "notests", "sha", "branch", "t",
                                                            "lane_runs", "lane") if k in spec}
                        if isinstance(spec, dict) else None)
+        # PEP 0012 §6.2: the test history travels from evidence "runs" (the grid, copied with its author, message and
+        # lane runs dropped below "media", the level that carries run details); the ledger shows only shared tracks
+        history = self.evidence(spec.get("history")) if isinstance(spec, dict) and share.evidence_at_least("runs") \
+            else None
+        if history:
+            out["spec"]["history"] = history
+        ledger = [self.ledger(block) for block in doc.get("ledger") or []]
+        if any(block["columns"] for block in ledger):
+            out["ledger"] = [block for block in ledger if block["columns"]]
         out["refs"] = refs
         return out
+
+    def ledger(self, block: dict) -> dict:
+        """One repo's commit ledger (PEP 0012 §3), by allowlist: the columns of shared tracks only, a commit's author only
+        when the share includes run details (evidence ``media``, §6.2)."""
+
+        keep = {f"{c['track']}/{c['suite']}" for c in block.get("columns") or [] if c.get("track") in self.visible}
+        fields = ("sha", "title", "t", "author") if self.share.evidence_at_least("media") else ("sha", "title", "t")
+        cells = {sha: {k: v for k, v in row.items() if k in keep} for sha, row in (block.get("cells") or {}).items()}
+        return {"repo": block.get("repo"), "branch": block.get("branch"),
+                "commits": [{k: c.get(k) for k in fields} for c in block.get("commits") or []],
+                "columns": [dict(c) for c in block.get("columns") or [] if f"{c['track']}/{c['suite']}" in keep],
+                "cells": {sha: row for sha, row in cells.items() if row},
+                "first_bad": {k: v for k, v in (block.get("first_bad") or {}).items() if k in keep}}
 
     @staticmethod
     def line(line: dict) -> dict:
@@ -833,6 +862,19 @@ class Projector:
                     line.pop("items", None)
                 lines.append(json.dumps(line, ensure_ascii=False))
             return ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
+        if item.kind == "history":
+            grid = _loads(data)
+            if not isinstance(grid, dict) or self.share.evidence_at_least("media"):
+                return data                 # the scan refuses what isn't JSON; "media" carries the run details
+            # PEP 0012 §6.2: who made a commit, a test's failure message and the lane runs are run details
+            for commit in grid.get("commits") or []:
+                if isinstance(commit, dict):
+                    commit.pop("author", None)
+            for test in grid.get("tests") or []:
+                if isinstance(test, dict):
+                    test.pop("message", None)
+            grid["lane_runs"] = []
+            return (json.dumps(grid, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
         return data
 
 
@@ -958,6 +1000,19 @@ def scan(built: Built, secrets: Secrets) -> list[dict[str, str]]:
                 if "links" in doc or any(isinstance(e, dict) and "links" in e for e in doc.get("kpis") or []):
                     add(path, "field outside the allowlist", "links (a producer viewer's deep links)")
                 for error in schema.validator("vt-kpi-catalog-1", "read").errors(doc)[:4]:
+                    add(path, "refused by the schema", str(error))
+        elif path.endswith("/history_grid.json"):
+            doc = _loads(data)
+            if not isinstance(doc, dict):
+                add(path, "not JSON", "a history grid copy must be JSON")
+            else:
+                if not share.evidence_at_least("media"):
+                    has = lambda rows, key: any(isinstance(r, dict) and key in r for r in rows or [])  # noqa: E731
+                    dropped = [k for k, rows in (("author", doc.get("commits")), ("message", doc.get("tests")))
+                               if has(rows, k)] + (["lane_runs"] if doc.get("lane_runs") else [])
+                    for key in dropped:
+                        add(path, "field outside the allowlist", f"{key} (run details, PEP 0012 §6.2)")
+                for error in schema.validator("vt-spec-history-grid-1", "read").errors(doc)[:4]:
                     add(path, "refused by the schema", str(error))
         elif path.endswith("/runs_table.jsonl"):
             for i, body in enumerate(data.decode("utf-8", errors="replace").splitlines()):
