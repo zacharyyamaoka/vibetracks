@@ -18,6 +18,15 @@ vt-peek > .vtp-bar > .vtp-btn { flex: none; width: 30px; height: 30px; padding: 
 vt-peek > .vtp-bar > .vtp-btn:hover { background: var(--hover); color: var(--ink); }
 vt-peek > .vtp-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 20px 48px; }
 vt-peek[data-mode="full"] > .vtp-body { padding: 20px max(24px, calc((100vw - 1240px) / 2)) 64px; }
+/* WHY beside the side panel (round 3, fivebar): Ctrl+J with the peek open set the panel open under the peek (691–1440
+   over 1020–1440), so the panel could not be used until the peek closed. The panel docks (the main area makes room for
+   it, panel.css), and the peek is a layer over the main area, so it docks at the panel's left edge and keeps its share
+   of the room that is left; the drill-down reflows (its chart watches its own width). Under 761 px both are full. */
+@media (min-width: 761px) {
+  html.vpn-open vt-peek { right: var(--vpn-w, 420px); width: calc((100vw - var(--vpn-w, 420px)) * .52);
+    min-width: calc((100vw - var(--vpn-w, 420px)) * .45); max-width: calc((100vw - var(--vpn-w, 420px)) * .6); }
+  html.vpn-open vt-peek[data-mode="full"] { width: calc(100vw - var(--vpn-w, 420px)); min-width: 0; max-width: none; }
+}
 @media (max-width: 760px) {
   vt-peek, vt-peek[data-mode="side"] { width: 100vw; min-width: 0; max-width: none; box-shadow: none; }
   vt-peek > .vtp-bar > .vtp-size { display: none; }

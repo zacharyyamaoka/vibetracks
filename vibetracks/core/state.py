@@ -67,6 +67,8 @@ GONE_KINDS = ("permission", "plan", "input", "auth")
 CAPABILITIES = {"rerun": True, "stop": True, "rename": True, "answer": True, "edit": True, "open_links": True,
                 "processes": True}
 TIMELINE_MAX = 200
+#: The newest producer runs, and the newest test runs, a timeline lists (each, like the KPI moves' 20)
+RUN_ENTRIES = 20
 SLICE_CAP = 12
 DESTINATION_NEED = "destination-reached"
 NO_ROLE: dict[str, Any] = {"role": None, "uncounted": 0}
@@ -483,6 +485,37 @@ class Session:
         return max((t1 for _t0, t1 in self.beats), default=None)
 
     @property
+    def error_only(self) -> bool:
+        """Its only activity is its error entries: it has beats, and each is a zero-length beat at the moment one of
+        its turns ended in an error (a rate limit, an API error). The adapter stamps both in whole seconds.
+
+        WHY (round 3, grasping): "5 h 11 min of agent time in 24 h" while no agent worked. 84 loop sessions each started,
+        hit a rate limit within a second and wrote one zero-length beat, and the 15-minute gap rule over the union of
+        every session's instants bridged them across four staggered hourly loops. A session that worked and then hit
+        the limit (one 50-minute turn ending in an error) is not error-only: its beats are work."""
+
+        errors = {when for when, phase, line in self.turns if phase == 1 and line.get("outcome") == "error"}
+        return bool(errors) and bool(self.beats) and all(t0 == t1 and t0 in errors for t0, t1 in self.beats)
+
+    @property
+    def work(self) -> list[datetime]:
+        """The times worked time reads: its activity, and none for an error-only session (an error is not work)."""
+
+        return [] if self.error_only else self.activity
+
+    @property
+    def own_work(self) -> list[datetime]:
+        """:attr:`own_activity` as worked time reads it: none for an error-only session."""
+
+        return [] if self.error_only else self.own_activity
+
+    @property
+    def last_work(self) -> datetime | None:
+        """Its last activity, unless its only activity was an error: what "moving" reads."""
+
+        return None if self.error_only else self.last_activity
+
+    @property
     def error(self) -> tuple[datetime, str, datetime | None] | None:
         """The latest turn that ended in an error: (when, kind, resets_at)."""
 
@@ -866,6 +899,10 @@ class State:
             return {"pass": total("passed"), "fail": total("failed"), "notrun": total("skipped"),
                     "sha": newest["facets"].get("sha"), "t": rules.as_written(newest["t"])}
 
+        # WHY the declared suites only (round 3, vibetracks): after clank left the note, its last lane run still summed
+        # into the lane line ("1563 pass" over a tree of 1524 of 1527); the runner and the tree read the note's suites
+        declared = set(spec["suites"]) if isinstance(spec.get("suites"), dict) else set()
+        runs = [(folder, run) for folder, run in runs if str(run["facets"].get("suite")) in declared]
         release = [(f, r) for f, r in runs if r["facets"].get("channel") == "release"]
         lane = [(f, r) for f, r in runs if r["facets"].get("channel") != "release"]
         newest_release = max((parse(r["t"]) for _f, r in release), default=None)
@@ -1173,7 +1210,10 @@ class State:
         return parent if isinstance(parent, str) and len(parent) <= 200 and SID.match(parent) else None
 
     def worked(self, sessions: Iterable[Session], since: datetime, until: datetime | None = None) -> int:
-        return rules.worked_seconds([t for s in sessions for t in s.activity], since, until or self.now)
+        """Worked time: the 15-minute gap rule over the union of the sessions' work (an error-only session adds none:
+        :attr:`Session.error_only`)."""
+
+        return rules.worked_seconds([t for s in sessions for t in s.work], since, until or self.now)
 
     def days(self) -> list[tuple[str, datetime, datetime]]:
         """The 7 calendar days in Context.tz, today included, oldest first: (date, start, end) in UTC, today's end
@@ -1378,6 +1418,26 @@ class State:
 
     def last_activity(self, track: Track) -> datetime | None:
         return max((s.last_activity for s in track.sessions if s.last_activity), default=None)
+
+    def last_work(self, track: Track) -> datetime | None:
+        """The newest activity of a session that worked: "moving" reads it, never an error-only session's entry."""
+
+        return max((s.last_work for s in track.sessions if s.last_work), default=None)
+
+    def error_only_note(self, track: Track) -> str:
+        """The why's words for the error-only rule, when it left sessions of the last 24 h out of the agent time."""
+
+        mine = [s for s in track.sessions if s.error_only and s.last_activity and self.now - s.last_activity <= DAY]
+        if not mine:
+            return ""
+        kinds: dict[str, int] = {}
+        for session in mine:
+            word = ERROR_WORDS.get(session.error[1], session.error[1].replace("_", " ")) if session.error else "an error"
+            kinds[word] = kinds.get(word, 0) + 1
+        said = ", ".join(word if len(kinds) == 1 else f"{n} {word}" for word, n in sorted(kinds.items()))
+        n = len(mine)
+        return (f" · {n} session{'s' if n > 1 else ''} in 24 h whose only activity was an error ({said}): a session "
+                "whose only activity is an error adds no agent time")
 
     @staticmethod
     def producer_write(folders: list[dict]) -> str | None:
@@ -1860,13 +1920,15 @@ class State:
         ingested = self.reader.ingested
         producers = folders + track.spec_extra
         observable = bool(data.get("vibe-sessions")) or bool(track.sessions) or bool(producers)
-        last = self.last_activity(track)
+        # WHY the last WORK (round 3): an error-only session (a rate limit within a second of its start) is no agent
+        # activity, so it neither moves the track nor stands as its last activity; the state word still reads it
+        last = self.last_work(track)
         lpw, _what = self.last_write(track)
         has_rules = bool(data.get("vibe-sessions") or track.sessions)
         # WHY null, never 0, when no agent events were ingested on this machine (contract F, fix round C-07): agent
         # time was not observed, and 0 read like a join that matched nothing ("No agent matched this track").
         w24 = self.worked(track.sessions, now - DAY) if has_rules and ingested else None
-        w7 = self.week([t for s in track.sessions for t in s.activity]) if has_rules and ingested else None
+        w7 = self.week([t for s in track.sessions for t in s.work]) if has_rules and ingested else None
         activity_24 = last is not None and now - last <= DAY
         writes_24 = sorted((parse(t), what) for t, what in self.writes(track) if now - parse(t) <= DAY)
         write_24 = bool(writes_24)
@@ -1893,6 +1955,9 @@ class State:
         else:
             since = f"last activity at {rules.fmt_at(newest_any)}" if newest_any else "none observed"
             moving = {"word": "still", "why": f"no agent time or producer write in 24 h ({since})"}
+        if ingested:
+            # the error-only rule, named beside the agent time it left out (round 3)
+            moving["why"] += self.error_only_note(track)
         repeats = track.copies + sum(1 for s in track.sessions if s.copy_of)
         if repeats and ingested:
             # K-06: the rule that folded them, named beside the time it kept counted once
@@ -2006,7 +2071,7 @@ class State:
                 "waiting": {"count": sum(computed[m]["waiting"]["count"] for m in members),
                             "blocking": sum(computed[m]["waiting"]["blocking"] for m in members)},
                 "worked_s_24h": self.worked(sessions, self.now - DAY) if counted else None,
-                "worked_s_7d": self.week([t for s in sessions for t in s.activity]) if counted else None,
+                "worked_s_7d": self.week([t for s in sessions for t in s.work]) if counted else None,
                 "live": sum(1 for s in sessions if s.live is True) if known else None,
                 "last_activity": ts(newest) if newest is not None else None}
 
@@ -2044,9 +2109,10 @@ class State:
                    "host_name": self.host_name(session.host), "kind": session.get("kind"), "title": session.get("title"),
                    "branch": session.get("branch"), "model": session.get("model"), "word": self.session_word(session),
                    "live": session.live, "as_of": rules.newest(session.times), "join": dict(session.join),
-                   # K-06: a copy's own time only (the beats it repeats are its original's); K-11: the 7 local days
-                   "worked_s_24h": rules.worked_seconds(session.own_activity, now - DAY, now),
-                   "parent": self.parent_sid(session), "worked_s_7d": self.week(session.own_activity)}
+                   # K-06: a copy's own time only (the beats it repeats are its original's); K-11: the 7 local days;
+                   # round 3: an error-only session's own time is none
+                   "worked_s_24h": rules.worked_seconds(session.own_work, now - DAY, now),
+                   "parent": self.parent_sid(session), "worked_s_7d": self.week(session.own_work)}
             if session.get("open"):
                 row["open"] = session.get("open")          # the adapter's links, passed through (local only)
             if session.copies:
@@ -2058,7 +2124,7 @@ class State:
         if (data.get("vibe-sessions") or track.sessions) and self.reader.ingested:
             # WHY calendar days in Context.tz (contract E, fix round C-06): UTC days labelled tonight's work in
             # Vancouver as tomorrow ("Wed 21"). The page prints the date string as given; worked_s_7d is their sum.
-            times = [t for s in track.sessions for t in s.activity]
+            times = [t for s in track.sessions for t in s.work]
             worked_daily = [{"date": day, "s": rules.worked_seconds(times, start, end)} for day, start, end in self.days()]
         return {"schema": "vt-state-track/1", "id": track.id, "summary": summary,
                 "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"],
@@ -2197,21 +2263,15 @@ class State:
         return out
 
     def timeline(self, track: Track, info: dict) -> list[dict]:
-        """At most TIMELINE_MAX entries, newest first: session starts and ends, asks, error turns, headline points,
-        gate changes, needs, and what was said (styled apart by kind: ``claim``, ``memory``, ``answer``, ``proposal``)."""
+        """At most TIMELINE_MAX entries, newest first: each session's churn folded per day (its starts, errors and
+        ends, its subagents'), asks, headline points, gate changes, needs, producer and test runs, and what was said
+        (styled apart by kind: ``claim``, ``memory``, ``answer``, ``proposal``)."""
 
-        out: list[dict] = []
+        out: list[dict] = self.session_entries(track)
         for session in track.sessions:
-            name = session.get("title") or session.sid
-            for line_ts in session.times[:1]:
-                out.append({"ts": line_ts, "kind": "session", "text": f"session started: {name}"})
-            if session.ended is not None:
-                out.append({"ts": ts(session.ended), "kind": "session", "text": f"session ended: {name}"})
             for ask in session.asks.values():
                 out.append({"ts": ts(ask.at), "kind": "session", "text": f"asked: {ask.label}"})
-            error = session.error
-            if error:
-                out.append({"ts": ts(error[0]), "kind": "session", "text": f"error: {ERROR_WORDS.get(error[1], error[1])}"})
+        out += self.run_entries(track)
         head = info["headline"]
         # WHY a move is a changed value (polish round K-10): the Activity tab logged the same KPI value twice, a minute
         # apart; a point that repeats the value before it moved nothing. The first one is a move.
@@ -2235,6 +2295,103 @@ class State:
             out.append({"ts": r["ts"], "kind": kind, "text": str(text)[:200]})
         out.sort(key=lambda e: (parse(e["ts"]), e["kind"], e["text"]), reverse=True)
         return out[:TIMELINE_MAX]
+
+    def session_entries(self, track: Track) -> list[dict]:
+        """Session churn, one entry per session per day (a calendar day in Context.tz): how many started, errored and
+        ended that day, and how many of its subagents started (a subagent folds into its top-level session's entry).
+        A session is named by its title, else its sid, so a loop's hourly restarts under one title are one session
+        here. The entry stands at the day's last churn.
+
+        WHY (round 3): the 200-entry cap was filled with churn. On grasping, 67 rate-limit errors, 67 starts and 66
+        ends of a loop's hourly sessions in 20 h left no room for a KPI move, a gate change or a need; on vibetracks,
+        199 of the 200 entries were subagent starts named by raw sids."""
+
+        by_sid = {s.sid: s for s in track.sessions}
+
+        def top(session: Session) -> Session:
+            seen, cursor = {session.sid}, session
+            while cursor.parent and cursor.parent in by_sid and cursor.parent not in seen:
+                seen.add(cursor.parent)
+                cursor = by_sid[cursor.parent]
+            return cursor
+
+        groups: dict[tuple[str, str], dict[str, Any]] = {}
+        for session in track.sessions:
+            root = top(session)
+            name = root.get("title") or root.sid
+            sub = root is not session or is_subagent(session)
+            if root is session and sub and isinstance(session.parent, str):
+                name = session.parent              # its parent joined another track (or none): named by that parent
+            marks: list[tuple[datetime, str, str | None]] = []
+            if session.times:
+                marks.append((parse(session.times[0]), "subagent" if sub else "start", None))
+            if session.ended is not None and not sub:
+                marks.append((session.ended, "end", None))
+            if session.error:
+                marks.append((session.error[0], "error", session.error[1]))
+            for when, what, kind in marks:
+                day = when.astimezone(self.zone).date().isoformat()
+                group = groups.setdefault((name, day), {"last": when, "start": 0, "end": 0, "subagent": 0, "errors": {}})
+                group["last"] = max(group["last"], when)
+                if what == "error":
+                    word = ERROR_WORDS.get(kind, str(kind).replace("_", " "))
+                    group["errors"][word] = group["errors"].get(word, 0) + 1
+                else:
+                    group[what] += 1
+        out = []
+        for (name, _day), group in groups.items():
+            parts = []
+            if group["start"]:
+                parts.append("started" if group["start"] == 1 else f"{group['start']} sessions started")
+            if group["subagent"]:
+                parts.append(_plural(group["subagent"], "subagent"))
+            errors = group["errors"]
+            if errors:
+                total = sum(errors.values())
+                kinds = ", ".join(word if len(errors) == 1 else f"{n} {word}" for word, n in sorted(errors.items()))
+                parts.append(f"{'an error' if total == 1 else f'{total} errors'} ({kinds})")
+            if group["end"]:
+                parts.append("ended" if group["end"] == 1 else f"{group['end']} ended")
+            out.append({"ts": ts(group["last"]), "kind": "session", "text": f"{name}: {', '.join(parts)}"})
+        return out
+
+    def run_entries(self, track: Track) -> list[dict]:
+        """Producer runs and test runs (the runs tables of the track's folders and of its spec folder), one entry per
+        folder per instant: a producer pass that writes its runs at one time is one entry. The newest RUN_ENTRIES of
+        each kind; a run's time as written.
+
+        WHY (round 3): the why named "a producer write" or "a test run" as the track's last activity while the
+        Activity tab listed no such thing (tycoon-crm's three producer runs, scantunnel's and bernini3d's test runs):
+        a run that changed no value made no KPI move."""
+
+        spec = {id(f) for f in track.spec_folders}
+        groups: dict[tuple[int, datetime], tuple[dict, list[dict]]] = {}
+        seen: set[int] = set()
+        for folder in [*track.folders, *track.spec_extra]:
+            if id(folder) in seen:
+                continue
+            seen.add(id(folder))
+            for run in folder["runs"]:
+                groups.setdefault((id(folder), parse(run["t"])), (folder, []))[1].append(run)
+        produced, tested = [], []
+        for (_fid, when), (folder, runs) in groups.items():
+            first = runs[0]
+            if id(folder) in spec:
+                for run in runs:
+                    facets = run.get("facets") if isinstance(run.get("facets"), dict) else {}
+                    metrics = run.get("metrics") if isinstance(run.get("metrics"), dict) else {}
+                    counts = f"{int(metrics.get('passed') or 0)} passed, {int(metrics.get('failed') or 0)} failed"
+                    skipped = int(metrics.get("skipped") or 0)
+                    text = (f"test run {facets.get('suite') or 'a suite'} ({facets.get('channel') or 'lane'}): {counts}"
+                            + (f", {skipped} not run" if skipped else ""))
+                    tested.append((when, {"ts": rules.as_written(run["t"]), "kind": "run", "text": text}))
+                continue
+            where = f"{Path(folder['ref']).name} (on this machine only)" if folder["local_only"] else folder["ref"]
+            text = (f"producer run {first.get('run_id')} in {where}" if len(runs) == 1
+                    else f"producer run: {len(runs)} runs in {where}")
+            produced.append((when, {"ts": rules.as_written(first["t"]), "kind": "run", "text": str(text)[:200]}))
+        newest = lambda rows: [entry for _when, entry in sorted(rows, key=lambda r: r[0], reverse=True)[:RUN_ENTRIES]]  # noqa: E731
+        return newest(produced) + newest(tested)
 
     def gate_changes(self, track: Track, info: dict) -> list[dict]:
         """Timeline entries for gates: one when a gate's verdict changes, its first evaluation included; more than

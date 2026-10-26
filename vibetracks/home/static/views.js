@@ -176,12 +176,13 @@
     const recent = (s) => (s.last_action && VT.secondsSince(s.last_action.ts) < 86400) || (s.remote && s.remote.last_event_ts && VT.secondsSince(s.remote.last_event_ts) < 86400);
     return ((doc && doc.sessions) || []).map(VT.B.session).filter((s) => s.live || (s.remote && s.remote.current) || (S.ended && recent(s)));
   }
-  function sessionRow(s, depth, trackId) {
-    const title = s.title || String(s.id).slice(String(s.id).indexOf(':') + 1).slice(0, 8);
+  function sessionRow(s, depth, trackId, byId) {
+    // its own title; an untitled subagent "subagent of <its parent>", never its parent's id (VT.sessionName, round 3)
+    const title = VT.sessionName(s, byId);
     const join = s.join.by ? `matched by ${s.join.by}: ${s.join.value}` : 'no track rule matches';
     // WHY no account chip: which Claude account runs an agent is agent detail (the track page's Agents tab).
     const remote = s.remote;
-    const status = remote ? VT.remoteTitle(s) : s.live ? 'live · ' + (s.status || 'unknown status') + (s.waiting_for ? ' (' + s.waiting_for + ')' : '') : 'ended (no live process)';
+    const status = remote ? VT.remoteTitle(s) : VT.liveTitle(s);
     const where = remote ? `<span class="hostchip" title="${esc(VT.remoteTitle(s))}">${esc(remote.host)}</span>` : '';
     const state = remote
       ? `<span class="stw ${s.state.word}" title="${esc(status)}">${VT.WORD[s.state.word] || s.state.word}&nbsp;<small class="asof">· ${esc(VT.asOf(s))}</small></span>`
@@ -214,7 +215,11 @@
       ${cells({ moving: movingCell(t, sub), improving: improvingCell(t), waiting: waitingCell(t, sub), target: dueCell(t), health: VT.ui.health({ color: t.health.color }),
         state: sub ? `<span data-testid="vt-home-subtree-state" data-own="${esc(t.state.word)}">${VT.ui.stateWord(VT.subtreeStateProps(t))}</span>`
           : roll ? VT.withPip(VT.ui.stateWord(VT.stateProps(t)), VT.treeRoll(t, nest.tree)) : VT.ui.stateWord(VT.stateProps(t)), agents: agentsCell(t) })}</div>`;
-    if (open) for (const s of ks) h += sessionRow(s, depth + 1, t.id);
+    if (open) {
+      const doc = VT.B.track(t.id).data;
+      const byId = new Map(((doc && doc.sessions) || []).map(VT.B.session).map((s) => [s.id, s]));
+      for (const s of ks) h += sessionRow(s, depth + 1, t.id, byId);
+    }
     return h;
   }
   /** Rows for a flat track list drawn as its tree (docs/peps/0005): siblings in the chosen order, children under their
@@ -273,14 +278,27 @@
   }
 
   // ------------------------------------------------------------------ board: state x top-level track swimlanes
+  /** A card's live sessions, as vt state counted them (the track's own: a card sits in its own state's column): the
+   *  count when there are some, "?" when vt state could not tell (unknown is never 0), nothing for a known 0. */
+  function liveBadge(t) {
+    const n = VT.liveCount(t);
+    if (n == null) {
+      if (notShared(t) || VT.B.notIngested(t)) return '';
+      return `<span class="n unk" data-testid="vt-card-live" data-live="unknown" title="${esc(VT.B.liveWhy(t) || 'live unknown')}">${VT.ui.icon({ name: 'terminal' })}?</span>`;
+    }
+    return n ? `<span class="n" data-testid="vt-card-live" data-live="${n}" title="${n} live session${n === 1 ? '' : 's'}">${VT.ui.icon({ name: 'terminal' })}${n}</span>` : '';
+  }
+  /** "6 live" or "live unknown" for a row that stands for a top-level track's whole subtree (a Board lane, a Cards
+   *  header): vt state's rollup.live (VT.subtreeLive), never the top-level track's own count. */
+  const laneLive = (t) => { const n = VT.subtreeLive(t); return n == null ? 'live unknown' : `${n} live`; };
   function card(x) {
-    const t = x.t, p = t.progress, n = VT.liveCount(t);
+    const t = x.t, p = t.progress;
     const dot = VT.treeDot(t, x.tree);
     const prog = p.value != null ? `<span class="num">${esc(p.of != null ? `${VT.num(p.value)} / ${VT.num(p.of)}` : `${VT.num(p.value)}${p.unit ? ' ' + p.unit : ''}`)}</span>` : `<span class="unk">${esc(p.unknown || 'unknown')}</span>`;
     return `<a class="card" href="#/track/${encodeURIComponent(t.id)}" data-testid="vt-home-card" data-track-id="${esc(t.id)}" data-state="${esc(t.state.word)}"${x.n ? ` data-rollup="${esc(topWord(x))}"` : ''} data-dot="${dot}" title="${esc(x.n ? VT.treeWhy(t, x.tree) + ' · ' + t.state.why : t.state.why)}">
       <div class="ct">${VT.treeLead(t, dot, x.tree)}<span class="ell">${esc(t.title)}</span></div>
       <div class="cw">${esc(t.state.why)}</div>
-      <div class="cm"><span class="prog">${prog}</span><span class="cmr">${subChip(x)}${parentChip(x)}${t.state.word === 'needs_you' ? VT.ui.ageBadge({ seconds: VT.needAge(t) }) : ''}${n ? `<span class="n" title="${n} live session${n === 1 ? '' : 's'}">${VT.ui.icon({ name: 'terminal' })}${n}</span>` : ''}</span></div></a>`;
+      <div class="cm"><span class="prog">${prog}</span><span class="cmr">${subChip(x)}${parentChip(x)}${t.state.word === 'needs_you' ? VT.ui.ageBadge({ seconds: VT.needAge(t) }) : ''}${liveBadge(t)}</span></div></a>`;
   }
   const pico = (t, sm) => `<span class="pico${sm ? ' sm' : ''}" style="background:var(--ink-3)">${esc((t.title || '?')[0].toUpperCase())}</span>`;
   function board() {
@@ -294,8 +312,9 @@
       h += `<div class="bh" data-col="${c}"><span class="stw ${c}">${VT.ui.statusDot({ kind: c === 'needs_you' ? 'awaiting' : c === 'error' ? 'error' : c === 'working' ? 'running' : c === 'done' || c === 'archived' ? 'done' : 'idle' })}${VT.WORD[c]}</span><span class="faint">${count}</span></div>`;
     }
     for (const lane of lanes) {
-      const live = lane.sessions_live;
-      h += `<div class="lane" data-testid="vt-home-lane" data-track-id="${esc(lane.id)}"><a href="#/track/${encodeURIComponent(lane.id)}" class="lname">${pico(lane, true)}<span class="ell">${esc(lane.title)}</span></a><small>${live == null ? 'live unknown' : `${live} live`}</small></div>`;
+      // WHY the subtree's count (round 3, bam-robotics): the lane groups the whole subtree, and it printed the
+      // top-level track's own "3 live" while vt state's roll-up of the subtree read live unknown
+      h += `<div class="lane" data-testid="vt-home-lane" data-track-id="${esc(lane.id)}"><a href="#/track/${encodeURIComponent(lane.id)}" class="lname">${pico(lane, true)}<span class="ell">${esc(lane.title)}</span></a><small title="live sessions across this track and its sub-tracks (vt state's rollup)">${laneLive(lane)}</small></div>`;
       for (const c of cols) {
         const mine = everyTrack(treeOf(lane)).filter((x) => x.t.state.word === c);
         h += `<div class="cell" data-col="${c}">${sorted(mine.map((x) => x.t)).map((t) => card(mine.find((x) => x.t === t))).join('')}</div>`;
@@ -313,9 +332,8 @@
   }
   function cards() {
     return `<div class="pcards" data-testid="vt-home-cards">${VT.B.tops().map((t) => { const all = treeOf(t); if (!all.some(visible)) return '';
-      const live = t.sessions_live;
       return `<div class="pcard" data-track-id="${esc(t.id)}"><h3>${pico(t)}<a class="ell" href="#/track/${encodeURIComponent(t.id)}">${esc(t.title)}</a><span class="faint num">${esc(VT.fmtDate(t.target))}</span></h3>
-        <div class="psub">${live == null ? 'live unknown' : `${live} live`} · ${topState(t)}</div>
+        <div class="psub">${laneLive(t)} · ${topState(t)}</div>
         ${cardList(all)}</div>`; }).join('')}</div>`;
   }
   // ------------------------------------------------------------------ the decisions strip (Oct 9 V1's default)

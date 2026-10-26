@@ -179,7 +179,12 @@
     // WHY the counts roll up only while folded: open, each sub-track shows its own right below; the dot always rolls up
     const folded = !!roll && !open;
     const members = [t].concat(folded ? tree.all(t) : []);
-    const n = VT.liveCount(t);
+    // WHY vt state's numbers only (round 3, P6): a folded row stands for its subtree, so it reads rollup.live; an open
+    // one reads its own; unknown (null) says so, never 0 or nothing
+    const n = folded ? VT.subtreeLive(t) : VT.liveCount(t);
+    const unseen = VT.B.notIngested(t) || (!VT.B.owner() && !(t.summary && t.summary.sessions));
+    const unknown = n == null && !unseen;
+    const liveWhy = unknown ? (folded ? 'live unknown across this subtree' : VT.B.liveWhy(t) || 'live unknown') : '';
     const ages = members.filter((x) => x.state.word === 'needs_you').map((x) => VT.needAge(x, doc)).filter((x) => x != null);
     const age = dot === 'awaiting' && ages.length ? VT.ui.ageBadge({ seconds: Math.max(...ages) }) : '';
     const up = t.tree && t.tree.parent ? `track:${t.tree.parent}` : '';
@@ -196,12 +201,14 @@
     }
     const sel = r.name === 'track' && r.id === t.id;
     const title = (nkids ? `${VT.WORD[(roll || {}).word] || VT.WORD[t.state.word]} across ${VT.treeWhy(t, tree)} · own state ${VT.dotTitle(t)}` : VT.dotTitle(t))
-      + (n ? ` · ${n} live session${n === 1 ? '' : 's'}${folded ? ' in this subtree' : ''}` : '') + ' · double-click to rename';
+      + (n ? ` · ${n} live session${n === 1 ? '' : 's'}${folded ? ' in this subtree' : ''}` : unknown ? ` · ${liveWhy}` : '') + ' · double-click to rename';
+    const count = n ? `<span class="n" data-live="${n}" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>`
+      : unknown ? `<span class="n unk" data-live="unknown" title="${esc(liveWhy)}">?</span>` : '';
     const fold = nkids ? { kind: 'track', id: t.id, kids: nkids, open, noun: 'sub-track', name: t.title } : null;
     // WHY the full title on the text itself (truthful rendering): the row ellipsizes a long title, the text keeps it
     return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_} title="${esc(title)}">`
       + `${leadSlot(leadHtml, fold)}<span class="t" title="${esc(t.title)}">${esc(t.title)}</span>`
-      + `<span class="meta">${age}${n ? `<span class="n" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>` : ''}</span>${more('track', t.id, t.title)}</a>`;
+      + `<span class="meta">${age}${count}</span>${more('track', t.id, t.title)}</a>`;
   }
 
   /** Every track as one tree, depth-first: a top-level track at level 1, its sub-tracks one level deeper each, an

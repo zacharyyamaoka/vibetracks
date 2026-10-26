@@ -272,17 +272,24 @@
   };
 
   // ------------------------------------------------------------------ freshness
-  /** "computed on ws as of 22:45 · laptop as of 18:02" (owner) or "as of 22:45" (an export). Never "live". */
+  /** "computed on ws as of 22:45 · laptop as of 18:02" (owner) or "as of 22:45" (an export). Never "live".
+   *  The computing machine's "as of" is the later of its live file (bundle.as_of) and the newest input behind the
+   *  bundle (bundle.newest_input, K-12: the newest event, record, producer write or test run), named when it is the
+   *  later. WHY (round 3, fivebar, kincal, tycoon-crm): the line read the live file's 06:10 PM above a page holding a
+   *  producer write of 06:13 PM; the bundle said when its newest input was, and no view read it. */
   B.freshness = () => {
     const b = B.bundle;
     if (!b) return '';
     const list = (b.as_of || []).filter((x) => x && x.as_of);
     const host = B.state && B.state.generated_on && B.state.generated_on.host_name;
     const at = (iso) => (VT.fmtTime ? `${VT.fmtTime(iso)} (${VT.ago(iso)})` : iso);
-    if (!list.length) return `computed ${b.generated_at ? 'as of ' + at(b.generated_at) : 'at an unknown time'}`;
+    const input = b.newest_input && typeof b.newest_input.t === 'string' && !isNaN(Date.parse(b.newest_input.t)) ? b.newest_input : null;
+    const later = (iso) => (input && (!iso || Date.parse(input.t) > Date.parse(iso)) ? input : null);
+    const asOf = (iso) => { const i = later(iso); return i ? `${at(i.t)}${i.what ? `, ${i.what}` : ''}` : at(iso); };
+    if (!list.length) return input ? `as of ${asOf(null)}` : `computed ${b.generated_at ? 'as of ' + at(b.generated_at) : 'at an unknown time'}`;
     const named = list.filter((x) => x.name);
-    if (!named.length) return `as of ${at(list[0].as_of)}`;
-    return named.map((x, i) => `${i === 0 && host === x.name ? `computed on ${x.name} as of` : `${x.name} as of`} ${at(x.as_of)}`).join(' · ');
+    if (!named.length) return `as of ${asOf(list[0].as_of)}`;
+    return named.map((x, i) => (i === 0 && host === x.name ? `computed on ${x.name} as of ${asOf(x.as_of)}` : `${x.name} as of ${at(x.as_of)}`)).join(' · ');
   };
 
   // ------------------------------------------------------------------ the mappers: bundle fields -> the parts' props
@@ -369,6 +376,9 @@
       // worked_s_7d and parent (contract F): a subagent row folds under its parent's row (track.js agentsTable)
       worked: { h24_s: s.worked_s_24h == null ? null : s.worked_s_24h, d7_s: s.worked_s_7d == null ? null : s.worked_s_7d },
       parent: s.parent || null,
+      // K-06 (round 3's view): a copy (a fork, an account move) folds under the session it copies; a subagent row
+      // names the copies folded into it
+      copy_of: s.copy_of || null, copies: Array.isArray(s.copies) ? s.copies : [],
       last_action: s.as_of ? { ts: s.as_of } : null,
       state: { word: s.word },
       open: Array.isArray(s.open) ? s.open : [],

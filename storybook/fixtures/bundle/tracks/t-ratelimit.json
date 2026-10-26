@@ -134,12 +134,7 @@
   {
    "ts": "2026-10-09T18:20:00Z",
    "kind": "session",
-   "text": "error: rate limit"
-  },
-  {
-   "ts": "2026-10-09T17:29:00Z",
-   "kind": "session",
-   "text": "session started: Rate-limit fixture session"
+   "text": "Rate-limit fixture session: started, an error (rate limit)"
   }
  ],
  "memory": [

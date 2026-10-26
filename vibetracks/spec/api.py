@@ -29,7 +29,7 @@ starts ``python3 -m vibetracks spec run`` in the track's checkout and returns at
 ``--mode debug`` (the page's "Re-run with debug": screenshots, video and traces as well). One run at a time per server
 and per results directory (the runner's own lock also stops a run started from a terminal); the page polls
 ``/spec/doc`` while ``run.busy``. ``POST /act/stop`` calls ``cancel_run``: SIGTERM to the runner's process group,
-which stops its suite and says ``cancelled`` (run.py).
+which stops its suite's whole process tree and only then says ``cancelled`` (run.py ``end_tree``).
 
 Each re-run is a process in the registry (docs/peps/0007, "Processes"): ``start_run`` writes its record before the
 runner starts (so the page sees it at once), the runner keeps it up to date, and ``_wait`` closes it when the runner
@@ -54,7 +54,7 @@ from ..notes import parse_frontmatter
 from . import registry
 from .artifacts import MODES, type_of
 from .config import KEY, SpecConfig, SpecError, read_spec
-from .run import STOP_GRACE_S, is_busy, python_path
+from .run import STOP_GRACE_S, end_tree, is_busy, python_path
 from .tree import build_tree, read_jsonl, run_items
 from ..core.config import legacy_workspace
 
@@ -250,7 +250,9 @@ def _signal(pgid: int | None, sig: int) -> None:
 
 
 def _escalate(process: subprocess.Popen, process_id: str | None) -> None:
-    """A runner that has not stopped is killed, and so is the suite it started (its own process group)."""
+    """A runner that has not stopped is killed, and so is the suite it started: first the suite's whole tree (its
+    processes carry the run's process id in ``run.TREE_ENV``, a step in a session of its own included), then the
+    runner, so the record closes as cancelled only once nothing of the run is left (round 3, bernini3d)."""
 
     try:
         process.wait(timeout=STOP_GRACE_S + 7)
@@ -258,6 +260,9 @@ def _escalate(process: subprocess.Popen, process_id: str | None) -> None:
     except subprocess.TimeoutExpired:
         pass
     record = registry.read(process_id) if process_id else None
+    child = record.get("child_pid") if record and isinstance(record.get("child_pid"), int) else None
+    if process_id:
+        end_tree(child, process_id)
     _signal(process.pid, signal.SIGKILL)
     if record and isinstance(record.get("child_pid"), int):
         _signal(record["child_pid"], signal.SIGKILL)

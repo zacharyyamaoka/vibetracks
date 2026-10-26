@@ -2,7 +2,8 @@
    and a pinned theme follow the page. One dock, the one Zach picked (Oct 20): Claude Desktop's side panel, docked right,
    quiet rounded tabs, the Background tasks card below, a 4 px sash on its left edge that shows on hover.
    z-index 34: above the page and the KPI cards, under the phone drawer's scrim (35), the sidebar (40) and the side peek
-   (60), which opens on top of it. */
+   (60). While the panel is docked the peek opens beside it, at its left edge (vt-peek.css, round 3); on a phone, where
+   both are full width, the peek covers it. */
 
 vt-panel { position: fixed; z-index: 34; display: flex; flex-direction: column; color: var(--ink); font: var(--fs-body)/1.45 var(--font); }
 vt-panel[hidden] { display: none; }

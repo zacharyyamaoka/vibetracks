@@ -105,6 +105,19 @@
   const WARN = '<svg viewBox="0 0 256 256" aria-hidden="true"><path d="M236.8 188.09 149.35 36.22a24.76 24.76 0 0 0-42.7 0L19.2 188.09a23.51 23.51 0 0 0 0 23.72A24.35 24.35 0 0 0 40.55 224h174.9a24.35 24.35 0 0 0 21.33-12.19 23.51 23.51 0 0 0 .02-23.72ZM120 104a8 8 0 0 1 16 0v40a8 8 0 0 1-16 0Zm8 88a12 12 0 1 1 12-12 12 12 0 0 1-12 12Z"/></svg>';
 
   VT.secondsSince = (iso) => (iso ? Math.max(0, (Date.now() - Date.parse(iso)) / 1000) : null);
+  /** An age in the one form every part prints, floored: under a minute "now", then whole minutes, whole hours under
+   *  48 h, then whole days. {n, unit} (unit null: under a minute); null when the age is unknown.
+   *  WHY one formatter (round 3, detection): one timestamp read "21d" on the needs badge and "21.2 d ago" on the last
+   *  activity, a day apart once the fraction passed .95; VT.ago and VT.short (the badge's) now both read this. */
+  VT.ageParts = (s) => {
+    if (s == null || !isFinite(s)) return null;
+    if (s < 60) return { n: 0, unit: null };
+    if (s < 3600) return { n: Math.floor(s / 60), unit: 'min' };
+    if (s < 172800) return { n: Math.floor(s / 3600), unit: 'h' };
+    return { n: Math.floor(s / 86400), unit: 'd' };
+  };
+  /** An age as words: "just now", "5 min", "3 h", "21 d"; "unknown" when it is not known. */
+  VT.age = (s) => { const a = VT.ageParts(s); return a == null ? 'unknown' : a.unit ? `${a.n} ${a.unit}` : 'just now'; };
   VT.dur = (s) => {
     if (s == null) return 'unknown';
     const m = Math.floor(s / 60);
@@ -114,17 +127,15 @@
     return `${(m / 1440).toFixed(1)}d`;
   };
   VT.ago = (iso) => {
-    const s = VT.secondsSince(iso);
-    if (s == null) return 'unknown';
-    if (s < 60) return 'just now';
-    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-    if (s < 172800) return `${Math.floor(s / 3600)} h ago`;
-    return `${(s / 86400).toFixed(1)} d ago`;
+    const a = VT.ageParts(VT.secondsSince(iso));
+    if (a == null) return 'unknown';
+    return a.unit ? `${a.n} ${a.unit} ago` : 'just now';
   };
   /** A number the bundle gave, to six significant digits for reading (the full value stays in the bundle); a string or
    *  an integer as it is. Formatting only: never a rounding the data then carries. */
   VT.num = (v) => (typeof v === 'number' && isFinite(v) && !Number.isInteger(v) ? String(+v.toPrecision(6)) : String(v));
-  VT.short = (s) => (s == null ? '' : s < 3600 ? `${Math.max(1, Math.floor(s / 60))}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`);
+  /** The badge's short form of the same age (VT.ageParts): "now", "5m", "3h", "21d". */
+  VT.short = (s) => { const a = VT.ageParts(s); return a == null ? '' : a.unit ? `${a.n}${a.unit === 'min' ? 'm' : a.unit}` : 'now'; };
   /** A KPI value as the tiles print it (kpi-chart.js uses this one): a percent KPI (`format: 'percent'`, the catalog's,
    *  carried as headline.format) as "62.5 %", else to a precision by size (0.412734 -> "0.413", 120 -> "120"). null is
    *  "not measured". Formatting only: the bundle keeps the full value.
@@ -170,8 +181,18 @@
   VT.needAge = (t) => VT.secondsSince(t && t.needs_you ? t.needs_you.oldest_ts : null);
   /** How many things wait on you: state.json's answer.waiting.count, never a count made here. */
   VT.needCount = (t) => (t && t.needs_you ? t.needs_you.open || 0 : 0);
-  /** Live sessions: state.json's sessions.live (a summary carries counts; a track file carries the sessions). */
-  VT.liveCount = (t) => (t.sessions_live != null ? t.sessions_live : (t.sessions || []).filter((s) => s.live).length);
+  /** Live sessions: state.json's sessions.live as vt state gave it, or null when it is unknown (a stale live file, an
+   *  adapter that does not see every session, nothing ingested).
+   *  WHY never a count made here (round 3, P6): this fell back to counting t.sessions when sessions.live was null, and
+   *  a summary carries no sessions, so unknown read 0 and the sidebar said nothing at all. */
+  VT.liveCount = (t) => (t && typeof t.sessions_live === 'number' ? t.sessions_live : null);
+  /** The live count a row that stands for a whole subtree shows (a folded sidebar row, a Board lane, a Cards header):
+   *  state.json's rollup.live over the subtree for a track with sub-tracks (null when unknown, or in a bundle written
+   *  before the field), else the track's own (VT.liveCount). */
+  VT.subtreeLive = (t) => {
+    if (!t || !(t.children || []).length || !t.rollup) return VT.liveCount(t);
+    return typeof t.rollup.live === 'number' ? t.rollup.live : null;
+  };
 
   /** The dot a track wears in the sidebar and lists, Claude's meanings: awaiting > error > running > ready > idle.
    *  `seenAt(id)` is when this viewer last opened the track (VT.seenAt when left out): "ready" is new since then. */
@@ -196,7 +217,27 @@
     if (w === 'needs_you') return 'awaiting';
     if (w === 'error') return 'error';
     if (w === 'working') return 'running';
+    // WHY its own dot (round 3, rig): a session whose liveness is unknown wore the ended ring, title and dimming
+    if (w === 'unknown') return 'unknown';
     return 'idle';
+  };
+  /** A session's liveness as words for its dot's hover: live (and its status), ended, or unknown, never ended for null. */
+  VT.liveTitle = (s) => (s.live === true ? `live · ${s.status || 'unknown status'}${s.waiting_for ? ' (' + s.waiting_for + ')' : ''}`
+    : s.live === false ? 'ended (no live process)'
+      : 'live unknown (no process proof, or its machine\'s live file is stale or does not list every session)');
+  /** A session row's name: its own title; an untitled subagent "subagent of <its parent's name>" (its parent's row
+   *  when `byId` has it, else the parent's own id); any other untitled session the first 8 characters of its own id.
+   *  WHY (round 3): every untitled subagent row read the first 8 characters after "claude-code:" of its sid, which is
+   *  its PARENT's id, so 85 rows on aruco-studio read like their parent and like each other. A sid stays opaque here:
+   *  only a top-level sid's own id is shortened, never a subagent's split. */
+  VT.sessionName = (s, byId, depth = 0) => {
+    if (s.title) return s.title;
+    const short = (sid) => (sid ? String(sid).slice(String(sid).indexOf(':') + 1).slice(0, 8) : 'an unknown session');
+    if (s.parent || s.kind === 'subagent') {
+      const p = s.parent && byId ? byId.get(s.parent) : null;
+      return `subagent of ${p && depth < 8 ? VT.sessionName(p, byId, depth + 1) : short(s.parent)}`;
+    }
+    return short(s.id);
   };
   /** "as of 3 min ago" for another machine's session: its host's last report, never a live claim. */
   VT.asOf = (s) => (s && s.remote ? `as of ${VT.ago(s.remote.as_of)}` : '');
@@ -257,11 +298,13 @@
     return `<svg class="i${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true"${known ? '' : ` data-icon-missing="${esc(name)}"`}${style}>${body}</svg>`;
   };
 
-  /** The kinds a status slot knows (tokens.css, "Claude's status dots"). */
-  VT.DOTS = ['awaiting', 'running', 'ready', 'idle', 'error', 'done', 'asof'];
+  /** The kinds a status slot knows (tokens.css, "Claude's status dots"); 'unknown' is a state vt state could not
+   *  observe (a session whose liveness is unknown), drawn as a "?" in the slot, never as idle or ended. */
+  VT.DOTS = ['awaiting', 'running', 'ready', 'idle', 'error', 'done', 'asof', 'unknown'];
   /**
    * @typedef {Object} StatusDotProps
-   * @property {'awaiting'|'running'|'ready'|'idle'|'error'|'done'|'asof'} kind  any other kind renders "?" with its name
+   * @property {'awaiting'|'running'|'ready'|'idle'|'error'|'done'|'asof'|'unknown'} kind  any other kind renders "?"
+   *   with its name
    * @property {string} [title] hover text: the derived state's reason
    */
   /** Claude's status slot, the one dot every track and session row leads with.
@@ -270,6 +313,10 @@
     if (!VT.DOTS.includes(kind)) {
       const said = title || `unknown status${kind ? `: ${kind}` : ''}`;
       return `<span class="sd unknown" data-dot="unknown"${kind ? ` data-kind="${esc(kind)}"` : ''} role="img" aria-label="${esc(said)}" title="${esc(said)}"><b aria-hidden="true">?</b></span>`;
+    }
+    if (kind === 'unknown') {
+      const said = title || 'unknown';
+      return `<span class="sd unknown" data-dot="unknown" role="img" aria-label="${esc(said)}" title="${esc(said)}"><b aria-hidden="true">?</b></span>`;
     }
     return `<span class="sd ${kind}" data-dot="${kind}"${title ? ` title="${esc(title)}"` : ''}>${kind === 'error' ? WARN : '<i></i>'}</span>`;
   };
@@ -284,6 +331,8 @@
   VT.ui.ageBadge = ({ seconds, title } = {}) => {
     if (seconds == null || !isFinite(seconds)) return '';
     const cls = seconds >= 86400 ? 'a2' : seconds >= 7200 ? 'a1' : '';
+    // the badge floors its age (VT.short, the one formatter VT.ago reads too); the hover keeps the full wait, to the
+    // minute (truthful rendering: a value cut for room stays one step away)
     return `<span class="age ${cls}" title="${esc(title || 'waiting ' + VT.dur(seconds))}">${VT.ui.icon({ name: 'clock' })}${VT.short(seconds)}</span>`;
   };
 

@@ -89,7 +89,7 @@ export const Stale = {
   args: { readmeAgeDays: 9 },
   play: async ({ canvasElement }) => {
     await ready(canvasElement);
-    await expect(part(canvasElement).querySelector('.vt-rd-src').textContent).toBe('updated 9.0 d ago');
+    await expect(part(canvasElement).querySelector('.vt-rd-src').textContent).toBe('updated 9 d ago');   // round 3: one age formatter (VT.ageParts), whole days
   },
 };
 /** A long README: still twelve lines tall until opened. */

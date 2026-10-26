@@ -151,17 +151,12 @@
   {
    "ts": "2026-10-09T17:59:00Z",
    "kind": "session",
-   "text": "session started: claude-code:11111111-0000-4000-8000-000000000007/a1b2c3d4e5f60718"
+   "text": "claude-code:11111111-0000-4000-8000-000000000007: 1 subagent"
   },
   {
    "ts": "2026-10-08T13:00:00Z",
    "kind": "session",
-   "text": "session ended: Stale fixture session"
-  },
-  {
-   "ts": "2026-10-08T11:58:00Z",
-   "kind": "session",
-   "text": "session started: Stale fixture session"
+   "text": "Stale fixture session: started, ended"
   }
  ],
  "memory": [
