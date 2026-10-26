@@ -17,10 +17,12 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -282,6 +284,23 @@ class MacLiveSessionsTest(unittest.TestCase):
     def test_the_padded_day_collapses_before_comparing(self) -> None:
         self.session(21, "Tue Oct 6 09:05:01 2026")
         self.assertEqual(self.live({21: "Tue Oct  6 09:05:01 2026\n"}), {21})
+
+    def test_a_fixture_proc_root_beats_the_host_being_a_mac(self) -> None:
+        """Found on a Mac 2026-10-25: a fixture's fake pids went to the real ps and read dead. An explicit platform wins;
+        otherwise an existing proc_root wins; otherwise darwin asks ps."""
+
+        self.session(41, "5551")
+        proc = Path(self._tmp.name) / "proc"
+        (proc / "41").mkdir(parents=True)
+        (proc / "41" / "stat").write_text("41 (vim) S " + " ".join(["0"] * 18) + " 5551 0\n")
+        everything_dead = self.ps({})
+        with mock.patch.object(sys, "platform", "darwin"):
+            found, _ = harness.live_sessions([self.home], proc, None, everything_dead)
+            self.assertEqual({s.pid for s in found}, {41}, "the fixture's proc_root is read, not ps")
+            found, _ = harness.live_sessions([self.home], Path(self._tmp.name) / "no-proc", None, everything_dead)
+            self.assertEqual({s.pid for s in found}, set(), "no proc_root here: darwin asks ps")
+            found, _ = harness.live_sessions([self.home], proc, "darwin", everything_dead)
+            self.assertEqual({s.pid for s in found}, set(), "an explicit darwin asks ps")
 
     def test_linux_still_reads_proc_and_not_ps(self) -> None:
         self.session(31, self.START)

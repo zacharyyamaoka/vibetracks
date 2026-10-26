@@ -151,7 +151,9 @@ def live_sessions(homes: Iterable[Path], proc_root: str | os.PathLike[str] = "/p
     start time comes from ``ps`` (``ps`` is the subprocess runner tests inject); a ``ps`` that fails proves nothing,
     so the file counts as dead here (this view has no "unsure"; the adapter's liveness does)."""
 
-    mac = (platform or sys.platform) == "darwin"
+    # WHY an existing proc_root beats a Mac host: a fixture's fake pids would go to the real ps and read dead (found on
+    # a Mac 2026-10-25); an explicit platform wins, and otherwise darwin uses ps only where there is no proc_root.
+    mac = platform == "darwin" if platform else (sys.platform == "darwin" and not Path(proc_root).is_dir())
 
     live: list[LiveSession] = []
     counts = {"files": 0, "dead": 0, "unreadable": 0}
