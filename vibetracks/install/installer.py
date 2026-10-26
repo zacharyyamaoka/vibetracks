@@ -11,8 +11,10 @@
    (``vt sync engine --install`` runs it again).
 5. ``vt doctor``. Its warnings are printed, never fatal: a new machine has no sessions or account yet.
 6. ``vt service install``, unless ``--no-service`` (a cloud VM: run ``vt tick`` at a session's start and end instead).
-7. ``vt login``, last because it waits for the person to approve a code in a browser: only when stdin is a terminal and
-   not ``--no-login``, and a failure is printed, never fatal. Otherwise it prints ``Sign in to sync: <vt> login``.
+7. ``vt login``, last because it waits for the person to approve a code in a browser: only when stdout is a terminal
+   (someone sees the code) and not ``--no-login``, and a failure is printed, never fatal. Otherwise it prints ``Sign in
+   to sync: <vt> login``. WHY stdout and not stdin: the one-line install is ``curl … | sh``, whose stdin is the script
+   itself; vt login reads nothing, it shows a code and waits.
 
 Steps 3-5 run the ``vt`` shim that step 2 put in uv's tool bin folder, by its absolute path. WHY: that folder is often
 not on this shell's PATH yet, and ``vt service install`` records the absolute path of the shim it runs as.
@@ -80,7 +82,7 @@ def install(source: str = DEFAULT_SOURCE, *, python: str | None = None, service:
     and the terminal in tests."""
 
     say = say or (lambda text: print(text, flush=True))
-    is_terminal = is_terminal or (lambda: sys.stdin.isatty())
+    is_terminal = is_terminal or (lambda: sys.stdout.isatty())
     inside = package()
     if inside:
         say(f"vibetracks install: this shell runs inside a packaged app ({inside}), which hides installed tools, the "

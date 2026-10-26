@@ -336,6 +336,18 @@ class InstallerTest(unittest.TestCase):
             self.assertIn(f"Sign in to sync: {self.vt} login", self.lines)
             self.lines.clear()
 
+    def test_curl_pipe_sh_still_signs_in_because_the_code_goes_to_stdout(self) -> None:
+        """The one-line install is `curl … | sh`: stdin is the script, stdout the person's terminal. vt login reads
+        nothing; it shows a code. So the default asks stdout, not stdin (the end-to-end walk found the login skipped)."""
+
+        recorder = Recorder()
+        environ = {"UV": str(self.uv), "PATH": "/usr/bin"}
+        with mock.patch.object(sys.stdin, "isatty", return_value=False), mock.patch.object(sys.stdout, "isatty", return_value=True):
+            code = installer.install(environ=environ, run=recorder, capture=lambda argv: f"{self.bin}\n",
+                                     package=lambda: None, say=self.lines.append)
+        self.assertEqual(code, 0, self.lines)
+        self.assertEqual(recorder.calls[-1], [str(self.vt), "login"])
+
     def test_a_failed_engine_install_is_printed_and_never_fatal(self) -> None:
         recorder = Recorder(fail={"vt sync engine": 1})
         self.assertEqual(self.install(recorder), 0)
