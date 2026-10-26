@@ -58,6 +58,7 @@ class GoldenHistoryTest(unittest.TestCase):
         self.assertEqual(block["cells"], {SHA[i - 1]: {"t-history/tests": s} for i, s in SUITE_STATE.items()})
         self.assertEqual(block["first_bad"], {"t-history/tests": SHA[8]}, "the 9th commit: broken from there on")
         self.assertEqual((block["broke_at"], block["fixed_at"]), ({}, {}), "still broken at the newest commit")
+        self.assertEqual(block["first_bad_bounded"], {"t-history/tests": True}, "the 7th was green before it")
 
     def test_no_other_track_gains_a_ledger_or_a_history(self) -> None:
         for tid, doc in self.result["tracks"].items():
@@ -104,6 +105,24 @@ class LedgerRuleTest(unittest.TestCase):
         block = state.ledger("local/r", [("k", {"u": "U"}, None, g)])
         self.assertEqual((block["first_bad"], block["broke_at"], block["fixed_at"]), ({"k/u": "a"}, {}, {}))
 
+    def test_first_bad_is_bounded_only_by_a_decided_green_or_flaky_commit_before_it(self) -> None:
+        # round 3, bam_ruckig's replay: red at the window's oldest decided commit, only undecided and unrun before it
+        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "undecided"}), ("b", "2026-10-02T00:00:00Z", {}),
+                 ("c", "2026-10-03T00:00:00Z", {"u": "broken"}), ("d", "2026-10-04T00:00:00Z", {"u": "broken"}))
+        block = state.ledger("local/r", [("k", {"u": "U"}, None, g)])
+        self.assertEqual((block["first_bad"], block["first_bad_bounded"]), ({"k/u": "c"}, {"k/u": False}))
+        for before in ("green", "flaky_only"):
+            with self.subTest(before):
+                g = grid(("a", "2026-10-01T00:00:00Z", {"u": before}), ("b", "2026-10-02T00:00:00Z", {"u": "undecided"}),
+                         ("c", "2026-10-03T00:00:00Z", {"u": "broken"}))
+                block = state.ledger("local/r", [("k", {"u": "U"}, None, g)])
+                self.assertEqual((block["first_bad"], block["first_bad_bounded"]), ({"k/u": "c"}, {"k/u": True}))
+        # one column bounded, the other not, in one ledger; a column never broken has no entry
+        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "green", "v": "broken", "w": "green"}),
+                 ("b", "2026-10-02T00:00:00Z", {"u": "broken", "v": "broken", "w": "green"}))
+        block = state.ledger("local/r", [("k", {"u": "U", "v": "V", "w": "W"}, None, g)])
+        self.assertEqual(block["first_bad_bounded"], {"k/u": True, "k/v": False})
+
     def test_a_fixed_run_is_marked_where_it_broke_and_where_it_was_fixed(self) -> None:
         g = grid(("a", "2026-10-01T00:00:00Z", {"u": "broken"}), ("b", "2026-10-02T00:00:00Z", {"u": "green"}),
                  ("c", "2026-10-03T00:00:00Z", {"u": "broken"}), ("d", "2026-10-04T00:00:00Z", {}),
@@ -133,7 +152,7 @@ class LedgerRuleTest(unittest.TestCase):
     def test_a_child_with_no_grid_yet_still_has_its_columns(self) -> None:
         block = state.ledger("local/r", [("k", {"u": "Unit"}, "release", None)])
         self.assertEqual(block, {"repo": "local/r", "branch": "release", "commits": [], "cells": {}, "first_bad": {},
-                                 "broke_at": {}, "fixed_at": {},
+                                 "first_bad_bounded": {}, "broke_at": {}, "fixed_at": {},
                                  "columns": [{"track": "k", "suite": "u", "title": "Unit"}]})
 
 

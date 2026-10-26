@@ -15,7 +15,9 @@
                                         by its short sha. A cell is pass, fail, flaky (its own purple: a flake is not a
                                         regression), skip, infra (hatched: a broken environment is not red) or not run
                                         (empty). Every cell opens the side peek. Lane runs sit under the grid in their
-                                        own strip, "not counted"
+                                        own strip, "not counted". Rows read failing first, then flaky, then other
+                                        non-green; every test that passed at every tested commit folds into one summary
+                                        row (closed, its rows not drawn until opened)
    The side peek (vt-peek.js): `history:<sha>|<test id>` names the test, the commit, its first red, its last green, the
    gap between them, the latest failure message and the run's log. */
 (function () {
@@ -38,6 +40,7 @@
   };
   /** The peek's segment id for one cell: the commit, then the test id (test ids hold "::" and "/", never "|"). */
   const segId = (sha, test) => `${sha}|${test}`;
+  const CARET = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
   const parseSeg = (id) => { const at = String(id || '').indexOf('|'); return at < 0 ? { sha: '', test: '' } : { sha: id.slice(0, at), test: id.slice(at + 1) }; };
 
   /**
@@ -45,10 +48,11 @@
    * @property {Object|null} grid      vt-spec-history-grid/1 as the producer wrote it; null: still reading
    * @property {string} [error]        why the grid could not be read
    * @property {string|null} [selected] the cell the peek shows, `<sha>|<test id>` (its cell is marked)
+   * @property {boolean} [greenOpen=false] the summary row of tests that passed at every tested commit is open
    */
   /** The test history: tests by area down, commits oldest → newest across, a cell per test per commit.
    *  @param {SpecHistoryProps} props */
-  VT.ui.specHistory = ({ grid = null, error = '', selected = null } = {}) => {
+  VT.ui.specHistory = ({ grid = null, error = '', selected = null, greenOpen = false } = {}) => {
     if (error) return `<p class="pg-p"><span class="unk pg-wrap" data-testid="vt-history-error">The test history could not be read: ${esc(error)}</span></p>`;
     if (!grid) return '<p class="faint pg-p" data-testid="vt-history-reading">Reading the test history…</p>';
     const commits = grid.commits || [];
@@ -57,14 +61,10 @@
     if (!commits.length) {
       return `<div class="vsh-tab" data-testid="vt-spec-history"><p class="faint pg-p" data-testid="vt-history-empty">No commit on ${branch} has a counted run yet.</p>${laneStrip(grid.lane_runs)}</div>`;
     }
-    // the producer orders tests by area, then file, then id; an area is a heading row, in that order
-    const areas = [];
-    for (const t of tests) {
-      const name = t.area || t.suite || '(no area)';
-      let a = areas.find((x) => x.name === name);
-      if (!a) areas.push(a = { name, tests: [] });
-      a.tests.push(t);
-    }
+    // WHY failing first and the all-green folded (coordinator, round 3, on bam_ruckig's 491 tests): alphabetical rows
+    // put the one red test far below the fold; a test green at every tested commit says nothing a count can't
+    const lead = tests.filter((t) => rank(t) < 3);
+    const green = tests.filter((t) => rank(t) === 3);
     const n = commits.length;
     const head = `<tr class="vsh-hrow"><th scope="col" class="vsh-name vsh-corner"><span class="faint">${n} commit${n === 1 ? '' : 's'} on ${branch} · oldest → newest</span></th>${commits.map((c) =>
       `<th scope="col" class="vsh-col" data-testid="vt-history-col" data-sha="${esc(c.sha)}" title="${esc(`${short(c.sha)} · ${c.title || ''} · ${when(c.t)} · ${COMMIT_WORD[c.state] || c.state || ''}`)}"><span class="vsh-sha">${esc(short(c.sha))}</span></th>`).join('')}<th scope="col" class="vsh-note"><span class="sr">Note</span></th></tr>`;
@@ -72,15 +72,51 @@
     const commitRow = `<tr class="vsh-crow" data-testid="vt-history-commits"><th scope="row" class="vsh-name"><span class="faint">Commit, every suite</span></th>${commits.map((c) =>
       `<td class="vsh-cs"><span class="vsh-cm ${esc(c.state || 'undecided')}" role="img" aria-label="${esc(`${short(c.sha)}: ${COMMIT_WORD[c.state] || c.state || 'unknown'}`)}" title="${esc(`${short(c.sha)} · ${COMMIT_WORD[c.state] || c.state || ''}`)}"></span></td>`).join('')}<td class="vsh-note"></td></tr>`;
     const rows = [];
-    for (const a of areas) {
+    for (const a of byArea(lead, true)) {
       rows.push(`<tr class="vsh-area"><th scope="rowgroup" colspan="${n + 2}">${esc(a.name)}</th></tr>`);
       for (const t of a.tests) rows.push(testRow(t, commits, selected));
+    }
+    if (green.length) {
+      const word = `${green.length} test${green.length === 1 ? '' : 's'} passed at every tested commit`;
+      rows.push(`<tr class="vsh-fold"><th scope="rowgroup" colspan="${n + 2}"><button type="button" class="vsh-foldbtn" data-act="histgreen" data-testid="vt-history-green" aria-expanded="${greenOpen}">`
+        + `<span class="vsh-tw${greenOpen ? ' open' : ''}" aria-hidden="true">${CARET}</span><span class="vsh-c pass" aria-hidden="true"></span>${esc(word)}</button></th></tr>`);
+      // folded rows are not drawn at all: no hidden cell can be a control that does nothing
+      if (greenOpen) {
+        for (const a of byArea(green, false)) {
+          rows.push(`<tr class="vsh-area"><th scope="rowgroup" colspan="${n + 2}">${esc(a.name)}</th></tr>`);
+          for (const t of a.tests) rows.push(testRow(t, commits, selected));
+        }
+      }
     }
     return `<div class="vsh-tab" data-testid="vt-spec-history">
       <div class="vsh-wrap"><table class="vsh" aria-label="Test history by commit">${head}${commitRow}${rows.join('')}</table></div>
       ${legend()}${laneStrip(grid.lane_runs)}</div>`;
   };
 
+  /** A row's place: 0 failed at some commit, 1 flaked, 2 another non-green cell (infra, skip), 3 passed at every
+   *  tested commit (the producer's cells, read as they are). */
+  function rank(t) {
+    const seen = new Set(Object.values(t.cells || {}));
+    if (seen.has('fail')) return 0;
+    if (seen.has('flaky')) return 1;
+    return [...seen].some((s) => s !== 'pass') || !seen.size ? 2 : 3;
+  }
+  /** Rows grouped by area (the producer's order within): with `ranked`, each area's rows by rank and the areas by their
+   *  first row's, so the reddest area leads. */
+  function byArea(list, ranked) {
+    const areas = [];
+    for (const t of list) {
+      const name = t.area || t.suite || '(no area)';
+      let a = areas.find((x) => x.name === name);
+      if (!a) areas.push(a = { name, tests: [] });
+      a.tests.push(t);
+    }
+    if (ranked) {
+      for (const a of areas) a.tests = a.tests.map((t, i) => [rank(t), i, t]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
+      areas.sort((x, y) => rank(x.tests[0]) - rank(y.tests[0]));
+    }
+    return areas;
+  }
   function testRow(t, commits, selected) {
     const cells = commits.map((c) => {
       const state = (t.cells || {})[c.sha] || 'none';
@@ -90,7 +126,12 @@
     }).join('');
     // the note names what the producer computed: red since its first red, or that it flaked in the window
     const flaked = Object.values(t.cells || {}).includes('flaky');
-    const note = t.first_red ? `<span class="vsh-red" data-testid="vt-history-red-since">red since <code>${esc(short(t.first_red))}</code></span>`
+    // WHY "at least" with no last green (round 3): red at the window's oldest tested commit says nothing of where it broke.
+    // WHY only while its newest result is a fail: a test that passes again is not "red since" anything (its cells show
+    // the old run); the producer's first_red names the newest red run even after it ended
+    const results = commits.map((c) => (t.cells || {})[c.sha]).filter((x) => x === 'pass' || x === 'fail' || x === 'flaky');
+    const redNow = results[results.length - 1] === 'fail';
+    const note = t.first_red && redNow ? `<span class="vsh-red" data-testid="vt-history-red-since"${t.last_green ? '' : ' title="no earlier green in this window"'}>red since ${t.last_green ? '' : 'at least '}<code>${esc(short(t.first_red))}</code></span>`
       : flaked ? '<span class="vsh-flake">flaky</span>' : '';
     return `<tr class="vsh-row" data-test="${esc(t.id)}"><th scope="row" class="vsh-name" title="${esc(t.id)}"><span class="vsh-t">${esc(t.title || t.id)}</span>${t.file ? `<span class="vsh-file">${esc(String(t.file).split('/').pop())}</span>` : ''}</th>${cells}<td class="vsh-note">${note}</td></tr>`;
   }
@@ -115,12 +156,14 @@
     return d && d.spec && d.spec.history ? VT.B.ref(d.spec.history) : null;
   };
   const gridOf = (track) => { const url = historyRef(track); return url ? VT.load(url, 10000) : { data: null, error: '' }; };
+  const greenOpen = {};    // track -> the all-green summary row is open (this page only; it starts closed)
   /** The History view on a track's Spec tab: the grid as read, the peek's cell marked. */
   function view(trackId) {
     const e = gridOf(trackId);
     const stack = VT.peek ? VT.peek.state().stack : [];
     const top = stack[stack.length - 1];
-    return VT.ui.specHistory({ grid: e.data, error: e.data ? '' : e.error || '', selected: top && top.type === 'history' ? top.id : null });
+    return VT.ui.specHistory({ grid: e.data, error: e.data ? '' : e.error || '', selected: top && top.type === 'history' ? top.id : null,
+      greenOpen: !!greenOpen[trackId] });
   }
   VT.specHistory = { ref: historyRef, view, WORD };
 
@@ -145,7 +188,7 @@
         <dt>Commit</dt><dd data-testid="vt-history-peek-commit">${at(c.sha)}<br><span class="faint">${esc(COMMIT_WORD[c.state] || c.state || '')} on ${esc(grid.branch || 'the release branch')}</span></dd>
         <dt>First red</dt><dd data-testid="vt-history-peek-first-red">${t.first_red ? at(t.first_red) : '<span class="faint">none in the window</span>'}</dd>
         <dt>Last green</dt><dd data-testid="vt-history-peek-last-green">${t.last_green ? at(t.last_green) : '<span class="faint">none in the window</span>'}</dd>
-        <dt>Gap</dt><dd data-testid="vt-history-peek-gap">${gap.length ? `${gap.map((s) => `<code>${esc(short(s))}</code>`).join(' ')} <span class="faint">· untested between the last green and the first red</span>` : '<span class="faint">none</span>'}</dd>
+        <dt>Gap</dt><dd data-testid="vt-history-peek-gap">${gap.length ? `${gap.map((s) => `<code>${esc(short(s))}</code>`).join(' ')} <span class="faint">· ${t.last_green ? 'untested between the last green and the first red' : 'untested before the first red'}</span>` : '<span class="faint">none</span>'}</dd>
         <dt>Run</dt><dd data-testid="vt-history-peek-run">${runs.length ? `${runs.map((r) => `<code>${esc(r)}</code>`).join(' ')}${logs ? `<br>${logs}` : ''}` : '<span class="faint">no counted run at this commit</span>'}</dd>
       </dl>
       ${t.message ? `<h3 class="vsp-h3">Latest failure</h3><pre class="vsp-msg" data-testid="vt-history-peek-message">${esc(t.message)}</pre>` : ''}</article>`;
@@ -175,6 +218,12 @@
   }
   register();
   Object.assign(VT.actions || (VT.actions = {}), {
+    histgreen() {
+      const id = VT.route && VT.route.name === 'track' ? VT.route.id : null;
+      if (!id) return false;
+      greenOpen[id] = !greenOpen[id];
+      return true;
+    },
     histcell(el) {
       if (!VT.peek) return false;
       VT.peek.open([{ type: 'history', id: el.dataset.id }]);

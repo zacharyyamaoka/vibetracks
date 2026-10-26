@@ -256,6 +256,9 @@
    "first_bad": {
     "t-history/tests": "09aaaaaaaaaa"
    },
+   "first_bad_bounded": {
+    "t-history/tests": true
+   },
    "broke_at": {},
    "fixed_at": {}
   }

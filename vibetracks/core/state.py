@@ -2379,7 +2379,9 @@ def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]
     cell the suite's state at that commit (green, broken, flaky_only, undecided; no run, no cell), and per column:
 
     - ``first_bad``: only while the column is broken NOW (its newest decided commit is broken), the oldest commit of
-      that run of broken states;
+      that run of broken states; ``first_bad_bounded`` says whether a decided green or flaky_only commit precedes it in
+      the window. WHY (coordinator, round 3, on bam_ruckig's real replay): a run already red at the window's oldest
+      commit has no known start, and "first bad commit" there would claim one;
     - ``broke_at`` and ``fixed_at``: when the newest broken run has ended, where it began and the decided commit that
       ended it (green, or flaky_only: neither is broken).
 
@@ -2409,6 +2411,7 @@ def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]
     order = sorted(seen, key=lambda sha: (_parse_or_none(commits[sha]["t"]) or datetime.min.replace(tzinfo=UTC),
                                           seen[sha]))
     first_bad: dict[str, str] = {}
+    bounded: dict[str, bool] = {}
     broke_at: dict[str, str] = {}
     fixed_at: dict[str, str] = {}
     for column in columns:
@@ -2419,15 +2422,18 @@ def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]
                 first = sha
             elif here in ("green", "flaky_only"):
                 if first is not None:
-                    break
+                    break                               # a decided commit before the run: its start is known
                 ended = sha                             # the oldest decided commit after the run seen so far
+        else:
+            sha = None                                  # the window ran out inside the run (or never met one)
         if first is not None and ended is None:
             first_bad[key] = first
+            bounded[key] = sha is not None
         elif first is not None:
             broke_at[key], fixed_at[key] = first, ended
     return {"repo": repo, "branch": branch, "commits": [commits[sha] for sha in order], "columns": columns,
             "cells": {sha: cells[sha] for sha in order if sha in cells}, "first_bad": first_bad,
-            "broke_at": broke_at, "fixed_at": fixed_at}
+            "first_bad_bounded": bounded, "broke_at": broke_at, "fixed_at": fixed_at}
 
 
 def _compare(value: Any, op: str, bound: float) -> bool | None:

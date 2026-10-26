@@ -1008,6 +1008,7 @@
           "columns",
           "cells",
           "first_bad",
+          "first_bad_bounded",
           "broke_at",
           "fixed_at"
         ],
@@ -1110,6 +1111,13 @@
             "additionalProperties": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          "first_bad_bounded": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> for each first_bad entry: true when a decided green or flaky_only commit precedes it in the window (its start is known), false when the window's oldest decided commit is already broken (red since at least there).",
+            "additionalProperties": {
+              "type": "boolean"
             }
           },
           "broke_at": {

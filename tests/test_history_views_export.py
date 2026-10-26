@@ -64,6 +64,7 @@ class HistoryExportTest(Scratch):
         self.assertEqual([set(c) for c in ledger[0]["commits"]], [{"sha", "title", "t"}] * 12)
         self.assertEqual(ledger[0]["first_bad"], {"t-history/tests": "09aaaaaaaaaa"})
         self.assertEqual((ledger[0]["broke_at"], ledger[0]["fixed_at"]), ({}, {}))
+        self.assertEqual(ledger[0]["first_bad_bounded"], {"t-history/tests": True})
         self.assertEqual(ledger[0]["cells"]["12aaaaaaaaaa"], {"t-history/tests": "broken"})
 
     def test_a_ledger_whose_child_is_not_shared_is_left_out(self) -> None:

@@ -24,9 +24,10 @@ export default {
   argTypes: {
     grid: { control: 'object', description: '`props.grid`: vt-spec-history-grid/1 as the producer wrote it; null while reading', table: { type: { summary: 'Grid | null' } } },
     selected: { control: 'text', description: '`props.selected`: the cell the side peek shows, `<sha>|<test id>`' },
+    greenOpen: { control: 'boolean', description: '`props.greenOpen`: the summary row of tests green at every tested commit is open' },
     error: { control: 'text', description: '`props.error`: why the grid could not be read' },
   },
-  args: { grid, selected: null, error: '' },
+  args: { grid, selected: null, error: '', greenOpen: false },
   render: (args) => frame(window.VT.ui.specHistory(args)),
 };
 
@@ -78,6 +79,55 @@ export const NoCommits = {
   args: { grid: { ...grid, commits: [], tests: [], lane_runs: [] } },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector('[data-testid="vt-history-empty"]').textContent).toMatch(/No commit on main/);
+  },
+};
+/** A real-sized suite (round 3): the failing row leads whatever its name, and the tests green at every tested commit
+ *  fold into one closed summary row whose rows are not drawn at all. Synthetic: the fixture grid plus 40 all-green tests. */
+const big = { ...grid, tests: [...Array.from({ length: 40 }, (_, i) => ({ id: `tests/test_a.py::test_green_${i}`, title: `test_green_${i}`,
+  file: 'tests/test_a.py', suite: 'tests', area: 'Alpha', cells: Object.fromEntries(grid.commits.filter((c) => c.sha !== '08aaaaaaaaaa').map((c) => [c.sha, 'pass'])),
+  first_red: null, last_green: '12aaaaaaaaaa', gap: [], message: null })), ...grid.tests] };
+export const LargeSuite = {
+  name: 'Large suite · failing first, green folded',
+  args: { grid: big },
+  play: async ({ canvasElement }) => {
+    const order = [...canvasElement.querySelectorAll('.vsh-row')].map((r) => r.dataset.test.split('::').pop());
+    await expect(order).toEqual(['test_configured_kinematic_pick', 'test_kinematic_pick_contract', 'test_collision_batch_integration']);
+    const fold = canvasElement.querySelector('[data-testid="vt-history-green"]');
+    await expect(fold.textContent).toBe('40 tests passed at every tested commit');
+    await expect(fold.getAttribute('aria-expanded')).toBe('false');
+    // folded rows are not in the DOM: no hidden cell to click
+    await expect(canvasElement.querySelectorAll('[data-test^="tests/test_a.py"]').length).toBe(0);
+    await expect(canvasElement.querySelectorAll('[data-testid="vt-history-cell"]').length).toBe(36);
+  },
+};
+export const LargeSuiteOpen = {
+  name: 'Large suite · green opened',
+  args: { grid: big, greenOpen: true },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('[data-testid="vt-history-green"]').getAttribute('aria-expanded')).toBe('true');
+    await expect(canvasElement.querySelectorAll('[data-testid="vt-history-cell"]').length).toBe(36 + 40 * 12);
+  },
+};
+/** No green before the first red in the window: the row says "red since at least", and the peek's gap is "untested
+ *  before the first red", never "between the last green and the first red". */
+const unbounded = { ...grid, tests: grid.tests.map((t) => (t.first_red ? { ...t, last_green: null, gap: ['08aaaaaaaaaa'],
+  cells: Object.fromEntries(Object.entries(t.cells).filter(([sha]) => +sha.slice(0, 2) >= 9)) } : t)) };
+export const RedSinceAtLeast = {
+  name: 'Red since at least',
+  args: { grid: unbounded },
+  play: async ({ canvasElement }) => {
+    const note = canvasElement.querySelector('[data-testid="vt-history-red-since"]');
+    await expect(note.textContent).toBe('red since at least 09aaaaa');
+    await expect(note.title).toBe('no earlier green in this window');
+  },
+};
+export const RedSinceAtLeastPeek = {
+  name: 'Red since at least · peek',
+  render: () => frame(window.VT.specHistory.cellBody(unbounded, '09aaaaaaaaaa|tests/test_kinematic_pick.py::test_configured_kinematic_pick', 't-history'), { width: 560 }),
+  play: async ({ canvasElement }) => {
+    const gap = canvasElement.querySelector('[data-testid="vt-history-peek-gap"]').textContent;
+    await expect(gap).toMatch(/untested before the first red/);
+    await expect(gap).not.toMatch(/last green/);
   },
 };
 export const Reading = { args: { grid: null } };

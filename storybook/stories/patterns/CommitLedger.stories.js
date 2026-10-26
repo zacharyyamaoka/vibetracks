@@ -79,6 +79,24 @@ export const BrokeThenFixed = {
     await expect(canvasElement.querySelectorAll('[data-testid="vt-broke-at"], [data-testid="vt-fixed-at"]').length).toBe(2);
   },
 };
+/** Red at the window's oldest decided commit, nothing decided before it (bam_ruckig's replay, round 3): where it broke is
+ *  unknown, so the chip says "red since at least here", outlined, never the solid "first bad commit". */
+export const RedSinceAtLeast = {
+  name: 'Red since at least here',
+  args: {
+    ledger: [{ ...parent.ledger[0],
+      cells: Object.fromEntries(Object.entries(parent.ledger[0].cells).map(([sha, c]) => [sha, +sha.slice(0, 2) < 9 ? { 't-history/tests': 'undecided' } : c])),
+      first_bad: { 't-history/tests': '09aaaaaaaaaa' }, first_bad_bounded: { 't-history/tests': false } }],
+  },
+  play: async ({ canvasElement }) => {
+    const chip = canvasElement.querySelector('[data-testid="vt-first-bad"]');
+    await expect(chip.textContent).toBe('red since at least here');
+    await expect(chip.title).toBe('no earlier green in this window');
+    await expect(chip.dataset.bounded).toBe('false');
+    await expect(getComputedStyle(chip).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    await expect(rows(canvasElement).find((r) => r.dataset.sha.startsWith('09')).contains(chip)).toBe(true);
+  },
+};
 export const Empty = { args: { ledger: [] } };
 /** 390 px: the table scrolls inside its own box. */
 export const Phone = {

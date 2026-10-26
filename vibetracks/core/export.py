@@ -322,7 +322,8 @@ def _track_spec(share: Share) -> dict:
         "refs": {"kpi": [{"folder": LEAF, "catalog": LEAF, "series": LEAF}]},
         "ledger": [{"repo": LEAF, "branch": LEAF, "commits": [{"sha": LEAF, "title": LEAF, "t": LEAF}],
                     "columns": [{"track": LEAF, "suite": LEAF, "title": LEAF}], "cells": {"*": {"*": LEAF}},
-                    "first_bad": {"*": LEAF}, "broke_at": {"*": LEAF}, "fixed_at": {"*": LEAF}}],
+                    "first_bad": {"*": LEAF}, "first_bad_bounded": {"*": LEAF}, "broke_at": {"*": LEAF},
+                    "fixed_at": {"*": LEAF}}],
     }
     if share.include("needs") == "items":
         need = {"target": LEAF, "source": LEAF, "ask": LEAF, "question_md": LEAF, "group": LEAF, "created": LEAF,
@@ -623,7 +624,7 @@ class Projector:
                 "columns": [dict(c) for c in block.get("columns") or [] if f"{c['track']}/{c['suite']}" in keep],
                 "cells": {sha: row for sha, row in cells.items() if row},
                 **{name: {k: v for k, v in (block.get(name) or {}).items() if k in keep}
-                   for name in ("first_bad", "broke_at", "fixed_at")}}
+                   for name in ("first_bad", "first_bad_bounded", "broke_at", "fixed_at")}}
 
     @staticmethod
     def line(line: dict) -> dict:

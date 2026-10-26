@@ -30,6 +30,16 @@
 .vsh-red code { font: 11.5px var(--mono); }
 .vsh-flake { color: var(--vt-flaky-ink); padding: 0 6px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--vt-flaky); font-size: var(--fs-caption); }
 .vsh-row:hover .vsh-name { background: var(--hover); }
+/* the all-green summary row: one line, a chevron that opens it (spec.css .vst-tw's look) */
+.vsh-fold th { text-align: left; padding: 8px 0 2px !important; position: sticky; left: 0; background: var(--page); }
+.vsh-foldbtn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; border-radius: var(--radius); color: var(--ink-2);
+  font: inherit; font-size: var(--fs-body); background: none; border: 0; cursor: pointer; }
+.vsh-foldbtn:hover { background: var(--hover); color: var(--ink); }
+.vsh-foldbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.vsh-foldbtn .vsh-c { width: 12px; height: 12px; }
+.vsh-tw { display: inline-grid; place-items: center; width: 16px; height: 16px; color: var(--ink-3); }
+.vsh-tw svg.i { width: 11px; height: 11px; transition: transform .1s; }
+.vsh-tw.open svg.i { transform: rotate(90deg); }
 
 /* a cell: 16 x 18, the state as its fill; every cell is a button that opens the peek */
 .vsh-c { display: block; width: 16px; height: 18px; border-radius: 3px; border: 0; padding: 0; cursor: pointer; background: transparent; }
@@ -86,6 +96,9 @@ td.vcl-title { max-width: 0; width: 100%; }
 .vcl-tt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .vcl-first { flex: none; padding: 0 7px; line-height: 18px; border-radius: 9px; background: var(--danger); color: #fff; font-size: var(--fs-caption);
   font-weight: 500; white-space: nowrap; }
+/* red since at least here: the window's oldest decided commit was already broken, so where it broke is unknown; an
+   outline, never the solid "first bad commit" fill */
+.vcl-first.unbounded { background: none; color: var(--danger-ink); box-shadow: inset 0 0 0 1px var(--danger); }
 /* a fixed run's two ends: the page's own ink, outlined, never red */
 .vcl-mark { flex: none; padding: 0 7px; line-height: 16px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--alpha-3); color: var(--ink-2);
   font-size: var(--fs-caption); white-space: nowrap; }

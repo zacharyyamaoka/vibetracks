@@ -86,8 +86,10 @@ HAND = {
 }
 #: The commit ledger's verdicts entered by hand from PEP 0012 §1 and §3 for the frozen view grid
 #: (tests/fixtures/history/history_grid.json): the suite is broken from the 9th commit on, the 8th never ran, and it is
-#: still broken at the newest commit, so first_bad names the 9th and no run has been fixed (no broke_at / fixed_at).
-HAND_LEDGER = {"t-history-parent": {"first_bad": {"t-history/tests": "09aaaaaaaaaa"}, "broke_at": {}, "fixed_at": {}}}
+#: still broken at the newest commit, so first_bad names the 9th, bounded (the 7th was green before it), and no run has
+#: been fixed (no broke_at / fixed_at).
+HAND_LEDGER = {"t-history-parent": {"first_bad": {"t-history/tests": "09aaaaaaaaaa"},
+                                    "first_bad_bounded": {"t-history/tests": True}, "broke_at": {}, "fixed_at": {}}}
 #: The frozen view grid (PEP 0012 §5, views), copied byte for byte into t-history's spec folder.
 HISTORY_SOURCE = REPO / "tests" / "fixtures" / "history" / "history_grid.json"
 
@@ -1071,8 +1073,8 @@ def ledger_of(tid: str, children: dict[str, list[str]], tracks: dict[str, Track]
     """PEP 0012 §3, applied as written: per repo the children's vibe-spec names, their grids' commits by sha (oldest
     first), a column per child suite, each cell the suite's state at the commit, and of each column's newest run of
     broken states (walked oldest to newest: green or flaky_only ends a run; undecided or no run does not) its start as
-    first_bad while no decided commit came after it, else its start as broke_at and the commit that ended it as
-    fixed_at."""
+    first_bad while no decided commit came after it (first_bad_bounded: a green or flaky_only commit came before it),
+    else its start as broke_at and the commit that ended it as fixed_at."""
 
     blocks: dict[str, dict] = {}
     for cid in sorted(children.get(tid, []), key=priority):
@@ -1083,7 +1085,7 @@ def ledger_of(tid: str, children: dict[str, list[str]], tracks: dict[str, Track]
         grid = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"commits": []}
         block = blocks.setdefault(spec["repo"], {"repo": spec["repo"], "branch": grid.get("branch") or spec.get("branch"),
                                                  "commits": [], "columns": [], "cells": {}, "first_bad": {},
-                                                 "broke_at": {}, "fixed_at": {}})
+                                                 "first_bad_bounded": {}, "broke_at": {}, "fixed_at": {}})
         for suite, decl in spec["suites"].items():
             block["columns"].append({"track": cid, "suite": suite, "title": decl.get("title") or suite})
         for commit in grid["commits"]:
@@ -1107,6 +1109,9 @@ def ledger_of(tid: str, children: dict[str, list[str]], tracks: dict[str, Track]
                     run = None
             if newest and ender is None:
                 block["first_bad"][key] = newest
+                before = [c["sha"] for c in block["commits"]][:[c["sha"] for c in block["commits"]].index(newest)]
+                block["first_bad_bounded"][key] = any(block["cells"].get(sha, {}).get(key) in ("green", "flaky_only")
+                                                      for sha in before)
             elif newest:
                 block["broke_at"][key], block["fixed_at"][key] = newest, ender
     return [blocks[repo] for repo in sorted(blocks)]
@@ -1249,7 +1254,7 @@ def main() -> None:
             raise SystemExit(f"{summary['id']}: computed {got} but the hand table says {hand}; nothing written")
     for tid, detail in expected["details"].items():
         got = {name: {k: v for block in detail["ledger"] for k, v in block[name].items()}
-               for name in ("first_bad", "broke_at", "fixed_at")} if detail.get("ledger") else {}
+               for name in ("first_bad", "first_bad_bounded", "broke_at", "fixed_at")} if detail.get("ledger") else {}
         if got != HAND_LEDGER.get(tid, {}):
             raise SystemExit(f"{tid}: computed ledger marks {got} but the hand table says {HAND_LEDGER.get(tid, {})}; "
                              "nothing written")
