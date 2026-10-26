@@ -49,8 +49,9 @@ class WorkerTest(unittest.TestCase):
         version = node_version()
         if version is None or version < (22, 18):
             self.skipTest(f"Node 22.18+ is needed to run worker/test (found {version})")
-        result = subprocess.run(["node", "--test", "test/worker.test.ts"], cwd=WORKER, capture_output=True, text=True,
-                                timeout=300)
+        # WHY the tap reporter named: Node 24's default prints "ℹ pass 9", Node 22's (off a terminal) "# pass 9"
+        result = subprocess.run(["node", "--test", "--test-reporter=tap", "test/worker.test.ts"], cwd=WORKER,
+                                capture_output=True, text=True, timeout=300)
         tail = "\n".join((result.stdout + result.stderr).splitlines()[-30:])
         self.assertEqual(result.returncode, 0, tail)
         self.assertRegex(result.stdout, r"# pass (\d+)")

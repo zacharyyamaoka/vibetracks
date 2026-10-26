@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import traceback
@@ -147,22 +148,43 @@ def _static(name: str) -> tuple[int, dict[str, str], Iterable[bytes]]:
     if path is None or path.suffix not in TYPES:
         return _json(404, {"error": f"no page file {name!r}"})
     body = path.read_bytes()
+    if name == "tokens.css":
+        body = _declared_fonts(body.decode("utf-8")).encode("utf-8")
     # WHY a day for vendor files: a pinned library never changes under its name (a new version is a new file), and
     # ECharts is 715 KB the page would otherwise re-read on every load.
     cache = "max-age=86400" if name.startswith("vendor/") else "no-cache"
     return 200, {"Content-Type": TYPES[path.suffix], "Content-Length": str(len(body)), "Cache-Control": cache}, [body]
 
 
-def _font(name: str) -> tuple[int, dict[str, str], Iterable[bytes]]:
+def _font_file(name: str) -> Path | None:
     real = FONTS.get(name)
+    if real is None:
+        return None
     for folder in font_dirs():
-        if real is None:
-            continue
         for candidate in (Path(folder) / name, Path(folder) / real):
             if candidate.is_file():
-                body = candidate.read_bytes()
-                return 200, {"Content-Type": "font/woff2", "Content-Length": str(len(body)),
-                             "Cache-Control": "max-age=86400"}, [body]
+                return candidate
+    return None
+
+
+#: One ``@font-face`` rule of tokens.css, which keeps each on a single line, and the font file it asks for.
+_FONT_FACE = re.compile(r'^@font-face\b[^\n]*url\("\.\./font/([^"]+)"\)[^\n]*\n', re.M)
+
+
+def _declared_fonts(css: str) -> str:
+    """tokens.css with an ``@font-face`` only for the faces this machine has. WHY: the page asked for
+    ``/font/anthropic-sans.woff2`` three times on a Mac with no local font and got three 404s (found 2026-10-25); the
+    fallback (system-ui) was already right, so a face that isn't here is not mentioned."""
+
+    return _FONT_FACE.sub(lambda m: m.group(0) if _font_file(m.group(1)) else "", css)
+
+
+def _font(name: str) -> tuple[int, dict[str, str], Iterable[bytes]]:
+    found = _font_file(name)
+    if found is not None:
+        body = found.read_bytes()
+        return 200, {"Content-Type": "font/woff2", "Content-Length": str(len(body)),
+                     "Cache-Control": "max-age=86400"}, [body]
     return _json(404, {"error": f"no local copy of {name}; the page falls back to system-ui"})
 
 

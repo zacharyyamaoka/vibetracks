@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime
@@ -23,6 +24,7 @@ from pathlib import Path
 
 import yaml
 
+from vibetracks.activity import harness
 from vibetracks.activity.derive import parse_reset
 from vibetracks.home.compose import build_home
 from vibetracks.spec.marks import proves
@@ -237,6 +239,53 @@ class LiveSessionsFixtureTest(Fixture):
         doc = self.build()
         self.assertEqual([s for t in tracks_of(doc).values() for s in t["sessions"] if s["live"]], [])
         self.assertEqual({s["pid"] for s in doc["other_sessions"] if s["live"]}, LIVE_PIDS)
+
+
+class MacLiveSessionsTest(unittest.TestCase):
+    """The home's live sessions on a Mac (no /proc): ``ps -o lstart=`` is the start time ``procStart`` records. The
+    platform and the ps runner are injected, so this runs on Linux and never needs a Mac."""
+
+    START = "Mon Oct 26 00:39:08 2026"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.home = Path(self._tmp.name) / ".claude-mac"
+        (self.home / "sessions").mkdir(parents=True)
+
+    def session(self, pid: int, proc_start) -> None:
+        data = {"pid": pid, "sessionId": f"00000000-0000-4000-8000-{pid:012d}", "pidDomain": "darwin", "status": "idle"}
+        if proc_start is not None:
+            data["procStart"] = proc_start
+        (self.home / "sessions" / f"{pid}.json").write_text(json.dumps(data))
+
+    @staticmethod
+    def ps(answers: dict[int, str]):
+        def runner(argv, **kwargs):
+            pid = int(argv[-1])
+            out = answers.get(pid, "")
+            return subprocess.CompletedProcess(argv, 0 if out else 1, out, "")
+        return runner
+
+    def live(self, answers: dict[int, str], platform: str = "darwin") -> set[int]:
+        found, _ = harness.live_sessions([self.home], Path(self._tmp.name) / "no-proc", platform, self.ps(answers))
+        return {s.pid for s in found}
+
+    def test_a_mac_session_is_live_when_ps_gives_its_recorded_start(self) -> None:
+        self.session(11, self.START)
+        self.session(12, self.START)            # gone
+        self.session(13, self.START)            # the pid was reused: another start time
+        self.session(14, None)                  # nothing recorded to prove it by
+        answers = {11: f"{self.START}\n", 13: "Tue Oct 27 08:00:00 2026\n", 14: f"{self.START}\n"}
+        self.assertEqual(self.live(answers), {11})
+
+    def test_the_padded_day_collapses_before_comparing(self) -> None:
+        self.session(21, "Tue Oct 6 09:05:01 2026")
+        self.assertEqual(self.live({21: "Tue Oct  6 09:05:01 2026\n"}), {21})
+
+    def test_linux_still_reads_proc_and_not_ps(self) -> None:
+        self.session(31, self.START)
+        self.assertEqual(self.live({31: self.START}, platform="linux"), set(), "no /proc here: not proved, so not live")
 
 
 if __name__ == "__main__":

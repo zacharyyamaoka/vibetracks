@@ -323,6 +323,29 @@ class JoinTest(Scratch):
         row = next(s for s in after["tracks"]["side-project"]["sessions"] if s["sid"] == sid)
         self.assertEqual(row["join"], {"by": "bind:human", "rule": "2026-10-09T18:00:00Z"})
 
+    def test_subagents_are_never_other_sessions(self) -> None:
+        """Found on a Mac 2026-10-25: other_sessions read 837 = 17 interactive + 827 subagent sids. A subagent is a
+        part of its parent's work, so it is never counted as a session of its own, joined or not."""
+
+        parent = "claude-code:22222222-0000-4000-8000-000000000002"          # the laptop's scratch session (an "other")
+        before = self.compute()["state"]["other_sessions"]
+        self.assertEqual(before, 1)
+        lines = []
+        for n in range(3):
+            agent = f"{parent}/{n:016x}"
+            lines += [self.event(id=f"sub-start-{n}", ts="2026-10-09T18:30:00Z", sid=agent, type="session.start",
+                                 agent="claude-code", kind="subagent", parent=parent, cwd="/srv/unjoined", branch="HEAD"),
+                      self.event(id=f"sub-beat-{n}", ts="2026-10-09T18:31:00Z", sid=agent, type="beat",
+                                 t0="2026-10-09T18:30:10Z", t1="2026-10-09T18:30:50Z", n=2)]
+        # a subagent whose parent is not in the data at all, and one that names no parent: still not a session
+        orphan = "claude-code:44444444-0000-4000-8000-000000000001/00000000000000ff"
+        lines += [self.event(id="sub-orphan-start", ts="2026-10-09T18:30:00Z", sid=orphan, type="session.start",
+                             agent="claude-code", kind="subagent", parent=None, cwd="/srv/unjoined", branch="HEAD"),
+                  self.event(id="sub-orphan-beat", ts="2026-10-09T18:31:00Z", sid=orphan, type="beat",
+                             t0="2026-10-09T18:30:10Z", t1="2026-10-09T18:30:50Z", n=2)]
+        self.append(self.local / "pending.jsonl", *lines)
+        self.assertEqual(self.compute()["state"]["other_sessions"], before)
+
     def test_binds_carry_over_a_clear(self) -> None:
         old, new = "claude-code:33333333-0000-4000-8000-000000000001", "claude-code:33333333-0000-4000-8000-000000000002"
         self.append(self.local / "pending.jsonl",

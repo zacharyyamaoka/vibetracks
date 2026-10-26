@@ -511,6 +511,13 @@ def subagent_key(session: Session) -> str | None:
     return f"{agent}:{native.rsplit('/', 1)[1]}" if "/" in native and native.rsplit("/", 1)[1] else None
 
 
+def is_subagent(session: Session) -> bool:
+    """A subagent by its kind or by the shape of its sid (``<agent>:<parent>/<agent id>``): a part of its parent's
+    work, never a session of its own."""
+
+    return session.get("kind") == "subagent" or subagent_key(session) is not None
+
+
 def merge_copy(keep: Session, other: Session) -> None:
     """Fold ``other``, a copy of the same subagent, into ``keep``: their beats, turns, asks and event times unioned
     (identical beats once), live true if either is, else unknown if either is (K-06)."""
@@ -1007,7 +1014,10 @@ class State:
             if session.sid not in shown:
                 continue
             if track is None:
-                other.add(subagent_key(session) or session.sid)     # a fork's copy of a subagent counts once (K-06)
+                # WHY a subagent is never "other" (found on a Mac, 2026-10-25: 837 = 17 interactive + 827 subagent
+                # sids): it is part of its parent's work, and a parent that joins nothing is the one session counted
+                if not is_subagent(session):
+                    other.add(session.sid)
             else:
                 self.tracks[track].sessions.append(session)
         return len(other)

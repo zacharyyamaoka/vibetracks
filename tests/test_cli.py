@@ -44,12 +44,14 @@ class DiscoveryTests(unittest.TestCase):
             descriptor = init_project(root, title="Up")
             nested = root / "src" / "deep"
             nested.mkdir(parents=True)
-            self.assertEqual(discover_descriptor(nested), descriptor)
+            # WHY resolved: init_project answers with the real path and discovery with the spelling it was given, and
+            # on a Mac the temp dir is /var/... for /private/var/... (found there 2026-10-25)
+            self.assertEqual(discover_descriptor(nested).resolve(), descriptor.resolve())
 
             with tempfile.TemporaryDirectory() as sibling_raw:
                 sibling = Path(sibling_raw)
                 child_descriptor = init_project(sibling / "trackdir", title="Down")
-                self.assertEqual(discover_descriptor(sibling), child_descriptor)
+                self.assertEqual(discover_descriptor(sibling).resolve(), child_descriptor.resolve())
 
     def test_missing_descriptor_reports_guidance(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

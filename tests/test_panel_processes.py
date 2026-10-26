@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,18 @@ REPO = Path(__file__).resolve().parents[1]
 
 def body(answer) -> object:
     return json.loads(b"".join(answer[2]))
+
+
+class PanelMarkupTest(unittest.TestCase):
+    def test_the_output_log_has_a_role_that_may_carry_a_label(self) -> None:
+        """axe aria-prohibited-attr (found on a Mac 2026-10-25): a bare ``<pre>`` has no role, and an ``aria-label`` on
+        a role-less element is prohibited. ``role="log"`` names what it is: a live region of appended output."""
+
+        source = (REPO / "vibetracks" / "home" / "static" / "panel.js").read_text(encoding="utf-8")
+        tags = re.findall(r'<pre class="vpn-log"[^>]*>', source)
+        self.assertEqual(len(tags), 1, tags)
+        self.assertIn('role="log"', tags[0])
+        self.assertIn('aria-label="Output log"', tags[0], "the label stays: it is the log's accessible name")
 
 
 class RegistryTest(unittest.TestCase):
@@ -59,8 +72,54 @@ class RegistryTest(unittest.TestCase):
         self.assertIsNone(seen["cancel"], "nothing to stop")
         self.assertIn("ended without", seen["note"])
         self.assertEqual(registry.read(record["id"])["state"], "running", "a read never rewrites the file")
-        # this process is alive, but it is not a vibetracks runner: a reused pid is not the record's process
-        self.assertFalse(registry.alive(os.getpid()) and b"vibetracks" not in Path(f"/proc/{os.getpid()}/cmdline").read_bytes())
+
+    def test_a_live_pid_that_is_not_a_vibetracks_runner_is_a_reused_pid(self) -> None:
+        """Not read from /proc here: that path does not exist on a Mac (found there 2026-10-25, where a reused pid read
+        as the runner). The command line comes through ``command_line``, which the test replaces; the Linux and the
+        macOS ways of asking are each tested on their own below."""
+
+        with mock.patch.object(registry, "command_line", lambda pid, platform=None, ps=None: b"/usr/bin/vim notes.txt"):
+            self.assertFalse(registry.alive(os.getpid()))
+        with mock.patch.object(registry, "command_line", lambda pid, platform=None, ps=None: b"python3 -m vibetracks run"):
+            self.assertTrue(registry.alive(os.getpid()))
+        with mock.patch.object(registry, "command_line", lambda pid, platform=None, ps=None: None):
+            self.assertTrue(registry.alive(os.getpid()), "unreadable is not proof of death")
+
+    @staticmethod
+    def ps_says(stdout: bytes = b"", code: int = 0, error: Exception | None = None):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            if error is not None:
+                raise error
+            return subprocess.CompletedProcess(argv, code, stdout, b"")
+        runner.calls = calls
+        return runner
+
+    def test_off_linux_the_command_line_is_asked_of_ps(self) -> None:
+        mine = os.getpid()                     # a live pid, so os.kill passes and only the command line decides
+        runner = self.ps_says(b"/opt/homebrew/bin/python3 -m vibetracks.spec.run demo\n")
+        self.assertTrue(registry.alive(mine, platform="darwin", ps=runner))
+        self.assertEqual(runner.calls, [["ps", "-o", "command=", "-p", str(mine)]])
+        self.assertFalse(registry.alive(mine, platform="darwin", ps=self.ps_says(b"/usr/bin/vim notes.txt\n")),
+                         "a reused pid is not the record's process")
+        self.assertFalse(registry.alive(mine, platform="darwin", ps=self.ps_says(b"", code=1)), "ps: no such pid")
+        for label, bad in (("no ps", self.ps_says(error=FileNotFoundError("ps"))),
+                           ("timeout", self.ps_says(error=subprocess.TimeoutExpired("ps", 5))),
+                           ("ps failed", self.ps_says(b"", code=2))):
+            with self.subTest(label):
+                self.assertTrue(registry.alive(mine, platform="darwin", ps=bad), "can't tell is not dead")
+
+    def test_off_linux_never_reads_proc(self) -> None:
+        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read /proc off Linux")):
+            self.assertFalse(registry.alive(os.getpid(), platform="darwin", ps=self.ps_says(b"/usr/bin/vim\n")))
+
+    def test_on_linux_it_still_reads_proc(self) -> None:
+        if not Path(f"/proc/{os.getpid()}/cmdline").exists():
+            self.skipTest("no /proc here")
+        self.assertEqual(registry.command_line(os.getpid(), platform="linux"), Path(f"/proc/{os.getpid()}/cmdline").read_bytes())
+        self.assertIsNone(registry.command_line(2 ** 22 + 1234567, platform="linux"))
 
     def test_old_finished_records_are_pruned_running_ones_kept(self) -> None:
         keep = self.make(state="running", pid=os.getpid())

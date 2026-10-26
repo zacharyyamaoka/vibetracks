@@ -840,7 +840,14 @@ class CheckCommandTest(unittest.TestCase):
         write(self.space / "tracks" / "arm" / "con.txt", "x")
         code, report = self.vt(str(self.space))
         self.assertEqual(code, 1)
-        self.assertProblem(report, "error", "differ only in case")
+        # WHY probed: on a case-insensitive filesystem (a Mac's default) the second write overwrote the first, so
+        # there is no pair to find; the illegal names below still are
+        folder = self.space / "tracks" / "arm"
+        (folder / "CaseProbe").write_text("x", encoding="utf-8")
+        sensitive = not (folder / "caseprobe").exists()
+        (folder / "CaseProbe").unlink()
+        if sensitive:
+            self.assertProblem(report, "error", "differ only in case")
         self.assertProblem(report, "error", "'a:b.html' is not a legal file name on Windows")
         self.assertProblem(report, "error", "'con.txt' is not a legal file name on Windows")
 

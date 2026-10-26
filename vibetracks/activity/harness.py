@@ -7,7 +7,8 @@
 
 **Live sessions.** ``<home>/sessions/<pid>.json`` (Claude Code 2.1.284) carries ``pid``, ``procStart``, ``sessionId``,
 ``status`` (busy | idle | waiting), ``waitingFor``, ``name``, ``cwd`` and ``bridgeSessionId``. A file is live only
-when ``/proc/<pid>/stat`` exists AND its field 22 (start time in clock ticks) equals ``procStart``: Claude Code does not
+when ``/proc/<pid>/stat`` exists AND its field 22 (start time in clock ticks) equals ``procStart`` (on macOS, which has
+no /proc: ``ps -o lstart=`` with the whitespace collapsed equals it): Claude Code does not
 delete the file of a session that crashed, and a pid is reused. WHY never trust the file alone: 17 of 45 files on this
 machine on 2026-10-09 named a dead pid.
 
@@ -28,6 +29,8 @@ import glob
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -56,10 +59,10 @@ def account_of(home: Path) -> str:
 
 def claude_homes(base: str | os.PathLike[str] | None = None) -> list[Path]:
     """Every ``~/.claude-*`` holding ``sessions/`` or ``projects/``, one per real directory (``~/.claude`` itself is a
-    link to one of them on this machine, so it is not globbed). ``$VIBETRACKS_CLAUDE_HOMES`` (os.pathsep-separated)
-    overrides the glob."""
+    link to one of them on this machine, so it is not globbed). ``$VT_CLAUDE_HOMES`` (os.pathsep-separated; the older
+    ``$VIBETRACKS_CLAUDE_HOMES`` is still accepted, and the ``VT_`` one wins) overrides the glob."""
 
-    override = os.environ.get("VIBETRACKS_CLAUDE_HOMES")
+    override = os.environ.get("VT_CLAUDE_HOMES") or os.environ.get("VIBETRACKS_CLAUDE_HOMES")
     candidates = [Path(p) for p in override.split(os.pathsep) if p] if override else \
         sorted(Path(p) for p in glob.glob(os.path.join(str(base or Path.home()), ".claude-*")))
     out, seen = [], set()
@@ -107,6 +110,20 @@ def proc_start(pid: int, proc_root: str | os.PathLike[str] = "/proc") -> str | N
         return None
 
 
+def ps_lstart(pid: int, runner=subprocess.run) -> str | None:
+    """macOS's ``procStart``: ``TZ=UTC LC_ALL=C ps -o lstart= -p <pid>`` with its whitespace collapsed
+    (``Mon Oct 26 00:39:08 2026``), or None when there is no such pid or ps can't say. Same rule as the Claude Code
+    adapter's ``reader.ps_lstart`` (the core never imports an adapter)."""
+
+    try:
+        done = runner(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5,
+                      env={**os.environ, "TZ": "UTC", "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = " ".join((done.stdout or "").split())
+    return text if done.returncode == 0 and text else None
+
+
 @dataclass
 class LiveSession:
     account: str
@@ -128,8 +145,13 @@ class LiveSession:
     host_session: str | None = None
 
 
-def live_sessions(homes: Iterable[Path], proc_root: str | os.PathLike[str] = "/proc") -> tuple[list[LiveSession], dict[str, int]]:
-    """The session files whose pid is alive with the start time they recorded, and counts of the rest."""
+def live_sessions(homes: Iterable[Path], proc_root: str | os.PathLike[str] = "/proc", platform: str | None = None,
+                  ps=None) -> tuple[list[LiveSession], dict[str, int]]:
+    """The session files whose pid is alive with the start time they recorded, and counts of the rest. On macOS the
+    start time comes from ``ps`` (``ps`` is the subprocess runner tests inject); a ``ps`` that fails proves nothing,
+    so the file counts as dead here (this view has no "unsure"; the adapter's liveness does)."""
+
+    mac = (platform or sys.platform) == "darwin"
 
     live: list[LiveSession] = []
     counts = {"files": 0, "dead": 0, "unreadable": 0}
@@ -143,8 +165,16 @@ def live_sessions(homes: Iterable[Path], proc_root: str | os.PathLike[str] = "/p
             except (OSError, ValueError, KeyError, TypeError):
                 counts["unreadable"] += 1
                 continue
-            if not isinstance(pid, int) or not isinstance(session_id, str) or \
-                    proc_start(pid, proc_root) != str(data.get("procStart")):
+            if not isinstance(pid, int) or not isinstance(session_id, str):
+                counts["dead"] += 1
+                continue
+            recorded = str(data.get("procStart"))
+            if mac:
+                found = ps_lstart(pid, ps) if ps else ps_lstart(pid)
+                recorded = " ".join(recorded.split())
+            else:
+                found = proc_start(pid, proc_root)
+            if found is None or found != recorded:
                 counts["dead"] += 1
                 continue
             status_since = data.get("statusUpdatedAt")
