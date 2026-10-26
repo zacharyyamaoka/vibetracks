@@ -187,3 +187,9 @@ vt-kpi-progress { display: block; min-width: 0; margin: 4px 0 6px; }
 .vtk-mv-more[open] > summary { color: var(--ink-2); }
 .vtk-tbl tr.vtk-sel td { background: var(--alpha-1); font-weight: 500; }
 .vtk-tip-ref { max-width: 360px; white-space: normal; }
+
+/* a KPI group vt state names (PEP 0012 §2.2: "Tests", the spec producer's KPIs): its own head under the track's, a quiet
+   label naming the group and its folder */
+.vtk-group { margin-top: 12px; }
+.vtk-gt { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; font-size: var(--fs-footnote); }
+.vtk-gt b { font-weight: 600; color: var(--ink); }

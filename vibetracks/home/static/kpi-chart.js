@@ -130,7 +130,9 @@
       // not, and then the catalog entry's own field stands (the same value, read, never worked out here)
       const role = Object.prototype.hasOwnProperty.call(k, 'headline_role') ? k.headline_role : entry.headline_role;
       return Object.assign({}, entry, { id: k.id, title: k.title || entry.title || k.id, level: k.level, unit: k.unit != null ? k.unit : entry.unit,
-        direction: k.direction || entry.direction, target: k.target != null ? k.target : entry.target, folder: k.folder, headline_role: role == null ? null : role });
+        direction: k.direction || entry.direction, target: k.target != null ? k.target : entry.target, folder: k.folder, headline_role: role == null ? null : role,
+        // PEP 0012 §2.2: vt state's group ("Tests": the spec producer's KPIs), drawn as its own head; null for the note's own
+        group: typeof k.group === 'string' ? k.group : null });
     });
     // each gate with its bound from the catalog and vt state's verdict (pass, t) from the track file
     const gates = (f.gates || []).map((g) => Object.assign({}, findIn('gates', g.id) || {}, { id: g.id, title: g.title || g.id, order: g.order, due: g.due,
@@ -784,7 +786,39 @@
       if (e.error && e.status !== 404) return { html: `<p class="pg-note" data-testid="vtk-error">The track's KPI producer could not be read: ${esc(e.error)}.</p>`, ok: false };
       return null;
     }
-    const doc = e.data, h = K.headline(doc), sum = doc.summary || {};
+    const doc = e.data;
+    // PEP 0012 §2.2: the note's own KPIs make the head; each group vt state names (the spec producer's "Tests") is a
+    // head of its own under it, so main_green never stands in for the track's headline
+    const view = (keep) => Object.assign({}, doc, { catalog: Object.assign({}, doc.catalog, { kpis: (doc.catalog.kpis || []).filter(keep) }) });
+    const groups = [...new Set((doc.catalog.kpis || []).map((k) => k.group).filter(Boolean))];
+    const own = headOf(view((k) => !k.group), t, width, null);
+    const grouped = groups.map((g) => {
+      const part = headOf(view((k) => k.group === g), t, width, g);
+      const folder = ((doc.catalog.kpis || []).find((k) => k.group === g) || {}).folder || '';
+      return part ? `<section class="vtk-group" data-testid="vtk-group" data-group="${esc(g)}"><div class="vtk-gt"><b>${esc(g)}</b><span class="faint">· ${g === 'Tests' ? 'from the spec producer' : 'a group'}${folder ? ` · <span title="${esc(folder)}">${esc(folder.split('/').pop())}</span>` : ''}</span></div>${part.html}</section>` : '';
+    }).join('');
+    if (!own && !grouped) return null;
+    const lead = own ? own.lead : null;
+    const h = K.headline(doc);
+    // Gates (V-08): vt state's verdicts. Only the FAILING ones are chips here; the rung ladder below lists them in
+    // order and folds the rest. WHY: a regression's per-check gates (one per check) made its Overview many screens tall.
+    const allGates = doc.catalog.gates || [];
+    const failing = allGates.filter((g) => g.pass === false);
+    // VT-076: a gate read per line names the lines that fail (it reads as its worst line)
+    const failingLines = (g) => (g.lines || []).filter((l) => l.pass === false).map((l) => String(l.value));
+    const chips = failing.map((g) => `<span class="vtk-gatechip p-false" data-testid="vtk-gatechip" title="${esc((g.description || '') + (g.t ? '\nevaluated ' + when(g.t) : ''))}">✗ ${esc(g.title || g.id)}${failingLines(g).length ? ` <span class="faint">· ${esc(failingLines(g).join(', '))}</span>` : ''}</span>`).join('');
+    const others = allGates.length - failing.length;
+    const gword = (n) => `${n} gate${n === 1 ? '' : 's'}`;
+    const more = failing.length ? (others ? `${others} more in the ladder below` : '') : `${gword(allGates.length)}, none failing: the ladder below lists them`;
+    const gates = allGates.length ? `${chips}${more ? `<span class="vtk-gatemore faint" data-testid="vtk-gates-more">${esc(more)}</span>` : ''}` : '';
+    const html = `${own ? own.html : ''}${grouped}${gates ? `<div class="vtk-gates" data-testid="vtk-gates">${gates}</div>` : ''}
+      <p class="pg-note" data-testid="vtk-foot">Computed from the producer's runs, never entered (${esc((doc.sources || []).map((s) => s.kind).join(', ') || 'vt-kpi/1')}). ${marksLegend(doc, lead || (doc.catalog.kpis || [])[0])}; blue: the latest${h.l0.concat(h.l1).some((k) => K.linesOf(doc, k.id)) ? ', except on a chart of several lines, where each colour is one line, named in its legend, and its larger mark is its latest' : ''}. Click a chart to drill down.</p>`;
+    return { html, ok: true, doc };
+  };
+  /** One head (the L0 tile with its chart, the L1 tiles, the folded L2s) over a doc whose catalog.kpis are one group's,
+   *  or the note's own when `group` is null; null when it has no KPI. */
+  function headOf(doc, t, width, group) {
+    const h = K.headline(doc), sum = doc.summary || {};
     // WHY vt state's headline and never the first level-0 row (polish W-01): with two folders in vibe-kpi the first L0
     // is the first folder's, while vibe-headline may name another's (rig: the tile drew twin_gap while state, Home and
     // the note said stations_twinned). A headline read ` in <track>` is a descendant's KPI, not one of these; with no
@@ -814,7 +848,7 @@
     const leadFoot = leadLines && !num(lt.value) ? `${leadLines.length} line${leadLines.length === 1 ? '' : 's'} by ${esc(ls.lines_by)} · ${measured} measured`
       : `${best}${runs}${sample}${lt.t ? ' · ' + esc(day(lt.t)) : ''}`;
     const l0 = `<button class="vtk-tile vtk-l0${num(lt.value) || measured ? '' : ' empty'}${leadLines ? ' vtk-lines' : ''}" data-act="kpiopen" data-id="${esc(lead.id)}" data-testid="vtk-l0" data-kpi-id="${esc(lead.id)}" title="${esc((lead.title || lead.id) + '\n' + (lead.description || '') + '\nClick: open the drill-down')}">
-      <span class="vtk-tl"><span class="ell">${esc(lead.title || lead.id)}</span><span class="pg-tag" title="${esc(hk === lead.id ? 'the track\'s headline KPI (vt state\'s)' : 'the first level-0 KPI: vt state names no headline here')}">L${esc(lead.level == null ? 0 : lead.level)}</span>${leadLines ? `<span class="faint">· one line per ${esc(ls.lines_by)}</span>` : ''}</span>
+      <span class="vtk-tl"><span class="ell">${esc(lead.title || lead.id)}</span><span class="pg-tag" title="${esc(hk === lead.id ? 'the track\'s headline KPI (vt state\'s)' : group ? `the ${group} group's level-0 KPI: never the track's headline unless vibe-headline names it` : 'the first level-0 KPI: vt state names no headline here')}">L${esc(lead.level == null ? 0 : lead.level)}</span>${leadLines ? `<span class="faint">· one line per ${esc(ls.lines_by)}</span>` : ''}</span>
       ${leadValue}
       <span class="vtk-mini" data-testid="vtk-mini" data-pgw="vtkmini">${K.miniSvg(doc, lead.id, w, 150)}</span>
       <span class="vtk-tf"><span>${leadFoot}</span><span class="vtk-formula" title="${esc(lead.formula || '')}">${esc(lead.formula || '')}</span></span></button>`;
@@ -835,22 +869,9 @@
         <span class="vtk-spark">${spark}</span></button>`;
     }).join('');
     // Level 2 (V-04): the track file's own rows, one click away (calm: folded), each opening its drill-down
-    const l2 = l2s.length ? `<details class="vtk-l2s" data-testid="vtk-l2s" data-keep="l2:${esc(t.id)}"><summary>${l2s.length} level-2 KPI${l2s.length === 1 ? '' : 's'}</summary><div class="vtk-l2list">${l2s.map((k) => l2Button(doc, k)).join('')}</div></details>` : '';
-    // Gates (V-08): vt state's verdicts. Only the FAILING ones are chips here; the rung ladder below lists them in
-    // order and folds the rest. WHY: a regression's per-check gates (one per check) made its Overview many screens tall.
-    const allGates = doc.catalog.gates || [];
-    const failing = allGates.filter((g) => g.pass === false);
-    // VT-076: a gate read per line names the lines that fail (it reads as its worst line)
-    const failingLines = (g) => (g.lines || []).filter((l) => l.pass === false).map((l) => String(l.value));
-    const chips = failing.map((g) => `<span class="vtk-gatechip p-false" data-testid="vtk-gatechip" title="${esc((g.description || '') + (g.t ? '\nevaluated ' + when(g.t) : ''))}">✗ ${esc(g.title || g.id)}${failingLines(g).length ? ` <span class="faint">· ${esc(failingLines(g).join(', '))}</span>` : ''}</span>`).join('');
-    const others = allGates.length - failing.length;
-    const gword = (n) => `${n} gate${n === 1 ? '' : 's'}`;
-    const more = failing.length ? (others ? `${others} more in the ladder below` : '') : `${gword(allGates.length)}, none failing: the ladder below lists them`;
-    const gates = allGates.length ? `${chips}${more ? `<span class="vtk-gatemore faint" data-testid="vtk-gates-more">${esc(more)}</span>` : ''}` : '';
-    const html = `<div class="vtk-head" data-testid="vtk-head">${l0}<div class="vtk-l1s">${l1}${l2}</div></div>${gates ? `<div class="vtk-gates" data-testid="vtk-gates">${gates}</div>` : ''}
-      <p class="pg-note" data-testid="vtk-foot">Computed from the producer's runs, never entered (${esc((doc.sources || []).map((s) => s.kind).join(', ') || 'vt-kpi/1')}). ${marksLegend(doc, lead)}; blue: the latest${h.l0.concat(h.l1).some((k) => K.linesOf(doc, k.id)) ? ', except on a chart of several lines, where each colour is one line, named in its legend, and its larger mark is its latest' : ''}. Click a chart to drill down.</p>`;
-    return { html, ok: true, doc };
-  };
+    const l2 = l2s.length ? `<details class="vtk-l2s" data-testid="vtk-l2s" data-keep="l2:${esc(t.id)}${group ? `:${esc(group)}` : ''}"><summary>${l2s.length} level-2 KPI${l2s.length === 1 ? '' : 's'}</summary><div class="vtk-l2list">${l2s.map((k) => l2Button(doc, k)).join('')}</div></details>` : '';
+    return { html: `<div class="vtk-head" data-testid="vtk-head"${group ? ` data-group="${esc(group)}"` : ''}>${l0}<div class="vtk-l1s">${l1}${l2}</div></div>`, lead };
+  }
 
   // ================================================================== ECharts, lazily
   let echartsPromise = null;

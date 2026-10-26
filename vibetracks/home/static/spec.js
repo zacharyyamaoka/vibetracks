@@ -211,6 +211,31 @@
       ? `<details class="vst-failing" data-testid="vt-spec-failing"><summary>${s.failing.length} failing in the release run${s.failing.length >= 20 ? ' (the first 20)' : ''}</summary><ul>${s.failing.map((f) => `<li><span class="vst-dot fail" aria-hidden="true"></span><span class="ell" title="${esc(f.id)}">${esc(f.purpose || f.title || f.id)}</span>${f.purpose && f.title ? ` <small class="faint">${esc(f.title)}</small>` : ''}</li>`).join('')}</ul></details>` : '';
     return `<section class="vst-state" data-testid="vt-spec-state"><div class="vst-rel" data-testid="vt-spec-release"><span class="pg-tag">release</span><span class="faint">counted · clean runs ${branch}:</span> ${release}${notests}</div>${lane}${failing}</section>`;
   };
+  /** The four health KPIs the Spec tab's head shows (PEP 0012 §2.2), in this order; their words and number format. */
+  const HEALTH = [['main_green', 'Main green', 'percent'], ['red_broken', 'Broken', 'percent'], ['red_flaky_only', 'Flaky only', 'percent'],
+    ['time_to_signal_min', 'Time to signal', 'min']];
+  /**
+   * @typedef {Object} SpecHealthProps
+   * @property {Array<Object>} kpis the track file's kpis[] (vt state's); the Tests group's rows are read
+   */
+  /** The Spec tab head's health chips (V2; Zach, Oct 25: "working towards like 100% green at all times"): each the
+   *  Tests group row's latest value and n as vt state counted them, "not measured" when null. Nothing is computed:
+   *  data-value is the bundle's value as written.
+   *  @param {SpecHealthProps} props */
+  VT.ui.specHealth = ({ kpis = [] } = {}) => {
+    const rows = Object.fromEntries((kpis || []).filter((k) => k && k.group === 'Tests').map((k) => [k.id, k]));
+    const chips = HEALTH.map(([id, word, format]) => {
+      const k = rows[id] || {};
+      const l = k.latest || null;
+      const value = l && typeof l.value === 'number' ? l.value : null;
+      const shown = value == null ? null : format === 'percent' ? VT.fmtKpi(value, { format }) : `${VT.fmtKpi(value, {})} min`;
+      const target = typeof k.target === 'number' ? ` · target ${format === 'percent' ? VT.fmtKpi(k.target, { format }) : k.target}` : '';
+      const title = `${k.title || word}${value == null ? ': not measured (no counted point)' : `: ${shown}, n = ${l.n == null ? '?' : l.n}${l.t ? ` · ${l.t}` : ''}`}${target}`;
+      return `<span class="vst-hchip${value == null ? ' unk' : ''}" data-testid="vt-spec-health-chip" data-kpi="${esc(id)}" data-value="${value == null ? '' : esc(String(l.value))}" data-n="${l && l.n != null ? esc(String(l.n)) : ''}" title="${esc(title)}">`
+        + `<span class="faint">${esc(word)}</span> ${value == null ? '<i>not measured</i>' : `<b>${esc(shown)}</b><span class="faint">n=${esc(l.n == null ? '?' : l.n)}</span>`}</span>`;
+    }).join('');
+    return `<div class="vst-health" data-testid="vt-spec-health" aria-label="Test health on the release branch">${chips}</div>`;
+  };
   /** The segmented control over the tree: the views, the current one pressed; History only when `history` (a control
    *  the bundle can't back is absent, never greyed). */
   VT.ui.specViews = (view = 'feature', { history = false } = {}) => `<div class="seg vst-views" role="group" aria-label="View the tests" data-testid="vt-spec-views">${VIEWS.filter(([id]) => id !== 'history' || history).map(([id, name]) =>
@@ -411,8 +436,10 @@
       return typeof s.pass === 'number' ? `${s.pass}/${s.pass + (s.fail || 0) + (s.notrun || 0)}` : 'not measured';
     },
     tab(t) {
-      const spec = (VT.B.track(t.id).data || {}).spec || null;
-      const state = VT.ui.specState({ spec });
+      const file = VT.B.track(t.id).data || {};
+      const spec = file.spec || null;
+      // the head: the release counts, then the health chips (the Tests group's counted rows), in every view
+      const state = VT.ui.specState({ spec }) + (spec ? VT.ui.specHealth({ kpis: file.kpis }) : '');
       // History reads the grid the bundle names (spec.history), with or without a feature tree (PEP 0012 §4)
       const history = !!(VT.specHistory && VT.specHistory.ref(t.id));
       const view = look.view === 'history' && !history ? 'feature' : look.view;

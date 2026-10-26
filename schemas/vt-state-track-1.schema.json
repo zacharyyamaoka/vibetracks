@@ -1014,6 +1014,7 @@
           "first_bad",
           "first_bad_bounded",
           "broke_at",
+          "broke_at_bounded",
           "fixed_at"
         ],
         "additionalProperties": false,
@@ -1096,7 +1097,7 @@
           },
           "cells": {
             "type": "object",
-            "description": "sha -> {\"<track>/<suite>\": the suite's state at that commit}; no counted run, no key.",
+            "description": "sha -> {\"<track>/<suite>\": the suite's state at that commit, where it had a counted run}; no counted run in that suite there, no key (an empty cell, never undecided).",
             "additionalProperties": {
               "type": "object",
               "additionalProperties": {
@@ -1130,6 +1131,13 @@
             "additionalProperties": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          "broke_at_bounded": {
+            "type": "object",
+            "description": "\"<track>/<suite>\" -> for each broke_at entry: true when a decided green or flaky_only commit precedes it in the window, false when the run was already broken at the window's oldest decided commit.",
+            "additionalProperties": {
+              "type": "boolean"
             }
           },
           "fixed_at": {

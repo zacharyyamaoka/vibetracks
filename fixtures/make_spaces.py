@@ -89,7 +89,8 @@ HAND = {
 #: still broken at the newest commit, so first_bad names the 9th, bounded (the 7th was green before it), and no run has
 #: been fixed (no broke_at / fixed_at).
 HAND_LEDGER = {"t-history-parent": {"first_bad": {"t-history/tests": "09aaaaaaaaaa"},
-                                    "first_bad_bounded": {"t-history/tests": True}, "broke_at": {}, "fixed_at": {}}}
+                                    "first_bad_bounded": {"t-history/tests": True}, "broke_at": {},
+                                    "broke_at_bounded": {}, "fixed_at": {}}}
 #: The spec producer's health KPIs (PEP 0012 §2.2) for the 12-commit scenario: 5 green, 4 broken, 1 flaky only of 10
 #: decided commits; the median time to signal 19 min; one flaky test. A declared vibe-spec contributes them to the track
 #: as its "Tests" group without a vibe-kpi entry, never as its headline.
@@ -1150,14 +1151,16 @@ def ledger_of(tid: str, children: dict[str, list[str]], tracks: dict[str, Track]
         grid = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"commits": []}
         block = blocks.setdefault(spec["repo"], {"repo": spec["repo"], "branch": grid.get("branch") or spec.get("branch"),
                                                  "commits": [], "columns": [], "cells": {}, "first_bad": {},
-                                                 "first_bad_bounded": {}, "broke_at": {}, "fixed_at": {}})
+                                                 "first_bad_bounded": {}, "broke_at": {}, "broke_at_bounded": {},
+                                                 "fixed_at": {}})
         for suite, decl in spec["suites"].items():
             block["columns"].append({"track": cid, "suite": suite, "title": decl.get("title") or suite})
         for commit in grid["commits"]:
             if all(c["sha"] != commit["sha"] for c in block["commits"]):
                 block["commits"].append({k: commit.get(k) for k in ("sha", "title", "t", "author")})
             for suite, entry in commit["suites"].items():
-                block["cells"].setdefault(commit["sha"], {})[f"{cid}/{suite}"] = entry["state"]
+                if entry.get("run_ids") or entry["state"] != "undecided":      # no counted run there: no cell
+                    block["cells"].setdefault(commit["sha"], {})[f"{cid}/{suite}"] = entry["state"]
     for block in blocks.values():
         block["commits"].sort(key=lambda c: parse(c["t"]))
         block["cells"] = {c["sha"]: block["cells"][c["sha"]] for c in block["commits"] if c["sha"] in block["cells"]}
@@ -1179,6 +1182,9 @@ def ledger_of(tid: str, children: dict[str, list[str]], tracks: dict[str, Track]
                                                       for sha in before)
             elif newest:
                 block["broke_at"][key], block["fixed_at"][key] = newest, ender
+                before = [c["sha"] for c in block["commits"]][:[c["sha"] for c in block["commits"]].index(newest)]
+                block["broke_at_bounded"][key] = any(block["cells"].get(sha, {}).get(key) in ("green", "flaky_only")
+                                                     for sha in before)
     return [blocks[repo] for repo in sorted(blocks)]
 
 
@@ -1327,8 +1333,9 @@ def main() -> None:
         if any(h and h.get("kpi") in {k for k, _v, _n in HAND_TESTS.get(tid, [])}
                for h in [detail["summary"]["headline"]]):
             raise SystemExit(f"{tid}: a Tests KPI became the headline without vibe-headline naming it; nothing written")
-        got = {name: {k: v for block in detail["ledger"] for k, v in block[name].items()}
-               for name in ("first_bad", "first_bad_bounded", "broke_at", "fixed_at")} if detail.get("ledger") else {}
+        marks = ("first_bad", "first_bad_bounded", "broke_at", "broke_at_bounded", "fixed_at")
+        got = {name: {k: v for block in detail["ledger"] for k, v in block[name].items()} for name in marks} \
+            if detail.get("ledger") else {}
         if got != HAND_LEDGER.get(tid, {}):
             raise SystemExit(f"{tid}: computed ledger marks {got} but the hand table says {HAND_LEDGER.get(tid, {})}; "
                              "nothing written")

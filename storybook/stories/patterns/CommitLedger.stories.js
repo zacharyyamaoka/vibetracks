@@ -65,7 +65,7 @@ export const BrokeThenFixed = {
   args: {
     ledger: [{ ...parent.ledger[0],
       cells: { ...parent.ledger[0].cells, '11aaaaaaaaaa': { 't-history/tests': 'green' }, '12aaaaaaaaaa': { 't-history/tests': 'green' } },
-      first_bad: {}, broke_at: { 't-history/tests': '09aaaaaaaaaa' }, fixed_at: { 't-history/tests': '11aaaaaaaaaa' } }],
+      first_bad: {}, broke_at: { 't-history/tests': '09aaaaaaaaaa' }, broke_at_bounded: { 't-history/tests': true }, fixed_at: { 't-history/tests': '11aaaaaaaaaa' } }],
   },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelectorAll('[data-testid="vt-first-bad"]').length).toBe(0);
@@ -95,6 +95,27 @@ export const RedSinceAtLeast = {
     await expect(chip.dataset.bounded).toBe('false');
     await expect(getComputedStyle(chip).backgroundColor).toBe('rgba(0, 0, 0, 0)');
     await expect(rows(canvasElement).find((r) => r.dataset.sha.startsWith('09')).contains(chip)).toBe(true);
+  },
+};
+/** Fixed since, but already red at the window's oldest decided commit (round 4): its start is unknown, so the quiet chip
+ *  reads "red since at least here", never "broke here"; the 8 older commits had no run and are empty, not "?". */
+export const FixedButUnbounded = {
+  name: 'Fixed, start unknown',
+  args: {
+    ledger: [{ ...parent.ledger[0],
+      cells: { ...Object.fromEntries(Object.entries(parent.ledger[0].cells).filter(([sha]) => +sha.slice(0, 2) >= 9)),
+        '11aaaaaaaaaa': { 't-history/tests': 'green' }, '12aaaaaaaaaa': { 't-history/tests': 'green' } },
+      first_bad: {}, first_bad_bounded: {}, broke_at: { 't-history/tests': '09aaaaaaaaaa' }, broke_at_bounded: { 't-history/tests': false },
+      fixed_at: { 't-history/tests': '11aaaaaaaaaa' } }],
+  },
+  play: async ({ canvasElement }) => {
+    const broke = canvasElement.querySelector('[data-testid="vt-broke-at"]');
+    await expect(broke.textContent).toBe('red since at least here');
+    await expect(broke.title).toBe('no earlier green in this window');
+    await expect(getComputedStyle(broke).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    const old = rows(canvasElement).filter((r) => +r.dataset.sha.slice(0, 2) < 9);
+    await expect(old.every((r) => r.querySelector('.vcl-g').classList.contains('none'))).toBe(true);
+    await expect(old.some((r) => r.textContent.includes('?'))).toBe(false);
   },
 };
 export const Empty = { args: { ledger: [] } };

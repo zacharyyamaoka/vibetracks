@@ -30,7 +30,8 @@ def grid(*commits: tuple[str, str | None, dict[str, str]], branch: str = "main")
 
     return {"schema": "vt-spec-history-grid/1", "branch": branch, "window": 30, "tests": [], "lane_runs": [],
             "commits": [{"sha": sha, "title": f"commit {sha}", "t": t, "author": "agent", "state": "green",
-                         "suites": {s: {"state": v} for s, v in suites.items()}} for sha, t, suites in commits]}
+                         "suites": {s: {"state": v, "run_ids": [f"r-{sha}"]} for s, v in suites.items()}}
+                        for sha, t, suites in commits]}
 
 
 class GoldenHistoryTest(unittest.TestCase):
@@ -59,6 +60,8 @@ class GoldenHistoryTest(unittest.TestCase):
         self.assertEqual(block["first_bad"], {"t-history/tests": SHA[8]}, "the 9th commit: broken from there on")
         self.assertEqual((block["broke_at"], block["fixed_at"]), ({}, {}), "still broken at the newest commit")
         self.assertEqual(block["first_bad_bounded"], {"t-history/tests": True}, "the 7th was green before it")
+        self.assertEqual(block["broke_at_bounded"], {})
+        self.assertNotIn(SHA[7], block["cells"], "the 8th never ran: no cell, an empty one on the page")
 
     def test_the_spec_producer_kpis_are_the_tracks_tests_group(self) -> None:
         doc = self.result["tracks"]["t-history"]
@@ -137,6 +140,31 @@ class LedgerRuleTest(unittest.TestCase):
         block = state.ledger("local/r", [("k", {"u": "U", "v": "V", "w": "W"}, None, g)])
         self.assertEqual(block["first_bad_bounded"], {"k/u": True, "k/v": False})
 
+    def test_broke_at_is_bounded_by_the_same_rule(self) -> None:
+        # round 4: a fixed run already red at the window's oldest decided commit has no known start either
+        g = grid(("a", "2026-10-01T00:00:00Z", {}), ("b", "2026-10-02T00:00:00Z", {"u": "broken"}),
+                 ("c", "2026-10-03T00:00:00Z", {"u": "green"}))
+        block = state.ledger("local/r", [("k", {"u": "U"}, None, g)])
+        self.assertEqual((block["broke_at"], block["broke_at_bounded"], block["fixed_at"]),
+                         ({"k/u": "b"}, {"k/u": False}, {"k/u": "c"}))
+        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "flaky_only"}), ("b", "2026-10-02T00:00:00Z", {"u": "broken"}),
+                 ("c", "2026-10-03T00:00:00Z", {"u": "green"}))
+        block = state.ledger("local/r", [("k", {"u": "U"}, None, g)])
+        self.assertEqual(block["broke_at_bounded"], {"k/u": True})
+        self.assertEqual(block["first_bad_bounded"], {}, "nothing is broken now")
+
+    def test_no_counted_run_is_no_cell_and_an_undecided_run_stays(self) -> None:
+        # round 4, rig's real ledger: the producer writes every declared suite, "undecided" with no run_ids where none
+        # ran; that is an empty cell, while an undecided commit that did run (an infra error) keeps its "?"
+        g = grid(("a", "2026-10-01T00:00:00Z", {"u": "undecided"}), ("b", "2026-10-02T00:00:00Z", {"u": "broken"}))
+        g["commits"][0]["suites"]["u"]["run_ids"] = []
+        g["commits"].insert(1, {"sha": "i", "title": "infra", "t": "2026-10-01T12:00:00Z", "author": "a", "state": "undecided",
+                                "suites": {"u": {"state": "undecided", "run_ids": ["r-i"]}}})
+        block = state.ledger("local/r", [("k", {"u": "U"}, None, g)])
+        self.assertEqual(block["cells"], {"i": {"k/u": "undecided"}, "b": {"k/u": "broken"}})
+        self.assertEqual([c["sha"] for c in block["commits"]], ["a", "i", "b"], "the untested commit stays a row")
+        self.assertEqual(block["first_bad_bounded"], {"k/u": False})
+
     def test_a_fixed_run_is_marked_where_it_broke_and_where_it_was_fixed(self) -> None:
         g = grid(("a", "2026-10-01T00:00:00Z", {"u": "broken"}), ("b", "2026-10-02T00:00:00Z", {"u": "green"}),
                  ("c", "2026-10-03T00:00:00Z", {"u": "broken"}), ("d", "2026-10-04T00:00:00Z", {}),
@@ -166,7 +194,7 @@ class LedgerRuleTest(unittest.TestCase):
     def test_a_child_with_no_grid_yet_still_has_its_columns(self) -> None:
         block = state.ledger("local/r", [("k", {"u": "Unit"}, "release", None)])
         self.assertEqual(block, {"repo": "local/r", "branch": "release", "commits": [], "cells": {}, "first_bad": {},
-                                 "first_bad_bounded": {}, "broke_at": {}, "fixed_at": {},
+                                 "first_bad_bounded": {}, "broke_at": {}, "broke_at_bounded": {}, "fixed_at": {},
                                  "columns": [{"track": "k", "suite": "u", "title": "Unit"}]})
 
 

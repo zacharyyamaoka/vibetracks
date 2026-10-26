@@ -20,7 +20,8 @@
                                          by a flake, undecided, or no run); a red "first bad commit" chip on the row
                                          first_bad names (broken now; "red since at least here", outlined, when
                                          first_bad_bounded says no green came before it), and a quiet "broke here" / "fixed here" pair on
-                                         the rows broke_at and fixed_at name (broken once, fixed since). A column's
+                                         the rows broke_at and fixed_at name (broken once, fixed since; "red since at
+                                         least here" when broke_at_bounded says no green came before). A column's
                                          header opens that track.
    The tab registers in track.js's slot (VT.trackTabs), present when the track file carries a ledger. */
 (function () {
@@ -63,6 +64,7 @@
     const firstBad = b.first_bad || {};
     const bounded = b.first_bad_bounded || {};
     const brokeAt = b.broke_at || {};
+    const brokeBounded = b.broke_at_bounded || {};
     const fixedAt = b.fixed_at || {};
     const head = `<tr><th scope="col" class="vcl-sha">Commit</th><th scope="col" class="vcl-title">Title</th><th scope="col" class="vcl-when">When</th>${columns.map((c) =>
       `<th scope="col" class="vcl-col"><a href="#/track/${encodeURIComponent(c.track)}?tab=spec" data-testid="vt-ledger-col" title="${esc(`${titles[c.track] || c.track} · ${c.title}: open the track`)}"><span class="vcl-tk">${esc(titles[c.track] || c.track)}</span><span class="vcl-su">${esc(c.title)}</span></a></th>`).join('')}</tr>`;
@@ -79,11 +81,14 @@
       const chip = chipOf(bad.filter(known), true) + chipOf(bad.filter((c) => !known(c)), false);
       // WHY quiet and never red (coordinator, round 2; Zach's "render truthfully"): a run that is fixed is history, not an
       // alarm, so its two ends are marked in the ink of the page
-      const quiet = (marks, word, testid) => {
-        const on = columns.filter((c) => marks[`${c.track}/${c.suite}`] === commit.sha);
-        return on.length ? `<span class="vcl-mark" data-testid="${testid}" title="${esc(`${word} for ${on.map((c) => `${titles[c.track] || c.track} · ${c.title}`).join(', ')}`)}">${word}${columns.length > 1 ? ` · ${esc(on.map((c) => c.title).join(', '))}` : ''}</span>` : '';
-      };
-      const marks = quiet(brokeAt, 'broke here', 'vt-broke-at') + quiet(fixedAt, 'fixed here', 'vt-fixed-at');
+      const quiet = (on, word, testid, title, bounded = null) => (on.length ? `<span class="vcl-mark" data-testid="${testid}"${bounded == null ? '' : ` data-bounded="${bounded}"`} title="${esc(title || `${word} for ${on.map((c) => `${titles[c.track] || c.track} · ${c.title}`).join(', ')}`)}">${word}${columns.length > 1 ? ` · ${esc(on.map((c) => c.title).join(', '))}` : ''}</span>` : '');
+      const at = (marks) => columns.filter((c) => marks[`${c.track}/${c.suite}`] === commit.sha);
+      // WHY the same honesty as first_bad (round 4): a fixed run red at the window's oldest decided commit broke somewhere
+      // before it, so its start reads "red since at least here", still quiet
+      const knownStart = (c) => brokeBounded[`${c.track}/${c.suite}`] !== false;
+      const marks = quiet(at(brokeAt).filter(knownStart), 'broke here', 'vt-broke-at', null, true)
+        + quiet(at(brokeAt).filter((c) => !knownStart(c)), 'red since at least here', 'vt-broke-at', 'no earlier green in this window', false)
+        + quiet(at(fixedAt), 'fixed here', 'vt-fixed-at');
       const broken = Object.values(cells).includes('broken');
       return `<tr class="vcl-row${broken ? ' bad' : ''}${bad.length ? ' first' : ''}" data-testid="vt-ledger-row" data-sha="${esc(commit.sha)}">`
         + `<td class="vcl-sha"><code title="${esc(commit.sha)}">${esc(short(commit.sha))}</code></td>`

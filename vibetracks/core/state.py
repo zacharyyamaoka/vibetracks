@@ -2408,7 +2408,9 @@ def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]
       the window. WHY (coordinator, round 3, on bam_ruckig's real replay): a run already red at the window's oldest
       commit has no known start, and "first bad commit" there would claim one;
     - ``broke_at`` and ``fixed_at``: when the newest broken run has ended, where it began and the decided commit that
-      ended it (green, or flaky_only: neither is broken).
+      ended it (green, or flaky_only: neither is broken); ``broke_at_bounded``, the same rule as first_bad_bounded.
+
+    A cell is a suite's state at a commit where it had a counted run; a commit with no run in that suite has no cell.
 
     A commit with no state for a column, or an undecided one, does not end a run; green or flaky_only does (the rule of
     vibetracks/spec/grid.py's first red). WHY first_bad only for current breakage (coordinator, round 2): a "first bad
@@ -2430,7 +2432,12 @@ def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]
             commits.setdefault(c["sha"], {"sha": c["sha"], "title": text("title"),
                                           "t": text("t") if _parse_or_none(c.get("t")) else None, "author": text("author")})
             for suite, entry in (c.get("suites") or {}).items():
-                if isinstance(entry, dict) and entry.get("state") in LEDGER_STATES:
+                # WHY no cell without a counted run (round 4, rig's real ledger): the producer writes every declared
+                # suite at every commit, "undecided" with no run_ids where none ran, which drew "?" (infra) on commits
+                # never tested; no run is an empty cell, as the fixture's untested commit is
+                ran = bool(entry.get("run_ids")) or entry.get("state") in ("green", "broken", "flaky_only") \
+                    if isinstance(entry, dict) else False
+                if ran and entry.get("state") in LEDGER_STATES:
                     cells.setdefault(c["sha"], {})[f"{track_id}/{suite}"] = entry["state"]
     seen = {sha: i for i, sha in enumerate(commits)}
     order = sorted(seen, key=lambda sha: (_parse_or_none(commits[sha]["t"]) or datetime.min.replace(tzinfo=UTC),
@@ -2438,6 +2445,7 @@ def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]
     first_bad: dict[str, str] = {}
     bounded: dict[str, bool] = {}
     broke_at: dict[str, str] = {}
+    broke_bounded: dict[str, bool] = {}
     fixed_at: dict[str, str] = {}
     for column in columns:
         key, first, ended = f"{column['track']}/{column['suite']}", None, None
@@ -2456,9 +2464,10 @@ def ledger(repo: str, members: list[tuple[str, dict[str, str], Any, dict | None]
             bounded[key] = sha is not None
         elif first is not None:
             broke_at[key], fixed_at[key] = first, ended
+            broke_bounded[key] = sha is not None
     return {"repo": repo, "branch": branch, "commits": [commits[sha] for sha in order], "columns": columns,
             "cells": {sha: cells[sha] for sha in order if sha in cells}, "first_bad": first_bad,
-            "first_bad_bounded": bounded, "broke_at": broke_at, "fixed_at": fixed_at}
+            "first_bad_bounded": bounded, "broke_at": broke_at, "broke_at_bounded": broke_bounded, "fixed_at": fixed_at}
 
 
 def _compare(value: Any, op: str, bound: float) -> bool | None:
