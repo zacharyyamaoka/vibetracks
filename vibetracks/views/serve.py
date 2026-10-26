@@ -33,18 +33,24 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /processes                   the process registry (vt-process/1), local only     (capability processes)
     /spec/log /spec/results /spec/artifact   a running suite's output, local only     (capability processes)
     /health                      {ok, audience, capabilities, cleared_env, tick: {running, last_pass, last}}
+    /__sps/*                     the Stable / Preview chip and its API, only while the release-channels runtime runs
+                                 this server as Preview or a lane (release_channels.py; a 404 otherwise)
 
 POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack (act.py). Each needs ALL of: a loopback Host (a DNS
 rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
 bundle's capability for that verb. Each writes one spool file or starts or stops a declared suite, nothing else.
+POST /__sps/* is the runtime's (Make Stable, open a channel): after the same Host check it goes to ``sps api``, whose
+own Origin and Content-Type guard decide; it never reaches act/*, the spool or the token.
 
-Retired from this path (they stay on the old Clank backend until close-out, CORE-BUILD-PLAN 3.3): /projection,
-/media/<id>, /kpi/*, /needs, /roadmap, /home/doc, /home/track, /home/project, /trackfile, /spec/doc, /spec/tracks,
-POST /tracks/<id>/title, /projects/<id>/name and /spec-run. Their data is in the bundle now, written ahead of time.
+Never served here: /projection, /media/<id>, /kpi/*, /needs, /roadmap, /home/doc, /home/track, /home/project,
+/trackfile, /spec/doc, /spec/tracks, POST /tracks/<id>/title, /projects/<id>/name and /spec-run (the old plugin
+backend's routes; act/set and act/rerun replace the writes). Their data is in the bundle now, written ahead of time.
 
 WHY loopback only, a token AND an Origin check: the token stops drive-by requests from other local tools and other
 sites' pages (they can't read the page to learn it); the Origin check refuses a page of another origin even if it got
-the token; the Host check refuses a rebinding name. Honest-actor, not authentication (PEP 0011 §2.5).
+the token; the Host check refuses a rebinding name. Honest-actor, not authentication (PEP 0011 §2.5). On Stable the
+page is the runtime's Stable server's, which forwards here, so its loopback origin is accepted too
+(release_channels.page_origins); nothing else about the checks changes.
 """
 
 from __future__ import annotations
@@ -66,7 +72,7 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from ..safe_open import UnsafePath, open_no_symlinks
-from . import act, refs
+from . import act, refs, release_channels
 from .config import ConfigError, ServeConfig, load
 
 STATIC = Path(__file__).resolve().parents[1] / "home" / "static"
@@ -243,14 +249,17 @@ class Served:
         return {f"{name}:{self.port}" for name in LOOPBACK}
 
     def origins(self) -> set[str]:
-        return {f"http://{name}:{self.port}" for name in LOOPBACK}
+        # On Stable also the Stable server's loopback origin, which forwards the page here (release_channels.py)
+        return {f"http://{name}:{self.port}" for name in LOOPBACK} | release_channels.page_origins(self.port)
 
     def index(self) -> bytes:
         html = INDEX.read_text(encoding="utf-8")
         meta = (f'<meta name="vt-token" content="{self.token}">\n'
                 '<meta name="vt-serve" content="1">\n')
         # WHY right after <meta charset>: the page's first script reads it before anything is fetched
-        return re.sub(r'(<meta charset="utf-8">\n)', lambda m: m.group(1) + meta, html, count=1).encode("utf-8")
+        page = re.sub(r'(<meta charset="utf-8">\n)', lambda m: m.group(1) + meta, html, count=1).encode("utf-8")
+        # Preview or an agent's lane: the channel chip (release_channels.py)
+        return release_channels.tag_page(page) if release_channels.runtime(self.port) else page
 
 
 def _static_files() -> dict[str, Path]:
@@ -327,6 +336,8 @@ def make_handler(served: Served):
             url = urlsplit(self.path)
             path = url.path
             query = parse_qs(url.query)
+            if release_channels.is_sps_path(path):
+                return self._sps()
             if path in ("/", "/index.html"):
                 body = served.index()
                 return self._send(200, body, {"Content-Type": "text/html; charset=utf-8"}, head)
@@ -443,6 +454,33 @@ def make_handler(served: Served):
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
+        # ---------------------------------------------------------------- the Stable / Preview chip
+        def _sps(self) -> None:
+            """``/__sps/*`` while the runtime runs this server as Preview or a lane (release_channels.py), else 404.
+            WHY after the Host check and apart from act/*: it is the runtime's API, guarded by the runtime's own Origin
+            and Content-Type check (CONTRACT §5); this launch's token and the bundle's capabilities never apply to it."""
+
+            script = release_channels.runtime(served.port)
+            if script is None:
+                return self._json(404, {"error": "not running under stable-preview-switcher"})
+            if urlsplit(self.path).path == release_channels.CHIP_PATH and self.command in ("GET", "HEAD"):
+                try:
+                    bundle = release_channels.chip_bundle(script).read_bytes()
+                except OSError:
+                    return self._json(404, {"error": "the runtime has no chip bundle"})
+                return self._send(200, bundle, {"Content-Type": "text/javascript", "Cache-Control": "no-cache"})
+            if self.headers.get("Transfer-Encoding"):
+                return self._json(411, {"error": "send a Content-Length, not a Transfer-Encoding"}, close=True)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._json(400, {"error": "Content-Length is not a number"}, close=True)
+            if length < 0 or length > MAX_BODY:
+                return self._json(413, {"error": f"the body must be 0-{MAX_BODY} bytes"}, close=True)
+            body = self.rfile.read(length) if length else b""
+            status, payload = release_channels.api(script, self.command, self.path, self.headers, body)
+            return self._json(status, payload)
+
         # ---------------------------------------------------------------- POST
         def _refuse_write(self) -> None:
             self._json(405, {"error": f"{self.command} is not supported: vt serve's writes are POST /act/<verb>"},
@@ -454,6 +492,8 @@ def make_handler(served: Served):
             if not self._host_ok():
                 return
             path = urlsplit(self.path).path
+            if release_channels.is_sps_path(path):
+                return self._sps()
             match = re.fullmatch(r"/act/([a-z]+)", path)
             if match is None or match.group(1) not in act.VERBS:
                 return self._json(404, {"error": f"no write at {path!r}: the writes are POST /act/<"

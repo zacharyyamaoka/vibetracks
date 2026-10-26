@@ -3,47 +3,33 @@
   "name": "Vibe Tracks",
   "icon": "assets/vibetracks.svg",
   "mainBranch": "main",
-  "chip": {"position": "bottom-right", "avoid": ["[data-testid=\"shadcn-status-bar\"]", "vt-panel[data-open=\"1\"][data-dock=\"panel\"]"]},
+  "chip": {"position": "bottom-right", "avoid": ["vt-panel[data-open=\"1\"][data-dock=\"panel\"]"]},
   "stable": {
     "port": 4394,
-    "build": [
-      ["node", "{assets}/vite/build.mjs", "--root", "/home/bam/clank-workbench", "--out-dir", "{source}/dist"]
-    ],
-    "output": "dist",
-    "env": {
-      "CLANK_PLUGINS_FILE": "{source}/vibetracks.plugins.json"
-    },
+    "build": [["/bin/mkdir", "-p", ".sps-site"]],
+    "output": ".sps-site",
+    "env": {"PYTHONUNBUFFERED": "1"},
     "processes": [
       {
-        "name": "host",
+        "name": "serve",
         "port": 4395,
-        "command": ["python3", "/home/bam/clank-workbench/host/clank_host.py", "{source}/workspace", "--port", "{port}", "--plugins", "{source}/vibetracks.plugins.json", "--state-dir", "{stateDir}/host"],
-        "health": "/api/health"
+        "command": ["/usr/bin/python3", "-m", "vibetracks.views", "serve", "--port", "{port}"],
+        "health": "/health",
+        "env": {"VT_SERVE_PAGE_ORIGINS": "http://127.0.0.1:{ports.web} http://localhost:{ports.web}"}
       }
     ],
-    "proxy": {"/api/": "host"}
+    "proxy": {"/": "serve"}
   },
   "preview": {
     "port": 4396,
-    "command": ["node", "{assets}/vite/serve.mjs", "--root", "{checkout}", "--vite-root", "/home/bam/clank-workbench", "--config", "{checkout}/vite.vibetracks.config.mjs", "--port", "{port}", "--host", "127.0.0.1"],
-    "health": "/",
-    "env": {
-      "CLANK_API_PORT": "{ports.host}",
-      "CLANK_PLUGINS_FILE": "{checkout}/vibetracks.plugins.json"
-    },
-    "restartWhen": ["vibetracks.plugins.json"],
-    "processes": [
-      {
-        "name": "host",
-        "port": 4397,
-        "command": ["python3", "/home/bam/clank-workbench/host/clank_host.py", "{checkout}/workspace", "--port", "{port}", "--plugins", "{checkout}/vibetracks.plugins.json", "--state-dir", "{stateDir}/host"],
-        "health": "/api/health",
-        "restartWhen": ["vibetracks.plugins.json"]
-      }
-    ]
+    "command": ["/usr/bin/python3", "-m", "vibetracks.views", "serve", "--port", "{port}", "{env.VT_SERVE_TICK}"],
+    "health": "/health",
+    "env": {"PYTHONUNBUFFERED": "1", "VT_SERVE_TICK": "--tick"},
+    "watch": ["vibetracks/**/*.py", "vt_adapters/**/*.py", "schemas/*.json"]
   },
-  "snapshot": {"exclude": ["tests/", "reports/"]},
+  "snapshot": {"exclude": ["tests/", "reports/", "docs/", "features/", "storybook/"]},
   "lanes": {
-    "portRange": [4390, 4393]
+    "portRange": [4390, 4393],
+    "env": {"VT_SERVE_TICK": "--no-tick"}
   }
 }
