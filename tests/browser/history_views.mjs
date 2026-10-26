@@ -71,6 +71,7 @@ try {
   await page.goto(`${base}/#/track/t-history?tab=spec`)
   await click(page.getByRole('button', { name: 'History' }), 'the Spec tab\'s "History" view button')
   const history = page.getByTestId('vt-spec-history')
+  await history.first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
   check(!!(await box(history)), 'the History view is on screen')
   const cols = await page.getByTestId('vt-history-col').evaluateAll((els) => els.map((e) => [e.dataset.sha, e.getBoundingClientRect().x]))
   check(cols.length === 12, `12 commit columns (got ${cols.length})`)
@@ -121,6 +122,8 @@ try {
   await page.goto(`${base}/#/track/t-history-parent`)
   await click(page.getByRole('tab', { name: 'Commits' }).or(page.getByRole('button', { name: 'Commits' })), 'the parent track\'s "Commits" tab')
   const ledger = page.getByTestId('vt-commit-ledger')
+  // WHY wait first: the tab renders after its click handler returns; measure the settled view, not the click instant
+  await ledger.first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
   check(!!(await box(ledger)), 'the Commits view is on screen on the parent track')
   const row = page.locator(`[data-testid="vt-ledger-row"][data-sha^="${sha(9).slice(0, 7)}"]`)
   const chip = row.getByTestId('vt-first-bad')
