@@ -2127,6 +2127,22 @@ class State:
                 for r in self.records if r["type"] == "edit" and r.get("track") == track.id and "agent" in r["by"]
                 and r["id"] not in self.decided]
 
+    def added_by(self, track: Track) -> dict | None:
+        """The agent that added this track, or None (a person added it, or no create record is read here): the first
+        create record of its id, its ``by``, and the person's latest decision on it, if any.
+
+        WHY on the page: an agent adds a track without an accept (Zach, 2026-10-26; PEP 0011 §15), so the undo stays
+        with the person, and the page has to say who added it for them to see what to undo."""
+
+        create = next((r for r in self.records if r["type"] == "create" and r.get("track") == track.id), None)
+        if create is None or "agent" not in create["by"]:
+            return None
+        decisions = [r for r in self.records if r["type"] in ("accept", "reject") and "agent" not in r["by"]
+                     and (r.get("of") or {}).get("id") == create["id"]]
+        latest = decisions[-1] if decisions else None
+        return {"record": create["id"], "by": create["by"], "ts": create["ts"],
+                "decision": {"verb": latest["type"], "by": latest["by"], "ts": latest["ts"]} if latest else None}
+
     def detail(self, track: Track, info: dict, summary: dict) -> dict:
         data, now = track.data, self.now
         group_rank = {g: i for i, g in enumerate(rules.NEED_GROUPS)}
@@ -2179,6 +2195,7 @@ class State:
                 "needs": need_rows, "sessions": session_rows, "worked_daily": worked_daily,
                 "timeline": self.timeline(track, info), "memory": self.memory(track, info), "claims": self.claims(track, info),
                 "spec": self.spec_of(track), **({"ledger": rows} if (rows := self.ledger_of(track)) else {}),
+                **({"added_by": added} if (added := self.added_by(track)) else {}),
                 "refs": self.refs(track), "problems": list(track.problems)}
 
     def memory(self, track: Track, info: dict) -> list[dict]:

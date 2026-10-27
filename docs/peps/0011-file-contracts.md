@@ -3,6 +3,8 @@
 - **Status:** proposed 2026-10-20 (final after the verify pass). It fills in PEP 0010's interface table and corrects one row of it (§3).
   **Amended 2026-10-25 (§14): one concept, a track.** There is no project any more: a track can have sub-tracks, and a
   top-level track is a track like any other (its page, its row, its memory). Where the text below still says project, §14 governs.
+  **Amended 2026-10-26 (§15): an agent may add a track.** Its new track is written without an accept; the page says an
+  agent added it, and a person's reject archives it. Every other agent change is still a proposal.
 - **Builds on:**
   - 0010: the scope;
   - 0005 and its addenda: `vt-kpi/1`, kept, with five optional fields added;
@@ -42,7 +44,8 @@
 - **Producer:** code in the tracked work's own repo that writes a `vt-kpi/1` folder.
 - **Adapter:** `vt-adapter-<agent>`, which turns one agent's logs into `vt-event/1` lines and a status line.
 - **Event:** a line recording what was observed. **Record:** a line recording what was said.
-- **Proposal:** an edit or new note made by an agent. It shows on the page and changes nothing until a person accepts it.
+- **Proposal:** an edit made by an agent. It shows on the page and changes nothing until a person accepts it. (Until
+  Oct 26 an agent's new note was one too; §15.)
 - **Bundle:** the folder a page reads: `bundle.json`, `state.json`, `tracks/<id>.json` and evidence.
 - **Share:** a view-only bundle for an audience, written to `exports/<id>/`.
 
@@ -264,11 +267,11 @@ WHY branch before parent: a lane agent launched from a dispatcher that is bound 
 | `claim` (done · audit · note) | `vt claim` | the owner and the owner's agents | Shown in its own "claimed" column; never colours a dot. A `done` claim names a target and is checked: agrees, disagrees, unchecked or uncheckable. The Auditor tab is the `audit` claims. A `note` is one line, with no status. |
 | `answer` | `vt answer`, the page | persons only | Closes a need as `answered` until the producer acts. |
 | `edit` | `vt set`, the page's rename | the owner; agents propose | Applied by the writer host only if the record came from an `owner_hosts` machine, `base` equals the note's current sha256, and the key is allowed. A rejected edit is shown, never dropped. |
-| `create` | `vt new` on a non-writer host | the owner; agents propose | The writer host checks the note and writes `tracks/<id>.md`. Until then the page shows "pending on <writer>". |
+| `create` | `vt new` on a non-writer host, or by an agent | the owner and the owner's agents (§15) | The writer host checks the note and writes `tracks/<id>.md`. Until then the page shows "pending on <writer>". An agent's needs no accept; a person's reject of it archives the note. |
 | `accept` / `reject` | `vt accept` / `vt reject`, the page | persons only | Decides a proposal. |
 | `ack` | `vt ack`, the page | persons only | Dismisses a need or an ask, or retires a memory entry. |
 
-- **Every agent edit and every agent-created note is a proposal.** It changes nothing until a person accepts it. A proposal for a destination key is never accepted by default, and an agent's own `accept` is ignored and flagged, like a fix that edits its own test (PEP 0009). WHY all keys, not only the destination: a raised stall rule, a picked headline or a lowered target changes the computed verdict with no change in what was measured.
+- **Every agent edit is a proposal** (an agent-created note was one too, until §15). It changes nothing until a person accepts it. A proposal for a destination key is never accepted by default, and an agent's own `accept` is ignored and flagged, like a fix that edits its own test (PEP 0009). WHY all keys, not only the destination: a raised stall rule, a picked headline or a lowered target changes the computed verdict with no change in what was measured.
 - **The keys an edit may set** are title, status, priority, parent, goal, done-when, target, targets, stall-hours and headline. Keys that point at files (`vibe-kpi`, `-readme`, `-tabs`, `-reports`, `-spec`) and `vibe-sessions` are edited on the writer host only. WHY: a remote edit could otherwise point an export at any local file.
 - **`ack`, `answer`, `accept` and `reject` name their target as an object**: `{kind: need, track, id}`, `{kind: record, id}` or `{kind: ask, sid, ask}`. WHY: a subagent's sid contains a `/`, so a joined string can't be split.
 - **How authorship is stamped.** vt stamps `by`, never the caller.
@@ -595,3 +598,32 @@ This supersedes PEP 0008's "a project is its top-level row" and every place abov
   track with its sub-tracks cut off; a top-level parent's KPI tile, feature and test opening the same peek, at the same
   place, as the same track's do as a leaf; old links rewritten); and the live-page ruler
   `node tests/browser/one_page_per_track.mjs` (app.js's own rewrite on load and on a hash change, Back, the drill-downs).
+
+## 15. An agent may add a track (amended 2026-10-26)
+
+Zach, Oct 26, verbatim: "You have my permission to run these yourself, and in the future no need to ask my permission
+of course to add new vibe tracks."
+
+This amends §2.5's `create` row and its "every agent-created note is a proposal".
+
+- **Adding a track is an agent's verb.** `vt new` inside an agent session still writes a `create` record, stamped with
+  the agent, model and session as every record is; the writer host applies it on its next pass without an accept (on
+  the writer host itself, at once, as a person's own edit lands). Every check a person's create passes still applies:
+  the strict schema, a parent in the same space, an id no space uses, `owner_hosts`, and no key that points at files or
+  steers the join (an agent's note may not set `vibe-kpi`, `-readme`, `-tabs`, `-reports`, `-spec`, nor
+  `vibe-sessions` beyond the default branch rule). WHY a record even on the writer host, never a direct write: the
+  record is the provenance the page shows and the person's undo names.
+- **Undo stays with the person.** The track file carries `added_by` (the first create record of its id, its `by`, and
+  the person's latest accept or reject of it), and the track's Overview opens with "added by agent", who and when, and
+  Reject. A person's reject (`vt reject <record>`, or the page) archives the note: the writer host sets
+  `vibe-status: archived`, while the note carries no status of its own. Accepting the record again keeps the track
+  (the person then unsets the status). WHY archive, never delete: a rejected track keeps its records, memory and
+  producer, and nothing is lost to a click; the person can still delete the file on the writer host.
+- **Everything else is unchanged.** `answer`, `accept`, `reject` and `ack` remain a person's verbs: inside an agent
+  session they refuse (exit 3), the writer host ignores and flags an agent's own accept or reject, and an agent's
+  `vt set` is a proposal. Keys that point at files are still set on the writer host by a person (`vt set <track>
+  vibe-kpi …` from an agent session refuses, exit 3).
+- **Proof.** `tests/test_core_records.py`, `AgentAddsATrackTest`: an agent's `vt new` on the writer host is applied at
+  once and on a second host after the writer's pass, with no accept; its record and the track file's `added_by` carry
+  the agent, model and session; an agent's `vt accept` of an edit proposal or of the create still refuses with exit 3;
+  a person's reject archives the note once, and a note a person already gave a status keeps it.

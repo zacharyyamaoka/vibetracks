@@ -14,7 +14,8 @@ The plan row's proofs, one test each:
 - a remote ``vibe-kpi`` edit is refused;
 - an agent's ``vt set vibe-stall-hours`` becomes a proposal;
 - ``vt new`` on a second host lands as a note only after the writer applies it;
-- the person's verbs refuse inside an agent session.
+- the person's verbs refuse inside an agent session;
+- an agent adds a track without an accept, its provenance kept, and a person's reject archives it (PEP 0011 §15).
 """
 
 from __future__ import annotations
@@ -328,6 +329,108 @@ class AgentProposalTest(TwoMachines):
         self.assertEqual(decision["outcome"], "rejected")
         self.assertIn("not the goal", decision["why"])
         self.assertEqual(self.front()["vibe-goal"], "Pick one object")
+
+
+class AgentAddsATrackTest(TwoMachines):
+    """PEP 0011 §15 (Zach, 2026-10-26: "in the future no need to ask my permission of course to add new vibe tracks"):
+    adding a track is an agent's verb; every other person's verb stays a person's."""
+
+    AGENT_BY = {"person": PERSON, "agent": "fake", "model": "fake-model-1", "sid": "fake:s-6", "account": "work",
+                "via": "cli"}
+
+    def added(self, track: str) -> dict | None:
+        return json.loads(self.ws.ok("state", "--json", "--track", track)).get("added_by")
+
+    def test_an_agents_new_track_is_applied_on_the_writer_without_an_accept(self) -> None:
+        out = self.ws.ok("new", "work", "grip", "--title", "Gripper", "--parent", "arm", agent="s-6")
+        self.assertIn("added grip", out)
+        self.assertIn("applied", out)
+        note = self.work / "tracks" / "grip.md"
+        self.assertTrue(note.is_file(), "written at once, no accept")
+        self.assertEqual(self.front(note)["vibe-parent"], "arm")
+        self.assertNotIn("vibe-status", self.front(note))
+        create = next(r for r in self.ws.records(self.work) if r["type"] == "create")
+        self.assertEqual(create["by"], self.AGENT_BY, "the record keeps who added it: agent, model, session")
+        decision = next(d for d in self.apply() if d["record"] == create["id"])
+        self.assertEqual(decision["outcome"], "exists", "a second pass never rewrites it")
+        added = self.added("grip")
+        self.assertEqual(added, {"record": create["id"], "by": self.AGENT_BY, "ts": create["ts"], "decision": None},
+                         "the track file says an agent added it")
+        self.assertIsNone(self.added("arm"), "a person's own track carries no added_by")
+        check = self.ws.vt("check", "--strict", str(self.work))
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+
+    def test_an_agents_new_track_on_a_second_host_needs_only_the_writers_pass(self) -> None:
+        out = self.laptop.ok("new", "work", "wrist", "--title", "Wrist", agent="s-7")
+        self.assertIn("pending on", out)
+        self.drain(self.laptop)
+        self.sync()
+        mine = [d for d in self.apply() if d["track"] == "wrist"]
+        self.assertEqual([d["outcome"] for d in mine], ["applied"], mine)
+        self.assertEqual(mine[0]["by"]["sid"], "fake:s-7")
+        self.assertTrue((self.work / "tracks" / "wrist.md").is_file())
+
+    def test_an_agent_still_may_not_accept_anything(self) -> None:
+        edit = self.ws.json("set", "arm", "stall-hours", "72", agent="s-6")
+        self.ws.ok("new", "work", "grip", "--title", "Gripper", agent="s-6")
+        self.drain(self.ws)
+        create = next(r for r in self.ws.records(self.work) if r["type"] == "create")
+        before = self.ws.spool_files()
+        for verb in ("accept", "reject"):
+            for record in (edit["id"], create["id"]):
+                done = self.ws.vt(verb, record, agent="s-6")
+                self.assertEqual(done.returncode, 3, f"{verb} {record}: {done.stdout} {done.stderr}")
+                self.assertIn("is a person's verb", done.stderr)
+        self.assertEqual(self.ws.spool_files(), before, "nothing was said")
+        self.assertNotIn("vibe-stall-hours", self.front(), "the agent's edit is still only a proposal")
+
+    def test_a_persons_reject_archives_the_track_once(self) -> None:
+        self.ws.ok("new", "work", "grip", "--title", "Gripper", agent="s-6")
+        note = self.work / "tracks" / "grip.md"
+        create = next(r for r in self.ws.records(self.work) if r["type"] == "create")
+        self.ws.ok("reject", create["id"], "--why", "not a track")      # the person, in their own terminal
+        self.assertEqual(self.front(note)["vibe-status"], "archived")
+        added = self.added("grip")
+        self.assertEqual((added["decision"]["verb"], added["decision"]["by"]), ("reject", {"person": PERSON,
+                                                                                            "via": "cli"}))
+        before = note.read_bytes()
+        decision = next(d for d in self.apply() if d["record"] == create["id"])
+        self.assertEqual(decision["outcome"], "rejected")
+        self.assertIn("not a track", decision["why"])
+        self.assertEqual(note.read_bytes(), before, "a second pass changes nothing")
+        self.ws.ok("accept", create["id"])                              # kept after all: the archive is the person's
+        self.ws.ok("set", "grip", "status", "--unset")
+        self.assertNotIn("vibe-status", self.front(note))
+        self.assertEqual([d["outcome"] for d in self.apply() if d["record"] == create["id"]], ["exists"])
+        self.assertNotIn("vibe-status", self.front(note), "an accepted track is never archived again")
+
+    def test_a_reject_keeps_a_status_the_person_set(self) -> None:
+        self.ws.ok("new", "work", "grip", "--title", "Gripper", agent="s-6")
+        note = self.work / "tracks" / "grip.md"
+        self.ws.ok("set", "grip", "status", "paused")
+        create = next(r for r in self.ws.records(self.work) if r["type"] == "create")
+        self.ws.ok("reject", create["id"])
+        self.assertEqual(self.front(note)["vibe-status"], "paused")
+        decision = next(d for d in self.apply() if d["record"] == create["id"])
+        self.assertEqual(decision["outcome"], "rejected")
+        self.assertIn("already carries vibe-status: paused", decision["why"])
+
+    def test_rejecting_a_later_create_of_the_same_id_archives_nothing(self) -> None:
+        self.ws.ok("new", "work", "grip", "--title", "Gripper", agent="s-6")
+        note = self.work / "tracks" / "grip.md"
+        spool = self.ws.home / ".vibetracks" / "spool"
+        spool.mkdir(parents=True, exist_ok=True)
+        # vt new refuses an id in use, so a second create of it only comes from a race with another host, or by hand
+        line = {"schema": "vt-record/1", "id": "rec-late-create-1", "ts": "2099-01-01T00:00:00Z", "type": "create",
+                "track": "grip", "by": {"person": PERSON, "agent": "fake", "sid": "fake:s-8", "via": "cli"},
+                "note": note.read_text(), "spool_space": "work"}
+        (spool / "late.jsonl").write_text(json.dumps(line) + "\n")
+        self.drain(self.ws)
+        self.ws.ok("reject", "rec-late-create-1", "--track", "grip")
+        decision = next(d for d in self.apply() if d["record"] == "rec-late-create-1")
+        self.assertEqual(decision["outcome"], "exists", "the first create added grip; this one never wrote it")
+        self.assertNotIn("vibe-status", self.front(note))
+        self.assertNotEqual(self.added("grip")["record"], "rec-late-create-1")
 
 
 class PersonVerbsTest(TwoMachines):

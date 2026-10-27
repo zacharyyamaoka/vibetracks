@@ -1151,6 +1151,58 @@
         }
       }
     },
+    "added_by": {
+      "type": "object",
+      "description": "Present only on a track an agent added (PEP 0011 §15, amended 2026-10-26: an agent's new track needs no accept). The first create record of the track's id, who made it, and the person's latest accept or reject of it (null: none). A reject archives the note; the page shows who added it so the undo stays with the person.",
+      "required": [
+        "record",
+        "by",
+        "ts",
+        "decision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record": {
+          "type": "string"
+        },
+        "by": {
+          "$ref": "#/$defs/by"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "verb",
+                "by",
+                "ts"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "verb": {
+                  "enum": [
+                    "accept",
+                    "reject"
+                  ]
+                },
+                "by": {
+                  "$ref": "#/$defs/by"
+                },
+                "ts": {
+                  "$ref": "#/$defs/ts"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "refs": {
       "type": "object",
       "additionalProperties": false,

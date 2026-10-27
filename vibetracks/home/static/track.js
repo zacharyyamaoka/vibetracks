@@ -286,7 +286,7 @@
    *  get rid of that. for me lets just have one concept. that of a track. tracks can have children tracks. that is all
    *  that is needed to know"; PEP 0011 §14): a track with sub-tracks is laid out exactly as a leaf, plus Sub-tracks,
    *  which carries what the old project page added. */
-  const SECTIONS = ['readme', 'define', 'destination', 'kpis', 'gates', 'memory', 'subtracks'];
+  const SECTIONS = ['added', 'readme', 'define', 'destination', 'kpis', 'gates', 'memory', 'subtracks'];
   VT.OVERVIEW_SECTIONS = SECTIONS;
   function overview(t, d) {
     const f = d.file, refs = f.refs || {};
@@ -296,6 +296,7 @@
     const titles = {};
     for (const m of d.memory || []) if (m && m.track) titles[m.track] = (VT.findTrack(m.track) || {}).title || m.track;
     const build = {
+      added: () => VT.ui.addedBy({ addedBy: d.added_by, track: t.id, canDecide: VT.B.can('edit') }),
       readme: () => {
         const info = refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null, label: VT.B.refLabel(refs.readme, refs) }
           : refs.note ? { path: refs.note, href: VT.B.ref(refs.note), mtime: null, note: true } : null;
@@ -826,6 +827,24 @@
     const head = x.goal ? `<p class="pg-p dst-goal"><b>${esc(x.goal)}</b>${due} ${status}</p>`
       : `<p class="pg-p dst-goal"><span class="unk">No destination set</span>${due} ${status}</p>`;
     return `<section data-testid="vt-destination">${head}${conds ? `<div class="pg-card pg-gates">${conds}</div>` : ''}${props}</section>`;
+  };
+  /** "Added by an agent": an agent adds a track without an accept (PEP 0011 §15; Zach, Oct 26: "in the future no need
+   *  to ask my permission of course to add new vibe tracks"), so the page names who added it and the undo stays with the
+   *  person: Reject archives the track (the writer host sets vibe-status: archived), Keep accepts it again. Styled as
+   *  what was said, apart from what was measured.
+   *  @param {{addedBy: {record: string, by: Object, ts: string, decision: {verb: string, by: Object, ts: string}|null}|null,
+   *    track?: string, canDecide?: boolean}} props addedBy: the track file's added_by (absent: a person added it) */
+  VT.ui.addedBy = ({ addedBy = null, track = '', canDecide = false } = {}) => {
+    if (!addedBy) return '';
+    const by = addedBy.by || {};
+    const who = [by.agent, by.model].filter(Boolean).join(' · ') || by.person || 'an agent';
+    const sid = by.sid ? ` · <code>${esc(by.sid)}</code>` : '';
+    const dec = addedBy.decision;
+    const rejected = dec && dec.verb === 'reject';
+    const said = dec ? ` · ${rejected ? 'rejected, so archived' : 'kept'} by ${esc((dec.by || {}).person || 'a person')} ${esc(VT.ago(dec.ts))}` : ' · no accept needed; Reject archives it';
+    const button = (verb, label) => `<button class="btn small" data-act="propdecide" data-verb="${verb}" data-track="${esc(track)}" data-record="${esc(addedBy.record)}" data-testid="vt-added-${verb}">${label}</button>`;
+    const buttons = canDecide ? `<span class="pg-propact">${rejected ? button('accept', 'Keep') : button('reject', 'Reject')}</span>` : '';
+    return `<div class="pg-callout pg-proposal" data-testid="vt-added-by" data-record="${esc(addedBy.record)}" data-decision="${esc(dec ? dec.verb : '')}"><span class="pg-cb"><span class="pg-tag prop-tag">added by agent</span> ${esc(who)} <small class="faint">${esc(VT.ago(addedBy.ts))}${sid}${said}</small></span>${buttons}</div>`;
   };
   const MEMORY_KIND = { decision: 'Decision', dead_end: 'Dead end', gotcha: 'Gotcha', convention: 'Convention' };
   /** The track's memory as the file orders it (every track above it first, top-level first, then its own; PEP 0011

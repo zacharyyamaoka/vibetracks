@@ -70,3 +70,14 @@ class PageClickIsDecidedByTheWriter(TwoMachines):
         mine = [d for d in self.apply() if d["record"] == proposals[0]["record"]]
         self.assertEqual([d["outcome"] for d in mine], ["applied"], mine)
         self.assertEqual(self.front().get("vibe-stall-hours"), 48)
+
+    def test_a_clicked_reject_archives_an_agents_new_track(self) -> None:
+        self.ws.ok("new", "work", "grip", "--title", "Gripper", agent="s-2")
+        added = json.loads((self._bundle() / "tracks" / "grip.json").read_text())["added_by"]
+        self.assertEqual(added["by"]["sid"], "fake:s-2")
+        status, body = self._act(self._serve(self._bundle()), "reject", {"track": "grip", "record": added["record"]})
+        self.assertEqual(status, 202, body)
+        self.drain(self.ws)
+        mine = [d for d in self.apply() if d["record"] == added["record"]]
+        self.assertEqual([d["outcome"] for d in mine], ["rejected"], mine)
+        self.assertEqual(self.front(self.work / "tracks" / "grip.md")["vibe-status"], "archived")

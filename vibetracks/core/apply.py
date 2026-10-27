@@ -21,8 +21,11 @@ is decided, first match wins:
 
 ``create``
   refused (unlisted machine; a key that points at files or steers the join from another machine or an agent; a note
-  that fails the strict schema, a parent outside the space, an id already used) · proposed / rejected (an agent's) ·
-  **exists** (``tracks/<id>.md`` is there: vt never overwrites a note) · **applied** (written, never over a file).
+  that fails the strict schema, a parent outside the space, an id already used) · rejected (a person rejected it) ·
+  **exists** (``tracks/<id>.md`` is there: vt never overwrites a note) · **applied** (written, never over a file). An
+  agent's new track is applied without an accept (PEP 0011 §15, amended 2026-10-26), and the track file says it was
+  added by an agent. **Undo stays with the person:** rejecting the agent's record that wrote a note archives that note
+  (``vibe-status: archived``, while the note carries no status of its own); accepting it again keeps the track.
 
 Nothing here is stored: every outcome is recomputed from the records and the notes on each pass, so ``vt apply`` is
 idempotent (an applied edit's base no longer matches) and two passes give the same notes. ``tick(*, config, now)`` is
@@ -283,6 +286,10 @@ class Applier:
             return base
         if rec.is_agent(line):
             decided = self.person_decisions.get(line["id"])
+            if decided is None and line["type"] == "create":
+                # WHY an agent's new track needs no accept: Zach, 2026-10-26, "in the future no need to ask my
+                # permission of course to add new vibe tracks" (PEP 0011 §15). Its edits stay proposals.
+                return None
             if decided is None:
                 base.outcome, base.why = "proposed", (f"an agent's {line['type']} ({_who(line)}): it changes nothing "
                                                       "until a person accepts it")
@@ -359,11 +366,48 @@ class Applier:
             cursor = notes[cursor].data.get("vibe-parent") if cursor in notes else None
         return []
 
+    def _undo(self, space: spaces_mod.Space, owners: set[str], s: rec.Said, d: Decision,
+              path: Path) -> Decision | None:
+        """A person rejected the agent's create that wrote this note: archive it. None when this record is not the one
+        that added the note (the first create of that id in the space), was made by a person, or stands.
+
+        WHY archive, never delete: the undo is the person's (PEP 0011 §15) and a rejected track keeps its records and
+        producer; a person's later accept keeps it, and a status the person set on the note is never overwritten."""
+
+        line = s.line
+        adder = rec.added_by(self.said, line["track"], space.name)
+        if not rec.is_agent(line) or adder is None or adder.line["id"] != line["id"]:
+            return None
+        decided = self.person_decisions.get(line["id"])
+        if decided is None or decided.line["type"] != "reject" or decided.line.get("host") not in owners:
+            return None
+        d.outcome = "rejected"
+        why = f"rejected by {_who(decided.line)} at {decided.line['ts']}" + (
+            f" ({decided.line['why']})" if decided.line.get("why") else "")
+        raw = path.read_bytes()
+        status = (front_matter(raw.decode("utf-8", errors="replace"))[0] or {}).get("vibe-status")
+        if status is not None:
+            d.why = f"{why}: tracks/{line['track']}.md already carries vibe-status: {status}, kept"
+            return d
+        if self.dry_run:
+            d.why = f"{why}: would archive tracks/{line['track']}.md (dry run)"
+            return d
+        try:
+            write_value(path, rec.sha256(raw), "vibe-status", "archived")
+        except rec.VerbError as exc:
+            d.why = f"{why}: not archived yet ({exc})"
+            return d
+        d.why = f"{why}: archived tracks/{line['track']}.md (vibe-status: archived)"
+        return d
+
     def create(self, space: spaces_mod.Space, owners: set[str], meta: dict | None, s: rec.Said) -> Decision:
         line = s.line
         d = Decision(line["id"], "create", line["track"], space.name, "", "", line.get("by") or {})
         path = space.root / "tracks" / f"{line['track']}.md"
         if path.exists():
+            undone = self._undo(space, owners, s, d, path)
+            if undone is not None:
+                return undone
             d.outcome, d.why = "exists", (f"tracks/{line['track']}.md is there (this note, or an earlier one with that "
                                           "id): vt never overwrites a note")
             return d

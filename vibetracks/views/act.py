@@ -319,7 +319,9 @@ def build_record(config: ServeConfig, verb: str, payload: Mapping[str, Any], sta
         if not isinstance(rid, str) or not RECORD_ID.match(rid):
             raise ActError(400, "record is required: the proposal's record id")
         proposals = ((doc.get("destination") or {}).get("proposals")) or []
-        if not _find(proposals, lambda p: isinstance(p, dict) and p.get("record") == rid):
+        # an agent's new track is decided too: a person's reject archives it (PEP 0011 §15)
+        added = (doc.get("added_by") or {}).get("record")
+        if rid != added and not _find(proposals, lambda p: isinstance(p, dict) and p.get("record") == rid):
             raise ActError(404, f"no open proposal {rid!r} on {track!r} in this bundle")
         return _record(config, verb, track, by, of={"kind": "record", "id": rid})
     if verb == "ack":
