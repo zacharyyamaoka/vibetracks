@@ -1,0 +1,12 @@
+/* The Decisions tab's skin for data-ui (docs/peps/0014): data-ui's --data-* tokens from this page's own (tokens.css),
+   as dataui.css sets them for the KPI head, so light, dark and a pinned theme follow. WHY a copy of those few lines and
+   not dataui.css's class: that file is the KPI head's and sizes its views as tall as their cards; the graph needs a box. */
+.vt-dec-views, .vt-keep:has(> .vt-dec-views) {
+  --data-bg: var(--surface); --data-fg: var(--ink); --data-muted: var(--ink-2); --data-subtle: var(--alpha-1);
+  --data-border: var(--line); --data-rule: var(--alpha-1); --data-hover: var(--hover); --data-accent: var(--accent);
+  --data-on-accent: #fff; --data-warn: var(--warn-ink); --data-good: var(--success-ink); --data-bad: var(--danger-ink);
+  --data-font: var(--font, system-ui, sans-serif); --data-mono: var(--mono, ui-monospace, monospace); --data-radius: var(--radius, 6px);
+}
+/* a box the table scrolls in and the graph fills: most of the window, never less than a readable graph */
+.vt-dec-views { --data-height: max(420px, calc(100vh - 260px)); }
+.vt-dec-slot { min-height: 40px; }

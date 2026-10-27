@@ -1,0 +1,55 @@
+# Vibe Tracks · a track's Decisions tab as data-ui views (docs/peps/0014).
+#
+# This file and the dataset it reads are the contract between Vibe Tracks and data-ui (the seam of docs/peps/0013 §2).
+# The dataset is vt-dataui-decisions/1: one row per decision record (vt state's `decisions`, read from the note's
+# vibe-decisions folder), per decision / dead end / gotcha / convention in the track's memory, and per report, built
+# in the page by reshaping the track files (static/decisions.js, decisionsDataset). Nothing is computed there (P6).
+#
+# Zach, 2026-10-27: "a decision that we can see as a table (from most recent to oldest) or even as a tree that shows
+# the dependencies … mermaid js for doing simple layouts, and also reactflow for more interactive layouts."
+# WHY edges only from depends_on: an edge exists only where a record states it (Builds on, Amends, Supersedes,
+# Superseded by; vt remember --builds-on / --supersedes); feedback_do_not_invent_undefined_relationships.
+#
+# Opens in Obsidian too (stock Bases ignores the data-ui keys).
+properties:
+  date: { displayName: Date }
+  kind: { displayName: Kind }
+  ref: { displayName: Ref }
+  title: { displayName: Title }
+  status: { displayName: Status }
+  superseded_by: { displayName: Superseded by }
+  depends_on: { displayName: Depends on }
+  status_text: { displayName: Status line }
+  track: { displayName: Track }
+  builds_on: { displayName: Builds on }
+  amends: { displayName: Amends }
+  supersedes: { displayName: Supersedes }
+  relations_text: { displayName: Relations, as written }
+  why: { displayName: Why }
+  by: { displayName: By }
+  source: { displayName: Source }
+  url: { displayName: File }
+views:
+  # The records from most recent to oldest. WHY a second sort on ref: records of one day (0011a, 0011b and 0012 are all
+  # 2026-10-25) keep their own order, the later number first, instead of whatever order the rows came in.
+  - type: table
+    name: Newest first
+    order: [date, kind, ref, title, status, superseded_by, depends_on]
+    columnSize: { date: 105, kind: 95, ref: 64, title: 330, status: 100, superseded_by: 130, depends_on: 200 }
+    sort:
+      - { property: date, direction: DESC }
+      - { property: ref, direction: DESC }
+  # The lineage, interactive (React Flow, laid out by dagre): an arrow from a record to each one it depends on; the
+  # newest at the bottom, what they build on above. A click on a node opens its peek.
+  - type: graph
+    name: Tree
+    order: [date, status]
+    edges: { property: depends_on }
+    layout: { engine: flow, direction: BT }
+  # The same lineage as a simple static layout (Mermaid). Until data-ui's graph view reads `engine: mermaid`, the key is
+  # ignored and this draws as the Tree does; re-vendoring data-ui makes it Mermaid with no change here.
+  - type: graph
+    name: Map
+    order: [date, status]
+    edges: { property: depends_on }
+    layout: { engine: mermaid, direction: BT }
