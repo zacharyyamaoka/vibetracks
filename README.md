@@ -91,11 +91,11 @@ Every contract is a JSON Schema in [`schemas/`](schemas/); `vt check` validates 
 | Set up | `vt init`, `vt doctor`, `vt space join <path> --writer <machine>`, `vt space set-writer <machine>`, `vt service install` |
 | Plumbing (stable `--json`) | `vt state`, `vt check [--strict] [--summary] [--publishable]`, `vt ingest`, `vt apply`, `vt export`, `vt tick` (one pass of all four), `vt spec run` |
 | Views | `vt serve` (loopback only; `--as <share>` shows a share exactly as its audience will), `vt export`, `vt share apply` |
-| Agents | `vt brief [<track>]` (where a track stands and its next leg), `vt bind`, `vt claim`, `vt remember`, `vt agents-md` |
-| People | `vt answer`, `vt answers --json`, `vt set`, `vt accept`, `vt reject`, `vt ack`, `vt new <space> <id> --title …` |
+| Briefs and memory | `vt brief [<track>]` (where a track stands and its next leg), `vt bind`, `vt claim`, `vt remember`, `vt agents-md` |
+| Decisions and notes | `vt answer`, `vt answers --json`, `vt set`, `vt accept`, `vt reject`, `vt ack`, `vt new <space> <id> --title …` |
 
-`vt <command> --help` says what each takes. An agent's edit is always a proposal: it shows on the page and changes
-nothing until a person accepts it.
+`vt <command> --help` says what each takes. Every verb works the same for an agent as for a person (PEP 0011 §16):
+vt stamps who ran it, and the record and the page say "by agent" where it was one.
 
 ## The page
 

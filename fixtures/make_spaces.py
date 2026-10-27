@@ -414,7 +414,7 @@ NOTES = {
          "The claim fixture: a frozen bench folder, claims that are checked, and audit rounds as claims."),
         ("t-needs", {"vibe-title": "Needs fixture", "vibe-parent": "fixture-robotics", "vibe-priority": 8,
                      "vibe-kpi": ["producers/needs-loop"]},
-         "The needs fixture: a needs-only producer folder with one need in every group, and an agent's proposal."),
+         "The needs fixture: a needs-only producer folder with one need in every group, and an agent's edit."),
         ("t-paused", {"vibe-title": "Paused fixture", "vibe-parent": "fixture-robotics", "vibe-priority": 9,
                       "vibe-status": "paused", "vibe-sessions": {"branches": ["claude/t-paused-*", "vt/t-paused-*"]}},
          "The paused fixture: a person's verdict wins over everything computed."),
@@ -848,7 +848,7 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
         if track.data.get("vibe-parent"):
             children.setdefault(track.data["vibe-parent"], []).append(track.id)
     priority = lambda t: (tracks[t].data.get("vibe-priority", 99), t)  # noqa: E731
-    answered = {r["of"]["id"] for r in recs if r["type"] == "answer" and "agent" not in r["by"]}
+    answered = {r["of"]["id"] for r in recs if r["type"] == "answer"}     # an agent's counts too (PEP 0011 §16)
     answers = {r["of"]["id"]: r for r in recs if r["type"] == "answer"}
 
     computed: dict[str, dict] = {}
@@ -922,15 +922,11 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
                          "why": "no headline KPI"}
         waiting = info["waiting"]
         conds =[condition(c, track, info["gates"], computed) for c in data.get("vibe-done-when") or []]
-        proposals = [{"record": r["id"], "key": r["key"], "value": r["value"], "by": r["by"], "ts": r["ts"]}
-                     for r in recs if r["type"] == "edit" and r["track"] == tid and "agent" in r["by"]]
         goal = data.get("vibe-goal")
-        if conds and all(c["met"] for c in conds):
+        if conds and all(c["met"] for c in conds):     # no "proposed": no edit waits for an accept (PEP 0011 §16)
             dest_status = "reached"
         elif goal or conds:
             dest_status = "set"
-        elif proposals:
-            dest_status = "proposed"
         else:
             dest_status = "unset"
         due = data.get("vibe-target") or min((g["due"] for g in info["gates"].values() if g.get("due")), default=None)
@@ -968,7 +964,7 @@ def build_expected(spaces: dict[str, Path], sessions: list[Session], recs: list[
             "headline": head, "destination": destination,
             "sessions": sessions_summary(track, words),
             "last_producer_write": rules.as_written(lpw) if lpw else None, "as_of": as_of, "detail": f"tracks/{tid}.json"}
-        details[tid] = detail_of(track, info, summaries[tid], conds, proposals, needs, answered, answers, recs, spaces)
+        details[tid] = detail_of(track, info, summaries[tid], conds, needs, answered, answers, recs, spaces)
         commits = ledger_of(tid, children, tracks, spaces, priority)
         if commits:
             at = list(details[tid]).index("refs")
@@ -1013,7 +1009,7 @@ def ref(space: str, path: str) -> str:
     return f"f/{space}/self/{path}"
 
 
-def detail_of(track: Track, info: dict, summary: dict, conds: list, proposals: list, needs: list[dict],
+def detail_of(track: Track, info: dict, summary: dict, conds: list, needs: list[dict],
               answered: set[str], answers: dict[str, dict], recs: list[dict], spaces: dict[str, Path]) -> dict:
     data, space = track.data, track.space
     group_rank = {g: i for i, g in enumerate(rules.NEED_GROUPS)}
@@ -1104,8 +1100,7 @@ def detail_of(track: Track, info: dict, summary: dict, conds: list, proposals: l
         reports += [ref(space, p.relative_to(spaces[space]).as_posix()) for p in sorted(spaces[space].glob(pattern))]
     gates = list(info["gates"].values())             # each folder's by order, the folders in vibe-kpi order (K-04)
     return {"schema": "vt-state-track/1", "id": track.id, "summary": summary,
-            "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"], "conditions": conds,
-                            "proposals": proposals},
+            "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"], "conditions": conds},
             "kpis": kpis, "gates": gates, "needs": need_rows, "sessions": session_rows,
             "worked_daily": worked_daily, "memory": memory, "claims": claims, "spec": spec_of(track, spaces),
             "refs": {"note": ref(space, f"tracks/{track.id}.md"),

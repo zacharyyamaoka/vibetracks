@@ -385,15 +385,19 @@ class RecordsTest(Scratch):
         memory = {m["id"] for m in self.compute()["tracks"]["t-claim"]["memory"]}
         self.assertIn("rec-home-0001", memory)
 
-    def test_an_agents_answer_is_ignored_and_flagged(self) -> None:
+    def test_an_agents_answer_counts_and_says_it_was_an_agents(self) -> None:
+        # PEP 0011 §16 (Zach, 2026-10-26: "Agents should be able to do everything a human can do")
         self.append(self.work / "records" / H1 / "2026-10-09.jsonl",
                     self.record(id="rec-agent-answer", ts="2026-10-09T18:10:00Z", type="answer", track="t-needs",
                                 by={"person": CONTEXT["person"], "agent": "claude-code", "via": "cli"},
                                 of={"kind": "need", "track": "t-needs", "id": "n-nodefault"}, choice="recommended"))
         result = self.compute()
-        groups = {n["target"]: n["group"] for n in result["tracks"]["t-needs"]["needs"]}
-        self.assertEqual(groups["need:t-needs/n-nodefault"], "no_default")
-        self.assertTrue(any("made by an agent" in p["what"] for p in result["state"]["problems"]))
+        rows = {n["target"]: n for n in result["tracks"]["t-needs"]["needs"]}
+        self.assertEqual(rows["need:t-needs/n-nodefault"]["group"], "answered")
+        self.assertEqual(rows["need:t-needs/n-nodefault"]["answer"]["record"], "rec-agent-answer")
+        self.assertFalse(any("made by an agent" in p["what"] for p in result["state"]["problems"]), "never flagged")
+        said = [e for e in result["tracks"]["t-needs"]["timeline"] if e["kind"] == "answer"]
+        self.assertTrue(any(e["text"].endswith("· by claude-code") for e in said), said)
 
     def test_an_ack_dismisses_a_need(self) -> None:
         self.append(self.work / "records" / H1 / "2026-10-09.jsonl",
@@ -401,14 +405,13 @@ class RecordsTest(Scratch):
                                 of={"kind": "need", "track": "t-needs", "id": "n-waiting"}))
         self.assertEqual(tracks(self.compute())["t-needs"]["answer"]["waiting"]["count"], 2)
 
-    def test_an_accepted_proposal_is_no_longer_open(self) -> None:
-        self.assertEqual(tracks(self.compute())["t-needs"]["destination"]["status"], "proposed")
-        self.append(self.work / "records" / H1 / "2026-10-09.jsonl",
-                    self.record(id="rec-reject-0001", ts="2026-10-09T18:10:00Z", type="reject", track="t-needs",
-                                of={"kind": "record", "id": "rec-fixture-0009"}))
+    def test_an_agents_edit_is_never_a_proposal(self) -> None:
+        # PEP 0011 §16: the writer applies an agent's edit as a person's; vt state shows who made it, nothing pending
         result = self.compute()
         self.assertEqual(tracks(result)["t-needs"]["destination"]["status"], "unset")
-        self.assertEqual(result["tracks"]["t-needs"]["destination"]["proposals"], [])
+        self.assertNotIn("proposals", result["tracks"]["t-needs"]["destination"])
+        edit = next(e for e in result["tracks"]["t-needs"]["timeline"] if e["kind"] == "edit")
+        self.assertEqual(edit["text"], 'vibe-goal → "Every need group shows once" · by claude-code')
 
 
 class DestinationTest(Scratch):

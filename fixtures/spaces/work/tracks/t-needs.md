@@ -10,4 +10,4 @@ vibe-kpi:
 
 # Needs fixture
 
-The needs fixture: a needs-only producer folder with one need in every group, and an agent's proposal.
+The needs fixture: a needs-only producer folder with one need in every group, and an agent's edit.

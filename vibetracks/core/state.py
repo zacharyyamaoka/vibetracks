@@ -1802,17 +1802,13 @@ class State:
         # second tied on ts and the random id decided which one stood; within a second, read order is the order said.
         records = sorted(self.reader.records, key=lambda r: parse(r["ts"]))
         self.records = records
-        self.answered = {(r["of"].get("track"), r["of"].get("id")) for r in records
-                         if r["type"] == "answer" and "agent" not in r["by"]}
-        for r in records:
-            if r["type"] in ("answer", "accept", "reject") and "agent" in r["by"]:
-                self.problems.append({"where": f"records/{r['host']}", "track": r.get("track"), "what":
-                                      f"{r['type']} {r['id']} was made by an agent: ignored (persons only)"})
-        self.answers = {(r["of"].get("track"), r["of"].get("id")): r for r in records
-                        if r["type"] == "answer" and "agent" not in r["by"]}
+        # WHY an agent's answer, ack, accept and reject count as a person's (PEP 0011 §16; Zach, 2026-10-26: "Agents
+        # should be able to do everything a human can do"): each record's ``by`` still says who made it
+        self.answered = {(r["of"].get("track"), r["of"].get("id")) for r in records if r["type"] == "answer"}
+        self.answers = {(r["of"].get("track"), r["of"].get("id")): r for r in records if r["type"] == "answer"}
         self.acks: dict[str, set[tuple]] = {"ask": set(), "need": set(), "record": set()}
         for r in records:
-            if r["type"] == "ack" and "agent" not in r["by"]:
+            if r["type"] == "ack":
                 of = r.get("of") or {}
                 if of.get("kind") == "ask":
                     self.acks["ask"].add((of.get("sid"), of.get("ask")))
@@ -1820,8 +1816,6 @@ class State:
                     self.acks["need"].add((of.get("track"), of.get("id")))
                 elif of.get("kind") == "record":
                     self.acks["record"].add((of.get("id"),))
-        self.decided = {(r.get("of") or {}).get("id") for r in records
-                        if r["type"] in ("accept", "reject") and "agent" not in r["by"]}
         for track in self.tracks.values():
             track.folders = self.folders_of(track)
             track.spec_folders = self.spec_folders_of(track)
@@ -2020,14 +2014,12 @@ class State:
                          "why": "no headline KPI"}
         waiting = info["waiting"]
         conds = info["conds"]
-        proposals = self.proposals(track)
         goal = data.get("vibe-goal")
+        # WHY no "proposed" any more: an agent's edit is applied as a person's is (PEP 0011 §16), so none is open
         if conds and all(c["met"] for c in conds):
             status = "reached"
         elif goal or conds:
             status = "set"
-        elif proposals:
-            status = "proposed"
         else:
             status = "unset"
         destination = {"status": status, "goal": goal, "due": info["due"], "met": sum(1 for c in conds if c["met"]),
@@ -2120,24 +2112,17 @@ class State:
                 "live": sum(1 for s in sessions if s.live is True) if known else None,
                 "last_activity": ts(newest) if newest is not None else None}
 
-    def proposals(self, track: Track) -> list[dict]:
-        """Agent edits not yet accepted or rejected (PEP 0011 §2.5: every agent edit is a proposal)."""
-
-        return [{"record": r["id"], "key": r["key"], "value": r["value"], "by": r["by"], "ts": r["ts"]}
-                for r in self.records if r["type"] == "edit" and r.get("track") == track.id and "agent" in r["by"]
-                and r["id"] not in self.decided]
-
     def added_by(self, track: Track) -> dict | None:
         """The agent that added this track, or None (a person added it, or no create record is read here): the first
-        create record of its id, its ``by``, and the person's latest decision on it, if any.
+        create record of its id, its ``by``, and the latest decision on it (a person's or an agent's), if any.
 
-        WHY on the page: an agent adds a track without an accept (Zach, 2026-10-26; PEP 0011 §15), so the undo stays
-        with the person, and the page has to say who added it for them to see what to undo."""
+        WHY on the page: an agent adds a track without an accept (Zach, 2026-10-26; PEP 0011 §15, §16), so the page
+        says who added it, and a reject of that record archives it."""
 
         create = next((r for r in self.records if r["type"] == "create" and r.get("track") == track.id), None)
         if create is None or "agent" not in create["by"]:
             return None
-        decisions = [r for r in self.records if r["type"] in ("accept", "reject") and "agent" not in r["by"]
+        decisions = [r for r in self.records if r["type"] in ("accept", "reject")
                      and (r.get("of") or {}).get("id") == create["id"]]
         latest = decisions[-1] if decisions else None
         return {"record": create["id"], "by": create["by"], "ts": create["ts"],
@@ -2189,7 +2174,7 @@ class State:
             worked_daily = [{"date": day, "s": rules.worked_seconds(times, start, end)} for day, start, end in self.days()]
         return {"schema": "vt-state-track/1", "id": track.id, "summary": summary,
                 "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"],
-                                "conditions": info["conds"], "proposals": self.proposals(track)},
+                                "conditions": info["conds"]},
                 # the ladder's order is gates_of's (per folder, then order: K-04), never one sort across folders
                 "kpis": self.kpis_of(track), "gates": list(info["gates"].values()),
                 "needs": need_rows, "sessions": session_rows, "worked_daily": worked_daily,
@@ -2333,7 +2318,7 @@ class State:
     def timeline(self, track: Track, info: dict) -> list[dict]:
         """At most TIMELINE_MAX entries, newest first: each session's churn folded per day (its starts, errors and
         ends, its subagents'), asks, headline points, gate changes, needs, producer and test runs, and what was said
-        (styled apart by kind: ``claim``, ``memory``, ``answer``, ``proposal``)."""
+        (styled apart by kind: ``claim``, ``memory``, ``answer``, ``edit``; an agent's names the agent)."""
 
         out: list[dict] = self.session_entries(track)
         for session in track.sessions:
@@ -2357,9 +2342,12 @@ class State:
         for r in self.records:
             if r.get("track") != track.id:
                 continue
-            kind = {"edit": "proposal" if "agent" in r["by"] else "edit"}.get(r["type"], r["type"])
+            kind = r["type"]
             text = r.get("text") or (f"{r.get('key')} → {json.dumps(r.get('value'), ensure_ascii=False)}"
                                      if r["type"] == "edit" else r["type"])
+            if r["type"] in ("edit", "create", "answer", "accept", "reject", "ack") and "agent" in r["by"]:
+                # WHY: an agent's verb is no longer refused (PEP 0011 §16), so the timeline says who made it
+                text = f"{text} · by {r['by']['agent']}"
             out.append({"ts": r["ts"], "kind": kind, "text": str(text)[:200]})
         out.sort(key=lambda e: (parse(e["ts"]), e["kind"], e["text"]), reverse=True)
         return out[:TIMELINE_MAX]

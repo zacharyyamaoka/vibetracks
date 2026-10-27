@@ -111,7 +111,7 @@ async function measure(page, share, label) {
     return { w: Math.round(r.width), h: Math.round(r.height), points: marks.length }
   })
   out.renameTitle = await boxes(page, 'main h1[data-rename]')
-  out.accept = await boxes(page, '[data-testid="vt-proposal-accept"], [data-testid="vt-proposal-reject"]')
+  out.accept = await boxes(page, '[data-testid="vt-added-accept"], [data-testid="vt-added-reject"]')   // a track an agent added (PEP 0011 §16)
   await shot(page, label, '2-track')
   const agentsTrack = ids.includes('t-openask') ? 't-openask' : 't-claim'
   await go(`#/track/${agentsTrack}?tab=agents`)

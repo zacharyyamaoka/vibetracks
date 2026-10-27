@@ -7,7 +7,7 @@
 // capabilities {}, refs rewritten to evidence/ copies, as an export carries them). Each control is MEASURED with
 // getBoundingClientRect (a box with a width and a height on the page, never DOM presence alone):
 //   Stop (the panel's, on a running process), Processes (the panel itself), rename (the row menu's Rename and the
-//   title's double-click), Accept (a proposal), claude:// links (the adapter's open[]), Answer (Review), New track.
+//   title's double-click), claude:// links (the adapter's open[]), Answer (Review), New track.
 // The owner bundle must show every one of them (so the check can fail), the share bundle none, and the share page must
 // still render its tracks and the README from evidence/. A running process is faked with a `sleep` this script starts
 // and stops by its pid; every server it starts is stopped by its pid. Nothing outside a temporary folder is written.
@@ -132,9 +132,9 @@ async function measure(page, label) {
   await page.keyboard.press('Escape')
   await go('#/track/t-needs')
   out.renameTitle = await boxes(page, 'main h1[data-rename]')
-  out.accept = await boxes(page, '[data-testid="vt-proposal-accept"], [data-testid="vt-proposal-reject"]')
-  out.proposal = await boxes(page, '[data-testid="vt-proposal"]')
-  await shot(page, label, '4-proposal')
+  // WHY no Accept / Reject here: no edit waits for one since PEP 0011 §16, and the fixture has no track an agent added
+  // (the Storybook story Pages/Track · AddedByAgent measures that Reject)
+  await shot(page, label, '4-track')
   await go('#/track/t-openask?tab=agents')
   out.claudeLinks = await boxes(page, 'a[href^="claude://"]')
   out.agentRows = (await boxes(page, '[data-testid="vt-track-agent"]')).length
@@ -173,12 +173,11 @@ try {
 
   const has = (list) => Array.isArray(list) && list.length > 0 && list.every((b) => b.w > 0 && b.h > 0)
   for (const [key, what] of [['newTrack', 'New track'], ['panel', 'the panel (Processes)'], ['stop', 'Stop'], ['renameMenu', 'Rename in the row menu'],
-    ['renameTitle', 'the title\'s rename'], ['accept', 'Accept / Reject'], ['claudeLinks', 'claude:// links'], ['answer', 'Answer']]) {
+    ['renameTitle', 'the title\'s rename'], ['claudeLinks', 'claude:// links'], ['answer', 'Answer']]) {
     check(has(owner[key]), `owner bundle: ${what} has a box (${(owner[key] || []).map((b) => `${Math.round(b.w)}×${Math.round(b.h)}`).join(', ') || 'none'})`)
     check(Array.isArray(share[key]) && share[key].length === 0, `share bundle: ${what} is absent (${(share[key] || []).length} boxes)`)
   }
   check(owner.tracks > 0 && share.tracks === owner.tracks, `both pages render every track (${owner.tracks}, ${share.tracks})`)
-  check(owner.proposal.length > 0 && share.proposal.length === owner.proposal.length, `the share page still shows the proposals its bundle carries (${share.proposal.length}), without their controls`)
   check(share.agentRows > 0, `the share page still lists the sessions (${share.agentRows}), without their links`)
   check(share.reviewItems > 0 && share.reviewItems === owner.reviewItems, `the share page still lists the needs (${share.reviewItems})`)
   check(owner.zen === 1 && share.zen === 1, `Zen shows one decision on both pages (${owner.zen}, ${share.zen}), answerable on the owner's only`)

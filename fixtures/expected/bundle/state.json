@@ -766,7 +766,7 @@
    },
    "headline": null,
    "destination": {
-    "status": "proposed",
+    "status": "unset",
     "goal": null,
     "due": null,
     "met": 0,
