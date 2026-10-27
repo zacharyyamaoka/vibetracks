@@ -107,6 +107,16 @@ class BaseMeaningTest(unittest.TestCase):
         self.assertEqual(point["encoding"]["fillOpacity"]["field"], "mark")
         self.assertEqual(point["encoding"]["fillOpacity"]["scale"], {"domain": ["filled", "hollow"], "range": [0.9, 0]})
 
+    def test_the_heads_chrome_is_off_by_data_uis_own_keys(self) -> None:
+        # CONTRACT §18 (data-ui): each view is a part of the track page, so no status line and no chart bar; said in
+        # the .base with data-ui's first-class keys, never by Vibe Tracks' CSS reaching into the kit's class names
+        for name in ("KPIs", "Tests", "History"):
+            with self.subTest(view=name):
+                self.assertIs(self.views[name]["status"], False)
+        self.assertIs(self.views["History"]["controls"], False)
+        css = (STATIC / "dataui.css").read_text(encoding="utf-8")
+        self.assertNotRegex(css, r"\.dv-[a-z]", "dataui.css styles a data-ui class name: use a §18 key or a --data-* token")
+
     def test_every_property_a_view_names_is_one_the_dataset_writes(self) -> None:
         if not self.DATASET:
             self.skipTest("no node")
@@ -137,8 +147,9 @@ class BaseMeaningTest(unittest.TestCase):
             ("dv-kpi-none", kpi, "a missing value is \"—\" with its reason"),
             ("vegaView", chart, "the browser check reads the history's marks from Vega's scenegraph"),
             ("fillOpacity", chart, "hollow marks"),
-            ("dv-status", css, "dataui.css hides the status line (gap G-7)"),
-            ("dv-chart-bar", chart, "dataui.css hides the chart's Encode bar (gap G-7)"),
+            ("chrome()", core, "CONTRACT §18: <data-views> reads status / controls (the .base turns both off)"),
+            ("dataset.controls", core, "CONTRACT §18: <data-views> mirrors controls on itself and on the view's slot"),
+            ('data-controls="off"', chart, "CONTRACT §18: the chart folds its Encode / Rows bar under controls: off"),
             ("no-url", core, "the track page owns the URL hash"),
         ]:
             with self.subTest(needle=needle):

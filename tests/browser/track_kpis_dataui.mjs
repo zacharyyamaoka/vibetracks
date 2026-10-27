@@ -105,7 +105,12 @@ const READ = (id) => {
   probe.style.color = 'var(--success-ink)'; const good = getComputedStyle(probe).color
   probe.style.color = 'var(--danger-ink)'; const bad = getComputedStyle(probe).color
   probe.remove()
-  return { sections, history, good, bad, scrollW: document.scrollingElement.scrollWidth, innerW: window.innerWidth,
+  // CONTRACT §18: the .base turns each view's status line and the history's bar off; measured, never read from the file
+  const chrome = mine('data-views.vt-dui-views').map((v) => {
+    const st = v.querySelector(':scope > .dv-status'), bar = v.querySelector('.dv-chart-bar')
+    return { view: v.getAttribute('view'), said: v.chrome ? v.chrome() : null, statusH: st ? st.getBoundingClientRect().height : 0, barH: bar ? bar.getBoundingClientRect().height : 0 }
+  })
+  return { sections, history, good, bad, chrome, scrollW: document.scrollingElement.scrollWidth, innerW: window.innerWidth,
     foot: (document.querySelector('[data-testid="vtk-foot"]') || {}).textContent || '' }
 }
 
@@ -158,6 +163,10 @@ try {
               check(got.history.hollow === lead.history.hollow, `${where}: history draws ${got.history.hollow} hollow, the oracle ${lead.history.hollow}`)
               check(got.history.height > 150, `${where}: history has a box (${Math.round(got.history.height)} px tall)`)
             }
+          }
+          for (const c of got.chrome) {
+            check(!!c.said && c.said.status === false && c.statusH === 0, `${where}: ${c.view} has no status line (status: off, ${c.statusH}px)`)
+            if (c.view === 'History') check(!!c.said && c.said.controls === false && c.barH === 0, `${where}: the history has no Encode bar (controls: off, ${c.barH}px)`)
           }
           check(/hollow/.test(got.foot), `${where}: the foot says what filled and hollow mean`)
           if (width <= 400) {

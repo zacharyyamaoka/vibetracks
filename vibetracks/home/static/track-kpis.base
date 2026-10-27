@@ -5,7 +5,9 @@
 # kpiDataset). data-ui underneath is vendored whole and re-vendored (tools/vendor_data_ui.py); a data-ui update that
 # changes what any key below means turns tests/test_dataui_contract.py and tests/browser/track_kpis_dataui.mjs red.
 #
-# Opens in Obsidian too (stock Bases ignores the data-ui keys).
+# Opens in Obsidian too (stock Bases ignores the data-ui keys). `status: false` and `controls: false` (data-ui CONTRACT §18):
+# each view is a part of the track page with the page's own words around it, so no "119 of 119 rows" line and no
+# Encode bar; data-ui's first-class keys, so Vibe Tracks never reaches into its class names.
 properties:
   card: { displayName: KPI }
   label: { displayName: KPI }
@@ -23,6 +25,7 @@ views:
   # stored value on hover; "computed from N runs" is the cell's n (latest.runs).
   - type: kpi
     name: KPIs
+    status: false
     filters: 'section == "own"'
     groupBy: { property: card }
     sort:
@@ -35,6 +38,7 @@ views:
   # vt state's group (PEP 0012 §2.2): the spec producer's KPIs, a head of their own, never the track's headline.
   - type: kpi
     name: Tests
+    status: false
     filters: 'section == "Tests"'
     groupBy: { property: card }
     sort:
@@ -51,6 +55,8 @@ views:
   # outside 3x the data's span is an edge label, "↑ target 1 s") has no data-ui form: PEP 0013 gap G-12.
   - type: chart
     name: History
+    status: false
+    controls: false
     filters: 'role == "lead"'
     sort:
       - { property: t, direction: ASC }
