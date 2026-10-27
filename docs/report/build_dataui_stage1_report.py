@@ -67,7 +67,7 @@ SEAM = """<svg viewBox="0 0 980 300" role="img" aria-label="The seam: Vibe Track
 </svg>"""
 
 survive = [
-    ("Notion-style spacing", "one calm grid of cards, 10 px gaps, Vibe Tracks' own tokens mapped onto data-ui's (dataui.css); status line and chart bar hidden", "screenshots below, light, dark, 390 px"),
+    ("Notion-style spacing", "one calm grid of cards, 10 px gaps, Vibe Tracks' own tokens mapped onto data-ui's (dataui.css); status line and chart bar off by data-ui's own <code>status: false</code> / <code>controls: false</code> (CONTRACT §18), no CSS override", "screenshots below, light, dark, 390 px"),
     ("Computed roll-ups: the number is vt state's", "the newest row of each card IS vt state's latest; newer rows (candidates, lane runs) are left out", "oracle vs page: every card on 2 real + 2 synthetic tracks; unit test \"never a newer row\""),
     ("The delta is vt state's 7-day change", "<code>compare: {against: base_7d}</code>, <code>base_7d = latest − change</code>", "oracle vs page; mutation: <code>against: previous</code> turns the gate red"),
     ("Which-way-is-better colouring", "<code>better: better</code>, each card from its own row; good / bad inks are the page's --success-ink / --danger-ink", "computed colour of every delta, light and dark (\"+9.5 KB\" is red: bytes up is worse)"),
@@ -111,7 +111,7 @@ gaps = [
     ("G-4", "A share inside (0, 1) never printed 0 % or 100 % under digits (99.99 → \"100\")", "none needed today; the oracle would catch it"),
     ("G-5", "Duration display (min → h / d)", "none"),
     ("G-6", "A card tag without groupOrder (\"headline\", \"L0\")", "the history's title names the headline"),
-    ("G-7", "An embedded view with no chrome (status line, chart Encode bar): <code>chrome=\"none\"</code>", "dataui.css hides two class names (held by the contract test)"),
+    ("G-7", "An embedded view with no chrome (status line, chart Encode bar)", "<b>done in data-ui</b>: CONTRACT §18 (<code>status</code>, <code>controls</code>; lane/embed-chrome, merged at 1e73a7a); Vibe Tracks' override CSS is deleted"),
     ("G-8", "Exact zero change as \"no change\"", "none"),
     ("G-9", "A host-routed open: a cancelable <code>data-views-open</code> or <code>open: host</code>", "capture-phase listener"),
     ("G-10", "The peek's drill stack (breadcrumbs, expand to page)", "stage 2"),
@@ -153,7 +153,7 @@ details{{margin:10px 0}}summary{{cursor:pointer;color:var(--ac)}}.kv{{display:gr
 <h1>Vibe Tracks on data-ui · stage 1</h1>
 <p class="mu">2026-10-26 · PEP 0013 · lane <code>claude/vibetracks-dataui</code> in <code>/home/bam/vibetracks-dataui</code></p>
 <div class="verdict"><b>A track's KPI head and its history are now data-ui views over a Vibe Tracks dataset and .base file</b>, with vt state's numbers proved equal to the producers' on 2 real and 2 synthetic tracks.
-<br><span class="mu">On the lane, <b>not merged</b>; data-ui is pinned at <code>{vendor['commit'][:7]}</code> from <code>{esc(vendor['ref'])}</code>, <b>not on data-ui main yet</b> (re-vendor is one command when it lands). All 16 live tracks with KPIs draw it on the lane's Preview with no page error.</span></div>
+<br><span class="mu">On <code>claude/vibetracks-dataui</code> at <code>{commits[-1]}</code>, <b>green and ready for the merge Zach approved</b> (the orchestrator merges); data-ui pinned at <code>{vendor['commit'][:7]}</code>, <b>{'on data-ui main' if vendor['on_main'] else 'NOT on data-ui main'}</b> (dashboards §17 + embedded chrome §18). All 16 live tracks with KPIs draw it on the lane's Preview with no page error.</span></div>
 <nav><a href="#hero">Hero</a><a href="#ba">Before / after</a><a href="#survive">What survived</a><a href="#lost">What changed</a><a href="#seam">The seam</a><a href="#stages">Stage plan</a><a href="#gaps">data-ui gaps</a><a href="#checks">Checks</a><a href="#next">Needs you</a></nav>
 
 <h2 id="hero">The real page, on the lane</h2>
@@ -195,21 +195,21 @@ details{{margin:10px 0}}summary{{cursor:pointer;color:var(--ac)}}.kv{{display:gr
 
 <h2 id="checks">Checks</h2>
 <ul>
-<li><span class="ok">Browser, measured: 504 / 504</span> · <code>tests/browser/track_kpis_dataui.mjs</code>: synthetic (t-claim, t-history) and real (data-ui, objectdb) × light, dark, 390 px. Each card's number, unit, runs, delta magnitude, sign, tone and ink colour against <code>tests/dataui_oracle.py</code> (Python, from the producers' own files); the history's readings and hollow marks from Vega's scenegraph; no sideways scroll; a card opens Vibe Tracks' drill-down.</li>
+<li><span class="ok">Browser, measured: 537 / 537</span> on the 1e73a7a pin · <code>tests/browser/track_kpis_dataui.mjs</code>: synthetic (t-claim, t-history) and real (data-ui, objectdb) × light, dark, 390 px. Each card's number, unit, runs, delta magnitude, sign, tone and ink colour against <code>tests/dataui_oracle.py</code> (Python, from the producers' own files); the history's readings and hollow marks from Vega's scenegraph; no sideways scroll; a card opens Vibe Tracks' drill-down; every view's status line and the history's Encode bar measure 0 px through <code>el.chrome()</code> (§18), with no CSS of Vibe Tracks' in play.</li>
 <li><span class="ok">Mutation-tested red twice:</span> <code>against: previous</code> → 3 failures (the delta, tone and ink); dropping the hollow rule → "history draws 0 hollow, the oracle 5".</li>
-<li><span class="ok">Contract test: 16 / 16</span> · vendored files = manifest = VENDOR.json; the .base read with data-ui's own reader; every property it names is one the dataset writes; the kit still carries each key and hook; 9 dataset rules on hand-built docs (noisy, lines, percent, newer-than-latest, runs not n).</li>
-<li><span class="ok">pytest: green</span> (the full suite with a short TMPDIR; 3 tests fail only under a long TMPDIR, before and after this lane: they compare a path the OS truncates). <span class="ok">Storybook: 425 / 425.</span></li>
-<li><span class="ok">Live sweep:</span> all 16 live tracks with KPIs draw the data-ui head on the lane's Preview (127.0.0.1:4390), 0 page errors, 0 classic fallbacks.</li>
+<li><span class="ok">Contract test: 17 / 17</span> · vendored files = manifest = VENDOR.json; the .base read with data-ui's own reader (its §18 keys too: it went red on the old pin, as it should); every property it names is one the dataset writes; the kit still carries each key and hook; 9 dataset rules on hand-built docs (noisy, lines, percent, newer-than-latest, runs not n).</li>
+<li><span class="ok">pytest: 1,390 passed, 1 skipped</span> (the full suite, short TMPDIR; 3 tests fail only under a long TMPDIR, before and after this lane: they compare a path the OS truncates). <span class="ok">Storybook: 425 / 425.</span></li>
+<li><span class="ok">Live sweep, 19 / 19 tracks:</span> the lane's Preview over the live owner bundle serves the 1e73a7a pin; the 16 tracks with KPIs draw the data-ui head (claudeparty's 51 KPIs and 17 platform lines are 60 cards), the other 3 have none of their own (bam-robotics, tycoon reading a sub-track's headline, mag); 0 page errors, 0 classic fallbacks, status line and chart bar 0 px on every one.</li>
+<li><span class="ok">data-ui side (lane/embed-chrome, merged as 1e73a7a):</span> tests/browser/chrome_checks.py 43 / 43, measured; a chrome() that always says on fails 22 of them; data-ui's whole <code>npm test</code> exit 0.</li>
 </ul>
 
 <h2 id="next">Done, left, and what needs you</h2>
 <h3>Done and proved</h3>
 <ul><li>PEP 0013 (seam, stages, vendoring, gaps). Stage 1 built: commits {', '.join(f'<code>{c}</code>' for c in commits)} on <code>claude/vibetracks-dataui</code>.</li></ul>
 <h3>Left</h3>
-<ul><li>Re-vendor to data-ui main when the dashboards landing merges (<code>python3 tools/vendor_data_ui.py</code>): not blocked, waiting on data-ui.</li><li>Stage 2 (runs explorer + the drill-down) is next; it needs G-10 and G-11 from data-ui.</li><li>At promotion: delete the classic head from kpi-chart.js and add a Storybook story for the data-ui head.</li></ul>
+<ul><li>The merge Zach approved: the orchestrator lands <code>claude/vibetracks-dataui</code> on Vibe Tracks main (= Preview); Stable only on "Make Preview Stable".</li><li>Stage 2 (runs explorer + the drill-down) is next; it needs G-10 and G-11 from data-ui.</li><li>At promotion: delete the classic head from kpi-chart.js and add a Storybook story for the data-ui head.</li></ul>
 <h3>Needs you (each with my default)</h3>
 <ul class="need">
-<li><b>Merge the lane to main (= Preview)?</b> Recommended once data-ui's dashboards land and I re-vendor to main. <i>Default: it waits on the lane; I merge nothing.</i></li>
 <li><b>Real numbers in this public repo?</b> The real-data fixture (data-ui, objectdb) stays in <code>~/.cache</code>, made by <code>tools/snapshot_dataui_fixture.py</code>; only synthetic fixtures are committed. <i>Default: keep it local.</i></li>
 <li><b>The losses above</b> (best / formula on the L0 tile, target lines, "6,508 min"): acceptable for stage 1 while filed with data-ui? <i>Default: yes, filed as G-5, G-12, G-16.</i></li>
 </ul>

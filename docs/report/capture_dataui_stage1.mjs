@@ -6,7 +6,7 @@
 // snapshot (tools/snapshot_dataui_fixture.py), so the two pages show the same numbers. Writes the KPI section of each
 // track as an element screenshot (before / after, light and dark, and after at 390 px), and a hero video of the real
 // page: open data-ui's track, the cards, a card's click opening the drill-down, then objectdb's percent and Tests heads.
-import { mkdirSync, readdirSync, renameSync } from 'node:fs'
+import { mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -63,8 +63,10 @@ await page.goto(`${after}/#/track/objectdb`)
 await page.waitForTimeout(2500)
 await page.evaluate(() => document.querySelector('[data-section="kpis"]').scrollIntoView({ behavior: 'smooth', block: 'start' }))
 await page.waitForTimeout(2500)
+// WHY the recording's own path: picking "a .webm that is not hero.webm" from the folder once took a previous run's
+// hero-small.webm instead of this recording (2026-10-27)
+const video = await page.video().path()
 await ctx.close()
-const video = readdirSync(out).find((f) => f.endsWith('.webm') && f !== 'hero.webm')
-renameSync(join(out, video), join(out, 'hero.webm'))
+renameSync(video, join(out, 'hero.webm'))
 await browser.close()
 console.log('hero.webm')
