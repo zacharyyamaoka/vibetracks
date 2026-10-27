@@ -89,9 +89,10 @@ class ReportTemplatesTest(unittest.TestCase):
         page.feed(text)
         page.close()
         self.assertTrue(page.head, "the page has a <head>")
-        tag, attrs = page.head[0]
+        self.assertEqual((page.head[0][0], page.head[0][1].get("charset")), ("meta", "utf-8"), "<meta charset> leads <head>")
+        tag, attrs = page.head[1]
         self.assertEqual((tag, attrs.get("type"), attrs.get("id")), ("script", "application/json", "report-meta"),
-                         "report-meta is the first element of <head>")
+                         "report-meta follows <meta charset>")
         meta = json.loads(page.meta_text)
         self.assertEqual(meta["schema"], "report-meta/1")
         for key in kit.REQUIRED_META:
@@ -122,7 +123,9 @@ class ReportTemplatesTest(unittest.TestCase):
         out = kit.write(payload, self.tmp / "fixture.html", self.tmp)
         self._check_page(out, payload)
         text = out.read_text(encoding="utf-8-sig")
-        self.assertTrue(out.read_bytes().startswith(b"\xef\xbb\xbf<!doctype html>"), "a UTF-8 BOM fixes the encoding before the header")
+        raw = out.read_bytes()
+        self.assertTrue(raw.startswith(b"<!doctype html>"), "no BOM")
+        self.assertLess(raw.index(b'<meta charset="utf-8">'), 1024, "the charset is inside the browser's prescan")
         self.assertLess(text.index('class="verdict"'), text.index('class="hero"'))
         self.assertLess(text.index('class="hero"'), text.index('class="runbar"'))
         self.assertLess(text.index('id="proof"'), text.index('class="surface"'))

@@ -13,8 +13,8 @@ The **first element of `<head>`**, as JSON:
 ```
 
 - `</` inside the JSON is written `<\/` so a string can never close the script.
-- The kit starts the file with a UTF-8 byte-order mark, because the header pushes `<meta charset>` past the 1024 bytes
-  a browser scans for it. Read the file as `utf-8-sig`.
+- Placement: `<meta charset="utf-8">` first in `<head>`, then the header (the browser needs the charset within the first
+  1024 bytes). The babble kit's `inject()` places it the same way. Readers may still open files as `utf-8-sig`.
 - A reader takes the first `script#report-meta` and parses its text; a page without one is an untyped report (its
   `<title>` and file date are all a reader knows).
 

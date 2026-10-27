@@ -710,10 +710,10 @@ class Renderer:
         css = (HERE / "kit.css").read_text(encoding="utf-8")
         js = (HERE / "kit.js").read_text(encoding="utf-8")
         subtype = self.payload.get("subtype", SKELETONS[kind]["subtypes"][0])
-        # WHY a BOM: report-meta must be the first element of <head> (Vibe Tracks reads it there), which pushes the
-        # charset meta past the 1024 bytes a browser prescans; the BOM fixes the encoding before any of that.
-        page = (f'\ufeff<!doctype html>\n<html lang="en">\n<head>\n<script type="application/json" id="report-meta">\n{meta_json}\n</script>\n'
-                f'<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+        # WHY report-meta right after <meta charset>: the charset must sit in the first 1024 bytes a browser prescans,
+        # and the header right behind it is the first thing a reader finds (same placement as the babble kit's inject()).
+        page = (f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<script type="application/json" id="report-meta">\n{meta_json}\n</script>\n'
+                f'<meta name="viewport" content="width=device-width,initial-scale=1">\n'
                 f'<title>{esc(meta["title"])}</title>\n<style>\n{css}</style>\n</head>\n'
                 f'<body data-report-type="{kind}" data-subtype="{subtype}"><main>\n' + "\n".join(top) + "\n" + "\n".join(body) + "\n"
                 + self.links() + f"\n</main>\n<script>\n{js}</script>\n</body>\n</html>\n")
