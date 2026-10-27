@@ -44,7 +44,8 @@ views:
       compare: { against: base_7d, better: better }
       spark: { x: t, y: value }
       format: { digits: 3 }
-  # The headline's history: every reading, filled or hollow by the producer catalog's own rule (`mark`: estimates,
+  # The headline's history: every reading in its order (x is the reading's number, as the classic chart's run order;
+  # the time is on hover), filled or hollow by the producer catalog's own rule (`mark`: estimates,
   # stand-ins and, where the catalog says so, a noisy machine). No target or gate line yet: a data-driven rule stretches
   # the y domain (data-ui ms at 120-240 against a 1 s target flattened the readings), and the classic chart's rule (a line
   # outside 3x the data's span is an edge label, "↑ target 1 s") has no data-ui form: PEP 0013 gap G-12.
@@ -57,11 +58,11 @@ views:
       layer:
         - mark: { type: line, strokeWidth: 1.5 }
           encoding:
-            x: { field: t, title: null }
+            x: { field: order, title: null, axis: { format: d, tickMinStep: 1 } }
             y: { field: v, title: null, scale: { zero: false } }
         - mark: { type: point, filled: true, size: 46, strokeWidth: 1.5 }
           encoding:
-            x: { field: t, title: null }
+            x: { field: order, title: null, axis: { format: d, tickMinStep: 1 } }
             y: { field: v, title: null, scale: { zero: false } }
             fillOpacity: { field: mark, scale: { domain: [filled, hollow], range: [0.9, 0] }, legend: null }
     hover: { title: label, fields: [value, t, trust, lane, sha, event] }

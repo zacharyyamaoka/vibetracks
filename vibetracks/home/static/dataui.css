@@ -10,7 +10,7 @@
 }
 /* the cards are as tall as their rows (no 70vh box), the history a calm 220 px strip */
 .vt-dui-views { display: block; --data-height: auto; background: transparent; }
-.vt-dui-views.vt-dui-history { --data-height: 220px; height: 220px; }
+.vt-dui-views.vt-dui-history { --data-height: 190px; height: 190px; }
 .vt-dui { display: flex; flex-direction: column; gap: 10px; }
 .vt-dui-slot { min-height: 40px; }
 .vt-dui-hist-h { font-size: 12px; margin: 6px 0 -4px; }

@@ -13,7 +13,7 @@
 
    The dataset, row by row (one row = one reading of one card; the contract is PEP 0013 §2 and
    tests/test_dataui_contract.py):
-     id, track, section ("own", or vt state's group: "Tests"), card (1, 2, … in the head's order; its label is the
+     id, track, section ("own", or vt state's group: "Tests"), order (1 … N within the card: the history's x), card (1, 2, … in the head's order; its label is the
      KPI's title through properties.card.labels), kpi, label, level, role ("lead" for the headline's readings, else
      "driver"), line (a VT-076 line's value, else null), t (ISO time), value (a rich cell: {value, unit, basis, n, asOf,
      source, note, why}), v (the same number, plain, for the history chart), better ("higher" | "lower"), base_7d (on
@@ -127,7 +127,9 @@
           t: (out.length ? out[out.length - 1].t : null) || fallbackT || '1970-01-01T00:00:00Z', v: null,
           value: { value: null, why: why || 'not measured: no reading yet' }, base_7d: null, mark: 'filled', trust: null, lane: null, sha: null, event: null }));
       }
-      for (const r of out) { delete r._point; rows.push(r); }
+      // `order`: the reading's place in the card's history, 1 … N (the history's x, as the classic chart's run order: a
+      // quiet afternoon and a busy evening each get one step per reading, never a stretch of empty wall time)
+      out.forEach((r, i) => { delete r._point; r.order = i + 1; rows.push(r); });
     }
 
     for (const [group, section] of sections) {
@@ -168,6 +170,7 @@
         level: { type: 'number', displayName: 'Level' },
         line: { type: 'text', displayName: 'Line' },
         t: { type: 'date', displayName: 'When' },
+        order: { type: 'number', displayName: 'Reading', hidden: true },
         value: { type: 'number', displayName: 'Value' },
         v: { type: 'number', displayName: 'Value (plain)', hidden: true },
         better: { type: 'text', displayName: 'Better' },
