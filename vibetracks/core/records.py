@@ -1,7 +1,7 @@
 """What people and agents *say* (PEP 0011 §2.5): the record verbs, who said it, and reading it back.
 
     vt remember <track> <decision|dead_end|gotcha|convention> "<text>" [--why …] [--evidence gate:x …]
-                [--supersedes ID] [--top]
+                [--supersedes ID] [--builds-on ID …] [--top]
     vt claim <track> done "<text>" --target gate:<id> | "kpi:<id> >= 3" | test:<id> | feature:<id> | need:<id>
     vt claim <track> audit ["<text>"] --verdict pass|fail|mixed|blocked [--file <ref>] [--effort xhigh]
     vt claim <track> note "<text>"
@@ -62,7 +62,7 @@ TARGET_KINDS = ("test", "feature", "gate", "kpi", "need")
 PERSON_VERBS = ("answer", "accept", "reject", "ack")
 #: Keys that point at files, or steer the join: edited on the writer host only. WHY (§2.5): a remote edit could
 #: otherwise point an export at any local file.
-WRITER_ONLY_KEYS = ("vibe-kpi", "vibe-readme", "vibe-tabs", "vibe-reports", "vibe-spec", "vibe-sessions")
+WRITER_ONLY_KEYS = ("vibe-kpi", "vibe-readme", "vibe-tabs", "vibe-reports", "vibe-spec", "vibe-sessions", "vibe-decisions")
 EXIT_ERROR, EXIT_USAGE, EXIT_REFUSED = 1, 2, 3
 SESSION_ENV_TIMEOUT_S = 5
 TRACK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -623,7 +623,8 @@ def parse_value(key: str, words: Sequence[str]) -> Any:
             except yaml.YAMLError as exc:
                 raise VerbError(f"{key}: {words[0]!r} is not a YAML list") from exc
         return list(words)
-    if key == "vibe-targets":
+    # vibe-decisions is only ever {repo, path} or a list of them (docs/peps/0014), so it is read as YAML too
+    if key in ("vibe-targets", "vibe-decisions"):
         try:
             return yaml.safe_load(text)
         except yaml.YAMLError as exc:
@@ -704,6 +705,8 @@ def cmd_remember(args: argparse.Namespace, ctx: Ctx) -> int:
         line["evidence"] = list(args.evidence)
     if args.supersedes:
         line["supersedes"] = args.supersedes
+    if args.builds_on:
+        line["builds_on"] = list(dict.fromkeys(args.builds_on))
     full, _ = say(line, now=ctx.now)
     # WHY "every track under it": a track's brief shows the memory of every track above it (PEP 0011 §14)
     space = notes[track].space.name if track in notes else note.space.name
@@ -1071,6 +1074,8 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("--why")
         p.add_argument("--evidence", action="append", help="test:/gate:/kpi:/run:/commit:/pep:/session:/file:/url: …")
         p.add_argument("--supersedes", help="the memory record this one replaces")
+        p.add_argument("--builds-on", action="append", help="a memory record or a decision record (<track>:<ref>, "
+                       "e.g. vibetracks:0011) this one builds on; repeatable. The Decisions tab draws it as an edge")
         p.add_argument("--top", action="store_true", help="file it on the track's top-level track, so the brief of "
                        "every track under it shows it")
         # deprecated alias of --top, hidden: scripts written before 2026-10-25 keep working (PEP 0011 §14)

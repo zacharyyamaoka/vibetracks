@@ -151,6 +151,48 @@
         "$ref": "#/$defs/ref_glob"
       }
     },
+    "vibe-decisions": {
+      "description": "Folders of decision records (NNNN-slug.md: PEPs, ADRs) inside a code repo, resolved per host through ~/.vibetracks/config.toml [repos]. vt state reads each record's header into the track file's decisions (docs/peps/0014): an edge only where a header states Builds on, Amends, Supersedes or Superseded by. A repo or folder missing on this host is a problem line.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "repo",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "repo": {
+              "$ref": "#/$defs/repo_id"
+            },
+            "path": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "repo",
+              "path"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "repo": {
+                "$ref": "#/$defs/repo_id"
+              },
+              "path": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          }
+        }
+      ]
+    },
     "vibe-spec": {
       "type": "object",
       "required": [
