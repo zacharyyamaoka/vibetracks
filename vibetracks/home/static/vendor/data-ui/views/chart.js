@@ -253,6 +253,10 @@ ${s}`)}return l})(e,"",0)}var hC={};Ln(hC,{Bounds:()=>Ct,CanvasHandler:()=>cs,Ca
 @media (hover: none) {
   .dv-chart-hint { display: none; }
 }
+/* CONTRACT \xA718: \`controls: off\` (the view's key, or the <data-views controls="off"> attribute) folds the Encode / Rows bar
+   and its popover away; the plot takes the height back. */
+.dv-view-chart[data-controls="off"] .dv-chart-bar, .dv-view-chart[data-controls="off"] .dv-chart-rows,
+.dv-view-chart[data-controls="off"] .dv-chart-pop { display: none; }
 `;var s0e={number:"quantitative",text:"nominal",list:"nominal",boolean:"nominal",date:"temporal"},NB=new Set(["point","circle","square"]),u0e=["point","circle","square","line","bar","tick","area"],l0e=new Set(["estimate","stand-in","assumed","claimed"]),zR=8,c0e=[["x","X"],["y","Y"],["color","Colour"],["size","Size"],["opacity","Opacity"],["shape","Shape"],["column","Small multiples"]],Ym=e=>e===void 0?e:JSON.parse(JSON.stringify(e)),f0e=e=>Object.values(e||{}).flatMap(t=>Array.isArray(t)?t:[t]).flatMap(t=>[t&&t.field,t&&t.sort&&t.sort.field]).filter(Boolean),jb=e=>/^[A-Z][a-z]/.test(e)?e[0].toLowerCase()+e.slice(1):e,d0e=e=>{let t=e.filter(pr).sort((r,i)=>r-i);if(!t.length)return null;let n=t.length>>1;return t.length%2?t[n]:(t[n-1]+t[n])/2},qR=class{constructor(t,n){this.host=t,this.el=n,this.bare=n.hasAttribute("data-bare"),this.showRows=!1,this._peekId=null,this._key=null,this._job=Promise.resolve(),n.innerHTML=`${this.bare?"":`<div class="dv-chart-bar">
         <button class="dv-btn dv-chart-encode" aria-haspopup="dialog" aria-expanded="false">Encode</button>
         <button class="dv-btn dv-chart-rowsbtn" aria-pressed="false">Rows</button>
