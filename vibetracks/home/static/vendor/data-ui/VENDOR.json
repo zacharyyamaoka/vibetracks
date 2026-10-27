@@ -1,0 +1,17 @@
+{
+ "repo": "/home/bam/data-ui",
+ "ref": "lane/dashboards-land",
+ "commit": "a954c8755be53c4c89b738bc592495cf943f75b9",
+ "on_main": false,
+ "commit_date": "2026-10-26T22:10:14-07:00",
+ "subject": "vibetracks-dashboard check: read a roll-up cell's hover from the <td> too (models-views' aligned cells, CONTRACT §16, moved it there); the assertion is unchanged",
+ "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
+ "manifest_sha256": "e7ff0cd615edd2352ff9c88da78ff3c787eab09826d4aae996de856e31d3a60b",
+ "files": 19,
+ "skipped": {
+  "*.map": "source maps: only a debugger asks for them",
+  "site/": "data-ui's own docs site and gallery (not in the manifest)",
+  "views/map.js": "the map view: no Vibe Tracks screen uses it yet (--with-map vendors it)",
+  "views/maplibre-gl-worker.mjs": "the map view: no Vibe Tracks screen uses it yet (--with-map vendors it)"
+ }
+}
