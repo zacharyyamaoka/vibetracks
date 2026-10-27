@@ -420,4 +420,4 @@ div.pswp__img--placeholder,\r
   display: none;\r
 }\r
 `;export{J as PhotoSwipe,qt as css};
-//# sourceMappingURL=cards-lightbox-2WWOLVAR.js.map
+//# sourceMappingURL=cards-lightbox-RERDCHW2.js.map

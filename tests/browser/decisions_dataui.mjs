@@ -8,9 +8,10 @@
 //   1. the track page has a Decisions tab (a box on the tab bar), and it opens the tab's <data-views>;
 //   2. Newest first: the table's first row is the newest row by the bundle (date, then ref, descending), and the
 //      status line counts every row;
-//   3. Tree and Map: React Flow draws exactly one node per row and one edge per dependency the bundle declares between
-//      two rows (counted in the canvas, each node a visible box), never wrapper presence;
-//   4. a click on a node opens data-ui's peek on that record (its title in the peek's header);
+//   3. Tree (React Flow) and Map (data-ui's Mermaid engine, layout.engine: mermaid) each draw exactly one node per row
+//      and one edge per dependency the bundle declares between two rows (counted in the canvas or the SVG, each node a
+//      visible box), never wrapper presence;
+//   4. a click on a node, in Tree and in Map, opens data-ui's peek on that record (its title in the peek's header);
 //   5. no page error.
 // VT_SHOTS=<dir> saves a screenshot of each state. A missing Playwright is a SKIP (exit 0), never a pass.
 
@@ -68,13 +69,24 @@ async function serve() {
 
 const VIEWS = 'data-views.vt-dec-views'
 /** The canvas as React Flow drew it: each node's id and box, and the edge paths. */
-const GRAPH = (sel) => {
+const GRAPH = ([sel, engine]) => {
   const el = document.querySelector(sel)
-  const nodes = [...el.querySelectorAll('.react-flow__node')].map((n) => { const b = n.getBoundingClientRect(); return { id: n.dataset.id, w: b.width, h: b.height } })
+  const box = (n, id) => { const b = n.getBoundingClientRect(); return { id, w: b.width, h: b.height } }
+  if (engine === 'mermaid') {
+    const svg = el.querySelector('.dv-graph-mermaid svg')
+    const nodes = svg ? [...svg.querySelectorAll('g.node')].map((n) => box(n, n.getAttribute('data-row'))) : []
+    const edges = svg ? svg.querySelectorAll('.edgePaths path.flowchart-link').length : 0
+    const flow = el.querySelector('.dv-graph-mermaid')
+    return { nodes, edges, flowH: flow ? flow.getBoundingClientRect().height : 0, flowNodes: el.querySelectorAll('.react-flow__node').length }
+  }
+  const nodes = [...el.querySelectorAll('.react-flow__node')].map((n) => box(n, n.dataset.id))
   const edges = el.querySelectorAll('.react-flow__edge path.react-flow__edge-path').length
   const flow = el.querySelector('.react-flow')
   return { nodes, edges, flowH: flow ? flow.getBoundingClientRect().height : 0, status: (el.querySelector('.dv-status') || {}).textContent || '' }
 }
+// WHY two engines measured: Zach asked for Mermaid for simple layouts and React Flow for interactive ones (2026-10-27)
+const ENGINE = { Tree: 'flow', Map: 'mermaid' }
+const NODE = { flow: '.react-flow__node', mermaid: '.dv-graph-mermaid svg g.node' }
 
 // WHY read after the server is up: the demo builds the scratch (and mints the memory lines' ids) as it starts
 const srv = await serve()
@@ -109,9 +121,11 @@ try {
     if (SHOTS && scheme === 'dark') await page.screenshot({ path: join(SHOTS, 'decisions-table-dark.png') })
     for (const view of ['Tree', 'Map']) {
       await page.click(`${VIEWS} .dv-tab[data-name="${view}"]`)
-      await page.waitForFunction(([sel, n]) => document.querySelectorAll(`${sel} .react-flow__node`).length >= n, [VIEWS, want.rows.length], { timeout: 20000 }).catch(() => {})
+      const engine = ENGINE[view]
+      await page.waitForFunction(([sel, node, n]) => document.querySelectorAll(`${sel} ${node}`).length >= n, [VIEWS, NODE[engine], want.rows.length], { timeout: 20000 }).catch(() => {})
       await page.waitForTimeout(400)
-      const g = await page.evaluate(GRAPH, VIEWS)
+      const g = await page.evaluate(GRAPH, [VIEWS, engine])
+      if (engine === 'mermaid') check(g.flowNodes === 0, `${where} · ${view}: drawn by Mermaid, not React Flow (${g.flowNodes} React Flow nodes)`)
       check(g.nodes.length === want.rows.length, `${where} · ${view}: ${g.nodes.length} nodes drawn, one per row (${want.rows.length})`)
       const drawn = g.nodes.map((n) => n.id).sort(), rowIds = want.rows.map((r) => r.id).sort()
       check(JSON.stringify(drawn) === JSON.stringify(rowIds), `${where} · ${view}: the nodes are the rows, by id (${drawn.filter((x) => !rowIds.includes(x)).join(', ') || 'none extra'}; ${rowIds.filter((x) => !drawn.includes(x)).join(', ') || 'none missing'})`)
@@ -121,14 +135,18 @@ try {
       if (SHOTS && scheme === 'light') await page.screenshot({ path: join(SHOTS, `decisions-${view.toLowerCase()}.png`) })
     }
     if (scheme === 'light') {
-      await page.click(`${VIEWS} .dv-tab[data-name="Tree"]`)
-      await page.waitForTimeout(400)
       const target = want.rows.find((r) => r.id === `${TRACK}:0011`)
-      await page.click(`${VIEWS} .react-flow__node[data-id="${target.id}"]`)
-      const peek = await page.waitForFunction((sel) => { const p = document.querySelector(`${sel} .dv-peek`); const r = p && !p.hidden && p.getBoundingClientRect(); return r && r.width > 200 ? p.innerText.slice(0, 400) : null }, VIEWS, { timeout: 8000 }).then((h) => h.jsonValue()).catch(() => null)
-      check(!!peek && peek.includes(target.title), `${where}: a click on node 0011 opens the peek on "${target.title}" (${peek ? peek.split('\n')[0] : 'no peek'})`)
-      if (SHOTS) await page.screenshot({ path: join(SHOTS, 'decisions-peek-0011.png') })
-      await page.keyboard.press('Escape')
+      for (const [view, node] of [['Tree', `.react-flow__node[data-id="${target.id}"]`], ['Map', `.dv-graph-mermaid g.node[data-row="${target.id}"]`]]) {
+        await page.click(`${VIEWS} .dv-tab[data-name="${view}"]`)
+        await page.waitForSelector(`${VIEWS} ${node}`, { timeout: 20000 }).catch(() => {})
+        await page.waitForTimeout(400)
+        await page.click(`${VIEWS} ${node}`)
+        const peek = await page.waitForFunction((sel) => { const p = document.querySelector(`${sel} .dv-peek`); const r = p && !p.hidden && p.getBoundingClientRect(); return r && r.width > 200 ? p.innerText.slice(0, 400) : null }, VIEWS, { timeout: 8000 }).then((h) => h.jsonValue()).catch(() => null)
+        check(!!peek && peek.includes(target.title), `${where} · ${view}: a click on node 0011 opens the peek on "${target.title}" (${peek ? peek.split('\n')[0] : 'no peek'})`)
+        if (SHOTS) await page.screenshot({ path: join(SHOTS, `decisions-peek-0011-${view.toLowerCase()}.png`) })
+        await page.keyboard.press('Escape')
+        await page.waitForTimeout(300)
+      }
     }
     check(errors.length === 0, `${where}: no page error (${errors.slice(0, 3).join(' | ') || 'none'})`)
     await page.close()
