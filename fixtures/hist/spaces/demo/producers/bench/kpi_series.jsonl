@@ -1,0 +1,2 @@
+{"schema": "vt-kpi-point/1", "kpi": "build_s", "t": "2026-10-01T10:00:00Z", "value": 412.0, "n": 1, "status": "measured", "source": {"run_ids": ["build.2026-10-01"]}}
+{"schema": "vt-kpi-point/1", "kpi": "build_s", "t": "2026-10-05T10:00:00Z", "value": 380.0, "n": 1, "status": "measured", "source": {"run_ids": ["build.2026-10-05"]}}

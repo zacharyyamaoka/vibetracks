@@ -1414,10 +1414,21 @@ class State:
 
         out = []
         for folders, what in ((track.folders, "a producer write"), (track.spec_extra, "a test run")):
-            newest = self.producer_write(folders)
+            newest = self.producer_write([f for f in folders if self.is_activity(f)])
             if newest:
                 out.append((newest, what))
         return out
+
+    @staticmethod
+    def is_activity(folder: dict) -> bool:
+        """Whether a folder's writes are the track's activity: every folder's are, unless its catalog says
+        ``"activity": false``.
+
+        WHY (ClaudeParty's live timings, 2026-10-27): a product's own telemetry writes a point whenever the product is
+        used. Read as activity, it kept the ClaudeParty track "working" and "moving" whenever Zach clicked a row of
+        ClaudeParty, and never stale, while nobody worked on it. Its points still chart; it only stops being work."""
+
+        return (folder.get("catalog") or {}).get("activity") is not False
 
     def last_write(self, track: Track) -> tuple[str | None, str]:
         """The newest of :meth:`writes` (the producer's own string) and what it was, or (None, "")."""
@@ -1579,6 +1590,9 @@ class State:
 
         kpis, _gates, series = self.merged(folders)
         for folder in folders:
+            # WHY: a grouped folder's level-0 KPI heads its own group, never the track, unless vibe-headline names it
+            if not name and self.group_of(folder):
+                continue
             entries = [e for e, f in kpis if f is folder and (e.get("id") == name if name else e.get("level") == 0)]
             if not entries:
                 continue
@@ -1616,7 +1630,17 @@ class State:
         ids = {row["id"] for row in own}
         rows = own + [row for row in (self.kpi_rows(track, extra) if extra else []) if row["id"] not in ids]
         spec = {f["ref"] for f in track.spec_folders}
-        return [{**row, "group": "Tests"} if row["folder"] in spec else row for row in rows]
+        # a folder whose catalog names its group (live telemetry beside a bench) is drawn under that head
+        named = {f["ref"]: self.group_of(f) for f in track.folders if self.group_of(f)}
+        return [{**row, "group": "Tests"} if row["folder"] in spec else {**row, "group": named[row["folder"]]}
+                if row["folder"] in named else row for row in rows]
+
+    @staticmethod
+    def group_of(folder: dict) -> str | None:
+        """The catalog's ``group``: the head its KPIs are drawn under, apart from the note's own; None without one."""
+
+        group = (folder.get("catalog") or {}).get("group")
+        return group.strip()[:60] if isinstance(group, str) and group.strip() else None
 
     def kpi_rows(self, track: Track, folders: list[dict]) -> list[dict]:
         kpis, _gates, series = self.merged(folders)
@@ -1882,7 +1906,7 @@ class State:
         for track in self.tracks.values():
             for folders, word in ((track.folders, "a producer write"), (track.spec_extra, "a test run")):
                 for folder in folders:
-                    if id(folder) in seen:
+                    if id(folder) in seen or not self.is_activity(folder):
                         continue
                     seen.add(id(folder))
                     t = self.producer_write([folder])
@@ -2419,7 +2443,7 @@ class State:
         groups: dict[tuple[int, datetime], tuple[dict, list[dict]]] = {}
         seen: set[int] = set()
         for folder in [*track.folders, *track.spec_extra]:
-            if id(folder) in seen:
+            if id(folder) in seen or not self.is_activity(folder):
                 continue
             seen.add(id(folder))
             for run in folder["runs"]:

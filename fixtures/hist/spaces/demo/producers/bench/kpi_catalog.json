@@ -1,0 +1,19 @@
+{
+ "schema": "vt-kpi-catalog/1",
+ "generated_at": "2026-10-05T10:00:00Z",
+ "unit_of_iteration": "run",
+ "title": "Build bench (fixture)",
+ "kpis": [
+  {
+   "id": "build_s",
+   "title": "Build time",
+   "unit": "s",
+   "direction": "lower",
+   "level": 0,
+   "parent": null,
+   "description": "Wall time of a clean build.",
+   "formula": "one build"
+  }
+ ],
+ "gates": []
+}

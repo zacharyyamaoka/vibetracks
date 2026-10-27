@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vibetracks.dev/schemas/vt-kpi-catalog-1.schema.json",
   "title": "vt-kpi-catalog/1 — <producer>/kpi_catalog.json (PEP 0005, addenda K and K2)",
-  "description": "Unchanged except seven additive, optional fields: generated_at; headline_role, lines_by and line_values on a KPI; order, due and milestone on a gate. Readers that ignore them stay correct. Other keys are the producer's own and are kept. generated_at is display only: it never counts as activity.",
+  "description": "Unchanged except ten additive, optional fields: generated_at, group and activity on the catalog; headline_role, lines_by, line_values and histogram on a KPI; order, due and milestone on a gate. Readers that ignore them stay correct. Other keys are the producer's own and are kept. generated_at is display only: it never counts as activity.",
   "type": "object",
   "required": [
     "schema",
@@ -15,6 +15,16 @@
     },
     "generated_at": {
       "$ref": "#/$defs/ts"
+    },
+    "group": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "The head this folder's KPIs are drawn under on the track page, apart from the note's own (as the spec producer's are under \"Tests\"). A grouped folder's level-0 KPI is the track's headline only when vibe-headline names it."
+    },
+    "activity": {
+      "type": "boolean",
+      "description": "false: this folder's writes are not the track's activity (a product's own telemetry, measured while it is used, not work on it). Its points chart as any other; none of them makes the track working, moving or not stale, and its runs are not timeline entries. Absent or true: every write is activity (PEP 0011 §2.2)."
     },
     "unit_of_iteration": {
       "type": "string"
@@ -98,6 +108,25 @@
             "maxItems": 64,
             "uniqueItems": true,
             "description": "VT-076, optional with lines_by: the values the producer expects, in legend order, so a value that has not been measured yet still reads 'not measured' (never 0, never hidden). Values its points carry beyond these follow, by their first point's time."
+          },
+          "histogram": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "scale": {
+                "enum": [
+                  "log",
+                  "linear"
+                ],
+                "description": "How a mark is placed inside its bin (the bars are one per bin either way). Default linear."
+              },
+              "of": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What one sample is, in words (\"each archive's time\")."
+              }
+            },
+            "description": "This KPI's points may carry hist, the distribution of the samples behind them: the KPI's page draws the newest one as a histogram, and a point's page its own. A point without hist draws none; nothing is binned by the reader."
           }
         }
       }

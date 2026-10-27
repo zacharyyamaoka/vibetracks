@@ -1,0 +1,44 @@
+{
+ "schema": "vt-kpi-catalog/1",
+ "generated_at": "2026-10-09T18:50:00Z",
+ "unit_of_iteration": "action",
+ "title": "Live timings (fixture)",
+ "group": "Live timings",
+ "activity": false,
+ "kpis": [
+  {
+   "id": "open_ms",
+   "title": "Open a chat",
+   "unit": "ms",
+   "direction": "lower",
+   "level": 0,
+   "parent": null,
+   "lines_by": "stat",
+   "line_values": [
+    "p50",
+    "p95"
+   ],
+   "facets": [
+    "stat"
+   ],
+   "scale": "log",
+   "histogram": {
+    "scale": "log",
+    "of": "each open's time, the samples of the point's window"
+   },
+   "description": "From the click to the chat on screen, measured as the app is used; one point a day over the 7 days to it.",
+   "formula": "nearest-rank p50 and p95 of ms over the 7 days to each day's last sample"
+  },
+  {
+   "id": "open_ms_p50",
+   "title": "Open a chat, p50",
+   "unit": "ms",
+   "direction": "lower",
+   "level": 2,
+   "parent": "open_ms",
+   "description": "The p50 line as a KPI of its own.",
+   "formula": "nearest-rank p50 of ms over the 7 days to each day's last sample"
+  }
+ ],
+ "gates": []
+}

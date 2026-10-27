@@ -1,0 +1,2 @@
+{"schema": "vt-run/1", "run_id": "build.2026-10-01", "t": "2026-10-01T10:00:00Z", "facets": {}, "metrics": {"build_s": 412.0}}
+{"schema": "vt-run/1", "run_id": "build.2026-10-05", "t": "2026-10-05T10:00:00Z", "facets": {}, "metrics": {"build_s": 380.0}}
