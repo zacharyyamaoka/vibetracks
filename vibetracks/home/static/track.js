@@ -296,7 +296,7 @@
     const titles = {};
     for (const m of d.memory || []) if (m && m.track) titles[m.track] = (VT.findTrack(m.track) || {}).title || m.track;
     const build = {
-      added: () => VT.ui.addedBy({ addedBy: d.added_by, track: t.id, canDecide: VT.B.can('edit') }),
+      added: () => VT.ui.addedBy({ addedBy: f.added_by, track: t.id, canDecide: VT.B.can('edit') }),
       readme: () => {
         const info = refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null, label: VT.B.refLabel(refs.readme, refs) }
           : refs.note ? { path: refs.note, href: VT.B.ref(refs.note), mtime: null, note: true } : null;
