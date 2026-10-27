@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import html
 import json
+import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -35,6 +36,8 @@ def esc(s: str) -> str:
     return html.escape(s)
 
 
+# the lane's commits since it left main, read from git (never typed in, so the list cannot go stale)
+commits = subprocess.run(["git", "-C", str(REPO), "log", "--reverse", "--format=%h", "main..HEAD"], capture_output=True, text=True, check=True).stdout.split()
 vendor = json.loads((REPO / "vibetracks/home/static/vendor/data-ui/VENDOR.json").read_text())
 base_text = (REPO / "vibetracks/home/static/track-kpis.base").read_text()
 sample = json.loads((SRC / "dataset-sample.json").read_text())
@@ -201,7 +204,7 @@ details{{margin:10px 0}}summary{{cursor:pointer;color:var(--ac)}}.kv{{display:gr
 
 <h2 id="next">Done, left, and what needs you</h2>
 <h3>Done and proved</h3>
-<ul><li>PEP 0013 (seam, stages, vendoring, gaps). Stage 1 built: commits <code>af557f6</code>, <code>175f956</code>, <code>0385027</code>, <code>518a6df</code> on <code>claude/vibetracks-dataui</code>.</li></ul>
+<ul><li>PEP 0013 (seam, stages, vendoring, gaps). Stage 1 built: commits {', '.join(f'<code>{c}</code>' for c in commits)} on <code>claude/vibetracks-dataui</code>.</li></ul>
 <h3>Left</h3>
 <ul><li>Re-vendor to data-ui main when the dashboards landing merges (<code>python3 tools/vendor_data_ui.py</code>): not blocked, waiting on data-ui.</li><li>Stage 2 (runs explorer + the drill-down) is next; it needs G-10 and G-11 from data-ui.</li><li>At promotion: delete the classic head from kpi-chart.js and add a Storybook story for the data-ui head.</li></ul>
 <h3>Needs you (each with my default)</h3>
