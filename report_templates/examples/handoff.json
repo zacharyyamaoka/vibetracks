@@ -1,0 +1,78 @@
+{
+ "meta": {
+  "type": "handoff",
+  "title": "Vibe Tracks: the Decisions tab",
+  "verdict": "A track now has a Decisions tab: its decision records newest-first, as a React Flow tree, and as a Mermaid map, all drawn by data-ui.",
+  "created": "2026-10-27T13:22:00Z",
+  "repo": "vibetracks",
+  "branch": "claude/vibetracks-decisions",
+  "where": "not merged",
+  "track": "vibetracks",
+  "author": {"agent": "claude-code", "model": "claude-opus-5-5"},
+  "run": [
+   {"label": "Demo", "kind": "server", "what": "the Decisions tab on this checkout's own PEPs, in a scratch machine; open the track's Decisions tab", "cmd": "python3 /home/bam/vibetracks-decisions/tools/demo_decisions.py --port 4391", "url": "http://127.0.0.1:4391/"}
+  ],
+  "asks": [],
+  "links": {
+   "decisions": ["vibetracks:0014"],
+   "reports": ["/home/bam/vibetracks/reports/media/vibetracks-decisions-2026-10-27.html"],
+   "commits": [
+    "59b4073 Decisions tab: frozen acceptance first — a hand-read oracle of PEPs 0001-0013's declared edges (23, none invented), the reader's contract, red until it exists",
+    "97afcd5 Decisions: read a folder of decision records into the track file, and let a memory line say what it builds on",
+    "37b98e7 Decisions tab: the track's records, memory decisions and reports as data-ui views, newest first, Tree and Map",
+    "68ca123 PEP 0014 (the Decisions tab) and its demo launcher on this checkout's own PEPs in a scratch machine",
+    "4859be5 Decisions: the Map view draws with data-ui's Mermaid engine; vendor data-ui aba6c48 (a954c87 + lane/mermaid, not on data-ui main)",
+    "babbccd data-ui lane/mermaid · graph: a Mermaid layout engine beside React Flow (layout: {engine: flow | mermaid})",
+    "8a01e00 data-ui lane/mermaid · docs: graph layout engines (CONTRACT amendment 2026-10-27, unnumbered); §5's graph row is built",
+    "1a7f928 data-ui lane/mermaid · gallery: Decisions (Vibe Tracks) — newest first, and the dependency tree in both graph engines"
+   ]
+  }
+ },
+ "subtype": "build",
+ "sections": [
+  {"part": "hero", "video": "/home/bam/vibetracks/reports/media/vibetracks-decisions-2026-10-27/hero.mp4", "gif": "/home/bam/vibetracks/reports/media/vibetracks-decisions-2026-10-27/hero.gif",
+   "caption": "Hero: the real vt serve on the demo machine (Vibe Tracks' own PEPs 0001-0014). Table, then Tree (React Flow), then Map (Mermaid), then a click on 0011 opens it in the peek. Every arrow is a dependency a record states (Builds on / Amends / Supersedes); none is inferred."},
+  {"part": "changed", "title": "What a row is", "blocks": [
+   {"kind": "list", "items": [
+    "<b>Decision records:</b> each <code>NNNN-*.md</code> in the folder the track names with <code>vibe-decisions: {repo, path}</code>. <code>vt state</code> reads the header (title, date, status, Builds on / Amends / Supersedes) into the track file. The page only reshapes it (PEP 0011 P6).",
+    "<b>Lessons:</b> the decisions, dead ends, gotchas and conventions agents record with <code>vt remember</code>, which now takes <code>--builds-on &lt;id&gt;</code>.",
+    "<b>Reports:</b> the track's reports, as rows with no edges."
+   ]}
+  ]},
+  {"part": "changed", "title": "The three views", "blocks": [
+   {"kind": "figures", "items": [
+    {"src": "/home/bam/vibetracks/reports/media/vibetracks-decisions-2026-10-27/table-light.jpg", "tag": "Table", "caption": "Newest first: the table, sorted by date"},
+    {"src": "/home/bam/vibetracks/reports/media/vibetracks-decisions-2026-10-27/tree-light.jpg", "tag": "Tree", "caption": "Tree: React Flow, interactive (zoom, pan, minimap)"},
+    {"src": "/home/bam/vibetracks/reports/media/vibetracks-decisions-2026-10-27/map-light.jpg", "tag": "Map", "caption": "Map: Mermaid, a static, simple layout"},
+    {"src": "/home/bam/vibetracks/reports/media/vibetracks-decisions-2026-10-27/peek-light.jpg", "tag": "Peek", "caption": "A click on a node opens the record; its dependencies are links"}
+   ]},
+   {"kind": "details", "summary": "Dark mode", "blocks": [
+    {"kind": "figures", "items": [
+     {"src": "/home/bam/vibetracks/reports/media/vibetracks-decisions-2026-10-27/table-dark.jpg", "tag": "Dark", "caption": "Dark: table"},
+     {"src": "/home/bam/vibetracks/reports/media/vibetracks-decisions-2026-10-27/map-dark.jpg", "tag": "Dark", "caption": "Dark: the Mermaid map follows data-ui tokens"}
+    ]}
+   ]}
+  ]},
+  {"part": "proof", "blocks": [
+   {"kind": "checks", "items": [
+    {"claim": "<b>No invented edges:</b> a hand-read answer key of PEPs 0001-0013 (23 edges, including the trap where 0013 names data-ui's \"PEP 0004 there\") was committed before the build.", "result": "The reader passes it unchanged, and the builder never edited it.", "status": "pass"},
+    {"claim": "<b>Measured in the page</b> (<code>tests/browser/decisions_dataui.mjs</code>, light and dark): Tree and Map each draw one node per row and one edge per declared dependency. A click on node 0011 opens its peek in both.", "result": "35/35. A forced extra edge turns the check red.", "status": "pass"},
+    {"claim": "<b>Vibe Tracks gate:</b> pytest and Storybook.", "result": "pytest 1406 passing, 1 failing: the <code>chrome()</code> contract test, inherited from the data-ui migration lane at 5c10e16. Storybook 429/429. The KPI browser check is unchanged from 5c10e16 (504 pass, the same 33 Encode-bar failures).", "status": "fail"},
+    {"claim": "<b>data-ui gate:</b> <code>npm test</code>.", "result": "455/455 browser checks. React Flow draws exactly what it drew before on all 5 existing graph views. Mermaid loads only when a Map view is opened: <code>graph.js</code> shrank from 482 KB to 435 KB, and a React Flow page fetches no Mermaid code.", "status": "pass"}
+   ]}
+  ]},
+  {"part": "surface",
+   "done": [
+    "The Decisions tab reads a track's records, lessons and reports and draws them newest-first, as a Tree and as a Map, through data-ui.",
+    "No invented edges: the frozen answer key passes unchanged; 35/35 in-page checks in light and dark."
+   ],
+   "left": [
+    "<b>Merge order (data-ui owner, already agreed):</b> data-ui's integrator lands dashboards, embed-chrome and lane/mermaid, then Vibe Tracks re-pins data-ui and merges the migration lane, then this lane rebases and merges. Until then the Decisions lane vendors a try-build (<code>try/vt-decisions-vendor</code>, never to merge).",
+    "<b>Filed with data-ui:</b> table relation cells show raw ids where the peek shows titles. Mermaid ships every diagram type (+5 MB vendored). The Map scales its labels down on a narrow tab.",
+    "<b>Next, once they land on data-ui main:</b> a lineage view over the same edges (lane/lineage), and a record's body rendered as an analysis (§19). Also a cross-track Decisions page."
+   ],
+   "not_done": [
+    "<b>Your real tracks:</b> to see this on your own data, a track needs <code>vibe-decisions: {repo: vibetracks, path: docs/peps}</code>. I add it once the lane is in Preview. Before then, Stable would flag the unknown key."
+   ]}
+ ]
+}

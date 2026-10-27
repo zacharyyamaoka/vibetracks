@@ -1,0 +1,1036 @@
+{
+ "meta": {
+  "type": "ledger",
+  "title": "ClaudeParty request audit",
+  "verdict": "61 of your 80 requests are done: 46 live on main and 15 answered or done outside the repo. 10 are with background agents right now, 5 sit on unmerged branches, and 4 were never delivered, plus 10 smaller promises that fell through. 9 decisions and 5 hands-on steps wait on you. The decisions that unblock the most work are the watchdog's continue route and the sign-in flow.",
+  "created": "2026-10-27T13:47:00Z",
+  "repo": "claude-hub",
+  "branch": "main",
+  "where": "on main",
+  "track": "claudeparty",
+  "author": {
+   "agent": "claude-code",
+   "model": "claude-opus-5-5"
+  },
+  "run": [],
+  "asks": [
+   {
+    "q": "How should the watchdog send its “continue”?",
+    "recommendation": "Peer message: a real Claude session sends it, with no focus taken and while you type. It reverses your Oct 22 rule that ClaudeParty never sends messages, for this one automatic continue only.",
+    "default": "The limits agent builds the peer route with typing into Desktop as the fallback. Peer messages stay off until you say yes."
+   },
+   {
+    "q": "Which sign-in flow?",
+    "recommendation": "V2's usage-with-age as the base, V4's quiet renewal, and V3's “Fix all” when several accounts need you.",
+    "default": "It was to be built once Tray Twin landed. Tray Twin landed on Oct 24 and this never started, so nothing happens until you pick."
+   },
+   {
+    "q": "Which quiet “which account am I in?” indicator?",
+    "recommendation": "V1 and V3 together (tied at 91): the footer menu's first line shows the account of the chat on screen, and ⋯ on any row shows that chat's account. If only one ships, V3, your own idea.",
+    "default": "None was set, so nothing gets built."
+   },
+   {
+    "q": "The account submenu: what's still open",
+    "recommendation": "Open on hover like a native ▸ submenu, fully right of the menu as you asked. Make the tray and menu summaries say the same thing: today the tray says “All good: N of M accounts have room” and the menu names the blocked account.",
+    "default": "Hover, and the summaries made to agree. The account-submenu agent is already building the rest. Moving Open out of the closed row no longer applies, because you kept the tray as is."
+   },
+   {
+    "q": "Update the CLI and sign in each account's CLI",
+    "recommendation": "Yes. It wakes the Remote Control rows that have been dormant since Oct 22. claude update takes 2.1.294 to 2.1.308 or newer; the sign-ins are interactive, so they're yours.",
+    "default": "The agent said it would run claude update itself unless you objected. It never did, and remote rows stay empty."
+   },
+   {
+    "q": "Cut a new public release?",
+    "recommendation": "My suggestion: release once the limits watchdog lands. Friends and family are on Oct 23's 0.1.0-b8e1513, which is 55 commits behind main (edge to edge, plan-aware moves, auto-move, mode carry, Tray Twin, reset times).",
+    "default": "Nothing gets uploaded."
+   },
+   {
+    "q": "A fresh native reference screenshot for parity",
+    "recommendation": "Claude's sidebar expanded, font on the default Anthropic setting, and cropped at the sidebar's edge. Linux has been stuck at 88.66 since Oct 23 only because the old reference used the system font.",
+    "default": "Linux parity stays red."
+   },
+   {
+    "q": "Is ProProtectives on the Free plan on purpose?",
+    "recommendation": "Say which. A paid ProProtectives also lets the agent finish the real-Desktop proofs that the Free plans blocked.",
+    "default": "Free accounts are skipped as move targets."
+   },
+   {
+    "q": "Are these same-title rows one chat?",
+    "recommendation": "Glance at “Claude Hub helper” ×5 and “Merge-ready integrator” ×3 in your list.",
+    "default": "Left alone as separate chats."
+   }
+  ],
+  "links": {
+   "decisions": [],
+   "reports": [
+    "/home/bam/claude-hub/reports/request-audit-2026-10-27.html",
+    "/home/bam/claude-hub/reports/wait-vs-switch-2026-10-27.html",
+    "/home/bam/claude-hub/reports/login-babble-2026-10-24.html",
+    "/home/bam/claude-hub/reports/current-account-babble-2026-10-23.html"
+   ],
+   "commits": []
+  }
+ },
+ "subtype": "audit",
+ "sections": [
+  {
+   "part": "summary",
+   "note": "Every request you made Oct 21–27, checked against git on <code>main 84862c8</code> at 06:37 PDT on Oct 27. Your live checkout is the same commit.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s2\">2</a>,<a href=\"#s3\">3</a></sup> Click a count to filter the rows."
+  },
+  {
+   "part": "needs",
+   "title": "Needs you · 9 decisions, 5 things to do, 6 reports you haven't opened",
+   "details": {
+    "How should the watchdog send its “continue”?": "<p class=\"note\">Asked Oct 27 06:18, as a question you didn&#x27;t answer<sup class=\"c\"><a href=\"#s2\">2</a></sup></p><p><b>Options:</b> Peer message · Type into Desktop (waits for 20 s idle) · Both</p>",
+    "Which sign-in flow?": "<p class=\"note\">Asked Oct 24 11:45, and again at 12:01<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a>,<a href=\"#s6\">6</a></sup></p><p><b>Report:</b> <a class=\"rl\" href=\"login-babble-2026-10-24.html\">login-babble-2026-10-24.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/login-babble-2026-10-24.html\">copy open</button></p><p class=\"note\">My reading: since Oct 26, auto-move no longer needs a CLI login (81e9326). The CLI now matters only for Remote Control rows and live usage, which favours V2 (the Desktop is the only sign-in) plus one CLI sign-in per account.</p>",
+    "Which quiet “which account am I in?” indicator?": "<p class=\"note\">Asked Oct 23 08:00<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s6\">6</a></sup></p><p><b>Report:</b> <a class=\"rl\" href=\"current-account-babble-2026-10-23.html\">current-account-babble-2026-10-23.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/current-account-babble-2026-10-23.html\">copy open</button></p>",
+    "The account submenu: what's still open": "<p class=\"note\">Asked Oct 25 18:38; you picked on Oct 27 06:32<sup class=\"c\"><a href=\"#s2\">2</a>,<a href=\"#s3\">3</a></sup></p>",
+    "Update the CLI and sign in each account's CLI": "<p class=\"note\">Asked Oct 22 19:20 (decision 1 of the Oct 22 review) and Oct 25 17:40<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s8\">8</a>,<a href=\"#s11\">11</a></sup></p><p><b>Command:</b> <code>claudeparty login --all --cli</code> <button class=\"copy\" data-copy=\"claudeparty login --all --cli\">copy</button></p>",
+    "Cut a new public release?": "<p class=\"note\">Not asked since Oct 23; publishing is always your call<sup class=\"c\"><a href=\"#s3\">3</a>,<a href=\"#s7\">7</a></sup></p>",
+    "A fresh native reference screenshot for parity": "<p class=\"note\">Asked Oct 23 08:27 and 08:47<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a></sup></p>",
+    "Is ProProtectives on the Free plan on purpose?": "<p class=\"note\">Asked Oct 23 14:31; dFuture has since been upgraded, to Max 5x<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s2\">2</a></sup></p>",
+    "Are these same-title rows one chat?": "<p class=\"note\">Asked Oct 26 15:19<sup class=\"c\"><a href=\"#s1\">1</a></sup></p>"
+   },
+   "todo": [
+    {
+     "title": "Click two rows on Personal: pidtuna.com and PID auto-tuner stack",
+     "html": "They&#x27;re stopped at Personal&#x27;s weekly limit (87 h away) while dFuture has room. Clicking each moves it now. Asked Oct 27 06:25.<sup class=\"c\"><a href=\"#s2\">2</a></sup>"
+    },
+    {
+     "title": "On the Mac: set it up for the native-look capture",
+     "html": "Set Claude&#x27;s font to Anthropic, set Environment to Local and scroll the sidebar to the top, or grant Accessibility so the agent can do it. Also sign in bam and ambience there. Asked Oct 25 17:44 and 18:09.<sup class=\"c\"><a href=\"#s1\">1</a></sup>"
+    },
+    {
+     "title": "On the Mac: say “push it”",
+     "html": "This lets the Mac agent push its branch and the Electron spike (claudeparty/electron-spike). Then the Linux Electron test runs in a sandbox: focus, tray, the ×1.44 zoom. Default: the spike stays on the Mac and Linux keeps its shell. Asked Oct 26 07:05.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>"
+    },
+    {
+     "title": "On Windows: wake the agent",
+     "html": "It was offline when last messaged on Oct 23, with messages queued (merge the new base, account discovery, parity). claudeparty/windows (b23b69c on GitHub) is unmerged. At the next claude:// prompt there, pick Claude account router and tick Always.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>"
+    },
+    {
+     "title": "Commit the claude-multi-gui sign-in fix, or drop it",
+     "html": "README.md, bin/claude-gui and install.sh are modified and bin/claude-gui-sunset is untracked, since Oct 22. The agent left it as yours to commit.<sup class=\"c\"><a href=\"#s9\">9</a></sup>"
+    }
+   ],
+   "blocks": [
+    {
+     "kind": "html",
+     "html": "<h3>Reports you haven't opened</h3><div class=\"tablewrap\"><table><thead><tr><th>Report</th><th>Sent</th><th>What you'd decide there</th></tr></thead><tbody><tr><td><a class=\"rl\" href=\"current-account-babble-2026-10-23.html\">current-account-babble-2026-10-23.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/current-account-babble-2026-10-23.html\">copy open</button></td><td class=\"d\">Oct 23 08:00</td><td>Which quiet indicator shows the account you&#x27;re in: V1 footer, V3 ⋯ menu, or both.<sup class=\"c\"><a href=\"#s6\">6</a></sup></td></tr><tr><td><a class=\"rl\" href=\"login-babble-2026-10-24.html\">login-babble-2026-10-24.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/login-babble-2026-10-24.html\">copy open</button></td><td class=\"d\">Oct 24 11:45</td><td>Which sign-in flow ClaudeParty uses: the V2 + V4 + V3 combination, or one of them alone.<sup class=\"c\"><a href=\"#s6\">6</a></sup></td></tr><tr><td><a class=\"rl\" href=\"parity/linux-2026-10-23.html\">parity/linux-2026-10-23.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/parity/linux-2026-10-23.html\">copy open</button></td><td class=\"d\">Oct 23 08:03</td><td>Nothing to pick. It shows the 3 regions that fail; your part is the fresh reference screenshot.<sup class=\"c\"><a href=\"#s6\">6</a></sup></td></tr><tr><td><a class=\"rl\" href=\"claudeparty-2026-10-22.html\">claudeparty-2026-10-22.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/claudeparty-2026-10-22.html\">copy open</button></td><td class=\"d\">Oct 22 19:20</td><td>Only decision 1 is left: sign in each account&#x27;s CLI. 1.9 MB, so it opens in the browser, not the desktop preview.<sup class=\"c\"><a href=\"#s6\">6</a></sup></td></tr><tr><td><a class=\"rl\" href=\"claudeparty-2026-10-21.html\">claudeparty-2026-10-21.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/claudeparty-2026-10-21.html\">copy open</button></td><td class=\"d\">Oct 21, 3 times</td><td>Nothing urgent. Its defaults all stand: a toast for a prompt you typed, soonest reset first, Ayatana tray later, site v1, onboarding next. 1.9 MB, browser only.<sup class=\"c\"><a href=\"#s6\">6</a></sup></td></tr><tr><td><a class=\"rl\" href=\"claudeparty-relogin-2026-10-22.html\">claudeparty-relogin-2026-10-22.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/claudeparty-relogin-2026-10-22.html\">copy open</button></td><td class=\"d\">Never handed over here</td><td>Nothing to pick. It explains why sign-ins went to the wrong window; the one action is the CLI sign-in. Written by the ClaudeParty CLI tool session, not this one.<sup class=\"c\"><a href=\"#s6\">6</a></sup></td></tr></tbody></table></div><div class=\"note\" style=\"margin-top:6px\">Only the first two hold a pick. Each link opens the report from this folder; “copy open” copies the one-line command.</div>"
+    }
+   ]
+  },
+  {
+   "part": "findings",
+   "title": "Fell through the cracks · 10",
+   "blocks": [
+    {
+     "kind": "html",
+     "html": "<div class=\"note\" style=\"margin-bottom:8px\">Each was asked for or promised, then acknowledged, and never done.</div><ol class=\"cracks\"><li><b>Register the BAM-row test with Vibe Tracks.</b> You asked for it at Oct 26 23:53 and it was acknowledged four times. test/vt/account_rows.mjs passes 60/60 on main, but the ClaudeParty track still lists only parity and palette speed.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a>,<a href=\"#s5\">5</a></sup></li><li><b>Build the default sign-in flow.</b> On Oct 24 the agent said: “I build that combination once Tray Twin lands.” Tray Twin landed at 11:59 that day, and this never started.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a></sup></li><li><b>Run claude update.</b> On Oct 25 at 17:40 the agent said: “I&#x27;ll do it next unless you say no.” The CLI is still 2.1.294, so Remote Control rows can&#x27;t appear.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s8\">8</a></sup></li><li><b>The “which account am I in” proposals.</b> Gallery delivered Oct 23. It disappeared from every later &#x27;needs you&#x27; list, and nothing was built.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s6\">6</a></sup></li><li><b>Ctrl+K: type the whole command at once.</b> This was in the Oct 25 speed plan but didn&#x27;t land. Today&#x27;s lag was traced to that same per-key typing, and it&#x27;s now on the no-focus agent.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s2\">2</a></sup></li><li><b>Make the tray&#x27;s server follow code changes.</b> Promised Oct 23 (“I&#x27;ll make it follow the code the way the sidebar does”). The agent still restarts the tray by hand after every landing, including today&#x27;s.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s2\">2</a></sup></li><li><b>Make the tray&#x27;s + skip Free accounts.</b> Promised Oct 23 for “the next lane”. lib/newChat.js hasn&#x27;t changed since Oct 21.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a></sup></li><li><b>Re-run the real-Desktop proofs now that dFuture is Max.</b> On a real Desktop, these are still sandbox-only: the ⋯ commands with the chat open, Move to account, an automatic move, and the branch-switch move. dFuture&#x27;s Free plan blocked them; it&#x27;s gone.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s2\">2</a></sup></li><li><b>Small leftovers from Oct 26.</b> The Move submenu still says “resets in 2d” in the old style, and the menu&#x27;s card has no renewal date.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a></sup></li><li><b>Housekeeping.</b> claudeparty/site (the deployed site) isn&#x27;t merged to main. The VT-076 note is untracked in the vibetracks checkout, where a peer&#x27;s git stash -u could take it.<sup class=\"c\"><a href=\"#s4\">4</a>,<a href=\"#s5\">5</a></sup></li></ol>"
+    }
+   ]
+  },
+  {
+   "part": "findings",
+   "title": "Every report this conversation produced",
+   "collapsed": true,
+   "blocks": [
+    {
+     "kind": "html",
+     "html": "<div class=\"tablewrap\"><table><thead><tr><th>Report</th><th>Written</th><th>Did you see it?</th><th>Where it stands</th></tr></thead><tbody><tr><td><a class=\"rl\" href=\"current-account-babble-2026-10-23.html\">current-account-babble-2026-10-23.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/current-account-babble-2026-10-23.html\">copy open</button></td><td class=\"d\">Oct 23 07:59</td><td>Not opened, no reply</td><td><a href=\"#needs\">Unreviewed: see Needs you</a></td></tr><tr><td><a class=\"rl\" href=\"login-babble-2026-10-24.html\">login-babble-2026-10-24.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/login-babble-2026-10-24.html\">copy open</button></td><td class=\"d\">Oct 24 11:44</td><td>Not opened, no reply</td><td><a href=\"#needs\">Unreviewed: see Needs you</a></td></tr><tr><td><a class=\"rl\" href=\"parity/linux-2026-10-23.html\">parity/linux-2026-10-23.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/parity/linux-2026-10-23.html\">copy open</button></td><td class=\"d\">Oct 23 08:24</td><td>Not opened, no reply</td><td><a href=\"#needs\">Unreviewed: see Needs you</a></td></tr><tr><td><a class=\"rl\" href=\"claudeparty-2026-10-22.html\">claudeparty-2026-10-22.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/claudeparty-2026-10-22.html\">copy open</button></td><td class=\"d\">Oct 22 19:18</td><td>Not opened; you answered its decisions in chat on Oct 23</td><td><a href=\"#needs\">Unreviewed: see Needs you</a></td></tr><tr><td><a class=\"rl\" href=\"claudeparty-2026-10-21.html\">claudeparty-2026-10-21.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/claudeparty-2026-10-21.html\">copy open</button></td><td class=\"d\">Oct 21 14:42</td><td>Not opened; overtaken by the Oct 22 review</td><td><a href=\"#needs\">Unreviewed: see Needs you</a></td></tr><tr><td><a class=\"rl\" href=\"claudeparty-relogin-2026-10-22.html\">claudeparty-relogin-2026-10-22.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/claudeparty-relogin-2026-10-22.html\">copy open</button></td><td class=\"d\">Oct 22 18:20</td><td>Not opened</td><td><a href=\"#needs\">Unreviewed: see Needs you</a></td></tr><tr><td><a class=\"rl\" href=\"accounts-menu-babble-2026-10-23.html\">accounts-menu-babble-2026-10-23.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/accounts-menu-babble-2026-10-23.html\">copy open</button></td><td class=\"d\">Oct 23 07:52</td><td>Opened Oct 24 11:23; picked Tray Twin</td><td>Done (c43fb3b).</td></tr><tr><td><a class=\"rl\" href=\"account-rows-babble-2026-10-25.html\">account-rows-babble-2026-10-25.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/account-rows-babble-2026-10-25.html\">copy open</button></td><td class=\"d\">Oct 25 18:36</td><td>Opened Oct 27 06:25; picked at 06:32</td><td>Being built by the account-submenu agent.</td></tr><tr><td><a class=\"rl\" href=\"wait-vs-switch-2026-10-27.html\">wait-vs-switch-2026-10-27.html</a> <button class=\"copy\" data-copy=\"/home/bam/.local/bin/open /home/bam/claude-hub/reports/wait-vs-switch-2026-10-27.html\">copy open</button></td><td class=\"d\">Oct 27 05:29</td><td>Opened Oct 27 05:41; approved at 05:39</td><td>Being built on claudeparty/limits-2026-10-27.</td></tr><tr><td class=\"rl\">media/tray-bam-fixed-2026-10-27.png<br>media/tray-single-bar-2026-10-27.png</td><td class=\"d\">Oct 27 00:01, 05:41</td><td>Shown inline in chat</td><td>Evidence screenshots for 457ae2f and 1ab6d1d. Nothing to decide.</td></tr><tr><td class=\"rl\">Settings page designs (settings babble)</td><td class=\"d\">in progress</td><td>Not written yet</td><td>The agent started at 06:15. Its media is landing in reports/media/claudeparty-2026-10-27/settings-babble/.</td></tr><tr><td class=\"rl\">C:\\Users\\BAM\\claude-hub\\reports\\<br>claudeparty-windows\\index.html</td><td class=\"d\">Oct 21</td><td>Unknown, on the Windows box</td><td>The Windows agent's own report, which can't be checked from here.</td></tr></tbody></table></div><div class=\"note\" style=\"margin-top:6px\">“Opened” means you ran the report's open command, which happened 3 times, or replied to it.<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s2\">2</a>,<a href=\"#s6\">6</a></sup></div>"
+    }
+   ]
+  },
+  {
+   "part": "rows",
+   "title": "Full ledger · 80 requests",
+   "vote": [
+    "OK",
+    "Chase",
+    "Drop"
+   ],
+   "columns": {
+    "when": "When (PDT)",
+    "title": "Your words",
+    "state": "Status",
+    "evidence": "Evidence",
+    "note": "Note"
+   },
+   "intro": "<span class=\"note\">Every commit hash was checked to be on main with <code>git merge-base --is-ancestor</code>. These rows were also spot-checked by grepping main for a token from the change: Move to account, Move history, PAIR_SYNC, the palette panel detector, the installer, desktopCanary, edge to edge, the New/Search/Routines nav, the parity spec, Tray Twin, “Free plan: no Claude Code”, reset times, the idle route, moveCarry, stateMigrate, the branch-switch move, the tray's “Sign in again”, kpi:palette, the ListAgents hook, list_cloud_sessions and adopt at start. On main there is no watchdog, no limits doctor, no “Fix all”, and no account line in the row menu.<sup class=\"c\"><a href=\"#s3\">3</a></sup></span>",
+   "items": [
+    {
+     "id": "R01",
+     "when": "Oct 21 07:33",
+     "title": "“Read docs/workorders/2026-10-21-claudeparty.md and carry it out”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "7f16dc0<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Lane A: one zoom and one card size for every Desktop. The real check of the explicit-zoom-1 doubt was never run.",
+     "needs": false
+    },
+    {
+     "id": "R02",
+     "when": "Oct 21 07:33",
+     "title": "(same work order)<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "f6deb20 · 6ae68ed<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Lane B: archive across accounts through Claude&#x27;s Ctrl+K palette. Passed the real check on your Ambience Desktop on Oct 23 (archive 4.7 s, unarchive 3.8 s).",
+     "needs": false
+    },
+    {
+     "id": "R03",
+     "when": "Oct 21 07:33",
+     "title": "(same work order)<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "e666ec5 · cedfac0 · ccaf4d2<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Lane C: ClaudeParty v1, a one-line install and the update canary. Since Oct 23 the canary also watches every Desktop log line ClaudeParty relies on.",
+     "needs": false
+    },
+    {
+     "id": "R04",
+     "when": "Oct 21 07:36",
+     "title": "“I cannot open the aruco studio agent anymore… put it so I access thoose commands in the ... menu”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "820284c<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "A click never fails to open; Move to account ▸ moved into the ⋯ menu.",
+     "needs": false
+    },
+    {
+     "id": "R05",
+     "when": "Oct 21 07:41",
+     "title": "“100% the goal is once it hits the limit it should move it to the next account… alot of hardening”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "12d7dbd · 3111482 · 81e9326 · 4ac6290<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "A move is a fork with its folder pinned (Oct 21); auto-move on (Oct 24); no CLI login needed (Oct 26); never moves a chat twice (Oct 26). Still waits for 20 s of you idle before it opens on the new account, and no automatic move has been proven on a real Desktop.",
+     "needs": false
+    },
+    {
+     "id": "R06",
+     "when": "Oct 21 07:42",
+     "title": "“I feel that perhaps it lost it work tree when it transfered???”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "Oct 21 review",
+     "note": "Nothing was lost. The original stayed intact on ProProtectives; the bad folder came from the transcript&#x27;s first cwd.",
+     "needs": false
+    },
+    {
+     "id": "R07",
+     "when": "Oct 21 07:46",
+     "title": "“How does claude switcher do it?”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "—",
+     "note": "claude-swap swaps logins inside one ~/.claude and never moves sessions. Its 90 % margin and soonest-reset-first rule were copied.",
+     "needs": false
+    },
+    {
+     "id": "R08",
+     "when": "Oct 21 07:46",
+     "title": "“Is there a way I could build for windows and mac while on this linux computer?”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "—",
+     "note": "Windows: a VM works. Mac: real Apple hardware or CI. You chose to sign the agents in on your own Mac and Windows boxes.",
+     "needs": false
+    },
+    {
+     "id": "R09",
+     "when": "Oct 21 07:46",
+     "title": "“I think we should just copy its [Claude Code&#x27;s] distribution method on linux, mac and windows”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "cedfac0 · ef9f229<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "curl | bash per-user install, versioned folders, a daily verified self-update; the installer claims claude:// and gives it back on uninstall.",
+     "needs": false
+    },
+    {
+     "id": "R10",
+     "when": "Oct 21 08:05",
+     "title": "“makes me wonder if we can use the ctrl k architecture here”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "PEP 0011",
+     "note": "The design rejected a Ctrl+K fork: it forks inside the account that is already at its limit.",
+     "needs": false
+    },
+    {
+     "id": "R11",
+     "when": "Oct 21 08:05",
+     "title": "“deploy a super simple landing page there that allows you to download the thing… live updates”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a>,<a href=\"#s7\">7</a></sup>",
+     "state": "left",
+     "label": "On a branch",
+     "evidence": "claudeparty/site (3 commits, deployed)",
+     "note": "claudeparty.app is live and serves 0.1.0-b8e1513 (Oct 23). Its source sits only on an unmerged branch, and main is 55 commits past that release.",
+     "needs": true
+    },
+    {
+     "id": "R12",
+     "when": "Oct 21 08:05",
+     "title": "“login to all my accounts… handling like the oauth routing to the various accounts”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "582550b · 420c930 · ef9f229<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Linux only: the Accounts menu (Add account, Sign in, Sign in to all) and an installer that owns claude://. Mac and Windows are not shipped.",
+     "needs": false
+    },
+    {
+     "id": "R13",
+     "when": "Oct 21 08:05",
+     "title": "“I can login to this claude account on the mac and windows and then you can build on thoose accounts”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "On a branch",
+     "evidence": "claudeparty/mac · claudeparty/windows (GitHub)",
+     "note": "Neither is merged. GitHub&#x27;s Mac branch is still Oct 23&#x27;s 7c3202f; the Mac agent&#x27;s later work (Linux merge, Electron spike) waits for your OK to push. The Windows agent was offline when last messaged, on Oct 23.",
+     "needs": true
+    },
+    {
+     "id": "R14",
+     "when": "Oct 21 13:24",
+     "title": "“click thoose 3dots and do some helper commands… move the chat to another account”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "820284c<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R15",
+     "when": "Oct 21 13:42",
+     "title": "“Yes please go live with the changes!”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "12d7dbd<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Move fix and hardening went live at 13:43.",
+     "needs": false
+    },
+    {
+     "id": "R16",
+     "when": "Oct 21 13:42",
+     "title": "“the chats in the left hand side are basically just like pointers to real chats… Move History”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "8623694 · 3896cbc<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "One row per conversation; a click mid-move opens the old chat and switches by itself; ⋯ › Move history.",
+     "needs": false
+    },
+    {
+     "id": "R17",
+     "when": "Oct 21 13:43",
+     "title": "“Yes you can rerun the test, yes prmote it [Windows tray icon]”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "On a branch",
+     "evidence": "claudeparty/windows",
+     "note": "Relayed to the Windows agent; it lives on the Windows branch.",
+     "needs": false
+    },
+    {
+     "id": "R18",
+     "when": "Oct 22 17:16",
+     "title": "“Claude has updated their UI… copy it to pixel perfect as before”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "2b13cb8<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Parity went 77 → 99.3 on the old harness.",
+     "needs": false
+    },
+    {
+     "id": "R19",
+     "when": "Oct 22 17:18",
+     "title": "“can we please complete the migration to claudeparty?”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "a65de53<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "bin/claudeparty-migrate ran on your machine; old launchers backed up, not deleted.",
+     "needs": false
+    },
+    {
+     "id": "R20",
+     "when": "Oct 22 17:18",
+     "title": "“Get rid of these desktop enable not runnign etc stuff… help me with the multi account management”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "582550b<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R21",
+     "when": "Oct 22 17:37",
+     "title": "“Yes go Live with this and everything!”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "b8e1513<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R22",
+     "when": "Oct 22 17:40",
+     "title": "“intraaccount communication between agents… What is needed to integrate this as first class citizen”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a>,<a href=\"#s12\">12</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "9c2d438 · settings.json:145<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "claudeparty agents / addr, ⋯ › Copy agent address, and the ListAgents hook on in your shared settings. Design note in the vault.",
+     "needs": false
+    },
+    {
+     "id": "R23",
+     "when": "Oct 22 17:40",
+     "title": "“update claudeparty.app to kinda outline out philopshies behind the app… and the key features”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "On a branch",
+     "evidence": "bd32b94 (deployed)",
+     "note": "Live on the site; the source is on the unmerged claudeparty/site branch.",
+     "needs": false
+    },
+    {
+     "id": "R24",
+     "when": "Oct 22 17:42",
+     "title": "“it would be fantastic if all my claude sessions showed up here in the side bar. even the remote control ones!”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a>,<a href=\"#s8\">8</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "15968ef<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Built and live, but it shows nothing: your CLI is 2.1.294 (it needs 2.1.308+) and every account&#x27;s CLI login is empty.",
+     "needs": true
+    },
+    {
+     "id": "R25",
+     "when": "Oct 22 17:43",
+     "title": "“use the old Claude Hub Logo with the 3 star bursts make sure the desktop app has that logo as well”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "f0297e0<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "The site&#x27;s starburst (737b42f) is deployed from the site branch.",
+     "needs": false
+    },
+    {
+     "id": "R26",
+     "when": "Oct 23 07:24",
+     "title": "“make 5 proposals for this to be less busy… option to like remove accounts… unify… tray”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "c43fb3b<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "You picked V1 Tray Twin on Oct 24. Remove sits behind each row&#x27;s ⋯.",
+     "needs": false
+    },
+    {
+     "id": "R27",
+     "when": "Oct 23 07:24",
+     "title": "“we don&#x27;t I think match the Custome, Artifacnts Porject icons here as thoose are not cross acounts”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "4718231<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R28",
+     "when": "Oct 23 07:24",
+     "title": "“make a script… define regions that you want to match… one of our KPIs”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a>,<a href=\"#s5\">5</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "587e36f · a1ce7c6 · bb6dca0<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "npm run parity and the ClaudeParty track&#x27;s native-parity KPI. Linux reads 88.66 and stays red until you give a fresh reference screenshot.",
+     "needs": true
+    },
+    {
+     "id": "R29",
+     "when": "Oct 23 07:26",
+     "title": "“Yes every agent should see all the other sessions”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s12\">12</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "settings.json:145",
+     "note": "ListAgents hook on.",
+     "needs": false
+    },
+    {
+     "id": "R30",
+     "when": "Oct 23 07:26",
+     "title": "“Please release public”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s7\">7</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "manifest 0.1.0-b8e1513",
+     "note": "Released Oct 23 07:28 and proved on a clean Ubuntu.",
+     "needs": false
+    },
+    {
+     "id": "R31",
+     "when": "Oct 23 07:26",
+     "title": "“Please use the starburst, its internaitonally to look like the claude icon [site]”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "On a branch",
+     "evidence": "737b42f (deployed)",
+     "note": "On the site; the source is on the unmerged site branch.",
+     "needs": false
+    },
+    {
+     "id": "R32",
+     "when": "Oct 23 07:26",
+     "title": "“What is the desktop launcher override?”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "—",
+     "note": "Explained; the recommendation kept the guard, which re-asserts claude:// in 62 ms.",
+     "needs": false
+    },
+    {
+     "id": "R33",
+     "when": "Oct 23 07:26",
+     "title": "“4. Yes [retire the old messaging branch]”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "tag archive/messaging-2026-10-23",
+     "note": "Tagged as history. The branch and its worktree are still there.",
+     "needs": false
+    },
+    {
+     "id": "R34",
+     "when": "Oct 23 07:26",
+     "title": "“Ok run the checks”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "748cd92",
+     "note": "The palette check passed on real Ambience (Oct 23); the move proof ran as a spoofed real test on Oct 24.",
+     "needs": false
+    },
+    {
+     "id": "R35",
+     "when": "Oct 23 07:37",
+     "title": "“we should have seperate KPI tracks for thoose [Mac and Windows]”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s5\">5</a></sup>",
+     "state": "failed",
+     "label": "Not done",
+     "evidence": "native_parity_macos / _windows",
+     "note": "Both KPIs exist on the track with no points. The Mac needs your capture settings; the Windows agent is offline.",
+     "needs": true
+    },
+    {
+     "id": "R36",
+     "when": "Oct 23 07:37",
+     "title": "“please message the vibe tracks thing… support multiple lines in a KPI tracker”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s5\">5</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "vibetracks 5707201",
+     "note": "Built and merged in Vibe Tracks on Oct 25 (VT-076). Its feature note is still an untracked file in the vibetracks checkout.",
+     "needs": false
+    },
+    {
+     "id": "R37",
+     "when": "Oct 23 07:37",
+     "title": "“Please make 5 proposals to quietly and erognoicaly indicate what account I am currently in”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s6\">6</a></sup>",
+     "state": "failed",
+     "label": "Not done",
+     "evidence": "current-account-babble-2026-10-23.html",
+     "note": "Gallery delivered at 08:00. Never picked, nothing built, and it dropped off every later &#x27;needs you&#x27; list.",
+     "needs": true
+    },
+    {
+     "id": "R38",
+     "when": "Oct 23 10:35",
+     "title": "“Please fix the renaming… Please add aceptance tests for each of these 3 dot menu commands and verify they actualy work!”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "ec6003c · 7c1c080 · 1f8c75a · 0b49b46<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Sandbox 59/59. Real hidden-Desktop run 14/21; all 7 misses were dFuture&#x27;s Free plan. Not re-run since dFuture went Max today.",
+     "needs": false
+    },
+    {
+     "id": "R39",
+     "when": "Oct 23 13:39",
+     "title": "“Please get rid of this drag border around the side bar… edge to edge all around”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "de0198a<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R40",
+     "when": "Oct 23 13:51",
+     "title": "“Still seems buggy, what is the status with these tests?”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "21b08c7 · 76f35d2 · 04c0de3<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "The stale &#x27;page did not start&#x27; toast: a slow page now gets a second load, and old toasts expire.",
+     "needs": false
+    },
+    {
+     "id": "R41",
+     "when": "Oct 23 13:52",
+     "title": "“can You please be continualy pushing merges to the live app in the background”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "standing rule<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Followed: your live checkout is main 84862c8.",
+     "needs": false
+    },
+    {
+     "id": "R42",
+     "when": "Oct 23 14:14",
+     "title": "“Please better match the filter icon: all the options I get here should be the same”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "31c1fd9<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R43",
+     "when": "Oct 23 14:15",
+     "title": "“Recents doesn&#x27;t seem to be working… most recently… are no asppearing at the top!!!!”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "da960f2 · 9844b74<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Sorted by last activity; test chats kept out of your list.",
+     "needs": false
+    },
+    {
+     "id": "R44",
+     "when": "Oct 24 11:17",
+     "title": "“add the feature in that does the auto trasnfer… spoof like an account is low usage”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "3111482 · 748cd92 · 81e9326<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Proven by a spoofed real move on Oct 24, then switched to the Desktop route on Oct 26.",
+     "needs": false
+    },
+    {
+     "id": "R45",
+     "when": "Oct 24 11:19",
+     "title": "“this account menu still is way to busy please make 5 propsoals on how to simplify it”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "c43fb3b<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Same gallery as Oct 23, re-sent; you picked Tray Twin.",
+     "needs": false
+    },
+    {
+     "id": "R46",
+     "when": "Oct 24 11:22",
+     "title": "“Do we still need this concept of CLI login and the account login?… 5 prospoals for how to make the login process smoother”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s6\">6</a></sup>",
+     "state": "failed",
+     "label": "Not done",
+     "evidence": "login-babble-2026-10-24.html",
+     "note": "Answered why the CLI exists. The gallery was never picked, and the promised default build (&#x27;once Tray Twin lands&#x27;) never happened.",
+     "needs": true
+    },
+    {
+     "id": "R47",
+     "when": "Oct 24 11:25",
+     "title": "“Ok I agree build out Tray twin.”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "c43fb3b<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R48",
+     "when": "Oct 24 11:25",
+     "title": "“please fix the tray righ tnow the account text is being cut off”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "c43fb3b<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "The tray sizes itself to the longest name, 560–760 px.",
+     "needs": false
+    },
+    {
+     "id": "R49",
+     "when": "Oct 24 11:25",
+     "title": "“make sure though I don&#x27;t visually confuse it [the helpful message] with the account”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "c43fb3b<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "A muted notice with an ⓘ, no dot.",
+     "needs": false
+    },
+    {
+     "id": "R50",
+     "when": "Oct 25 05:11",
+     "title": "“When If first srated up claude party, it didn&#x27;t grab the open windows… fix this bug”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "a16aeb6 · 045d5ef · 9847d67<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Adopts the active Desktop as the card. A Desktop minimized at start stays in the dock.",
+     "needs": false
+    },
+    {
+     "id": "R51",
+     "when": "Oct 25 10:17",
+     "title": "“make the ctrl K commands even faster… set up a KPI for like time for command to run”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a>,<a href=\"#s5\">5</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "5b8b6de · efb1113 · vibetracks 919793a<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Median 3.55 → 1.39 s in the sandbox; command_ms on the track. &#x27;Type the whole command at once&#x27; didn&#x27;t land, and real-Desktop numbers were never taken.",
+     "needs": false
+    },
+    {
+     "id": "R52",
+     "when": "Oct 25 17:33",
+     "title": "“show me when the weekly and 5 hour usage limits will reset”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "2492b73<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R53",
+     "when": "Oct 25 17:39",
+     "title": "“I have a Claude Party Agent (Mac) Running please make sure to communciate with it”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "fc61b33 · linux-main-2026-10-25",
+     "note": "In contact; the Linux work was pushed for it and its test-state fix landed on main.",
+     "needs": false
+    },
+    {
+     "id": "R54",
+     "when": "Oct 25 17:40",
+     "title": "“what was the conclusion of being able to show these remote control sessions?”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s8\">8</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "—",
+     "note": "Blocked by the old CLI and empty CLI logins. The agent said it would run claude update next unless you objected; it never did.",
+     "needs": true
+    },
+    {
+     "id": "R55",
+     "when": "Oct 25 18:05",
+     "title": "“session usage should only show once you drop it down. Please make 5 variants… tray and the menu”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "1ab6d1d<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Gallery account-rows-babble; one weekly bar outside went live on Oct 27. The menu&#x27;s detail-to-the-right is the last row of Oct 27.",
+     "needs": false
+    },
+    {
+     "id": "R56",
+     "when": "Oct 26 12:35",
+     "title": "“you should maintain the permissions from the last account”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "28eb008 · d88e245<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R57",
+     "when": "Oct 26 13:00",
+     "title": "“claude party should do what is needed to set the mode to the same… no need for first time are you sure”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "28eb008<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Proven on BAM&#x27;s real Desktop on a hidden display. Only where the account already allows Bypass.",
+     "needs": false
+    },
+    {
+     "id": "R58",
+     "when": "Oct 26 13:00",
+     "title": "“after moving please automatcally send the agent a continue working message”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "28eb008 · 81e9326<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R59",
+     "when": "Oct 26 13:00",
+     "title": "“yeys carry this [effort] over as well”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "28eb008<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R60",
+     "when": "Oct 26 14:05",
+     "title": "“this agent here didn&#x27;t automatically move… What happens with subagents”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "81e9326 · 7d1d7b3<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Moves without a click now; the continue message tells the chat to restart its subagents. Sandbox-proven only.",
+     "needs": false
+    },
+    {
+     "id": "R61",
+     "when": "Oct 26 14:42",
+     "title": "“there is a duplciate PID auto tuner stack in the chat rows”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "cb09c0f · 4ac6290 · 213c3c3<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "Sidebar and tray share one move record; duplicates folded into Move history.",
+     "needs": false
+    },
+    {
+     "id": "R62",
+     "when": "Oct 26 23:53",
+     "title": "“bam robotics is not showing anythign… Please fix it”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "457ae2f<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R63",
+     "when": "Oct 26 23:53",
+     "title": "“make sure to add a test and register test with vibe tracks so it doesn&#x27;t happen agian”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s3\">3</a>,<a href=\"#s5\">5</a></sup>",
+     "state": "failed",
+     "label": "Not done",
+     "evidence": "test/vt/account_rows.mjs (on main)",
+     "note": "The test exists and passes 60/60. It was never attached: the ClaudeParty track still lists only parity and palette speed.",
+     "needs": false
+    },
+    {
+     "id": "R64",
+     "when": "Oct 26 23:57",
+     "title": "“test out alot of the session and weekyl limit things… no where else to go… log the live data”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "claudeparty/limits-2026-10-27",
+     "note": "4 commits: the limit watch, claudeparty limits doctor, and a work-in-progress move fence.",
+     "needs": false
+    },
+    {
+     "id": "R65",
+     "when": "Oct 26 23:58",
+     "title": "“show the cost of like waiting a bit… vs just switching… would it trasnfer cleanly?”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s6\">6</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "wait-vs-switch-2026-10-27.html",
+     "note": "Wait only under 15 min and only with a guaranteed resume; you approved it.",
+     "needs": false
+    },
+    {
+     "id": "R66",
+     "when": "Oct 27 00:00",
+     "title": "“claude party could itself add anohter layer here to monitor… and otherwise like just restoring it”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "claudeparty/limits-2026-10-27",
+     "note": "Built on the branch (4ef3f3c); its &#x27;continue&#x27; route waits on your choice.",
+     "needs": true
+    },
+    {
+     "id": "R67",
+     "when": "Oct 27 04:48",
+     "title": "“all 5 of these accounts did not restart working after the limit was hit. Why did the claude hook work?”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "—",
+     "note": "Claude&#x27;s auto-continue setting can&#x27;t fire inside Desktop. The six stuck chats were woken by hand at 04:49.",
+     "needs": false
+    },
+    {
+     "id": "R68",
+     "when": "Oct 27 04:58",
+     "title": "“why did the viebtracks agent fail to move?”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "ab9c2c3<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "A worktree that switched branch moves now. Not proven with a real move.",
+     "needs": false
+    },
+    {
+     "id": "R69",
+     "when": "Oct 27 05:35",
+     "title": "“its redudant for it to like show the information on the top… just showing a single usage bar”<sup class=\"c\"><a href=\"#s1\">1</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "1ab6d1d<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R70",
+     "when": "Oct 27 05:39",
+     "title": "“fantastic ok lets implement this ASAP… start the moving over immeditly and then just stop thoos things”<sup class=\"c\"><a href=\"#s1\">1</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "claudeparty/limits-2026-10-27",
+     "note": "The move fence that stops the old copy&#x27;s leftover work is a WIP commit (4574176).",
+     "needs": false
+    },
+    {
+     "id": "R71",
+     "when": "Oct 27 06:07",
+     "title": "“Please add the Sign in agian button to the tray”<sup class=\"c\"><a href=\"#s2\">2</a>,<a href=\"#s3\">3</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "17ebec7<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R72",
+     "when": "Oct 27 06:09",
+     "title": "“why is it waiting for a 20s idle?… we need the things to be able to move immeditly… without stealing my focus”<sup class=\"c\"><a href=\"#s2\">2</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "claudeparty/no-focus-ui",
+     "note": "Branch created; no commits of its own yet at 06:47.",
+     "needs": false
+    },
+    {
+     "id": "R73",
+     "when": "Oct 27 06:15",
+     "title": "“keep the settings in sync accross the accounts… a seperate ClaudeParty Settings page”<sup class=\"c\"><a href=\"#s2\">2</a>,<a href=\"#s6\">6</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "settings babble",
+     "note": "Five designs being built; media is landing in reports/media/claudeparty-2026-10-27/settings-babble/, no page yet.",
+     "needs": false
+    },
+    {
+     "id": "R74",
+     "when": "Oct 27 06:16",
+     "title": "“it feels very lagging right now when it like pressed thoose effort settings and like does the ctrl k archive”<sup class=\"c\"><a href=\"#s2\">2</a>,<a href=\"#s3\">3</a></sup>",
+     "state": "done",
+     "label": "Done, no code",
+     "evidence": "84862c8",
+     "note": "Per-key typing on a loaded machine. The effort half is fixed; whole-title typing went to the no-focus agent.",
+     "needs": false
+    },
+    {
+     "id": "R75",
+     "when": "Oct 27 06:19",
+     "title": "“ideally you are intellgiently do it and only do motion if its different”<sup class=\"c\"><a href=\"#s2\">2</a>,<a href=\"#s3\">3</a></sup>",
+     "state": "done",
+     "label": "Live on main",
+     "evidence": "84862c8<sup class=\"c\"><a href=\"#s3\">3</a></sup>",
+     "note": "",
+     "needs": false
+    },
+    {
+     "id": "R76",
+     "when": "Oct 27 06:19",
+     "title": "“measuring how long the real actions are taking… histogram… median… or the p95”<sup class=\"c\"><a href=\"#s2\">2</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "claudeparty/live-timings",
+     "note": "Branch created; no commits of its own yet at 06:47.",
+     "needs": false
+    },
+    {
+     "id": "R77",
+     "when": "Oct 27 06:24",
+     "title": "“when I upgrade an account it also able to like make sure all of the chats are continuing to work”<sup class=\"c\"><a href=\"#s2\">2</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "limits agent",
+     "note": "Two dFuture chats were nudged by hand. Two Personal chats wait for your click.",
+     "needs": true
+    },
+    {
+     "id": "R78",
+     "when": "Oct 27 06:24",
+     "title": "“amoutn of time that agents are basically beign blocked [as a Vibe Tracks KPI]”<sup class=\"c\"><a href=\"#s2\">2</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "limits agent",
+     "note": "&#x27;Blocked agent minutes&#x27;, with deliberate waits and no-room time shown apart.",
+     "needs": false
+    },
+    {
+     "id": "R79",
+     "when": "Oct 27 06:32",
+     "title": "“for the tray I like how it currently is… the native submenu… completely to the right of the main menu”<sup class=\"c\"><a href=\"#s2\">2</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "claudeparty/account-submenu",
+     "note": "Branch created; no commits of its own yet at 06:47.",
+     "needs": false
+    },
+    {
+     "id": "R80",
+     "when": "Oct 27 06:32",
+     "title": "(from your screenshots: dFuture shows Max 20x but is Max 5x)<sup class=\"c\"><a href=\"#s2\">2</a>,<a href=\"#s4\">4</a></sup>",
+     "state": "left",
+     "label": "Agent running",
+     "evidence": "claudeparty/plan-tier",
+     "note": "The agent picked this up from your screenshots. Branch created; no commits of its own yet at 06:47.",
+     "needs": false
+    }
+   ]
+  },
+  {
+   "part": "sources",
+   "title": "Source index",
+   "items": [
+    {
+     "text": "Earlier transcript (Oct 21 07:33 → Oct 27 05:55 PDT)",
+     "ref": "/home/bam/.claude-personal/projects/-home-bam-zach-brain--claude-worktrees-claudeparty-workorder-ee2988/14c82a8d-8977-4147-9511-6f9dc5e91b88.jsonl"
+    },
+    {
+     "text": "Current transcript (copy of the above, then to Oct 27 06:33)",
+     "ref": "/home/bam/.claude-dfuture/projects/-home-bam-zach-brain--claude-worktrees-claudeparty-workorder-ee2988/c3d7ec42-abfc-424a-8ff9-17d6a992fdd0.jsonl"
+    },
+    {
+     "text": "git log main, /home/bam/claude-hub at 84862c8 (every hash cited here checked with merge-base --is-ancestor)",
+     "ref": "/home/bam/claude-hub"
+    },
+    {
+     "text": "git branch -a, git worktree list, git ls-remote origin claudeparty/* (06:37 PDT)",
+     "ref": "/home/bam/claude-hub"
+    },
+    {
+     "text": "Vibe Tracks ClaudeParty track and vibetracks git log",
+     "ref": "/home/bam/vibetracks/workspace/tracks/claudeparty.md"
+    },
+    {
+     "text": "reports/ listing with modification times",
+     "ref": "/home/bam/claude-hub/reports"
+    },
+    {
+     "text": "claudeparty.app release manifest, fetched 06:36 PDT",
+     "ref": "https://claudeparty.app/manifest.json"
+    },
+    {
+     "text": "Claude Code CLI install and per-account CLI logins (presence only; no token values read out)",
+     "ref": "~/.local/share/claude/versions, ~/.claude-<account>/.credentials.json"
+    },
+    {
+     "text": "git status of claude-multi-gui",
+     "ref": "/home/bam/claude-multi-gui"
+    },
+    {
+     "text": "Oct 21 review, Decisions for you",
+     "ref": "/home/bam/claude-hub/reports/claudeparty-2026-10-21.html"
+    },
+    {
+     "text": "Oct 22 review, Decisions for you",
+     "ref": "/home/bam/claude-hub/reports/claudeparty-2026-10-22.html"
+    },
+    {
+     "text": "Shared Claude settings, ListAgents hook at line 145",
+     "ref": "/home/bam/zach_brain/Settings/Claude/settings.json"
+    }
+   ]
+  },
+  {
+   "part": "surface",
+   "done": [
+    "All 80 requests from Oct 21–27 checked against git on <code>main 84862c8</code>; every commit hash checked with <code>git merge-base --is-ancestor</code>, 21 rows also spot-checked by grepping main for a token from the change.",
+    "61 of the 80 are done: 46 live on main and 15 answered or done outside the repo."
+   ],
+   "left": [
+    "10 requests are with background agents right now and 5 sit on unmerged branches (filter the rows by <b>Left</b>).",
+    "4 were never delivered, plus 10 smaller promises that fell through (see <b>Fell through the cracks</b>)."
+   ],
+   "not_done": [
+    "The Mac and Windows agents&#x27; own transcripts, and the ClaudeParty CLI tool session&#x27;s. Their work counts here only as it reached this chat or GitHub.",
+    "The 84 background-task notifications, read only through the assistant&#x27;s relays.",
+    "Re-running any test or driving the app. A row is &#x27;live&#x27; when its commits are on main, and 21 of them were also spot-checked by grepping main for a token from the change.",
+    "Whether you looked at a report as it rendered inside the chat. &#x27;Opened&#x27; means you ran its open command or replied to it.",
+    "Related notes, not re-read for this audit: <a href=\"obsidian://open?vault=zach_brain&amp;file=PROJECT%20-%20Claude%20Party\">PROJECT - Claude Party</a> · <a href=\"obsidian://open?vault=zach_brain&amp;file=Settings%2FMemory%2Fproject_claudeparty\">project_claudeparty (memory)</a> · <a href=\"obsidian://open?vault=zach_brain&amp;file=Projects%2FClaude%20Multi%20Account%20GUI%2FClaudeParty%20Agent%20Messaging%20%E2%80%94%20Claude%20Is%20the%20Transport%2C%20ClaudeParty%20Is%20the%20Directory%20(2026-10-22)\">Agent messaging design</a> · <a href=\"obsidian://open?vault=zach_brain&amp;file=Projects%2FClaude%20Multi%20Account%20GUI%2FClaudeParty%20Remote%20Sessions%20in%20the%20Sidebar%20%E2%80%94%20Ask%20Each%20Account's%20CLI%20(2026-10-22)\">Remote sessions design</a>"
+   ]
+  }
+ ]
+}
