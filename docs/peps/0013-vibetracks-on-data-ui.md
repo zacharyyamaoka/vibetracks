@@ -1,6 +1,6 @@
 # 0013 — Vibe Tracks on data-ui: the dataset and the .base are the contract, the kit is vendored
 
-- **Status:** proposed 2026-10-26; stage 1 built on lane `claude/vibetracks-dataui` (not merged). Stages 2-4 are plans.
+- **Status:** proposed 2026-10-26; stage 1 built on lane `claude/vibetracks-dataui`, merge approved by Zach 2026-10-27 ("yes merge this looks great"). Stages 2-4 are plans.
 - **Source:** Zach, 2026-10-26: "Yes, you can start migrating Vibe Tracks onto data-ui, although note that data-ui will
   continue to update… but at least the back end of data-ui, the dataset and .base, should be fairly fixed. What we are
   adding is all just add-on on top!"
@@ -100,9 +100,10 @@ built-in history cannot draw hollow by `hollow_by` (G-1, G-2).
   checkout's edits), checks every file against data-ui's manifest sha256, copies all but source maps and the map view
   (`--with-map` adds it), and writes `VENDOR.json`. Served by vt serve's `/vendor` mount, which keeps the folder layout
   (`data-ui.js` loads `views/<type>.js` beside itself).
-- **Pinned now:** `a954c87` on data-ui `lane/dashboards-land` (**not on main yet**, `on_main: false`): main
-  (`c109886`) has no `format.digits`, and its kpi delta has no significant-figure default, so the float-noise fix needs
-  the dashboards landing. When it lands: `python3 tools/vendor_data_ui.py` (main), then the gate; nothing else.
+- **Pinned now:** `1e73a7a` on data-ui **main** (`on_main: true`): the dashboards landing (640157f, CONTRACT §17, with
+  `format.digits` and the kpi delta's significant figures) and the embedded chrome options (CONTRACT §18, `status` and
+  `controls`, which `track-kpis.base` sets). Stage 1 was first built on `a954c87` from `lane/dashboards-land`; the re-pin
+  changed no Vibe Tracks code beyond the .base's §18 keys and the deleted CSS override.
 - **The gate after a re-vendor:** `tests/test_dataui_contract.py` (in pytest: the copy is the manifest's; the .base,
   read with data-ui's own reader, still names what the page relies on; the kit still carries each key and hook used;
   the dataset rules) and `node tests/browser/track_kpis_dataui.mjs` (the drawn page against an independent Python
