@@ -148,7 +148,7 @@ chrome.
 | G-4 | A share strictly inside (0, 1) never printed as 0 % or 100 % under `digits` (99.99 → "100") | none (no such value in today's data; the oracle would catch it) |
 | G-5 | A duration display (minutes → h / d) | none: ruckig's time to signal reads "6,508 min", the classic tile "4.5 d" |
 | G-6 | A card tag without `groupOrder` ("headline", "L0") | the history's title names the headline |
-| G-7 | An embedded view with no chrome: no status line, no chart Encode bar (`chrome="none"`) | `dataui.css` hides `.dv-status` and `.dv-chart-bar` (the contract test holds both names) |
+| G-7 | An embedded view with no chrome: no status line, no chart Encode bar | **done in data-ui** (CONTRACT §18, `lane/embed-chrome`): `status: false` and `controls: false` in `track-kpis.base`; the CSS override is deleted |
 | G-8 | Exact zero change written "no change" rather than "±0 ms vs 7 d ago" | none |
 | G-9 | A host-routed open: a cancelable `data-views-open` (or `open: host`), so a card can open the host's own drill-down | a capture-phase click and Enter listener on the element |
 | G-10 | The peek's drill stack (breadcrumbs, expand to page) for Track › KPI › point › run › item | stage 2 |
