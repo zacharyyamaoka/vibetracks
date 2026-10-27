@@ -157,3 +157,5 @@ chrome.
 | G-13 | Parent tracks without runs in a roll-up | stage 4 |
 | G-14 | Live update: a pushed or watched reload | the page feeds `el.data` when its document changes (works) |
 | G-15 | One card with several lines (VT-076's legend in one tile) | one card per line |
+| G-16 | A card sub-line from a property (the classic L0 tile's "best" and formula line) | dropped from the card; both are in the drill-down |
+| G-17 | A missing value's foot says "the producer's number · <date>" under its "—" | none |
