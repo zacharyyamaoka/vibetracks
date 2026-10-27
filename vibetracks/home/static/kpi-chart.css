@@ -197,3 +197,16 @@ vt-kpi-progress { display: block; min-width: 0; margin: 4px 0 6px; }
 .vtk-gt { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; font-size: var(--fs-footnote); }
 .vtk-gt b { font-weight: 600; color: var(--ink); }
 .vtk-window a { color: var(--accent-ink); }
+
+/* ---------------------------------------------------------------- a point's distribution (kpi-chart.js <vt-kpi-hist>;
+   the producer's hist on a KPI whose catalog declares histogram): under the drill-down's head, and on a point's page */
+.vtk-dist { margin: 6px 0 4px; min-width: 0; }
+.vtk-dist[hidden] { display: none; }
+.vtk-dist-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.vtk-dist-head .vtk-h3 { margin: 12px 0 2px; flex: 1 1 auto; min-width: 0; }
+.vtk-dist-mark { font-size: var(--fs-footnote); color: var(--ink-2); white-space: nowrap; }
+.vtk-dist-mark b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.vtk-dist-of { margin: 0 0 2px; font-size: var(--fs-footnote); overflow-wrap: anywhere; }
+vt-kpi-hist { display: block; position: relative; }
+.vtk-hist-canvas { width: 100%; height: 190px; }
+@media (max-width: 560px) { .vtk-hist-canvas { height: 160px; } }

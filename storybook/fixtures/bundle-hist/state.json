@@ -1,0 +1,83 @@
+{
+ "schema": "vt-state/1",
+ "generated_on": {
+  "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+  "host_name": "ws",
+  "vt": "0.4.0",
+  "tz": "UTC"
+ },
+ "inputs": [],
+ "tracks": [
+  {
+   "id": "t-speed",
+   "space": "demo",
+   "title": "Speed, measured and in use",
+   "parent": null,
+   "children": [],
+   "status": null,
+   "priority": 1,
+   "state": {
+    "word": "idle",
+    "label": "Idle",
+    "rule": "idle",
+    "why": "last activity at 2026-10-05 10:00Z (a producer write) · nothing open · past the 15-min gap, inside vibe-stall-hours 200"
+   },
+   "health": "green",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "still",
+     "worked_s_24h": null,
+     "worked_s_7d": null,
+     "last_activity": "2026-10-05T10:00:00Z",
+     "why": "no producer write in 24 h (last at 2026-10-05 10:00Z) · no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+    },
+    "improving": {
+     "word": "improving",
+     "kpi": "build_s",
+     "from": 412.0,
+     "to": 380.0,
+     "window_d": 7,
+     "why": "412 → 380 over 7 d"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": {
+    "kpi": "build_s",
+    "title": "Build time",
+    "value": 380.0,
+    "unit": "s",
+    "status": "measured",
+    "t": "2026-10-05T10:00:00Z",
+    "delta_7d": -32.0,
+    "direction": "lower",
+    "target": null,
+    "format": null
+   },
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": null,
+    "working": null,
+    "total_7d": null,
+    "why": "no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+   },
+   "last_producer_write": "2026-10-05T10:00:00Z",
+   "as_of": "2026-10-05T10:00:00Z",
+   "detail": "tracks/t-speed.json"
+  }
+ ],
+ "other_sessions": 0,
+ "problems": []
+}

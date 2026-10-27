@@ -1647,6 +1647,154 @@
       : `<a class="vtk-filelink" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.caption || m.kind || 'file')}</a>`)).join('')}</div>`;
   };
 
+  // ================================================================== a point's distribution: <vt-kpi-hist>
+  /* A KPI whose catalog entry declares `histogram` carries, on its points, `hist` {edges, counts, under, over, from, to,
+     marks}: its producer's bins of the samples behind the point (vt-kpi-point/1; first producer: ClaudeParty's live
+     timings, Zach, Oct 27: "I can see like a distribution histogram for how long things actually are taking!").
+     Drawn as given (P6), nothing binned or summed here: one bar a bin; a bar for the samples under the first edge and
+     one for those over the last, only when there are any, so no sample is clipped away; each mark (p50, p95) a dashed
+     line placed inside its bin (log or linear, the catalog's histogram.scale). The KPI's page draws its newest point's,
+     a point's page its own. Keep-alive like <vt-kpi-progress>: redrawn only when the hist, the theme or the width
+     changed. A hist whose shape cannot be read (edges that do not ascend, one count too many) says so, never draws. */
+  const histOk = (h) => !!(h && Array.isArray(h.edges) && Array.isArray(h.counts) && h.edges.length >= 2 && h.counts.length === h.edges.length - 1
+    && h.edges.every(num) && h.edges.every((e, i) => i === 0 || e > h.edges[i - 1]) && h.counts.every((c) => Number.isInteger(c) && c >= 0));
+  K.histOk = histOk;
+  const histN = (h) => h.counts.reduce((a, b) => a + b, 0) + (h.under || 0) + (h.over || 0);
+  /** The newest point of a KPI that carries a readable hist (any line of a lines KPI; never the oracle): {point, hist}. */
+  K.histOf = (doc, id) => {
+    let best = null;
+    for (const p of (doc && doc.series) || []) {
+      if (p.kpi !== id || isRef(p) || !p.hist) continue;
+      if (!best || (ms(p.t) || 0) > (ms(best.t) || 0)) best = p;
+    }
+    return best ? { point: best, hist: best.hist, ok: histOk(best.hist) } : null;
+  };
+  /** A point's own hist, else a sibling's at the same time (a lines KPI carries it on one line's point). */
+  K.histAt = (doc, p) => {
+    if (!p) return null;
+    if (p.hist) return { point: p, hist: p.hist, ok: histOk(p.hist) };
+    const sib = ((doc && doc.series) || []).find((q) => q.kpi === p.kpi && q.t === p.t && q.hist && !isRef(q));
+    return sib ? { point: sib, hist: sib.hist, ok: histOk(sib.hist) } : null;
+  };
+  /** The caption above a distribution: how many samples, from when to when, and its marks, in words. */
+  function histCaption(got, kpi) {
+    const h = got.hist, n = histN(h);
+    const span = h.from && h.to ? ` · ${esc(when(h.from))} – ${esc(when(h.to))}` : ` · the samples behind the point of ${esc(when(got.point.t))}`;
+    const marks = Object.entries(h.marks || {}).filter(([, v]) => num(v)).map(([k, v]) => `<span class="vtk-dist-mark" data-mark="${esc(k)}">${esc(k)} <b class="num">${esc(withUnit(v, kpi))}</b></span>`).join('');
+    const of = kpi.histogram && kpi.histogram.of ? `<span class="faint">${esc(kpi.histogram.of)}</span>` : '';
+    return `<div class="vtk-dist-head"><h3 class="vtk-h3">Distribution <span class="faint">· ${esc(n)} sample${n === 1 ? '' : 's'}${span}</span></h3>${marks}</div>${of ? `<p class="vtk-dist-of">${of}</p>` : ''}`;
+  }
+  /** The distribution's block: caption, then the chart (an existing <vt-kpi-hist> in host is kept and updated). */
+  function mountHist(host, got, kpi) {
+    if (!got) { host.innerHTML = `<h3 class="vtk-h3">Distribution</h3><p class="unk" data-testid="vtk-dist-none">not measured: no point of ${esc(kpi.title || kpi.id)} carries the distribution of its samples yet</p>`; return; }
+    if (!got.ok) { host.innerHTML = `<h3 class="vtk-h3">Distribution</h3><div class="banner" data-testid="vtk-dist-bad">The producer's hist on the point of ${esc(when(got.point.t))} cannot be drawn: its edges must ascend, with one count fewer than edges (vt check names it).</div>`; return; }
+    let el = host.querySelector('vt-kpi-hist');
+    if (!el) {
+      host.innerHTML = '<div class="vtk-dist-cap"></div>';
+      el = document.createElement('vt-kpi-hist');
+      el.dataset.testid = 'vtk-hist';
+      host.appendChild(el);
+    }
+    host.querySelector('.vtk-dist-cap').innerHTML = histCaption(got, kpi);
+    el.update(got.hist, kpi);
+  }
+  K.mountHist = mountHist;
+
+  class VtKpiHist extends HTMLElement {
+    constructor() { super(); this._hist = null; this._kpi = null; this._key = ''; this.chart = null; }
+    connectedCallback() {
+      if (!this._host) {
+        this._host = document.createElement('div');
+        this._host.className = 'vtk-hist-canvas';
+        this.appendChild(this._host);
+        this._table = document.createElement('table');
+        this._table.className = 'vtk-sr';
+        this._table.dataset.testid = 'vtk-hist-table';
+        this.appendChild(this._table);
+        this.dataset.state = 'loading';
+        this.setAttribute('role', 'figure');
+        this._ro = new ResizeObserver(() => { if (this.chart && this._host.clientWidth > 0) this._draw(); });
+        this._ro.observe(this._host);
+        this._mo = new MutationObserver(() => this._draw());
+        this._mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      }
+      this._draw();
+    }
+    disconnectedCallback() { if (this._ro) this._ro.disconnect(); if (this._mo) this._mo.disconnect(); this._ro = this._mo = null; this._host = null; if (this.chart) { this.chart.dispose(); this.chart = null; } this._key = ''; }
+    update(hist, kpi) { this._hist = hist; this._kpi = kpi; this._draw(); }
+    /** The bars as drawn: [{label, lo, hi, count, edge}] — the under and over bars only when they hold a sample. */
+    bars() {
+      const h = this._hist, kpi = this._kpi || {};
+      if (!h) return [];
+      const e = (v) => fmt(v, kpi);
+      const out = [];
+      if (h.under) out.push({ label: `< ${e(h.edges[0])}`, lo: null, hi: h.edges[0], count: h.under, edge: 'under' });
+      h.counts.forEach((c, i) => out.push({ label: `${e(h.edges[i])}–${e(h.edges[i + 1])}`, lo: h.edges[i], hi: h.edges[i + 1], count: c, edge: null }));
+      if (h.over) out.push({ label: `≥ ${e(h.edges[h.edges.length - 1])}`, lo: h.edges[h.edges.length - 1], hi: null, count: h.over, edge: 'over' });
+      return out;
+    }
+    /** Where a value sits on the bars' axis (bar i spans i-0.5 .. i+0.5), inside its bin by the declared scale. */
+    _pos(v, bars) {
+      const log = ((this._kpi || {}).histogram || {}).scale === 'log';
+      const i = bars.findIndex((b) => (b.lo == null || v >= b.lo) && (b.hi == null || v < b.hi));
+      if (i < 0) return null;
+      const b = bars[i];
+      if (b.lo == null || b.hi == null) return i;
+      const f = log && b.lo > 0 ? (Math.log(v) - Math.log(b.lo)) / (Math.log(b.hi) - Math.log(b.lo)) : (v - b.lo) / (b.hi - b.lo);
+      return i - 0.5 + Math.min(1, Math.max(0, f));
+    }
+    _draw() {
+      if (!this._hist || !this.isConnected || !this._host) return;
+      const width = this._host.clientWidth;
+      if (width <= 0) return;
+      const th = theme(this);
+      const key = JSON.stringify([this._hist, (this._kpi || {}).id, (this._kpi || {}).unit, (this._kpi || {}).histogram, th, width]);
+      if (key === this._key && this.chart) return;       // keep-alive: nothing changed, nothing redrawn
+      const bars = this.bars();
+      const n = bars.reduce((a, b) => a + b.count, 0);
+      const kpi = this._kpi || {};
+      const unit = kpi.unit ? ` ${kpi.unit}` : '';
+      this.setAttribute('aria-label', `Distribution of ${n} samples of ${kpi.title || kpi.id || 'this KPI'}: ${bars.filter((b) => b.count).map((b) => `${b.count} in ${b.label}${unit}`).join('; ')}`);
+      this.dataset.n = String(n);
+      this.dataset.counts = JSON.stringify(bars.map((b) => b.count));
+      this._table.innerHTML = `<caption>The distribution's bins</caption><thead><tr><th>bin${esc(unit)}</th><th>samples</th></tr></thead><tbody>${bars.map((b) => `<tr data-edge="${esc(b.edge || '')}"><td>${esc(b.label)}</td><td>${esc(b.count)}</td></tr>`).join('')}</tbody>`;
+      K.echarts().then((echarts) => {
+        if (!this.isConnected || !this._host) return;
+        if (!this.chart || this.chart.isDisposed()) this.chart = echarts.init(this._host, null, { renderer: 'canvas' });
+        this._key = key;
+        const narrow = width < 560;
+        const marks = Object.entries(this._hist.marks || {}).filter(([, v]) => num(v)).map(([k, v]) => ({ k, v, x: this._pos(v, bars) })).filter((m) => m.x != null);
+        const markColor = (k) => (/95|99|max/.test(k) ? th.series[1] || th.ink2 : th.ink);
+        this.chart.setOption({
+          animation: false,
+          textStyle: { fontFamily: th.font, color: th.ink2 },
+          grid: { left: narrow ? 34 : 44, right: 12, top: marks.length ? 26 : 10, bottom: narrow ? 46 : 40 },
+          tooltip: { trigger: 'item', confine: true, backgroundColor: th.surface, borderColor: th.line, textStyle: { color: th.ink, fontSize: 12 },
+            formatter: (p) => { const b = bars[p.dataIndex]; if (!b) return ''; const share = n ? Math.round((b.count / n) * 100) : 0; return `${esc(b.label)}${esc(unit)}<br><b>${esc(b.count)}</b> sample${b.count === 1 ? '' : 's'} <span style="color:${th.ink3}">(${share} %)</span>`; } },
+          xAxis: [
+            { type: 'category', data: bars.map((b) => b.label), axisTick: { alignWithLabel: true, lineStyle: { color: th.line } }, axisLine: { lineStyle: { color: th.line } },
+              axisLabel: { color: th.ink3, fontSize: narrow ? 9 : 10, hideOverlap: true, rotate: narrow || bars.length > 12 ? 30 : 0 }, name: kpi.unit || '', nameLocation: 'end', nameGap: 4, nameTextStyle: { color: th.ink3, fontSize: 10, verticalAlign: 'top', padding: [14, 0, 0, 0] } },
+            // the marks' axis: the same width as the bars', in bar units (bar i spans i-0.5 .. i+0.5)
+            { type: 'value', min: -0.5, max: bars.length - 0.5, show: false },
+          ],
+          // WHY no axis line: ECharts draws it through x = 0 of the marks' value axis (onZero), mid first bar
+          yAxis: [{ type: 'value', minInterval: 1, axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: th.line } }, axisLabel: { color: th.ink3, fontSize: 10 }, name: 'samples', nameTextStyle: { color: th.ink3, fontSize: 10, align: 'left' } }],
+          series: [
+            { id: 'bins', type: 'bar', xAxisIndex: 0, barCategoryGap: '8%', data: bars.map((b) => ({ value: b.count, itemStyle: { color: b.edge ? th.ink3 : th.accent, opacity: b.edge ? 0.55 : 0.85, borderRadius: [2, 2, 0, 0] } })) },
+            { id: 'marks', type: 'line', xAxisIndex: 1, data: [[-0.5, 0], [bars.length - 0.5, 0]], symbol: 'none', lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false },
+              markLine: { symbol: 'none', silent: true, animation: false, data: marks.map((m) => ({ xAxis: m.x, name: m.k, lineStyle: { color: markColor(m.k), type: 'dashed', width: 1.2 },
+                // WHY the name alone: two marks a bin apart would print over each other; the caption above has their values
+                label: { formatter: m.k, position: 'end', color: markColor(m.k), fontSize: 11, fontWeight: 600 } })) } },
+          ],
+        }, true);
+        this.chart.resize({ width });
+        this.dataset.state = 'ready';
+        this.dataset.marks = JSON.stringify(marks.map((m) => [m.k, m.v, Math.round(m.x * 1000) / 1000]));
+      }).catch((err) => { this.dataset.state = 'error'; this._host.textContent = `The chart library could not load: ${err.message}`; });
+    }
+  }
+  if (!customElements.get('vt-kpi-hist')) customElements.define('vt-kpi-hist', VtKpiHist);
+
   // ================================================================== <vt-kpi-drilldown>
   const PRESETS = [['7d', '7 d'], ['30d', '30 d'], ['all', 'All']];
   class VtKpiDrilldown extends HTMLElement {
@@ -1658,7 +1806,7 @@
     connectedCallback() {
       if (this._built) return;
       this._built = true;
-      this.innerHTML = `<div class="vtk-dd-kpi" data-level="kpi"><div class="vtk-dd-head"></div><div class="vtk-controls"></div><div class="vtk-moving" data-testid="vtk-moving"></div>
+      this.innerHTML = `<div class="vtk-dd-kpi" data-level="kpi"><div class="vtk-dd-head"></div><div class="vtk-dist" data-testid="vtk-dist" hidden></div><div class="vtk-controls"></div><div class="vtk-moving" data-testid="vtk-moving"></div>
         <vt-kpi-progress data-testid="vtk-progress"></vt-kpi-progress><div class="vtk-legend"></div><div class="vtk-break"></div><div class="vtk-table"></div><div class="vtk-dd-l2" data-testid="vtk-dd-l2"></div></div>
         <div class="vtk-dd-deep" data-level="deep" hidden></div>`;
       this.progress = this.querySelector('vt-kpi-progress');
@@ -1692,7 +1840,7 @@
       this.dataset.level = (stack[stack.length - 1] || {}).type || 'kpi';
       if (!doc) { this.querySelector('.vtk-dd-head').innerHTML = '<p class="faint">Reading the KPIs…</p>'; return; }
       if (!K.byId(doc)[kpiId]) { this.querySelector('.vtk-dd-head').innerHTML = `<div class="banner">No KPI "${esc(kpiId)}" in this track's catalog.</div>`; return; }
-      this._head(); this._controls(); this._moving();
+      this._head(); this._dist(); this._controls(); this._moving();
       const h = K.headline(doc);
       const panels = h.panels.includes(kpiId) ? h.panels : [kpiId].concat(h.panels);
       this.progress.update(doc, { panels, focus: kpiId, window: this.state.window, x: this.state.x });
@@ -1740,6 +1888,14 @@
       host.innerHTML = `<span class="faint" title="${esc(`vt state's: the counted slice points that moved over the last ${mv.window_d} d, largest relative change first`)}">Moving slices · ${esc(mv.window_d)} d</span>${list.slice(0, 5).map(item).join('')}${more.length ? `<details class="vtk-mv-more"><summary>${more.length} more</summary>${more.map(item).join('')}</details>` : ''}${omitted}`;
     }
     kpi() { return K.byId(this.doc)[this.stack[0].id]; }
+    /** The distribution under the head: the newest point's hist, for a KPI that declares histogram or carries one. */
+    _dist() {
+      const host = this.querySelector('.vtk-dist');
+      const kpi = this.kpi(), got = K.histOf(this.doc, kpi.id);
+      if (!kpi.histogram && !got) { host.hidden = true; host.innerHTML = ''; return; }
+      host.hidden = false;
+      mountHist(host, got, kpi);
+    }
     /** The focused KPI's drawn points: its whole points, or every slice's for a sliced-only KPI (K.pointsOf). */
     points() { return K.pointsOf(this.doc, this.stack[0].id).points; }
     _q(path, params) {
@@ -1922,7 +2078,11 @@
     _deep() {
       const host = this.querySelector('.vtk-dd-deep');
       const seg = this.stack[this.stack.length - 1];
-      if (seg.type === 'point') host.innerHTML = this._pointView(seg.id);
+      if (seg.type === 'point') {
+        host.innerHTML = this._pointView(seg.id);
+        const slot = host.querySelector('[data-vtk-hist-slot]'), p = this._pointOf(seg.id);
+        if (slot && p) mountHist(slot, K.histAt(this.doc, p), K.byId(this.doc)[p.kpi] || { id: p.kpi, title: p.kpi });
+      }
       else if (seg.type === 'runs') host.innerHTML = this._runsView(seg.id);
       else if (seg.type === 'run') host.innerHTML = this._runView(seg.id);
       else if (seg.type === 'item') host.innerHTML = this._itemView(this.stack[this.stack.length - 2].id, seg.id);
@@ -1967,7 +2127,9 @@
       }
       const runs = ids.length ? this._later(getJson(this._q('runs', { ids: ids.join(',') }))) : null;
       const table = ids.length ? this._runTable(runs, 'Reading its runs…') : '<p class="faint">This point names no runs.</p>';
-      return `${head}
+      // its own distribution (a lines KPI carries it on one line's point at the same time), drawn by _deep
+      const dist = kpi.histogram || K.histAt(this.doc, p) ? '<div class="vtk-dist" data-testid="vtk-point-dist" data-vtk-hist-slot></div>' : '';
+      return `${head}${dist}
         <h3 class="vtk-h3">Runs behind this point <span class="faint">· exactly its source.run_ids (${ids.length})</span></h3>${table}<div class="vtk-break"></div>`;
     }
     /** A /kpi/runs answer as the clickable run table (a row opens the run and its items). */

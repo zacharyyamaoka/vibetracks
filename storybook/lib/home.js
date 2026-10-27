@@ -47,6 +47,13 @@ const SETS = {
     import.meta.glob('../../fixtures/lines/spaces/**/*.{md,json,jsonl,html,yaml,yml,txt,csv}', { eager: true, query: '?raw', import: 'default' }),
     import.meta.glob('../../fixtures/lines/spaces/**/*.{png,jpg,jpeg,webp,gif,svg,mp4,webm}', { eager: true, query: '?url', import: 'default' }),
     '/fixtures/bundle-lines/', '/fixtures/lines/spaces/'),
+  // vt state over fixtures/hist (a bench and the app's own live timings: a KPI's distribution, a producer's group, a
+  // write that is no activity); a story pins it with parameters.data 'hist'
+  hist: makeSet('hist',
+    import.meta.glob('../fixtures/bundle-hist/**/*.json', { eager: true, import: 'default' }),
+    import.meta.glob('../../fixtures/hist/spaces/**/*.{md,json,jsonl,html,yaml,yml,txt,csv}', { eager: true, query: '?raw', import: 'default' }),
+    import.meta.glob('../../fixtures/hist/spaces/**/*.{png,jpg,jpeg,webp,gif,svg,mp4,webm}', { eager: true, query: '?url', import: 'default' }),
+    '/fixtures/bundle-hist/', '/fixtures/hist/spaces/'),
   // a real owner bundle (~/.vibetracks/bundle) and its spaces, copied by hand into the gitignored fixtures/real/
   real: makeSet('real',
     import.meta.glob('../fixtures/real/bundle/**/*.json', { eager: true, import: 'default' }),
@@ -59,14 +66,16 @@ const SETS = {
 export function fixtureSet(globals) {
   // VITE_VT_SB_DATA=synthetic runs everything on the committed set, as a fresh clone would (no real capture).
   const forced = import.meta.env && import.meta.env.VITE_VT_SB_DATA;
-  // WHY 'lines' wins over the forced set: it is committed synthetic data too, and a story that pins it has no other
-  const want = globals && globals.data === 'lines' ? 'lines' : forced || (globals && globals.data) || 'real';
-  const base = want === 'lines' && SETS.lines ? SETS.lines : want === 'real' && SETS.real ? SETS.real : SETS.synthetic;
+  // WHY 'lines' and 'hist' win over the forced set: they are committed synthetic data too, and a story that pins one has no other
+  const pinned = globals && (globals.data === 'lines' || globals.data === 'hist') ? globals.data : null;
+  const want = pinned || forced || (globals && globals.data) || 'real';
+  const base = pinned && SETS[pinned] ? SETS[pinned] : want === 'real' && SETS.real ? SETS.real : SETS.synthetic;
   return withGet(Object.assign({}, base, {
     wanted: want,
     label: base.name === 'real'
       ? `real owner bundle · ${base.files['bundle.json'].generated_at}`
       : base.name === 'lines' ? 'synthetic lines bundle (vt state over fixtures/lines: storybook/fixtures/bundle-lines)'
+        : base.name === 'hist' ? 'synthetic histogram bundle (vt state over fixtures/hist: storybook/fixtures/bundle-hist)'
         : `synthetic bundle (vt state over fixtures/spaces: storybook/fixtures/bundle)${want === 'real' ? ' · no real bundle in fixtures/real' : ''}`,
   }));
 }
