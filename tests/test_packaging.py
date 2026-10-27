@@ -210,7 +210,11 @@ class WheelTest(unittest.TestCase):
     def test_it_ships_the_page_and_every_vendor_file(self) -> None:
         static = REPO / "vibetracks" / "home" / "static"
         self._same_files(static / "vendor", "vibetracks/home/static/vendor/")
-        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]), 23)
+        # 23 before PEP 0013, plus data-ui's vendored copy (its manifest's files, manifest.json and VENDOR.json), counted
+        # from the copy so a re-vendor that adds or drops a view bundle does not need this number edited
+        dataui = len([p for p in (static / "vendor" / "data-ui").rglob("*") if p.is_file() and "__pycache__" not in p.parts])
+        self.assertGreater(dataui, 5)
+        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]), 23 + dataui)
         for path in static.iterdir():
             if path.is_file():
                 self.assertIn(f"vibetracks/home/static/{path.name}", self.names)

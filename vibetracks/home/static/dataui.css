@@ -1,0 +1,22 @@
+/* Vibe Tracks' skin for data-ui (docs/peps/0013 §3): data-ui's --data-* tokens set from this page's own (tokens.css,
+   Claude Desktop's), so light, dark and a pinned theme follow with no value retuned here. good / bad are the success
+   and danger inks the classic tiles used for a change outside its neutral band. Nothing here reaches into data-ui's
+   private --dv-* or its class names except the head's own layout below (the slot sizes, never a card's insides). */
+.vt-dui-views, .vt-keep:has(> .vt-dui-views) {
+  --data-bg: var(--surface); --data-fg: var(--ink); --data-muted: var(--ink-2); --data-subtle: var(--alpha-1);
+  --data-border: var(--line); --data-rule: var(--alpha-1); --data-hover: var(--hover); --data-accent: var(--accent);
+  --data-on-accent: #fff; --data-warn: var(--warn-ink); --data-good: var(--success-ink); --data-bad: var(--danger-ink);
+  --data-font: var(--font, system-ui, sans-serif); --data-mono: var(--mono, ui-monospace, monospace); --data-radius: var(--radius, 6px);
+}
+/* the cards are as tall as their rows (no 70vh box), the history a calm 220 px strip */
+.vt-dui-views { display: block; --data-height: auto; background: transparent; }
+.vt-dui-views.vt-dui-history { --data-height: 220px; height: 220px; }
+.vt-dui { display: flex; flex-direction: column; gap: 10px; }
+.vt-dui-slot { min-height: 40px; }
+.vt-dui-hist-h { font-size: 12px; margin: 6px 0 -4px; }
+.vt-dui .vtk-gt { display: flex; gap: 6px; align-items: baseline; font-size: 13px; margin-top: 8px; }
+/* WHY these two reach into data-ui's class names (the one exception above, PEP 0013 §6 gap G-7): an embedded view has
+   no public switch for its status line ("119 of 119 rows · 9 groups") or the chart's Encode / Rows bar, and on the
+   Overview they are noise (calm, progressive disclosure: the Results tab is where rows are explored). The contract test
+   holds both class names in the vendored kit, so a re-vendor that renames them goes red instead of silently showing. */
+.vt-dui-views .dv-status, .vt-dui-views .dv-chart-bar { display: none; }

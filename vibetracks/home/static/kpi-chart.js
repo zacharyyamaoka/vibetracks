@@ -785,6 +785,9 @@
   }
   /** The KPI head of the track Overview, or null when the track has no vibe-kpi (404) or it is still being read. */
   K.section = function section(t, width) {
+    // PEP 0013 stage 1: the head is data-ui views over Vibe Tracks' dataset (static/dataui.js); this classic head
+    // draws only when the vendored kit could not load (said in the foot), until stage 1 is promoted and it is removed
+    if (VT.dui && VT.dui.section && !VT.dui.failed()) return VT.dui.section(t);
     const e = K.load(t.id);
     if (!e.data) {
       // (V-12) no "the adapter's tiles follow": under PEP 0011 nothing follows; the reason stands alone
@@ -819,6 +822,22 @@
     const html = `${own ? own.html : ''}${grouped}${gates ? `<div class="vtk-gates" data-testid="vtk-gates">${gates}</div>` : ''}
       <p class="pg-note" data-testid="vtk-foot">Computed from the producer's runs, never entered (${esc((doc.sources || []).map((s) => s.kind).join(', ') || 'vt-kpi/1')}). ${marksLegend(doc, lead || (doc.catalog.kpis || [])[0])}; blue: the latest${h.l0.concat(h.l1).some((k) => K.linesOf(doc, k.id)) ? ', except on a chart of several lines, where each colour is one line, named in its legend, and its larger mark is its latest' : ''}. Click a chart to drill down.</p>`;
     return { html, ok: true, doc };
+  };
+  /** The failing gates as chips and the rest counted (V-08), as the classic head writes them; '' with no gate. */
+  K.gateChips = function gateChips(doc) {
+    const allGates = doc.catalog.gates || [];
+    const failing = allGates.filter((g) => g.pass === false);
+    const failingLines = (g) => (g.lines || []).filter((l) => l.pass === false).map((l) => String(l.value));
+    const chips = failing.map((g) => `<span class="vtk-gatechip p-false" data-testid="vtk-gatechip" title="${esc((g.description || '') + (g.t ? '\nevaluated ' + when(g.t) : ''))}">✗ ${esc(g.title || g.id)}${failingLines(g).length ? ` <span class="faint">· ${esc(failingLines(g).join(', '))}</span>` : ''}</span>`).join('');
+    const others = allGates.length - failing.length;
+    const gword = (n) => `${n} gate${n === 1 ? '' : 's'}`;
+    const more = failing.length ? (others ? `${others} more in the ladder below` : '') : `${gword(allGates.length)}, none failing: the ladder below lists them`;
+    return allGates.length ? `<div class="vtk-gates" data-testid="vtk-gates">${chips}${more ? `<span class="vtk-gatemore faint" data-testid="vtk-gates-more">${esc(more)}</span>` : ''}</div>` : '';
+  };
+  /** The level-2 KPIs of the note's own head, folded, each opening its drill-down (V-04); '' with none. */
+  K.l2Html = function l2Html(doc, t) {
+    const l2s = K.headline(doc).l2.filter((k) => !k.group);
+    return l2s.length ? `<details class="vtk-l2s" data-testid="vtk-l2s" data-keep="l2:${esc(t.id)}"><summary>${l2s.length} level-2 KPI${l2s.length === 1 ? '' : 's'}</summary><div class="vtk-l2list">${l2s.map((k) => l2Button(doc, k)).join('')}</div></details>` : '';
   };
   /** One head (the L0 tile with its chart, the L1 tiles, the folded L2s) over a doc whose catalog.kpis are one group's,
    *  or the note's own when `group` is null; null when it has no KPI. */

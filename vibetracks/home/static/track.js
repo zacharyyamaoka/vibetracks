@@ -994,6 +994,8 @@
       const tab = tabOf(r, t, d);
       if (t && tab === 'results' && VT.results) VT.results.after(t, d);
       else if (t && VT.results && tab === 'overview') VT.results.prefetch(t, d);
+      // PEP 0013 stage 1: the KPI head's data-ui views into their kept hosts (static/dataui.js)
+      if (t && tab === 'overview' && VT.dui && VT.dui.after) VT.dui.after(main, t);
       if (t && CUSTOM.test(tab)) mountCustom(t, d, tab);
       if (t && tab === 'reports') mountReport(t, d, r);
       if (t && tab === 'spec' && VT.spec) VT.spec.after(main, t, d);

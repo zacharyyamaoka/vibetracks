@@ -284,7 +284,9 @@ def _static_files() -> dict[str, Path]:
 
 
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-                ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json"}
+                ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json",
+                # PEP 0013: a data-ui view file (YAML, Obsidian Bases' grammar) the page reads
+                ".base": "text/yaml; charset=utf-8"}
 
 
 def make_handler(served: Served):

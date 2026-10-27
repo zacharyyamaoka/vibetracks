@@ -36,7 +36,7 @@ version = {attr = "vibetracks.__version__"}
 include = ["vibetracks*", "vt_adapters*"]
 exclude = ["*.tests", "*.tests.*"]
 
-# The page and everything it loads ship in the wheel (PEP 0011 §6, §8: static/vendor/**, 23 files). The contracts,
+# The page and everything it loads ship in the wheel (PEP 0011 §6, §8: static/vendor/**, 23 files, plus data-ui's vendored copy, PEP 0013). The contracts,
 # schemas/*.json, are copied in as vibetracks/core/schemas/ by setup.py's build step. sync_engine.json is the pin
 # `vt sync engine --install` checks the downloaded folder-sync against (version and one SHA-256 per os-arch).
 [tool.setuptools.package-data]
