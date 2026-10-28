@@ -69,3 +69,14 @@ body.vt-device-page { margin: 0; background: var(--page, #fcfcfb); }
 .vt-acct select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, rgba(11, 11, 11, .1)); border-radius: var(--radius, 6px); padding: 2px 4px; }
 .vt-acct-who { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink, #0b0b0b); }
 .vt-acct-share { font-family: var(--mono, ui-monospace, monospace); }
+/* /privacy and /terms (worker/src/legal.ts): the sign-in card's look, wide enough to read, on a page that scrolls */
+.vt-legal {
+  display: flex; justify-content: center; padding: 32px 16px 48px; min-height: 100vh; box-sizing: border-box;
+  background: var(--page, #fcfcfb); color: var(--ink, #0b0b0b); font: var(--fs-body, 13px)/1.55 var(--font, system-ui, sans-serif);
+}
+.vt-legal-card { width: min(680px, 100%); padding: 28px 28px 22px; }
+.vt-legal-card h1 { font-size: 20px; }
+.vt-legal-card h2 { margin: 20px 0 6px; font-size: 14px; font-weight: 600; }
+.vt-legal-card ul { margin: 6px 0 12px; padding-left: 20px; }
+.vt-legal-card li { margin: 4px 0; }
+.vt-legal-card a { color: var(--accent-ink, #184f95); }

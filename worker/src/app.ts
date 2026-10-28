@@ -4,6 +4,7 @@
 //   GET  /                                   the page (the same one vt serve shows) plus site/account.js: sign in with
 //                                            Google, then your own tracks, read from YOUR prefix only
 //   GET  /device[?user_code=…]               approve a machine that ran `vt login` (RFC 8628 device authorization)
+//   GET  /privacy  /terms                    the shared account's privacy policy and terms (legal.ts)
 //   *    /api/auth/*                         Better Auth: Google sign-in, sessions, the device flow, sign-out
 //   POST /api/sync/credentials               a machine's bearer session -> R2 keys for users/<its person>/ for 15 min
 //   GET  /api/me                             your account, the exports your machines synced, your devices
@@ -21,6 +22,7 @@
 import { AccessError, verifyAccess } from "./access.ts";
 import { mint, NotConfigured, ttlOf, userRoot, type CredsEnv } from "./creds.ts";
 import { ContractError, type ManifestEntry, Project, type R2BucketLike, type R2ObjectBodyLike, type R2ObjectLike } from "./folder-sync-read.ts";
+import { LINKS, PRIVACY, TERMS } from "./legal.ts";
 import { file as myFile, shares as myShares } from "./me.ts";
 import { S3Bucket, type FetchLike } from "./s3-bucket.ts";
 
@@ -378,6 +380,33 @@ function devicePage(env: Env, head: boolean): Response {
 	return new Response(head ? null : html, { status: 200, headers: pageHeaders() });
 }
 
+/** /privacy and /terms: static text in the sign-in card's style (legal.ts). WHY served even before APP_VERSION is
+ *  set: Google's review reads them, and they hold no data; without a version they are drawn unstyled. */
+function legalPage(env: Env, which: "privacy" | "terms", head: boolean): Response {
+	const version = VERSION.test(env.APP_VERSION ?? "") ? env.APP_VERSION : null;
+	const styles = version
+		? `<link rel="stylesheet" href="/app/${version}/static/tokens.css">\n<link rel="stylesheet" href="/app/${version}/site/account.css">\n`
+		: "";
+	const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${which === "privacy" ? "Privacy" : "Terms"} · BAM Robotics</title>
+<meta name="description" content="${which === "privacy" ? "What the account behind Vibe Tracks, Robot Parts and folder-sync stores, why, and how to have it deleted." : "The terms of the account behind Vibe Tracks, Robot Parts and folder-sync."}">
+<link rel="icon" href="data:,">
+${styles}</head>
+<body class="vt-device-page">
+<main class="vt-legal" data-testid="vt-legal-${which}"><article class="vt-acct-card vt-legal-card">
+${which === "privacy" ? PRIVACY : TERMS}
+<p class="vt-acct-foot"><a href="/">Vibe Tracks</a> · ${LINKS}</p>
+</article></main>
+</body>
+</html>
+`;
+	return new Response(head ? null : html, { status: 200, headers: pageHeaders() });
+}
+
 // ------------------------------------------------------------------------------------------------ the person's data
 
 function readBucket(env: Env, deps: Deps, root: string): Promise<S3Bucket> {
@@ -500,6 +529,7 @@ export async function handle(request: Request, env: Env, deps: Deps | null): Pro
 	if (!read) return text(405, "GET and HEAD only here", { Allow: "GET, HEAD" });
 	if (parts.length === 1 && parts[0] === "") return accountPage(env, head);
 	if (parts.length === 1 && parts[0] === "device") return devicePage(env, head);
+	if (parts.length === 1 && (parts[0] === "privacy" || parts[0] === "terms")) return legalPage(env, parts[0], head);
 	if (parts[0] === "me") {
 		if (!deps) return text(401, "sign in on vibetracks.dev to see your tracks");
 		return myFileRoute(request, env, deps, parts, head);

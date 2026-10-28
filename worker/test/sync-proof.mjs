@@ -341,7 +341,7 @@ async function run() {
 		const refusal = await anonPage.textContent('[data-testid="vt-signin-error"]');
 		const strangerSession = await anonPage.evaluate(async () => (await fetch("/api/auth/get-session")).json());
 		await anonPage.screenshot({ path: P("shots", "00b-stranger-refused.png") });
-		check("a stranger not on the sign-up list gets no account (and so no storage)", /invite-only/.test(refusal || "") && !strangerSession, refusal);
+		check("a stranger not on the sign-up list gets no account (and so no storage)", /not open/.test(refusal || "") && !strangerSession, refusal);
 		await anon.close();
 
 		// 1. A1 is the writer: its first pass computes and exports, signed out (sync waits for a sign-in)

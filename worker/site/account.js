@@ -17,6 +17,7 @@
   const B = VT && VT.B;
   if (!B || typeof document === 'undefined' || !window.VTSignIn) return;
   const { render, post, esc } = window.VTSignIn;
+  const LINKS = window.VTSignIn.LINKS || '';
 
   const hold = { release: null, open: null };
   const gate = new Promise((resolve) => { hold.release = resolve; });
@@ -89,7 +90,8 @@
         + `<button data-testid="vt-acct-revoke" data-id="${esc(d.id)}">${d.current ? 'Sign out' : 'Sign out this device'}</button></div>`).join('');
       box.innerHTML = '<button class="vt-acct-close" data-testid="vt-acct-devices-close" aria-label="Close">×</button><h1>Devices</h1>'
         + '<p class="vt-acct-small">Every machine and browser signed in to your account. Signing a machine out stops its syncing within 15 minutes.</p>'
-        + (rows || '<p>No devices.</p>') + (note ? `<p class="vt-acct-error">${esc(note)}</p>` : '');
+        + (rows || '<p>No devices.</p>') + (note ? `<p class="vt-acct-error">${esc(note)}</p>` : '')
+        + `<p class="vt-acct-foot">${LINKS}</p>`;
       box.querySelector('[data-testid="vt-acct-devices-close"]').onclick = () => back.remove();
       for (const button of box.querySelectorAll('[data-testid="vt-acct-revoke"]')) {
         button.onclick = async () => {
@@ -121,7 +123,7 @@
     try {
       me = await load();
     } catch (e) {
-      if (e && e.message === 'closed') return card('<h1>Vibe Tracks</h1><p data-testid="vt-acct-closed">Sign-in isn\'t switched on here yet. Nothing is stored on this site, so nothing is shown.</p>');
+      if (e && e.message === 'closed') return card(`<h1>Vibe Tracks</h1><p data-testid="vt-acct-closed">Sign-in isn't switched on here yet. Nothing is stored on this site, so nothing is shown.</p><p class="vt-acct-foot">${LINKS}</p>`);
       return card(`<h1>Vibe Tracks</h1><p class="vt-acct-error" data-testid="vt-acct-error">This page could not reach its server (${esc(e && e.message)}).</p>`);
     }
     if (!me) {
@@ -133,7 +135,7 @@
     if (!shares.length) {
       return card(`<h1>Nothing to show yet</h1><p data-testid="vt-acct-empty">Signed in as <b>${esc(me.user.email)}</b>. `
         + (me.storage === 'not_configured' ? 'Sync storage is not switched on here yet.' : 'Your machines have not synced an export yet. On each machine run <code>vt login</code> (or press Sign in in Vibe Tracks); the machine that writes a space with a share, such as <code>shares/me.yaml</code>, sends it here within a minute.')
-        + '</p><button data-testid="vt-acct-devices-open-empty">Devices</button>');
+        + `</p><button data-testid="vt-acct-devices-open-empty">Devices</button><p class="vt-acct-foot">${LINKS}</p>`);
     }
     const keep = remembered();
     open(shares.find((s) => keyOf(s) === keep) || shares.find((s) => s.share === 'me') || shares[0]);

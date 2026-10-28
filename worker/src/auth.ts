@@ -49,12 +49,13 @@ export function createAuth(env: Env) {
 		databaseHooks: {
 			user: {
 				create: {
-					// vt-mutation: the sign-up list. WHY: an account is storage; only invited emails get one (signup.ts). WHY
-					// throw: Better Auth then answers 403 with this message (and Google's callback lands on the page's
-					// errorCallbackURL), where returning false leaves a bare 500
+					// vt-mutation: the sign-up list. WHY: an account is storage, so the operator decides who may make one
+					// (signup.ts; vibetracks.dev sets "*", anyone, since Zach, Oct 27: "Can you just make it public? so
+					// anyone can join?"). WHY throw: Better Auth then answers 403 with this message (and Google's callback
+					// lands on the page's errorCallbackURL), where returning false leaves a bare 500
 					before: async (user: { email?: string }) => {
 						if (!signUpAllowed(user.email, env.SIGN_UP_EMAILS)) {
-							throw new APIError("FORBIDDEN", { code: "SIGN_UP_INVITE_ONLY", message: "Sign-up is invite-only on this Vibe Tracks" });
+							throw new APIError("FORBIDDEN", { code: "SIGN_UP_CLOSED", message: "New accounts are not open on this Vibe Tracks right now" });
 						}
 						return undefined;
 					},

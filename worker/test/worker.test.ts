@@ -479,6 +479,31 @@ test("a page never serves an export's .html, .htm or .svg, a note, or a trashed 
 	assert.ok(s3.calls.every((c) => !c.allowed || (c.scoped?.length === 1 && c.scoped[0] === `users/${OWNER.userId}/`)), "a read used a credential for another root");
 });
 
+test("/privacy and /terms: the shared account's pages, in the account pages' style and policy, before any secret", async () => {
+	const env = peopleEnv();
+	const shared = /Vibe Tracks[\s\S]*Robot Parts[\s\S]*folder-sync[\s\S]*BAM Robotics/;
+	for (const [path, words] of [["/privacy", /What is stored[\s\S]*never stored[\s\S]*Nothing is sold[\s\S]*zach\.yamaoka@gmail\.com/], ["/terms", /as is, without warranty[\s\S]*may change/]] as const) {
+		for (const deps of [null, fakeDeps(people()).deps]) {
+			const answer = await call(handle, env, deps, path);
+			assert.equal(answer.status, 200, path);
+			const html = await answer.text();
+			assert.match(html, words, path);
+			assert.match(html, shared, `${path} covers the one account across the apps, run by BAM Robotics`);
+			assert.match(html, /href="\/privacy"[\s\S]*href="\/terms"/, `${path} links both pages`);
+			assert.match(html, new RegExp(`/app/${VERSION}/site/account\\.css`), `${path} wears the sign-in card's style`);
+			assert.equal(answer.headers.get("Content-Security-Policy"), PAGE_POLICY);
+			assert.equal(answer.headers.get("X-Frame-Options"), "DENY");
+		}
+		const unstyled = await call(handle, { ...env, APP_VERSION: "" }, null, path);
+		assert.equal(unstyled.status, 200, `${path} with no APP_VERSION yet`);
+		assert.doesNotMatch(await unstyled.text(), /\/app\/\/site/);
+		assert.equal((await call(handle, env, null, path, { method: "POST" })).status, 405);
+	}
+	const signin = readFileSync(fileURLToPath(new URL("../site/signin.js", import.meta.url)), "utf-8");
+	assert.match(signin, /href="\/privacy"[\s\S]*href="\/terms"/, "the sign-in card links both");
+	assert.doesNotMatch(signin, /invite-only|ask its owner/, "no wording that assumes a closed list (sign-up is open, Oct 27)");
+});
+
 test("not configured or signed out, nothing is served: the deployed-before-the-secrets shape", async () => {
 	const env = peopleEnv();
 	for (const [path, method, want] of [
