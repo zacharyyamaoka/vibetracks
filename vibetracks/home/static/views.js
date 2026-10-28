@@ -410,7 +410,8 @@
     render(r) {
       const d = VT.doc, b = VT.B.bundle || {};
       const body = S.view === 'board' ? board() : S.view === 'cards' ? cards() : tree();
-      const fresh = VT.fetchedAt ? `<span class="fresh" title="bundle generated ${esc(b.generated_at || 'unknown')}">read ${VT.ago(new Date(VT.fetchedAt).toISOString())}</span>` : '';
+      // PEP 0017: "live" only while vt serve's stream is up; otherwise how long ago the page last read the bundle
+      const fresh = VT.push ? VT.push.html() : '';
       const problems = Array.isArray(d.problems) ? d.problems : [];
       return `<div class="page wide" data-testid="vt-home-page" data-view="${esc(S.view)}"><div class="crumb">Home</div><h1>Tracks</h1><p class="sub">${summary()}</p>
         ${VT.error ? `<div class="banner">Last refresh failed (${esc(VT.error)}); showing the bundle read ${esc(VT.ago(new Date(VT.fetchedAt).toISOString()))}.</div>` : ''}

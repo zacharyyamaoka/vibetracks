@@ -290,6 +290,28 @@ class Input:
     kinds: dict[str, list[str]] = field(default_factory=dict)
 
 
+#: Lines already checked against a schema in this process: (schema name, digest of the line's text) -> valid.
+_VALID: dict[tuple[str, bytes], bool] = {}
+_VALID_MAX = 1_000_000
+
+
+def valid_line(name: str, body: str, check: Any, line: dict) -> bool:
+    """Whether one event or record line passes its schema in read mode, remembered by the line's exact text.
+
+    WHY (PEP 0017): checking every line of every day file was 80 % of a pass on real data (11 s of state for 122k lines),
+    and that pass is what stands between a producer's new point and the page. A line's verdict depends only on its text
+    and the schema, both fixed for this process (schemas are read once), so a pass re-checks only lines it has not seen.
+    The fold itself still runs whole: only the check is remembered."""
+
+    key = (name, hashlib.blake2b(body.encode("utf-8"), digest_size=16).digest())
+    known = _VALID.get(key)
+    if known is None:
+        if len(_VALID) >= _VALID_MAX:
+            _VALID.clear()
+        known = _VALID[key] = not check.errors(line)
+    return known
+
+
 class Reader:
     """Reads ``vt-event/1`` and ``vt-record/1`` day files and ``vt-live/1`` files in read mode, deduped on (host, id)."""
 
@@ -352,7 +374,7 @@ class Reader:
                     row.times.append(line["ts"])
                     row.kinds.setdefault(expect, []).append(line["ts"])
                 continue
-            if check.errors(line):
+            if not valid_line(name, body, check, line):
                 row.bad += 1
                 continue
             if line.get("host") != row.host:

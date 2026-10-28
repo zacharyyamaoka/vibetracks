@@ -330,6 +330,23 @@
   });
 
   // ------------------------------------------------------------------ the hero view (data-ui's kpi + chart views)
+  /** One <vt-kpi-live> per track and KPI, kept for the page's life. WHY (PEP 0017): a new reading changes the KPI doc, so
+   *  the dashboard is loaded again (data-ui's <data-dashboard> has load(), no data-only update: gap G-22) and builds a
+   *  new hero view; the hero's live chart is handed the same element, so its ECharts instance appends the point in
+   *  place, keeps its range and hover, and never flashes empty. */
+  const liveCharts = new Map();
+  function liveChart(track, kpi, open) {
+    const key = `${track}:${kpi}`;
+    let el = liveCharts.get(key);
+    if (!el) {
+      el = document.createElement('vt-kpi-live');
+      el.className = 'vt-kh-chart vt-kh-live';
+      el.dataset.testid = 'vt-ov-hero-live';
+      el.addEventListener('click', (ev) => { if (!ev.target.closest('[data-live-range], .vt-ago')) open(); });
+      liveCharts.set(key, el);
+    }
+    return el;
+  }
   class HeroView {
     constructor(host, el) {
       this.host = host; this.el = el; this.blocks = new Map(); this.gen = 0;
@@ -359,11 +376,11 @@
           // WHY <vt-kpi-live>, not data-ui's chart view (Zach, 2026-10-28: "the X axis etc are not clear ... These graphs should
           // feel like system monitor"): the history's x was the reading's order (1, 2, 3); the live chart is real time to now,
           // with ranges, a now line, the running value and the producer's freshness (PEP 0015 §3; data-ui gap G-21)
-          box.innerHTML = '<div class="vt-kh-card dv-view dv-view-kpi"></div><vt-kpi-live class="vt-kh-chart vt-kh-live" data-testid="vt-ov-hero-live"></vt-kpi-live>';
+          box.innerHTML = '<div class="vt-kh-card dv-view dv-view-kpi"></div>';
           const open = (stack) => () => { if (VT.peek) VT.peek.open(stack, false); };
           const self = this;
           const cardShim = Object.freeze({ setView: () => null, propose: (x) => self.host.propose(x), open: () => open([{ type: 'kpi', id: kpi }])(), setStatus: () => {}, get element() { return self.host.element; } });
-          box.lastChild.addEventListener('click', (ev) => { if (!ev.target.closest('[data-live-range], .vt-ago')) open([{ type: 'kpi', id: kpi }])(); });
+          box.appendChild(liveChart(rows[0].track, kpi, open([{ type: 'kpi', id: kpi }])));
           b = { box, kpi: new kv.View(cardShim, box.firstChild), live: box.lastChild };
           this.blocks.set(kpi, b);
         }

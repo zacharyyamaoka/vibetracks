@@ -174,7 +174,7 @@ SYNC_JOIN_S = 15.0
 
 def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=print,
          steps: tuple[str, ...] = ("ingest", "apply", "state", "export", "sync"), passes: int | None = None,
-         sync_inline: bool = False) -> int:
+         sync_inline: bool = False, wake: threading.Event | None = None) -> int:
     """Passes until ``stop`` is set (PEP 0011 contract A). Public, installs no signal handler and is safe in a
     non-main thread, so ``vt serve`` runs it as a daemon thread with ``steps=("ingest", "apply", "state", "sync")``.
 
@@ -186,11 +186,16 @@ def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=prin
     time; its row is reported by the pass after it ends), unless ``sync_inline`` (tests). A pass that finds the ingest
     lock held says ``skipped`` and writes nothing: whoever holds it (``vt ingest``, another service) is mid-pass.
     Returns 0 after the pass in flight once ``stop`` is set, 1 when config.toml can't be read. ``passes`` stops it early
-    (tests)."""
+    (tests).
+
+    ``wake`` (vt serve's file watcher, PEP 0017): setting it ends the wait at once, and the pass it starts runs apply and
+    state even when its ingest changed nothing, because what changed was a file vt state reads (a producer's point, a
+    note, a peer's synced copy). It is the same pass under the same lock rules, only sooner; whoever stops the loop sets
+    ``wake`` too, so the wait ends."""
 
     background = _Background()
     try:
-        return _passes(stop, interval, say, steps, passes, sync_inline, background)
+        return _passes(stop, interval, say, steps, passes, sync_inline, background, wake)
     finally:
         if background.busy():
             background.thread.join(SYNC_JOIN_S)  # type: ignore[union-attr]
@@ -202,10 +207,11 @@ def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=prin
 
 
 def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, ...], passes: int | None,
-            sync_inline: bool, background: _Background) -> int:
+            sync_inline: bool, background: _Background, wake: threading.Event | None = None) -> int:
     last_state: float | None = None
     last_export: float | None = None
     last_sync: float | None = None
+    woken = False
     done = 0
     while not stop.is_set():
         started = time.monotonic()
@@ -221,7 +227,7 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
             row, changed = _ingest_step(config, now, flush=False)
             rows.append(row)
         if not (rows and rows[0]["status"] == "skipped"):
-            if changed or last_state is None or started - last_state >= STATE_EVERY_S:
+            if changed or woken or last_state is None or started - last_state >= STATE_EVERY_S:
                 for step in ("apply", "state"):                 # apply BEFORE state
                     found = _module(step)
                     if step in steps and found:
@@ -252,7 +258,14 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
         done += 1
         if passes is not None and done >= passes:
             break
-        stop.wait(max(0.0, interval - (time.monotonic() - started)))
+        if wake is None:
+            stop.wait(max(0.0, interval - (time.monotonic() - started)))
+            continue
+        # A wake set while this pass ran (a producer wrote mid-state) starts the next pass at once: nothing is dropped
+        wake.wait(max(0.0, interval - (time.monotonic() - started)))
+        woken = wake.is_set()
+        if woken:
+            wake.clear()
     return 0
 
 

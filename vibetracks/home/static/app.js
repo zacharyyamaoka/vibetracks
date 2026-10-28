@@ -1,11 +1,12 @@
-/* Vibe Tracks home · app (B2; the bundle, PEP 0011 §6): boots the page, polls bundle.json every 10 s (bundle.js reads
-   state.json when it changed), and renders the sidebar plus the routed area. Area files register with VT.page(); their
+/* Vibe Tracks home · app (B2; the bundle, PEP 0011 §6): boots the page, reads the bundle again each time vt serve says
+   it changed (push.js, PEP 0017) and polls bundle.json every 10 s while that stream is down (bundle.js reads state.json
+   when it changed), and renders the sidebar plus the routed area. Area files register with VT.page(); their
    buttons use data-act="<name>" handled by VT.actions[<name>](el, ev) (return false to skip the re-render). */
 (function () {
   'use strict';
   const VT = window.VT;
   const root = document.getElementById('vt-home');
-  let inflight = false;
+  let inflight = false, again = false;
   VT.pop = null;          // the open popover: 'display' | 'acct' | 'newtrack' | 'rowmenu' | 'share' | null
   VT.drawer = false;      // the phone drawer
 
@@ -61,12 +62,15 @@
     VT.panel.mount();   // test results, output and processes (panel.js; Ctrl+J; docs/peps/0007, "Processes")
   }
 
-  async function refresh() {
-    if (inflight) return;
+  /** Reads the bundle and renders. `force` (a push): re-read state.json and revalidate every track file even when
+   *  bundle.json looks the same. A call while one is in flight runs once more after it, never dropped: a push that lands
+   *  mid-read is what the page must show next. */
+  async function refresh(force) {
+    if (inflight) { again = again || force || 'poll'; return; }
     inflight = true;
     let changed = true;
     try {
-      changed = await VT.B.refresh();
+      changed = await VT.B.refresh(force === true);
       VT.doc = VT.B.state; window.__vtHomeDoc = VT.B.state; VT.error = null; VT.fetchedAt = VT.B.fetchedAt;
     } catch (e) {
       VT.error = e && e.message ? e.message : String(e);
@@ -76,6 +80,7 @@
     }
     mountPanel();
     VT.render();
+    if (again) { const next = again === true; again = false; refresh(next); }
     return changed;
   }
   VT.refresh = refresh;
@@ -142,5 +147,8 @@
   if (first && first.enter) first.enter(VT.route);
   VT.render();
   refresh();
-  setInterval(() => { if (!document.hidden) refresh(); }, VT.POLL_MS);
+  if (VT.push) VT.push.start();
+  // WHY still every 10 s while the stream is live: the page's ages ("3 min ago") are words of the render; only the
+  // reading stops, since vt serve says when there is something new to read
+  setInterval(() => { if (document.hidden) return; if (VT.push && VT.push.live()) VT.render(); else refresh(); }, VT.POLL_MS);
 })();

@@ -202,6 +202,7 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .btn.primary { background: var(--ink); color: var(--page); border-color: var(--ink); }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .fresh { font-size: var(--fs-footnote); color: var(--ink-3); white-space: nowrap; }
+.fresh.live .vt-live-dot { width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; }
 .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--ink); color: var(--page); padding: 7px 14px; border-radius: 8px; font-size: 13px; z-index: 80; max-width: calc(100vw - 32px); overflow-wrap: anywhere; }
 .foot { margin-top: 18px; font-size: var(--fs-footnote); color: var(--ink-3); overflow-wrap: anywhere; }
 

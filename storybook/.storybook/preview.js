@@ -11,6 +11,7 @@ import '@home/pages.css';
 import '@home/views.css';
 import '@home/core.js';
 import '@home/bundle.js';
+import '@home/push.js';
 import '@home/rename.js';
 import '@home/sidebar.js';
 import '@home/sync.js';

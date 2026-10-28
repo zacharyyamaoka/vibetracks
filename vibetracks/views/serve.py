@@ -14,6 +14,12 @@ that finds the ingest lock held (a ``vt service`` or ``vt tick`` is running) is 
 for ``--as``, nor for a custom ``--bundle`` unless ``--tick`` is given; ``--no-tick`` turns it off. On shutdown it stops
 the loop and waits up to 15 s for the pass in flight.
 
+**It pushes, not only polls** (PEP 0017; Zach: "as soon as new data is added it should be able to just like repaint").
+While it ticks, a watcher (live.py) looks at the files vt state reads every second and wakes the tick the moment one
+changes, so a producer's new point is in the bundle a state pass later, not up to a minute later. Whatever writes the
+served bundle, ``GET /api/events`` tells each open page "state changed, version N" as it lands; the page then reads the
+bundle as it always did. The page's 10 s poll stays as the fallback while the stream is down.
+
 ``--as <share>`` (``<id>`` or ``<space>/<id>``) is the safeguard before a share goes live (PEP 0011 §4): it builds that
 share's export with ``vt export``'s own code (the same allowlist, the same leak scan; a refused export is not served)
 into ``<vt home>/preview/<space>-<id>/``, which is local and never synced, and serves that bundle. Its audience is a
@@ -35,7 +41,13 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
                                  bundle only: the settings menu's Sync line
     /processes                   the process registry (vt-process/1), local only     (capability processes)
     /spec/log /spec/results /spec/artifact   a running suite's output, local only     (capability processes)
-    /health                      {ok, audience, capabilities, cleared_env, tick: {running, last_pass, last}}
+    /health                      {ok, audience, capabilities, cleared_env, tick: {running, last_pass, last},
+                                 live: {version, at, clients, watch: {files, roots, changes, last_change} | null}}
+    /api/events                  Server-Sent Events: ``hello`` with the bundle's version, then ``state`` {version, at,
+                                 changed} each time state.json or a track file changes, a comment every 15 s. Needs a
+                                 loopback Host, this launch's token in X-VT-Token, and, when the request has an Origin,
+                                 this server's own (the same rules as act/*; the page reads it with fetch, since an
+                                 EventSource cannot send a header)
     /__sps/*                     the Stable / Preview chip and its API, only while the release-channels runtime runs
                                  this server as Preview or a lane (release_channels.py; a 404 otherwise)
 
@@ -78,7 +90,7 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from ..safe_open import UnsafePath, open_no_symlinks
-from . import act, refs, release_channels
+from . import act, live, refs, release_channels
 from .config import ConfigError, ServeConfig, load
 
 STATIC = Path(__file__).resolve().parents[1] / "home" / "static"
@@ -106,10 +118,15 @@ class Ticker:
 
     ``last_pass`` and ``last`` are what /health reports: when the latest pass ended (RFC 3339) and what it said."""
 
-    def __init__(self, interval: float | None = None, steps: tuple[str, ...] = TICK_STEPS, echo: Any = None) -> None:
+    def __init__(self, interval: float | None = None, steps: tuple[str, ...] = TICK_STEPS, echo: Any = None,
+                 after: Any = None) -> None:
         self.interval = TICK_INTERVAL_S if interval is None else interval
         self.steps = steps
         self.stop = threading.Event()
+        #: set by the watcher (live.py) when a file vt state reads changed: the next pass starts at once
+        self.wake = threading.Event()
+        #: called after each pass (the push hub looks at the bundle then, not a second later)
+        self._after = after
         self.last_pass: str | None = None
         self.last = "starting: the first pass is running"
         self._echo = echo
@@ -134,12 +151,14 @@ class Ticker:
         if self._echo is not None and body != self._said:
             self._echo(f"[vt serve] tick: {self.last}")
         self._said = body
+        if self._after is not None:
+            self._after()
 
     def _run(self) -> None:
         from ..core import service  # noqa: PLC0415 - vt serve itself only reads; the loop is core's
 
         try:
-            code = service.loop(self.stop, interval=self.interval, say=self._say, steps=self.steps)
+            code = service.loop(self.stop, interval=self.interval, say=self._say, steps=self.steps, wake=self.wake)
         except Exception as exc:  # noqa: BLE001 - the page keeps serving the last bundle; /health says why
             self.last = f"the tick stopped: {type(exc).__name__}: {exc}"
             if self._echo is not None:
@@ -154,6 +173,7 @@ class Ticker:
         """Stop after the pass in flight; True when the thread ended within ``timeout``."""
 
         self.stop.set()
+        self.wake.set()
         if self.thread.is_alive() and self.thread is not threading.current_thread():
             self.thread.join(timeout)
         return not self.thread.is_alive()
@@ -167,8 +187,15 @@ class Server(ThreadingHTTPServer):
 
     daemon_threads = True
     ticker: Ticker | None = None
+    hub: live.Hub | None = None
+    watcher: live.Watcher | None = None
 
     def server_close(self) -> None:
+        # the open event streams end first, so their threads are not left waiting on a closed server
+        if self.hub is not None:
+            self.hub.close()
+        if self.watcher is not None:
+            self.watcher.close()
         try:
             super().server_close()
         finally:
@@ -210,6 +237,9 @@ class Served:
         self.session_names = list(session_names or [])
         self.cleared = list(cleared or [])
         self.ticker: Ticker | None = None
+        #: the served bundle's version and its event streams (live.py); the watcher only while this launch ticks
+        self.hub: live.Hub | None = None
+        self.watcher: live.Watcher | None = None
         #: why this launch has no tick (/health's ``tick.last`` when it is off)
         self.tick_off = "off"
         #: whether the tick's state step writes the bundle this launch serves (``<vt home>/bundle``)
@@ -219,6 +249,10 @@ class Served:
         if self.ticker is None:
             return {"running": False, "last_pass": None, "last": self.tick_off}
         return self.ticker.health()
+
+    def live(self) -> dict[str, Any]:
+        out = self.hub.health() if self.hub is not None else {"version": None, "at": None, "clients": 0}
+        return {**out, "watch": self.watcher.health() if self.watcher is not None else None}
 
     def no_bundle(self) -> str:
         """What GET /bundle.json answers while the served folder has none (the page shows it in its banner).
@@ -360,7 +394,9 @@ def make_handler(served: Served):
             if path == "/health":
                 return self._json(200, {"ok": True, "audience": (served.bundle().get("audience") or {}).get("kind"),
                                         "capabilities": served.capabilities(), "cleared_env": served.cleared,
-                                        "tick": served.tick()})
+                                        "tick": served.tick(), "live": served.live()})
+            if path == "/api/events":
+                return self._events(head)
             if path.startswith("/static/"):
                 return self._static(unquote(path[len("/static/"):]), head)
             if path.startswith("/vendor/"):
@@ -400,6 +436,53 @@ def make_handler(served: Served):
                 return self._mount(_spec_live(served, path[len("/spec"):], query, self.headers), head)
             return self._json(404, {"error": f"no route {path!r} (vt serve reads the bundle; the computed routes are "
                                              "retired)"})
+
+        def _events(self, head: bool) -> None:
+            """``GET /api/events``: the bundle's version as it changes (live.py, PEP 0017), until the page goes."""
+
+            origin = self.headers.get("Origin")
+            # WHY an Origin only when there is one: a same-origin GET carries none, a cross-origin fetch always does
+            if origin is not None and origin not in served.origins():
+                return self._json(403, {"error": f"api/events is accepted only from this page's own origin, not "
+                                                 f"{origin}"}, close=True)
+            sent = self.headers.get(TOKEN_HEADER) or ""
+            if not hmac.compare_digest(sent.encode("utf-8"), served.token.encode("utf-8")):
+                return self._json(403, {"error": f"api/events needs this launch's token ({TOKEN_HEADER}); reload the "
+                                                 "page"}, close=True)
+            hub = served.hub
+            if hub is None:
+                return self._json(404, {"error": "this launch pushes nothing"})
+            self.close_connection = True
+            self.send_response(200)
+            # WHY no Content-Length and Connection: close: the stream's end is the connection's end; X-Accel-Buffering
+            # asks a proxy in between not to hold the lines back
+            for key, value in (("Content-Type", "text/event-stream; charset=utf-8"), ("Cache-Control", "no-store"),
+                               ("Connection", "close"), ("X-Accel-Buffering", "no"),
+                               ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer")):
+                self.send_header(key, value)
+            self.end_headers()
+            if head:
+                return
+            hub.join()
+            try:
+                seen = hub.version
+                self._frame("hello", hub.event())
+                while not hub.closed:
+                    if hub.wait(seen, live.HEARTBEAT_S):
+                        event = hub.event(seen)
+                        seen = event["version"]
+                        self._frame("state", event)
+                    elif not hub.closed:
+                        self.wfile.write(b": still here\n\n")
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass  # the page went away
+            finally:
+                hub.leave()
+
+        def _frame(self, name: str, data: Any) -> None:
+            self.wfile.write(f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode("utf-8"))
+            self.wfile.flush()
 
         def _static(self, name: str, head: bool) -> None:
             path = _static_files().get(name)
@@ -687,6 +770,7 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
         raise SystemExit(f"refusing to bind {host}: vt serve is loopback only")
     served = Served(config, port, session_names, cleared, token)
     server = Server((host, port), make_handler(served))
+    served.hub = server.hub = live.Hub(config.bundle).start()
     if port == 0:
         served.port = server.server_address[1]
     target = tick_target()
@@ -701,7 +785,8 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
     if tick:
         if not owner_bundle and echo is not None:
             echo(f"[vt serve] note: the tick writes {target}; this launch serves {config.bundle}")
-        served.ticker = server.ticker = Ticker(echo=echo).start()
+        served.ticker = server.ticker = Ticker(echo=echo, after=served.hub.check).start()
+        served.watcher = server.watcher = live.Watcher(served.ticker.wake).start()
     return server, served
 
 
@@ -791,11 +876,13 @@ def main(argv: list[str] | None = None) -> int:
         # WHY the stop first: the pass in flight sees it and the loop returns; server_close then joins it (<= 15 s)
         if served.ticker is not None:
             served.ticker.stop.set()
+            served.ticker.wake.set()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, _stop)
     audience = (served.bundle().get("audience") or {}).get("kind") or "no bundle yet"
-    ticking = "ticking: ingest, apply, state every 10 s, sync every 30 s" if served.ticker is not None else f"tick {served.tick_off}"
+    ticking = ("ticking: ingest, apply, state every 10 s and as soon as a file it reads changes, sync every 30 s"
+               if served.ticker is not None else f"tick {served.tick_off}")
     print(f"[vt serve] {config.bundle} ({audience}) on http://127.0.0.1:{served.port}/ · {ticking}"
           f"{' · cleared ' + ', '.join(cleared) if cleared else ''}", flush=True)
     try:
