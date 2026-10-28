@@ -1,30 +1,29 @@
-// The Vibe Tracks Worker on vibetracks.dev (PEP 0011b): Vibe Tracks' own sign-in, the short-lived storage keys a
-// signed-in machine syncs with, the person's own tracks online, and view-only shares behind Cloudflare Access.
+// The Vibe Tracks Worker on vibetracks.dev: the page, its code and installers, view-only shares behind Cloudflare Access,
+// and the one account across Zach's apps mounted at /fs/ (folder-sync PEP 0003; Vibe Tracks PEP 0011b, amended
+// 2026-10-27).
 //
-//   GET  /                                   the page (the same one vt serve shows) plus site/account.js: sign in with
-//                                            Google, then your own tracks, read from YOUR prefix only
-//   GET  /device[?user_code=…]               approve a machine that ran `vt login` (RFC 8628 device authorization)
+//   GET  /                                   the page (the same one vt serve shows) plus site/account.js: your own view
+//                                            online, read through /fs/ with your session (worker/site/account.js)
 //   GET  /privacy  /terms                    the shared account's privacy policy and terms (legal.ts)
-//   *    /api/auth/*                         Better Auth: Google sign-in, sessions, the device flow, sign-out
-//   POST /api/sync/credentials               a machine's bearer session -> R2 keys for users/<its person>/ for 15 min
-//   GET  /api/me                             your account, the exports your machines synced, your devices
-//   POST /api/devices/revoke {id}            sign one device out (a stolen laptop): it stops at its next refresh
-//   GET  /me/<space>/<host>/<share>/<path>   one file of one of your exports
-//   GET  /app/<version>/…  /dl/…            the page's code, the installers and the pinned sync engine: no data
+//   *    /fs/*                               folder-sync-accounts through the FOLDER_SYNC service binding, unchanged
+//                                            (method, URL, body, cookies, Origin): its sign-in (/fs/signin, Google), the
+//                                            page that approves `vt login` (/fs/device), /fs/v1/me, /fs/v1/folders/…, and
+//                                            a machine's short-lived keys (/fs/v1/credentials)
+//   GET  /app/<version>/…  /dl/…  /install.sh  /install.cmd   the page's code, the installers, the pinned engine: no data
 //   GET  /s/<space>/<id>/…                  a share's export, behind its own Access app (PEP 0011 §4, unchanged)
 //
-// WHY the separation is R2's (0011b): each person's files live under users/<their account id>/ in the one bucket,
-// and every key this Worker hands out or reads with is a temporary credential R2 itself scopes to that prefix. The
-// root is only ever taken from the request's session, never from a URL, a body or a header.
+// WHY no sign-in, session or storage key here any more (Zach, Oct 27; folder-sync PEP 0003): one identity across Vibe
+// Tracks, Robot Parts and folder-sync, so the accounts, the sessions and the minting of every person's keys are
+// folder-sync-accounts', in one place, and this Worker holds none of it. WHY mounted at /fs/ on vibetracks.dev and not
+// called on another domain (PEP 0003 §3.2): the page calls only its own origin, and the session cookie is host-only
+// here, so no third-party cookie and no token in page JavaScript. The separation between people stays R2's own check,
+// now made by the key folder-sync-accounts scopes to the session's own users/<id>/ on every read.
 //
-// This file imports no npm module: Better Auth lives behind `Deps` (auth.ts), so the unit tests run on bare Node.
+// This file imports no npm module, so the unit tests run on bare Node.
 
 import { AccessError, verifyAccess } from "./access.ts";
-import { mint, NotConfigured, ttlOf, userRoot, type CredsEnv } from "./creds.ts";
 import { ContractError, type ManifestEntry, Project, type R2BucketLike, type R2ObjectBodyLike, type R2ObjectLike } from "./folder-sync-read.ts";
 import { LINKS, PRIVACY, TERMS } from "./legal.ts";
-import { file as myFile, shares as myShares } from "./me.ts";
-import { S3Bucket, type FetchLike } from "./s3-bucket.ts";
 
 export interface ShareConfig {
 	writer: string;
@@ -43,52 +42,19 @@ export interface Bucket extends R2BucketLike {
 	): Promise<R2ObjectBodyLike | R2ObjectLike | null>;
 }
 
-export interface Env extends CredsEnv {
+/** A Worker another one is bound to (a service binding), or the assets. */
+export interface Fetcher {
+	fetch(request: Request): Promise<Response>;
+}
+
+export interface Env {
 	BUCKET?: Bucket;
-	ASSETS?: { fetch(request: Request): Promise<Response> };
+	ASSETS?: Fetcher;
+	/** folder-sync-accounts, the one account (wrangler.toml `services`): everything under /fs/ goes to it unchanged */
+	FOLDER_SYNC?: Fetcher;
 	ACCESS_TEAM_DOMAIN?: string;
 	APP_VERSION?: string;
 	SHARES?: string | Record<string, ShareConfig>;
-	/** "production" (the committed value) or "dev" (a local proof: email codes instead of Google). */
-	ENVIRONMENT?: string;
-	PUBLIC_URL?: string;
-	DB?: unknown;
-	BETTER_AUTH_SECRET?: string;
-	GOOGLE_CLIENT_ID?: string;
-	GOOGLE_CLIENT_SECRET?: string;
-	/** Who may create an account (signup.ts): listed emails, "*" = anyone, unset = nobody new. A secret: real emails. */
-	SIGN_UP_EMAILS?: string;
-}
-
-/** A signed-in person, as a session proves them. */
-export interface Person {
-	userId: string;
-	email: string;
-	name: string | null;
-	sessionId: string;
-}
-
-export interface Device {
-	id: string;
-	label: string;
-	kind: "machine" | "browser";
-	created: string;
-	lastUsed: string;
-	current: boolean;
-}
-
-/** What the routes need from the accounts layer (auth.ts builds the live one over Better Auth and D1). */
-export interface Deps {
-	auth(request: Request): Promise<Response>;
-	/** The person whose session this request carries: by its cookie (a browser) or its bearer token (a machine). */
-	person(request: Request, via: "cookie" | "bearer"): Promise<Person | null>;
-	devices(person: Person): Promise<Device[]>;
-	revoke(person: Person, deviceId: string): Promise<boolean>;
-	/** Requests to the S3 endpoint (tests and the proof answer them locally). */
-	s3: FetchLike;
-	now(): number;
-	/** Dev only: the last sign-in code sent to an email. */
-	mailbox?(email: string): string | null;
 }
 
 export interface RequestLike {
@@ -123,7 +89,6 @@ const TYPES: Record<string, string> = {
 	".pdf": "application/pdf",
 };
 const ACTIVE = new Set([".html", ".htm", ".svg"]);
-const READ_TTL_S = 300;
 
 // ------------------------------------------------------------------------------------------------ answers
 
@@ -314,7 +279,8 @@ async function assets(env: Env, parts: string[], head: boolean): Promise<Respons
 
 /** The policy of the pages that hold a session: this site's own code only, never framed, nothing else.
  *  'wasm-unsafe-eval' and blob: scripts are the pivot's (Perspective loads its WebAssembly glue from a blob it makes);
- *  an export's files never become scripts (no .js is served from /me/, and no .html/.svg at all). */
+ *  a person's files never become scripts: folder-sync-accounts serves no .js as script, and an .html or .svg only
+ *  under its own CSP sandbox (/fs/v1/folders/…/files/…). */
 export const PAGE_POLICY = [
 	"default-src 'none'",
 	"script-src 'self' 'wasm-unsafe-eval' blob:",
@@ -332,11 +298,6 @@ export const PAGE_POLICY = [
 	"object-src 'none'",
 ].join("; ");
 
-function signInMethod(env: Env): "google" | "email" | "none" {
-	if (env.ENVIRONMENT === "dev") return "email";
-	return env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? "google" : "none";
-}
-
 function pageHeaders(): Headers {
 	return headers({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": PAGE_POLICY, "X-Frame-Options": "DENY" });
 }
@@ -344,40 +305,12 @@ function pageHeaders(): Headers {
 async function accountPage(env: Env, head: boolean): Promise<Response> {
 	const page = await pageHtml(env);
 	if (page instanceof Response) return page;
-	// WHY right before app.js: bundle.js has made VT.B by then, and app.js's first read must already go to the
-	// person's own export (account.js sets VT.B.source, the page's own data seam; the page itself is unchanged)
+	// WHY right before app.js: bundle.js has made VT.B by then, and app.js's first read must already go to the person's
+	// own view (account.js sets VT.B.base, VT.B.urlFor and VT.B.source, the page's own data seam; the page is unchanged)
 	const boot = `<script src="/app/${page.version}/static/app.js"></script>`;
 	if (!page.html.includes(boot)) return text(503, "the page has no app.js to put the account before");
-	const account =
-		`<meta name="vt-signin" content="${signInMethod(env)}">\n` +
-		`<link rel="stylesheet" href="/app/${page.version}/site/account.css">\n` +
-		`<script src="/app/${page.version}/site/signin.js"></script>\n` +
-		`<script src="/app/${page.version}/site/account.js"></script>\n`;
+	const account = `<link rel="stylesheet" href="/app/${page.version}/site/account.css">\n<script src="/app/${page.version}/site/account.js"></script>\n`;
 	return new Response(head ? null : page.html.replace(boot, account + boot), { status: 200, headers: pageHeaders() });
-}
-
-function devicePage(env: Env, head: boolean): Response {
-	const version = env.APP_VERSION ?? "";
-	if (!VERSION.test(version)) return text(503, "the page is not deployed with this Worker (APP_VERSION)");
-	const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in a machine · Vibe Tracks</title>
-<link rel="icon" href="data:,">
-<meta name="vt-signin" content="${signInMethod(env)}">
-<link rel="stylesheet" href="/app/${version}/static/tokens.css">
-<link rel="stylesheet" href="/app/${version}/site/account.css">
-</head>
-<body class="vt-device-page">
-<main class="vt-acct-cover" data-testid="vt-device"><div class="vt-acct-card" role="status"><p class="vt-acct-small">Loading…</p></div></main>
-<script src="/app/${version}/site/signin.js"></script>
-<script src="/app/${version}/site/device.js"></script>
-</body>
-</html>
-`;
-	return new Response(head ? null : html, { status: 200, headers: pageHeaders() });
 }
 
 /** /privacy and /terms: static text in the sign-in card's style (legal.ts). WHY served even before APP_VERSION is
@@ -407,132 +340,39 @@ ${which === "privacy" ? PRIVACY : TERMS}
 	return new Response(head ? null : html, { status: 200, headers: pageHeaders() });
 }
 
-// ------------------------------------------------------------------------------------------------ the person's data
+// ------------------------------------------------------------------------------------------------ the one account
 
-function readBucket(env: Env, deps: Deps, root: string): Promise<S3Bucket> {
-	// WHY a read-only credential for each request: what this request may read is exactly the session's prefix,
-	// enforced by R2, whatever a route below does with the path
-	return mint(env, root, "object-read-only", READ_TTL_S, deps.now()).then((creds) => new S3Bucket(creds, deps.s3));
+/** /fs/*: folder-sync-accounts, exactly as asked. WHY unchanged (method, URL, body, cookies, Origin): its CSRF rule reads
+ *  the Origin and X-Folder-Sync, its sign-in callback reads the cookies, and it decides which app a request is for
+ *  from the request's own URL (apps.json: https://vibetracks.dev is the app vibetracks). */
+function accounts(request: Request, env: Env): Promise<Response> | Response {
+	if (!env.FOLDER_SYNC) return json(503, { error: "not_configured", why: "the account service is not bound to this Worker yet" });
+	return env.FOLDER_SYNC.fetch(request);
 }
 
-function sameOrigin(request: RequestLike, env: Env): boolean {
-	const origin = request.headers.get("Origin");
-	try {
-		return !!origin && !!env.PUBLIC_URL && origin === new URL(env.PUBLIC_URL).origin;
-	} catch {
-		return false;
-	}
-}
-
-async function credentials(request: Request, env: Env, deps: Deps): Promise<Response> {
-	// WHY a bearer only: these are a machine's keys; a browser's cookie never gets storage credentials
-	if (!/^bearer\s+\S/i.test(request.headers.get("Authorization") || "")) return json(401, { error: "signed_out", why: "a machine signs in with vt login" });
-	const person = await deps.person(request, "bearer"); // vt-mutation: the session check
-	if (!person) return json(401, { error: "signed_out", why: "this machine is signed out (signed out or revoked)" });
-	let minted;
-	try {
-		minted = await mint(env, userRoot(person.userId), "object-read-write", ttlOf(env), deps.now());
-	} catch (error) {
-		if (error instanceof NotConfigured) return json(503, { error: "not_configured", why: "sync storage is not set up on vibetracks.dev yet" });
-		throw error;
-	}
-	return json(200, { ...minted, User: { id: person.userId, email: person.email } });
-}
-
-async function me(request: Request, env: Env, deps: Deps): Promise<Response> {
-	const person = await deps.person(request, "cookie");
-	if (!person) return json(401, { error: "signed_out" });
-	let found: Awaited<ReturnType<typeof myShares>> = [];
-	let storage: "ok" | "not_configured" = "ok";
-	try {
-		found = await myShares(await readBucket(env, deps, userRoot(person.userId)), userRoot(person.userId));
-	} catch (error) {
-		if (!(error instanceof NotConfigured)) throw error;
-		storage = "not_configured";
-	}
-	return json(200, { user: { email: person.email, name: person.name }, storage, shares: found, devices: await deps.devices(person) });
-}
-
-async function revoke(request: Request, env: Env, deps: Deps): Promise<Response> {
-	// WHY the Origin check: a cookie rides along on any site's form post; only this site's own page may revoke
-	if (!sameOrigin(request, env)) return json(403, { error: "forbidden", why: "only vibetracks.dev itself can sign a device out" });
-	if (!(request.headers.get("Content-Type") || "").toLowerCase().startsWith("application/json")) return json(415, { error: "json_only" });
-	const person = await deps.person(request, "cookie");
-	if (!person) return json(401, { error: "signed_out" });
-	let id: unknown;
-	try {
-		id = ((await request.json()) as { id?: unknown }).id;
-	} catch {
-		return json(400, { error: "bad_request" });
-	}
-	if (typeof id !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(id)) return json(400, { error: "bad_request" });
-	return (await deps.revoke(person, id)) ? json(200, { ok: true }) : json(404, { error: "not_found" });
-}
-
-async function myFileRoute(request: Request, env: Env, deps: Deps, parts: string[], head: boolean): Promise<Response> {
-	const person = await deps.person(request, "cookie");
-	if (!person) return text(401, "sign in on vibetracks.dev to see your tracks");
-	const [, space, host, share, ...rest] = parts;
-	const root = userRoot(person.userId); // vt-mutation: the session's root. WHY: never a URL's, a body's or a header's
-	let answer;
-	try {
-		answer = await myFile(await readBucket(env, deps, root), root, space || "", host || "", share || "", rest);
-	} catch (error) {
-		if (error instanceof NotConfigured) return text(503, "sync storage is not set up on vibetracks.dev yet");
-		throw error;
-	}
-	if (!answer.ok) return text(answer.status, answer.why);
-	return new Response(head ? null : answer.data, {
-		status: 200,
-		headers: headers({ "Content-Type": answer.type, ETag: `"${answer.sha256}"`, "Cache-Control": "private, no-store", "Content-Length": String(answer.data.byteLength) }),
-	});
-}
-
-function loopback(request: RequestLike): boolean {
-	const host = new URL(request.url).hostname;
-	return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+/** What the routes this Worker no longer has answer. WHY 410 with a sentence: a vt older than the switch reads "why"
+ *  and shows it; it must say what to do, not look like an outage. */
+function moved(): Response {
+	return json(410, { error: "gone", why: "sign-in and sync keys moved to folder-sync accounts at /fs/: update Vibe Tracks, then run vt login" });
 }
 
 // ------------------------------------------------------------------------------------------------ the routes
 
-export async function handle(request: Request, env: Env, deps: Deps | null): Promise<Response> {
+export async function handle(request: Request, env: Env): Promise<Response> {
+	// WHY first and before any check of ours: the account service checks its own paths, methods and origins
+	if (rawPath(request.url).startsWith("/fs/")) return accounts(request, env);
 	const method = request.method.toUpperCase();
 	const parts = segments(rawPath(request.url));
 	if (parts === null) return text(400, "refused: an empty, '.' or '..' segment (encoded or not), a backslash or an encoded slash");
 	const head = method === "HEAD";
 	const read = method === "GET" || head;
-
-	if (parts[0] === "api") {
-		if (parts[1] === "auth") {
-			if (!deps) return json(503, { error: "not_configured", why: "sign-in is not set up on this Worker yet" });
-			// WHY a second guard: the email-code plugin is only loaded in dev; a production request for it is a 404 here
-			// even if a config mistake loaded it
-			if (env.ENVIRONMENT !== "dev" && parts.slice(2).some((p) => p.includes("email-otp"))) return json(404, { error: "not_found" });
-			return deps.auth(request);
-		}
-		if (!deps) return json(503, { error: "not_configured", why: "sign-in is not set up on this Worker yet" });
-		if (parts[1] === "sync" && parts[2] === "credentials" && parts.length === 3) {
-			return method === "POST" ? credentials(request, env, deps) : json(405, { error: "post_only" }, { Allow: "POST" });
-		}
-		if (parts[1] === "me" && parts.length === 2) return read ? me(request, env, deps) : json(405, { error: "get_only" }, { Allow: "GET, HEAD" });
-		if (parts[1] === "devices" && parts[2] === "revoke" && parts.length === 3) {
-			return method === "POST" ? revoke(request, env, deps) : json(405, { error: "post_only" }, { Allow: "POST" });
-		}
-		return json(404, { error: "not_found" });
-	}
-	if (parts[0] === "dev" && parts[1] === "mailbox" && parts.length === 2) {
-		// the local proof reads its sign-in codes here; production has no mailbox (and no email codes) at all
-		if (env.ENVIRONMENT !== "dev" || !loopback(request) || !deps?.mailbox) return text(404, "not found");
-		const email = new URL(request.url).searchParams.get("email") || "";
-		return json(200, { email, code: deps.mailbox(email) });
-	}
+	if (parts[0] === "api" || parts[0] === "me" || (parts[0] === "dev" && parts[1] === "mailbox")) return moved();
 	if (!read) return text(405, "GET and HEAD only here", { Allow: "GET, HEAD" });
 	if (parts.length === 1 && parts[0] === "") return accountPage(env, head);
-	if (parts.length === 1 && parts[0] === "device") return devicePage(env, head);
 	if (parts.length === 1 && (parts[0] === "privacy" || parts[0] === "terms")) return legalPage(env, parts[0], head);
-	if (parts[0] === "me") {
-		if (!deps) return text(401, "sign in on vibetracks.dev to see your tracks");
-		return myFileRoute(request, env, deps, parts, head);
+	if (parts.length === 1 && parts[0] === "device") {
+		// an old `vt login` link: the page that approves a machine is the account service's now
+		return redirect(302, `/fs/device${new URL(request.url).search}`, "no-store");
 	}
 	if (parts[0] === "app" || parts[0] === "dl") return assets(env, parts, head);
 	if (parts.length === 1 && (parts[0] === "install.sh" || parts[0] === "install.cmd")) return assets(env, ["dl", parts[0]], head);

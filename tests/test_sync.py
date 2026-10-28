@@ -1,24 +1,28 @@
-"""Built-in sync (``vibetracks/core/sync.py``): ``vt login``, ``vt logout``, ``vt sync``, the pass, the credential process
-and what ``vt serve`` shows of it (sync-contract §4-§9).
+"""Built-in sync (``vibetracks/core/sync.py``): ``vt login``, ``vt logout``, ``vt sync``, the pass and what ``vt serve``
+shows of it (sync-contract §4-§9; folder-sync PEP 0003 §3.5 for the sign-in).
 
     python3 -m pytest -q tests/test_sync.py          (from the repo root)
 
-Two stand-ins, both in this file: a vibetracks.dev in a thread (Better Auth's device flow, get-session, sign-out and
-``/api/sync/credentials``, §4) and a folder-sync, a small Python script that records the argv and the environment it
-was given and exits with the code a test chooses (0, 4, 75, 1). Nothing here talks to a real server or reads or writes
-the real ``~/.vibetracks``, ``~/vt`` or ``~/.folder-sync``: every test points HOME, USERPROFILE and VT_HOME at temporary
-folders and PATH at an empty one.
+One stand-in, in this file: a folder-sync, a small Python script that records the argv and the environment it was given
+and exits with the code a test chooses (0, 4, 75, 1). Besides ``init``, ``sync``, ``projects`` and ``status`` it speaks
+the two verbs vt now runs for the sign-in: ``login --server S`` prints folder-sync's own first line ("To sign this
+machine in, open <link> and approve the code <code> (it expires in 15 min).") and leaves ``~/.folder-sync/account.json``
+(0600, ``folder-sync-account/1``) the way the real one does, and ``logout`` removes it. There is no vibetracks.dev here:
+vt has no device flow, no session calls and no credential process of its own, so nothing in this file listens on a
+port and nothing talks to a real server. Every test points HOME, USERPROFILE and VT_HOME at temporary folders and PATH
+at an empty one, so the real ``~/.vibetracks``, ``~/vt`` and ``~/.folder-sync`` are never read or written.
 
 What must hold:
 
-- **The token stays in account.json (0600).** It is never in anything vt prints, in sync.json, in sync-auth.json, or in
-  what folder-sync is given; the engine gets a credential process, not a key.
-- **The owner check.** A sign-in as another user id on this computer account is refused, its new session is signed
-  out again, and nothing else changes.
-- **The credential process** refuses a terminal, prints the §2 object without ``User``, and speaks the exit codes
-  folder-sync reads: 3 signed out (the server said 401), 4 unreachable.
+- **The token stays in folder-sync's account.json (0600).** vt reads it only to name who is signed in. It is never in
+  anything vt prints, in sync.json, in sync-auth.json, in any file under vt's home, or in what folder-sync is given.
+- **The engine gets no credential process and no key.** ``FOLDER_SYNC_CREDENTIAL_PROCESS`` and every bucket-key variable
+  are removed from its environment, even when the person's own environment sets them; folder-sync then signs every round
+  with its own sign-in.
+- **The owner check.** A sign-in as another user id on this computer account is refused (``vt login`` exits 2 and runs
+  ``folder-sync logout``; the pass syncs nothing and says why), and nothing else changes.
 - **The pass** gives ``signed_out``, ``offline`` (no engine, or exit 1 with its message), ``synced``, ``syncing`` (75)
-  and ``signed_out`` again on exit 4, and hands folder-sync a valid ``FOLDER_SYNC_CREDENTIAL_PROCESS`` and ``VT_HOME``.
+  and ``signed_out`` again on exit 4; it adopts a sign-in made by hand with ``folder-sync login``.
 - **The engine** is installed only when its SHA-256 matches the pin; a mismatch leaves the engine already there alone.
 - **The service loop** runs sync no more often than ``SYNC_EVERY_S``; ``vt serve`` answers ``/sync.json`` to the owner
   only and ``act/signin`` under the same Host, Origin, token and JSON checks as every act.
@@ -31,17 +35,14 @@ import hashlib
 import io
 import json
 import os
-import re
 import secrets
 import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -59,114 +60,16 @@ NOW = datetime(2026, 10, 25, 12, 4, tzinfo=timezone.utc)
 OWNER = {"id": "AbC123", "email": "owner@example.com", "name": "Owner"}
 SISTER = {"id": "Zy9876", "email": "sister@example.com", "name": "Sister"}
 POSIX_ONLY = unittest.skipIf(os.name == "nt", "the stand-in folder-sync is a script with a shebang")
-
-
-# ---------------------------------------------------------------- a vibetracks.dev in a thread (§4)
-
-
-class FakeDev:
-    """The Worker's routes vt calls. Every request is recorded; tokens are minted per approval."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict] = []
-        self.user = dict(OWNER)
-        #: what POST device/token answers, one entry per poll; "token" approves. After the script runs out: approve.
-        self.script = ["authorization_pending", "authorization_pending", "token"]
-        self.polls = 0
-        self.hold = threading.Event()      # cleared: every poll is "authorization_pending" (a person who has not come yet)
-        self.hold.set()
-        self.tokens: dict[str, dict] = {}
-        self.revoked: list[str] = []
-        self.credentials = "ok"            # | "401" | "503" | "bad"
-        self.expires_in = 600
-        self.lock = threading.Lock()
-        fake = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args) -> None:
-                pass
-
-            def _answer(self, status: int, body) -> None:
-                raw = json.dumps(body).encode()
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
-
-            def _handle(self, method: str) -> None:
-                length = int(self.headers.get("Content-Length") or 0)
-                raw = self.rfile.read(length) if length else b""
-                body = json.loads(raw) if raw else None
-                auth = self.headers.get("Authorization") or ""
-                bearer = auth[len("Bearer "):] if auth.startswith("Bearer ") else None
-                with fake.lock:
-                    fake.calls.append({"method": method, "path": self.path, "bearer": bearer, "body": body,
-                                       "ua": self.headers.get("User-Agent")})
-                    status, answer = fake.route(method, self.path, body, bearer)
-                self._answer(status, answer)
-
-            def do_GET(self) -> None:
-                self._handle("GET")
-
-            def do_POST(self) -> None:
-                self._handle("POST")
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.origin = f"http://127.0.0.1:{self.server.server_address[1]}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-
-    def close(self) -> None:
-        self.server.shutdown()
-        self.server.server_close()
-
-    def paths(self, path: str) -> list[dict]:
-        return [call for call in self.calls if call["path"] == path]
-
-    def route(self, method: str, path: str, body, bearer):
-        if path == "/api/auth/device/code":
-            return 200, {"device_code": "dc-1", "user_code": "ABCD-EFGH",
-                         "verification_uri": f"{self.origin}/device",
-                         "verification_uri_complete": f"{self.origin}/device?user_code=ABCD-EFGH",
-                         "expires_in": self.expires_in, "interval": 0}
-        if path == "/api/auth/device/token":
-            step = self.script[self.polls] if self.polls < len(self.script) else "token"
-            self.polls += 1
-            if not self.hold.is_set():
-                step = "authorization_pending"
-            if step == "token":
-                token = f"tok-{len(self.tokens) + 1}-{secrets.token_hex(12)}"
-                self.tokens[token] = dict(self.user)
-                return 200, {"access_token": token, "token_type": "Bearer", "expires_in": 7776000, "scope": ""}
-            return 400, {"error": step, "error_description": step.replace("_", " ")}
-        if path == "/api/auth/get-session":
-            user = self.tokens.get(bearer or "")
-            if user is None or bearer in self.revoked:
-                return 200, None
-            return 200, {"session": {"id": "s-1"}, "user": user}
-        if path == "/api/auth/sign-out":
-            self.revoked.append(bearer or "")
-            return 200, {"success": True}
-        if path == "/api/sync/credentials":
-            user = self.tokens.get(bearer or "")
-            if user is None or bearer in self.revoked or self.credentials == "401":
-                return 401, {"error": "signed_out"}
-            if self.credentials == "503":
-                return 503, {"error": "not_configured", "why": "sync storage is not set up on vibetracks.dev yet"}
-            if self.credentials == "bad":
-                return 200, {}
-            return 200, {"Version": 1, "AccessKeyId": "AKIAFAKEKEYID", "SecretAccessKey": "r2-secret-for-tests",
-                         "SessionToken": "r2-session-for-tests", "Expiration": "2026-10-25T21:15:00Z",
-                         "Endpoint": "https://abc.r2.cloudflarestorage.com", "Bucket": "folder-sync",
-                         "Prefix": f"users/{user['id']}/", "Region": "auto", "Provider": "Cloudflare",
-                         "User": {"id": user["id"], "email": user["email"]}}
-        return 404, {"error": "no route"}
+#: Where ``folder-sync login --server`` is pointed. Nothing listens on port 9 and the stand-in never connects.
+SERVER = "http://127.0.0.1:9"
+#: What a sign-in made before any of these tests ran says it was signed in at (older than any "signed out" word).
+LONG_AGO = "2026-01-01T00:00:00Z"
 
 
 # ---------------------------------------------------------------- a folder-sync that records what it is given
 
 FAKE_ENGINE = r'''#!{python}
-import json, os, subprocess, sys
+import json, os, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
 try:
     control = json.load(open(os.path.join(here, "control.json")))
@@ -179,15 +82,59 @@ def arg(name):
 with open(os.path.join(here, "calls.jsonl"), "a") as log:
     log.write(json.dumps({{"argv": argv, "cred": os.environ.get("FOLDER_SYNC_CREDENTIAL_PROCESS"),
                            "vt_home": os.environ.get("VT_HOME"), "pythonpath": os.environ.get("PYTHONPATH"),
-                           "old_keys": [k for k in ("FOLDER_SYNC_ACCESS_KEY_ID", "FOLDER_SYNC_SECRET_ACCESS_KEY")
-                                        if k in os.environ]}}) + "\n")
+                           "old_keys": [k for k in ("FOLDER_SYNC_ACCESS_KEY_ID", "FOLDER_SYNC_SECRET_ACCESS_KEY",
+                                                    "FOLDER_SYNC_SESSION_TOKEN", "FOLDER_SYNC_ACCOUNT_ID",
+                                                    "FOLDER_SYNC_ENDPOINT") if k in os.environ]}}) + "\n")
 def folders():
     try:
         return json.load(open(os.path.join(here, "folders.json")))
     except OSError:
         return {{}}
+def fs_folder():
+    return os.path.join(os.environ["HOME"], ".folder-sync")
 if verb == "version":
     print("folder-sync 0.0.0-test (fake/fake), built for the tests")
+    sys.exit(0)
+if verb == "login":
+    # folder-sync's loginDevice: the code line first, then the wait, then account.json (0600) and the old session gone
+    sys.stdout.reconfigure(encoding="utf-8")
+    server = arg("--server")
+    code = control.get("login.code", "ABCD-EFGH")
+    print("To sign this machine in, open " + server + "/fs/device?user_code=" + code + " and approve the code " + code
+          + " (it expires in 15 min).", flush=True)
+    print("Waiting for the approval…", flush=True)
+    hold = control.get("login.hold")
+    if hold:
+        deadline = time.time() + 60
+        while not os.path.exists(hold) and time.time() < deadline:
+            time.sleep(0.05)
+    if control.get("login.exit"):
+        sys.stderr.write(control.get("login.stderr", "login failed") + "\n")
+        sys.exit(control["login.exit"])
+    user = control.get("login.user", {owner})
+    token = control.get("login.token") or "fs-" + os.urandom(12).hex()
+    signed_in_at = control.get("login.at") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    os.makedirs(fs_folder(), exist_ok=True)
+    path = os.path.join(fs_folder(), "account.json")
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump({{"schema": "folder-sync-account/1", "server": server, "token": token, "user": user,
+                   "signed_in_at": signed_in_at}}, handle)
+    os.replace(path + ".tmp", path)
+    if os.path.exists(os.path.join(fs_folder(), "session.json")):
+        os.remove(os.path.join(fs_folder(), "session.json"))
+    print("Signed in as " + user["email"] + " at " + server + " (account root users/" + user["id"] + "/); kept in "
+          + path + " (mode 0600).", flush=True)
+    sys.exit(0)
+if verb == "logout":
+    path = os.path.join(fs_folder(), "account.json")
+    if not os.path.exists(path):
+        print("This machine was not signed in.")
+        sys.exit(0)
+    os.remove(path)
+    if os.path.exists(os.path.join(fs_folder(), "session.json")):
+        os.remove(os.path.join(fs_folder(), "session.json"))
+    print("Signed out: " + path + " deleted, and its session on the server is deleted.")
     sys.exit(0)
 if verb == "init":
     code = control.get("init_exit", 0)
@@ -197,13 +144,6 @@ if verb == "init":
     open(os.path.join(arg("--dir"), ".folder-sync.toml"), "w").write('project = "' + arg("--project") + '"\n')
     sys.exit(0)
 if verb == "sync":
-    if control.get("run_credentials"):
-        done = subprocess.run(json.loads(os.environ["FOLDER_SYNC_CREDENTIAL_PROCESS"]), capture_output=True, text=True)
-        with open(os.path.join(here, "cred.jsonl"), "a") as log:
-            log.write(json.dumps({{"rc": done.returncode, "stdout": done.stdout, "stderr": done.stderr}}) + "\n")
-        if done.returncode:
-            sys.stderr.write((done.stderr.strip().splitlines() or ["credential process failed"])[-1] + "\n")
-            sys.exit(4 if done.returncode == 3 else 1)
     code = control.get("sync_exit", 0)
     state = folders()
     state[os.path.realpath(arg("--dir"))] = code
@@ -242,7 +182,7 @@ class Engine:
         folder.mkdir(parents=True, exist_ok=True)
         self.folder = folder
         self.path = folder / "folder-sync"
-        self.path.write_text(FAKE_ENGINE.format(python=sys.executable), encoding="utf-8")
+        self.path.write_text(FAKE_ENGINE.format(python=sys.executable, owner=json.dumps(OWNER)), encoding="utf-8")
         self.path.chmod(0o755)
         self.control({})
 
@@ -264,8 +204,8 @@ class Engine:
 
 
 class SyncCase(unittest.TestCase):
-    """A machine of its own: HOME, USERPROFILE and VT_HOME in a temp folder, an empty PATH, a vibetracks.dev and a
-    folder-sync stand-in, and ``sync._sleep`` recording instead of waiting."""
+    """A machine of its own: HOME, USERPROFILE and VT_HOME in a temp folder, an empty PATH and a folder-sync stand-in
+    (``self.engine``; ``use_engine()`` points vt at it)."""
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -280,18 +220,12 @@ class SyncCase(unittest.TestCase):
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
-        for name in ("VT_FOLDER_SYNC", "VT_SERVER", "VT_ENGINE_BASE", "FOLDER_SYNC_ACCESS_KEY_ID",
-                     "FOLDER_SYNC_SECRET_ACCESS_KEY", "FOLDER_SYNC_SESSION_TOKEN", "FOLDER_SYNC_CREDENTIAL_PROCESS"):
+        for name in ("VT_FOLDER_SYNC", "VT_SERVER", "VT_ENGINE_BASE", *sync.ENGINE_DROPS):
             os.environ.pop(name, None)
-        self.sleeps: list[float] = []
-        slept = mock.patch.object(sync, "_sleep", self.sleeps.append)
-        slept.start()
-        self.addCleanup(slept.stop)
-        self.dev = FakeDev()
-        self.addCleanup(self.dev.close)
+        self.server = SERVER
         self.engine = Engine(self.tmp / "engine")
         sync._SIGNIN.thread = None
-        sync._SIGNIN.device = None
+        sync._SIGNIN.login = None
 
     # -- the machine
     def use_engine(self) -> None:
@@ -306,15 +240,18 @@ class SyncCase(unittest.TestCase):
         cfg.write_config(config)
         return folder
 
-    def sign_in_state(self, user: dict | None = None) -> str:
-        """Sign in the way ``vt login`` leaves a machine, without the flow: returns the token."""
+    def sign_in_state(self, user: dict | None = None, at: str = LONG_AGO) -> str:
+        """Sign in the way ``folder-sync login`` leaves a machine (``~/.folder-sync/account.json``, 0600), without
+        running it: returns the token."""
 
         user = user or OWNER
-        token = f"tok-pre-{secrets.token_hex(12)}"
-        self.dev.tokens[token] = dict(user)
-        sync.write_json(sync.account_path(), {"schema": sync.ACCOUNT_SCHEMA, "server": self.dev.origin, "token": token,
-                                              "user": dict(user), "signed_in": "2026-10-25T10:00:00Z"}, 0o600)
+        token = f"fs-pre-{secrets.token_hex(12)}"
+        sync.write_json(sync.account_path(), {"schema": "folder-sync-account/1", "server": self.server, "token": token,
+                                              "user": dict(user), "signed_in_at": at}, 0o600)
         return token
+
+    def account_token(self) -> str:
+        return json.loads(sync.account_path().read_text())["token"]
 
     def invoke(self, main, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -323,7 +260,9 @@ class SyncCase(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def login(self, *extra: str) -> tuple[int, str, str]:
-        return self.invoke(sync.login_main, "--server", self.dev.origin, *extra)
+        """``vt login`` against the stand-in: nothing listens on :9, and the stand-in never connects."""
+
+        return self.invoke(sync.login_main, "--server", self.server, *extra)
 
     def status_file(self) -> dict:
         return json.loads(sync.status_path().read_text())
@@ -332,11 +271,11 @@ class SyncCase(unittest.TestCase):
         return stat.S_IMODE(path.stat().st_mode)
 
     def everything_written(self) -> str:
-        """Every file under the temp machine that vt wrote, as one string (to prove a secret is in none of them)."""
+        """Every file under vt's home, as one string (to prove a secret is in none of them)."""
 
         parts = []
         for path in sorted(self.vt_home.rglob("*")) if self.vt_home.exists() else []:
-            if path.is_file() and path.name != sync.ACCOUNT:
+            if path.is_file():
                 parts.append(path.read_text(errors="replace"))
         return "\n".join(parts)
 
@@ -346,25 +285,25 @@ class SyncCase(unittest.TestCase):
 
 @POSIX_ONLY
 class LoginTest(SyncCase):
-    def test_login_writes_the_account_and_owner_files_and_sets_sync_up(self) -> None:
+    def test_login_runs_folder_sync_login_and_sets_sync_up(self) -> None:
         self.use_engine()
         space = self.add_space()
         code, out, err = self.login()
         self.assertEqual(code, 0, err)
-        self.assertIn("Sign in to sync: open " + self.dev.origin + "/device?user_code=ABCD-EFGH and approve the code "
-                      "ABCD-EFGH (it expires in 10 min).", out)
-        account = json.loads(sync.account_path().read_text())
-        token = next(iter(self.dev.tokens))
-        self.assertEqual((account["schema"], account["server"], account["token"]), ("vt-account/1", self.dev.origin, token))
-        self.assertEqual(account["user"], OWNER)
-        self.assertRegex(account["signed_in"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        calls = self.engine.calls()
+        self.assertEqual([c["argv"] for c in calls if c["argv"][0] == "login"], [["login", "--server", self.server]])
+        self.assertIn(f"Sign in to sync: open {self.server}/fs/device?user_code=ABCD-EFGH and approve the code ABCD-EFGH "
+                      "(it expires in 15 min).", out)
+        account = sync.read_account()
+        self.assertEqual((account["schema"], account["server"], account["user"]),
+                         ("folder-sync-account/1", self.server, OWNER))
         self.assertEqual(self.mode(sync.account_path()), 0o600)
         owner = json.loads(sync.owner_path().read_text())
         self.assertEqual((owner["schema"], owner["user_id"], owner["email"]), ("vt-sync-owner/1", "AbC123", OWNER["email"]))
         self.assertEqual(self.mode(sync.owner_path()), 0o600)
-        self.assertEqual(self.dev.polls, 3, "pending twice, then the token")
+        self.assertEqual(cfg.read_config().person, OWNER["email"])
+        self.assertEqual(json.loads(sync.auth_path().read_text())["state"], "ok")
         # sync is set up for the space, then one round runs
-        calls = self.engine.calls()
         init = [c["argv"] for c in calls if c["argv"][0] == "init"]
         self.assertEqual(init, [["init", "--project", "home", "--dir", str(space)]])
         # the first pass after a sign-in looks for this person's other machines at once
@@ -374,23 +313,13 @@ class LoginTest(SyncCase):
         self.assertEqual(self.status_file()["state"], "synced")
         self.assertIn(f"vt login: signed in as {OWNER['email']}", out)
 
-    def test_every_request_names_the_machine_in_its_user_agent(self) -> None:
-        cfg.ensure_host()
-        host_name = cfg.load_host()["name"]
-        self.login()
-        agents = {call["ua"] for call in self.dev.calls}
-        self.assertEqual(len(agents), 1, agents)
-        from vibetracks import __version__
-
-        self.assertRegex(agents.pop(), rf"^vibetracks/{re.escape(__version__)} \({re.escape(host_name)}; [a-z]+\)$")
-
     def test_person_is_set_only_when_absent(self) -> None:
+        self.use_engine()
         self.login()
         self.assertEqual(cfg.read_config().person, OWNER["email"])
         config = cfg.read_config()
         config.data["person"] = "someone-else@example.com"
         cfg.write_config(config)
-        self.dev.polls = 0
         self.login()
         self.assertEqual(cfg.read_config().person, "someone-else@example.com", "a person already set is never replaced")
 
@@ -401,7 +330,6 @@ class LoginTest(SyncCase):
         self.login()
         self.assertEqual(self.engine.verbs().count("init"), 2)
         self.assertEqual(self.engine.verbs().count("sync"), 2)
-        self.dev.polls = 0
         self.login()
         self.assertEqual(self.engine.verbs().count("init"), 2, "a space that has its .folder-sync.toml is not set up twice")
         self.assertEqual(self.engine.verbs().count("sync"), 4)
@@ -411,92 +339,74 @@ class LoginTest(SyncCase):
         self.add_space()
         self.login()
         self.assertEqual(self.mode(sync.owner_path()), 0o600)
-        sync.account_path().unlink()                       # vt logout keeps sync-owner.json; so does this
         owner_before = sync.owner_path().read_bytes()
         config_before = cfg.config_path().read_bytes()
         calls_before = len(self.engine.calls())
-        self.dev.user = dict(SISTER)
-        self.dev.polls = 0
+        self.engine.control({"login.user": SISTER})
         code, out, err = self.login()
         self.assertEqual(code, 2, (out, err))
         self.assertIn(f"This computer account's spaces sync to {OWNER['email']}. To use Vibe Tracks as another person, "
                       "use your own computer account.", err)
-        sister_token = [t for t, u in self.dev.tokens.items() if u["id"] == SISTER["id"]]
-        self.assertEqual(len(sister_token), 1)
-        self.assertEqual(self.dev.revoked, sister_token, "the new session was signed out again")
+        self.assertEqual([c["argv"] for c in self.engine.calls()[calls_before:]],
+                         [["login", "--server", self.server], ["logout"]],
+                         "the new session is signed out again, and no init or sync ran after it")
         self.assertFalse(sync.account_path().exists(), "no account.json for the refused person")
         self.assertEqual(sync.owner_path().read_bytes(), owner_before)
         self.assertEqual(cfg.config_path().read_bytes(), config_before)
-        self.assertEqual(len(self.engine.calls()), calls_before, "no folder-sync call for a refused sign-in")
 
-    def test_the_same_user_signing_in_again_is_not_refused_and_the_old_session_goes(self) -> None:
+    def test_the_same_user_signing_in_again_is_not_refused(self) -> None:
+        self.use_engine()
         self.login()
-        first = next(iter(self.dev.tokens))
-        self.dev.polls = 0
+        first = self.account_token()
         code, _, err = self.login()
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.dev.revoked, [first], "a second sign-in replaces the session; the old one is signed out")
-        self.assertNotEqual(json.loads(sync.account_path().read_text())["token"], first)
+        self.assertNotEqual(self.account_token(), first, "a second sign-in replaces the session")
+        self.assertEqual(self.engine.verbs().count("logout"), 0)
 
-    def test_slow_down_adds_five_seconds(self) -> None:
-        self.dev.script = ["authorization_pending", "slow_down", "token"]
-        code, _, err = self.login()
-        self.assertEqual(code, 0, err)
-        self.assertEqual(self.sleeps, [0.0, 0.0, 5.0])
-
-    def test_denied_and_expired_are_failures_that_write_nothing(self) -> None:
-        for step, words in (("access_denied", "denied"), ("expired_token", "expired")):
-            with self.subTest(step):
-                self.dev.script = [step]
-                self.dev.polls = 0
-                code, _, err = self.login()
-                self.assertEqual(code, 1)
-                self.assertIn(words, err)
-                self.assertFalse(sync.account_path().exists())
-                self.assertFalse(sync.owner_path().exists())
-
-    def test_a_dead_server_is_a_failure(self) -> None:
-        self.dev.close()
-        code, _, err = self.login()
-        self.assertEqual(code, 1)
-        self.assertIn("did not answer", err)
+    def test_a_failed_folder_sync_login_exits_1_with_its_reason_and_writes_no_owner(self) -> None:
+        self.use_engine()
+        self.add_space()
+        self.engine.control({"login.exit": 1, "login.stderr": "the sign-in was denied"})
+        code, out, err = self.login()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("vt login: the sign-in was denied", err)
+        self.assertFalse(sync.owner_path().exists())
         self.assertFalse(sync.account_path().exists())
+        self.assertEqual(self.engine.verbs(), ["login"], "nothing was set up or synced")
 
     def test_only_https_or_a_loopback_server_is_accepted(self) -> None:
+        self.use_engine()
         for server in ("http://example.com", "ftp://127.0.0.1:1", "vibetracks.dev", "https://"):
             with self.subTest(server):
                 code, _, err = self.invoke(sync.login_main, "--server", server)
                 self.assertEqual(code, 1)
                 self.assertIn("is not a Vibe Tracks server", err)
-        self.assertEqual(self.dev.calls, [])
+        self.assertEqual(self.engine.calls(), [], "folder-sync was never run for a server vt would not talk to")
+
+    def test_no_engine_installed_is_exit_1_naming_the_install_command(self) -> None:
+        # vt login installs the pinned engine itself (sync.ensure_engine); here the download has nowhere to come from
+        os.environ["VT_ENGINE_BASE"] = "http://127.0.0.1:9/dl"
+        code, out, err = self.login()
+        self.assertEqual(code, 1, out)
+        self.assertIn("vt sync engine --install", err)
+        self.assertEqual(self.engine.calls(), [])
+
+    def test_the_server_defaults_to_vt_server(self) -> None:
+        self.use_engine()
+        os.environ["VT_SERVER"] = self.server
+        code, _, err = self.invoke(sync.login_main)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([c["argv"] for c in self.engine.calls() if c["argv"][0] == "login"],
+                         [["login", "--server", self.server]])
 
     def test_json_prints_one_document_and_no_token(self) -> None:
-        self.login()
-        sync.account_path().unlink()
-        self.dev.polls = 0
+        self.use_engine()
         code, out, err = self.login("--json")
         self.assertEqual(code, 0, err)
         doc = json.loads(out)
-        self.assertEqual((doc["signed_in"], doc["user"]["email"]), (True, OWNER["email"]))
-        token = json.loads(sync.account_path().read_text())["token"]
-        self.assertNotIn(token, out + err)
+        self.assertEqual((doc["signed_in"], doc["user"]["email"], doc["server"]), (True, OWNER["email"], self.server))
+        self.assertNotIn(self.account_token(), out + err)
         self.assertIn("Sign in to sync: open", err, "the line the person acts on goes to stderr under --json")
-
-    def test_no_wait_returns_at_once_and_the_sign_in_finishes_in_the_background(self) -> None:
-        self.use_engine()
-        space = self.add_space()
-        env = dict(os.environ, PYTHONPATH=str(REPO), PYTHONDONTWRITEBYTECODE="1")
-        done = subprocess.run([sys.executable, "-m", "vibetracks", "login", "--server", self.dev.origin, "--no-wait"],
-                              env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("approve the code ABCD-EFGH", done.stdout)
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and not (sync.account_path().exists() and sync.status_path().exists()
-                                                   and self.status_file().get("state") == "synced"):
-            time.sleep(0.1)
-        self.assertTrue(sync.account_path().exists(), "the background child signed in")
-        self.assertEqual(self.status_file()["state"], "synced")
-        self.assertTrue((space / ".folder-sync.toml").is_file())
 
 
 # ---------------------------------------------------------------- vt logout
@@ -504,119 +414,37 @@ class LoginTest(SyncCase):
 
 @POSIX_ONLY
 class LogoutTest(SyncCase):
-    def test_logout_signs_the_session_out_and_deletes_the_account(self) -> None:
+    def test_logout_runs_folder_sync_logout_and_stops_syncing(self) -> None:
+        self.use_engine()
         self.login()
-        token = json.loads(sync.account_path().read_text())["token"]
+        token = self.account_token()
         code, out, err = self.invoke(sync.logout_main)
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.dev.revoked, [token])
-        signed_out = [c for c in self.dev.calls if c["path"] == "/api/auth/sign-out"]
-        self.assertEqual((signed_out[0]["bearer"], signed_out[0]["body"]), (token, {}))
+        self.assertEqual(self.engine.calls()[-1]["argv"], ["logout"])
         self.assertFalse(sync.account_path().exists())
         self.assertEqual(json.loads(sync.auth_path().read_text())["state"], "signed_out")
         self.assertEqual(self.status_file()["state"], "signed_out")
+        self.assertFalse(sync.signed_in())
         self.assertTrue(sync.owner_path().exists(), "the owner is kept after a logout")
         self.assertNotIn(token, out + err)
         self.assertIn("signed out", out)
 
-    def test_logout_still_signs_this_machine_out_when_the_server_is_gone(self) -> None:
-        self.login()
-        self.dev.close()
-        code, out, _ = self.invoke(sync.logout_main)
-        self.assertEqual(code, 0)
-        self.assertFalse(sync.account_path().exists())
-        self.assertIn("could not be reached", out)
-
     def test_logout_when_not_signed_in_is_not_an_error(self) -> None:
+        self.use_engine()
         code, out, _ = self.invoke(sync.logout_main)
         self.assertEqual(code, 0)
         self.assertIn("was not signed in", out)
-        self.assertEqual(self.dev.calls, [])
+        self.assertEqual(self.engine.calls(), [])
 
-
-# ---------------------------------------------------------------- vt sync credentials
-
-
-class TerminalOut(io.StringIO):
-    def isatty(self) -> bool:
-        return True
-
-
-@POSIX_ONLY
-class CredentialsTest(SyncCase):
-    def credentials(self) -> tuple[int, str, str]:
-        return self.invoke(sync.credentials_main)
-
-    def test_it_refuses_a_terminal_and_asks_the_server_nothing(self) -> None:
-        self.sign_in_state()
-        out, err = TerminalOut(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = sync.credentials_main([])
-        self.assertNotEqual(code, 0)
-        self.assertEqual(out.getvalue(), "")
-        self.assertIn("this is how folder-sync gets this machine's short-lived storage keys; you never need to run it",
-                      err.getvalue())
-        self.assertEqual(self.dev.calls, [])
-
-    def test_it_prints_the_object_without_user_and_records_what_it_learned(self) -> None:
-        token = self.sign_in_state()
-        code, out, err = self.credentials()
-        self.assertEqual(code, 0, err)
-        doc = json.loads(out)
-        self.assertNotIn("User", doc)
-        self.assertEqual((doc["Version"], doc["Bucket"], doc["Prefix"]), (1, "folder-sync", "users/AbC123/"))
-        self.assertEqual(len(out.strip().splitlines()), 1, "ONE JSON object")
-        self.assertNotIn(token, out + err, "the secret printed is R2's, never the session token")
-        call = self.dev.paths("/api/sync/credentials")[0]
-        self.assertEqual((call["method"], call["bearer"], call["body"]), ("POST", token, {}))
-        auth = json.loads(sync.auth_path().read_text())
-        self.assertEqual((auth["state"], auth["bucket"], auth["prefix"], auth["expires"]),
-                         ("ok", "folder-sync", "users/AbC123/", "2026-10-25T21:15:00Z"))
-        self.assertNotIn("r2-secret-for-tests", sync.auth_path().read_text(), "sync-auth.json holds no secret")
-        self.assertEqual(self.mode(sync.auth_path()), 0o644)
-
-    def test_a_401_is_signed_out_exit_3(self) -> None:
-        self.sign_in_state()
-        self.dev.credentials = "401"
-        code, out, err = self.credentials()
-        self.assertEqual((code, out), (3, ""))
-        self.assertEqual(err.strip(), "vt sync credentials: this machine is signed out of Vibe Tracks (signed out or "
-                                      "revoked on vibetracks.dev): run vt login")
-        self.assertEqual(json.loads(sync.auth_path().read_text())["state"], "signed_out")
-
-    def test_a_dead_server_is_exit_4_offline(self) -> None:
-        self.sign_in_state()
-        self.dev.close()
-        code, out, err = self.credentials()
-        self.assertEqual((code, out), (4, ""))
-        self.assertIn("did not answer", err)
-        self.assertEqual(json.loads(sync.auth_path().read_text())["state"], "offline")
-
-    def test_a_5xx_or_an_odd_answer_is_exit_4(self) -> None:
-        self.sign_in_state()
-        for mode in ("503", "bad"):
-            with self.subTest(mode):
-                self.dev.credentials = mode
-                code, out, err = self.credentials()
-                self.assertEqual((code, out), (4, ""))
-                if mode == "503":
-                    # the Worker's sentence, not its code: what the operator's guide tells a person to look for
-                    self.assertIn("sync storage is not set up on vibetracks.dev yet", err)
-
-    def test_not_signed_in_at_all_is_exit_3(self) -> None:
-        code, out, err = self.credentials()
-        self.assertEqual((code, out), (3, ""))
-        self.assertIn("vt login", err)
-        self.assertEqual(self.dev.calls, [])
-
-    def test_an_account_json_that_names_no_safe_server_is_never_called(self) -> None:
-        self.sign_in_state()
-        account = json.loads(sync.account_path().read_text())
-        account["server"] = "http://example.com"
-        sync.write_json(sync.account_path(), account, 0o600)
-        code, _, err = self.credentials()
-        self.assertEqual(code, 4)
-        self.assertIn("is not a Vibe Tracks server", err)
+    def test_a_new_folder_sync_login_after_a_logout_signs_this_machine_in_again(self) -> None:
+        self.use_engine()
+        self.login()
+        self.invoke(sync.logout_main)
+        self.sign_in_state(at=LONG_AGO)
+        self.assertFalse(sync.signed_in(), "an account.json older than the signed-out word is still signed out")
+        self.sign_in_state(at=sync.stamp(sync._now() + timedelta(minutes=5)))
+        self.assertTrue(sync.signed_in(), "a sign-in made after the word wins")
+        self.assertEqual(sync.tick(config=cfg.read_config(), now=NOW)["state"], "synced")
 
 
 # ---------------------------------------------------------------- the token stays put
@@ -624,56 +452,41 @@ class CredentialsTest(SyncCase):
 
 @POSIX_ONLY
 class TokenTest(SyncCase):
-    def test_the_token_is_in_no_output_no_status_file_and_no_engine_call(self) -> None:
+    def test_the_token_is_in_no_output_no_file_of_vts_and_no_engine_call(self) -> None:
         self.use_engine()
         self.add_space()
-        self.engine.control({"run_credentials": True})
         said = []
         code, out, err = self.login()
         said += [out, err]
-        token = json.loads(sync.account_path().read_text())["token"]
+        token = self.account_token()
         said += list(self.invoke(sync.main, "now")[1:])
         said += list(self.invoke(sync.main)[1:])
         said += list(self.invoke(sync.main, "--json")[1:])
         said += list(self.invoke(sync.main, "engine")[1:])
         vt_init.init(person=OWNER["email"], no_scan=True)
         said += [json.dumps(vt_init.doctor())]
-        self.dev.credentials = "401"
-        said += list(self.invoke(sync.main, "now")[1:])
         said += list(self.invoke(sync.logout_main)[1:])
         self.assertEqual(code, 0)
+        self.assertGreater(len(token), 8)
         everything = "\n".join(said) + self.everything_written() + json.dumps(self.engine.calls())
         self.assertNotIn(token, everything)
-        self.assertIn(token, "\n".join(call["bearer"] or "" for call in self.dev.calls), "the server did get it")
-        # the engine was given a process to run, not a key
         for call in self.engine.calls():
-            if call["argv"][0] in ("init", "sync"):
-                self.assertEqual(call["old_keys"], [])
-                self.assertTrue(call["cred"].startswith("["))
+            self.assertIsNone(call["cred"], call)
+            self.assertEqual(call["old_keys"], [], call)
 
-    def test_a_redirect_never_carries_the_token_elsewhere(self) -> None:
-        target = FakeDev()
-        self.addCleanup(target.close)
-        token = self.sign_in_state()
-        target.tokens[token] = dict(OWNER)
-
-        class Redirect(BaseHTTPRequestHandler):
-            def log_message(self, *args) -> None:
-                pass
-
-            def do_GET(self) -> None:
-                self.send_response(302)
-                self.send_header("Location", f"{target.origin}/api/auth/get-session")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-
-        redirecting = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
-        self.addCleanup(redirecting.server_close)
-        threading.Thread(target=redirecting.serve_forever, daemon=True).start()
-        self.addCleanup(redirecting.shutdown)
-        status, _ = sync.call("GET", f"http://127.0.0.1:{redirecting.server_address[1]}/api/auth/get-session", bearer=token)
-        self.assertEqual(status, 302, "a redirect is an answer, not something to follow")
-        self.assertEqual(target.calls, [], "the token never reached the redirect's target")
+    def test_no_engine_call_ever_has_a_credential_process_or_a_key_even_when_the_environment_sets_them(self) -> None:
+        self.use_engine()
+        self.add_space()
+        for name in sync.ENGINE_DROPS:
+            os.environ[name] = "from-the-environment"
+        self.assertEqual(self.login()[0], 0)
+        self.invoke(sync.main, "now")
+        self.invoke(sync.logout_main)
+        self.assertGreaterEqual(len(self.engine.calls()), 5)
+        for call in self.engine.calls():
+            self.assertIsNone(call["cred"], call)
+            self.assertEqual(call["old_keys"], [], call)
+        self.assertNotIn("from-the-environment", json.dumps(self.engine.calls()))
 
 
 # ---------------------------------------------------------------- the engine
@@ -735,6 +548,21 @@ class EngineTest(SyncCase):
 
     def install(self, *extra: str) -> tuple[int, str, str]:
         return self.invoke(sync.engine_main, "--install", "--from", self.downloads.origin, *extra)
+
+    def test_vt_login_installs_the_pinned_engine_first_and_signs_in_with_it(self) -> None:
+        """An engine older than the pin has no `folder-sync login` (PEP 0003), so vt login installs the pinned one and
+        runs that: the person runs one command. A second sign-in finds it already pinned and downloads nothing."""
+
+        os.environ["VT_ENGINE_BASE"] = self.downloads.origin
+        code, out, err = self.invoke(sync.login_main, "--server", "http://127.0.0.1:9")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.downloads.hits, 1)
+        self.assertEqual(sync.engine_path(), sync.installed_engine())
+        self.assertIn("approve the code ABCD-EFGH", out)
+        self.assertEqual(sync.read_account()["user"]["id"], "AbC123")
+        sync.account_path().unlink()
+        self.assertEqual(self.invoke(sync.login_main, "--server", "http://127.0.0.1:9")[0], 0)
+        self.assertEqual(self.downloads.hits, 1, "the pinned engine was there already")
 
     def test_a_match_installs_it_0755_and_it_runs(self) -> None:
         code, out, err = self.install()
@@ -1030,7 +858,7 @@ class PassTest(SyncCase):
         self.assertEqual(doc["state"], "offline")
         self.assertEqual(doc["text"], "Not syncing: the sync engine is not installed (vt sync engine --install)")
 
-    def test_a_clean_round_is_synced_and_the_engine_is_given_a_credential_process(self) -> None:
+    def test_a_clean_round_is_synced_and_the_engine_is_given_no_credential_process(self) -> None:
         self.use_engine()
         space = self.add_space()
         self.sign_in_state()
@@ -1044,51 +872,30 @@ class PassTest(SyncCase):
                          (True, 3, 1, 2, "2026-10-25T12:04:00Z", None))
         self.assertEqual(self.engine.verbs(), ["init", "sync", "status"])
         for call in self.engine.calls():
-            argv = json.loads(call["cred"])
-            self.assertTrue(os.path.isabs(argv[0]), argv)
-            self.assertEqual(argv, [os.path.abspath(sys.executable), "-m", "vibetracks", "sync", "credentials"])
-            self.assertEqual(call["vt_home"], str(self.vt_home))
-            self.assertTrue(call["pythonpath"].startswith(str(REPO)), "the folder holding the package is on PYTHONPATH")
-        status_call = [c for c in self.engine.calls() if c["argv"][0] == "status"][0]
-        self.assertEqual(status_call["argv"], ["status", "--json"])
+            self.assertIsNone(call["cred"], "folder-sync is its own credential process once it is signed in")
+        self.assertEqual(self.engine.calls()[-1]["argv"], ["status", "--json"])
+        self.assertIn(["init", "--project", "home", "--dir", str(space)], [c["argv"] for c in self.engine.calls()])
 
-    def test_the_credential_process_is_the_installed_shim_when_this_process_is_one(self) -> None:
-        bin_dir = self.tmp / "tool-bin"
-        bin_dir.mkdir()
-        (bin_dir / "vt").write_text("#!/bin/sh\n")
-        for name in ("vt", "vibetracks", "vtw"):
-            with self.subTest(name), mock.patch.object(sys, "argv", [str(bin_dir / name), "tick"]):
-                argv, extra = sync.credential_argv()
-                self.assertEqual(argv, [str(bin_dir / "vt"), "sync", "credentials"])
-                self.assertEqual(extra, {})
+    def test_the_engine_environment_drops_the_credential_process_and_every_key_and_sets_nothing_else(self) -> None:
+        before = dict(os.environ)
+        for name in sync.ENGINE_DROPS:
+            os.environ[name] = "x"
+        env = sync.engine_env()
+        self.assertEqual(env, before)
+        self.assertFalse(set(sync.ENGINE_DROPS) & set(env))
+        self.assertIn("FOLDER_SYNC_CREDENTIAL_PROCESS", sync.ENGINE_DROPS)
 
-    def test_otherwise_it_is_this_interpreter_and_the_package_folder_is_on_pythonpath(self) -> None:
-        decoy = self.tmp / "decoy-bin"
-        decoy.mkdir()
-        (decoy / "vt").write_text("#!/bin/sh\necho another install\n")
-        (decoy / "vt").chmod(0o755)
-        os.environ["PATH"] = str(decoy)                # `which vt` would find another install: it must not be used
-        os.environ["PYTHONPATH"] = "/somewhere/else"
-        with mock.patch.object(sys, "argv", ["pytest"]):
-            argv, extra = sync.credential_argv()
-            env = sync.engine_env()
-        self.assertEqual(argv, [os.path.abspath(sys.executable), "-m", "vibetracks", "sync", "credentials"])
-        self.assertEqual(extra["PYTHONPATH"], f"{REPO}{os.pathsep}/somewhere/else")
-        self.assertEqual(json.loads(env["FOLDER_SYNC_CREDENTIAL_PROCESS"]), argv)
-        self.assertEqual((env["VT_HOME"], env["PYTHONPATH"]), (str(self.vt_home), extra["PYTHONPATH"]))
-
-    def test_the_engine_always_gets_this_vt_home_even_when_the_variable_is_unset(self) -> None:
-        del os.environ["VT_HOME"]
-        self.assertEqual(sync.engine_env()["VT_HOME"], str(self.home / ".vibetracks"))
-
-    def test_the_old_key_variables_are_not_passed_on(self) -> None:
+    def test_the_engine_is_given_no_credential_process_and_no_key(self) -> None:
         self.use_engine()
         self.add_space()
         self.sign_in_state()
-        os.environ["FOLDER_SYNC_ACCESS_KEY_ID"] = "old"
-        os.environ["FOLDER_SYNC_SECRET_ACCESS_KEY"] = "old"
+        for name in sync.ENGINE_DROPS:
+            os.environ[name] = "from-the-environment"
         self.tick()
-        self.assertTrue(all(call["old_keys"] == [] for call in self.engine.calls()), self.engine.calls())
+        self.assertTrue(self.engine.calls())
+        for call in self.engine.calls():
+            self.assertIsNone(call["cred"], call)
+            self.assertEqual(call["old_keys"], [], call)
 
     def test_an_exit_1_is_offline_with_its_first_error_cut_to_160_characters(self) -> None:
         self.use_engine()
@@ -1202,23 +1009,33 @@ class PassTest(SyncCase):
         self.assertEqual((doc["state"], doc.get("busy")), ("syncing", True))
         self.assertEqual(self.engine.calls(), [])
 
-    def test_the_real_credential_process_end_to_end(self) -> None:
-        # the fake folder-sync runs FOLDER_SYNC_CREDENTIAL_PROCESS exactly as folder-sync would: the argv vt built, the
-        # environment it built, a real `python -m vibetracks sync credentials` against the fake vibetracks.dev
+    def test_a_sign_in_made_with_folder_sync_login_by_hand_is_adopted_and_synced(self) -> None:
+        self.use_engine()
+        space = self.add_space()
+        self.sign_in_state()
+        self.assertFalse(sync.owner_path().exists())
+        doc = self.tick()
+        self.assertEqual(doc["state"], "synced")
+        owner = json.loads(sync.owner_path().read_text())
+        self.assertEqual((owner["schema"], owner["user_id"], owner["email"]), ("vt-sync-owner/1", "AbC123", OWNER["email"]))
+        self.assertEqual(self.mode(sync.owner_path()), 0o600)
+        self.assertEqual(cfg.read_config().person, OWNER["email"])
+        self.assertEqual(json.loads(sync.auth_path().read_text())["state"], "ok")
+        self.assertIn(["sync", "--once", "--dir", str(space)], [c["argv"] for c in self.engine.calls()])
+
+    def test_another_persons_sign_in_syncs_nothing_and_says_why(self) -> None:
         self.use_engine()
         self.add_space()
-        self.engine.control({"run_credentials": True})
-        self.login()
-        recorded = [json.loads(line) for line in (self.engine.folder / "cred.jsonl").read_text().splitlines()]
-        self.assertTrue(recorded)
-        self.assertEqual(recorded[0]["rc"], 0, recorded[0])
-        self.assertEqual(json.loads(recorded[0]["stdout"])["Prefix"], "users/AbC123/")
-        self.assertEqual(self.status_file()["state"], "synced")
-        # the session is revoked on vibetracks.dev: the credential process says 3, the engine 4, vt signed_out
-        self.dev.credentials = "401"
+        sync.write_json(sync.owner_path(), {"schema": "vt-sync-owner/1", "user_id": "AbC123", "email": OWNER["email"],
+                                            "since": "2026-10-01T00:00:00Z"}, 0o600)
+        owner_before = sync.owner_path().read_bytes()
+        self.sign_in_state(SISTER)
         doc = self.tick()
         self.assertEqual(doc["state"], "signed_out")
-        self.assertEqual(json.loads(sync.auth_path().read_text())["state"], "signed_out")
+        self.assertEqual(doc["text"], sync.REFUSED_TEXT.format(email=OWNER["email"]))
+        self.assertEqual(self.status_file()["text"], doc["text"])
+        self.assertEqual(self.engine.calls(), [], "no folder-sync command runs for another person's sign-in")
+        self.assertEqual(sync.owner_path().read_bytes(), owner_before)
 
 
 @POSIX_ONLY
@@ -1241,7 +1058,7 @@ class SyncCommandTest(SyncCase):
         self.invoke(sync.main, "now")
         code, out, _ = self.invoke(sync.main)
         self.assertEqual(code, 0)
-        self.assertIn(f"account: {OWNER['email']} at {self.dev.origin}", out)
+        self.assertIn(f"account: {OWNER['email']} at {self.server}", out)
         self.assertIn(f"engine: {self.engine.path} · folder-sync 0.0.0-test", out)
         self.assertIn("space home: ok · last round 2026-10-25T12:04:00Z · 3 up, 1 down, 2 peer(s)", out)
         self.assertRegex(out, r"sync: Synced · \d\d:\d\d")
@@ -1262,13 +1079,13 @@ class SyncCommandTest(SyncCase):
             cli.vt_main(["publish"])
         self.assertIn("no command 'publish'", str(raised.exception))
 
-    def test_the_credentials_verb_runs_through_the_cli(self) -> None:
-        self.sign_in_state()
-        env = dict(os.environ, PYTHONPATH=str(REPO), PYTHONDONTWRITEBYTECODE="1")
-        done = subprocess.run([sys.executable, "-m", "vibetracks", "sync", "credentials"], env=env, capture_output=True,
-                              text=True, timeout=60, stdin=subprocess.DEVNULL)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(json.loads(done.stdout)["Bucket"], "folder-sync")
+    def test_vts_own_device_flow_and_credential_process_are_gone(self) -> None:
+        for name in ("credentials_main", "credential_argv", "installed_shim", "call", "begin_login", "await_approval",
+                     "get_session", "complete_login", "sign_out_remote"):
+            self.assertFalse(hasattr(sync, name), name)
+        with self.assertRaises(SystemExit) as raised:
+            sync.main(["credentials"])
+        self.assertNotEqual(raised.exception.code, 0, "`vt sync credentials` is not a verb any more")
 
 
 # ---------------------------------------------------------------- vt doctor
@@ -1297,7 +1114,7 @@ class DoctorTest(SyncCase):
         self.invoke(sync.main, "now")
         rows = self.rows()
         self.assertEqual((rows["account"]["level"], rows["account"]["text"]),
-                         ("ok", f"signed in as {OWNER['email']} at {self.dev.origin}"))
+                         ("ok", f"signed in as {OWNER['email']} at {self.server}"))
         self.assertEqual(rows["sync"]["level"], "ok")
         self.assertTrue(rows["sync"]["text"].startswith(f"{self.engine.path} · folder-sync 0.0.0-test (fake/fake)"))
         self.assertRegex(rows["sync"]["text"], r"· Synced · \d\d:\d\d$")
@@ -1435,13 +1252,20 @@ class ServeSyncTest(SyncCase):
         self.addCleanup(server.close)
         return server
 
+    def hold(self) -> Path:
+        """Make the stand-in's ``login`` wait (so the page's sign-in is mid-wait); writing the returned file lets it go."""
+
+        release = self.tmp / "release-login"
+        self.engine.control({"login.hold": str(release)})
+        self.addCleanup(lambda: release.write_text("go"))        # never leave the stand-in waiting out its 60 s
+        return release
+
     def test_the_tick_runs_sync_too_but_never_export(self) -> None:
         self.assertEqual(vt_serve.TICK_STEPS, ("ingest", "apply", "state", "sync"))
         self.assertNotIn("export", vt_serve.TICK_STEPS)
 
     def test_sync_json_is_the_owners_and_holds_no_token(self) -> None:
-        self.sign_in_state()
-        token = json.loads(sync.account_path().read_text())["token"]
+        token = self.sign_in_state()
         sync.write_status(state="synced", text="Synced · 12:04", user=OWNER["email"], last_synced="2026-10-25T12:04:00Z")
         owner = self.serve("owner")
         status, headers, body = owner.request("GET", "/sync.json")
@@ -1460,41 +1284,45 @@ class ServeSyncTest(SyncCase):
         self.assertEqual(json.loads(body)["state"], "signed_out")
 
     def test_signin_checks_host_origin_token_and_json_like_every_act(self) -> None:
+        self.use_engine()
         server = self.serve()
-        os.environ["VT_SERVER"] = self.dev.origin
+        os.environ["VT_SERVER"] = self.server
         for kwargs, expected in (({"origin": "http://evil.example"}, 403), ({"origin": None}, 403), ({"token": None}, 403),
                                  ({"token": "wrong"}, 403), ({"host": "evil.example"}, 403),
                                  ({"content_type": "text/plain"}, 415)):
             with self.subTest(kwargs):
                 status, body = server.act("signin", {}, **kwargs)
                 self.assertEqual(status, expected, body)
-        self.assertEqual(self.dev.calls, [], "none of them reached the server")
+        self.assertEqual(self.engine.calls(), [], "none of them reached folder-sync")
         self.assertFalse(sync.account_path().exists())
 
     def test_signin_on_a_share_bundle_is_refused(self) -> None:
+        self.use_engine()
         share = self.serve("share")
-        os.environ["VT_SERVER"] = self.dev.origin
+        os.environ["VT_SERVER"] = self.server
         status, body = share.act("signin", {})
         self.assertEqual(status, 403, body)
-        self.assertEqual(self.dev.calls, [])
+        self.assertEqual(self.engine.calls(), [])
 
-    def test_signin_starts_the_flow_in_a_thread_and_finishes_what_vt_login_does(self) -> None:
+    def test_signin_starts_folder_sync_login_in_a_thread_and_finishes_what_vt_login_does(self) -> None:
         self.use_engine()
         space = self.add_space()
+        release = self.hold()
         server = self.serve()
-        os.environ["VT_SERVER"] = self.dev.origin
-        self.dev.hold.clear()
+        os.environ["VT_SERVER"] = self.server
         status, body = server.act("signin", {})
         self.assertEqual(status, 202, body)
-        self.assertEqual((body["user_code"], body["url"]), ("ABCD-EFGH", f"{self.dev.origin}/device?user_code=ABCD-EFGH"))
-        self.assertLessEqual(body["expires_in"], 600)
+        self.assertEqual((body["user_code"], body["url"]), ("ABCD-EFGH", f"{self.server}/fs/device?user_code=ABCD-EFGH"))
+        self.assertTrue(0 < body["expires_in"] <= 900, body)
         waiting = self.status_file()["login"]
         self.assertEqual((waiting["state"], waiting["user_code"], waiting["url"]), ("waiting", "ABCD-EFGH", body["url"]))
         again_status, again = server.act("signin", {})
         self.assertEqual((again_status, again["user_code"]), (202, "ABCD-EFGH"), "one at a time: the same code")
-        self.assertEqual(len(self.dev.paths("/api/auth/device/code")), 1)
+        logins = [c["argv"] for c in self.engine.calls() if c["argv"][0] == "login"]
+        self.assertEqual(logins, [["login", "--server", self.server]], "the second call started no second login")
         self.assertEqual(json.loads(server.request("GET", "/sync.json")[2])["login"]["state"], "waiting")
-        self.dev.hold.set()
+        self.assertFalse(sync.account_path().exists(), "nothing is signed in while the code is not approved")
+        release.write_text("go")
         sync._SIGNIN.thread.join(30)
         self.assertFalse(sync._SIGNIN.thread.is_alive())
         self.assertEqual(self.mode(sync.account_path()), 0o600)
@@ -1502,40 +1330,69 @@ class ServeSyncTest(SyncCase):
         self.assertEqual(json.loads(sync.owner_path().read_text())["user_id"], "AbC123")
         self.assertEqual(self.status_file()["state"], "synced")
         self.assertTrue((space / ".folder-sync.toml").is_file())
+        self.assertIn(["sync", "--once", "--discover", "--dir", str(space)], [c["argv"] for c in self.engine.calls()])
         status, body = server.act("signin", {})
         self.assertEqual(status, 409, body)
+        self.assertEqual(len([c for c in self.engine.calls() if c["argv"][0] == "login"]), 1)
 
-    def test_signin_by_another_person_fails_in_sync_json_and_signs_the_session_out(self) -> None:
+    def test_signin_by_another_person_fails_in_sync_json_after_a_logout(self) -> None:
+        self.use_engine()
         sync.write_json(sync.owner_path(), {"schema": "vt-sync-owner/1", "user_id": "AbC123", "email": OWNER["email"],
                                             "since": "2026-10-01T00:00:00Z"}, 0o600)
-        self.dev.user = dict(SISTER)
+        self.engine.control({"login.user": SISTER})
         server = self.serve()
-        os.environ["VT_SERVER"] = self.dev.origin
+        os.environ["VT_SERVER"] = self.server
         status, _ = server.act("signin", {})
         self.assertEqual(status, 202)
         sync._SIGNIN.thread.join(30)
         login = self.status_file()["login"]
         self.assertEqual(login["state"], "failed")
         self.assertIn(f"spaces sync to {OWNER['email']}", login["why"])
-        self.assertEqual(len(self.dev.revoked), 1)
+        self.assertEqual(self.engine.verbs(), ["login", "logout"], "the refused session was signed out; nothing synced")
         self.assertFalse(sync.account_path().exists())
 
-    def test_signin_when_the_server_is_down_is_a_502_and_starts_no_thread(self) -> None:
+    def test_a_folder_sync_login_that_fails_is_login_failed_with_its_reason(self) -> None:
+        self.use_engine()
+        self.engine.control({"login.exit": 1, "login.stderr": "the sign-in was denied"})
         server = self.serve()
-        os.environ["VT_SERVER"] = self.dev.origin
-        self.dev.close()
+        os.environ["VT_SERVER"] = self.server
+        status, _ = server.act("signin", {})
+        self.assertEqual(status, 202)
+        sync._SIGNIN.thread.join(30)
+        login = self.status_file()["login"]
+        self.assertEqual((login["state"], login["why"]), ("failed", "the sign-in was denied"))
+        self.assertFalse(sync.owner_path().exists())
+
+    def test_signin_without_an_engine_is_a_502_and_starts_no_thread(self) -> None:
+        server = self.serve()
+        os.environ["VT_SERVER"] = self.server
+        os.environ["VT_ENGINE_BASE"] = "http://127.0.0.1:9/dl"     # the pinned engine can't be fetched either
         status, body = server.act("signin", {})
         self.assertEqual(status, 502, body)
+        self.assertIn("vt sync engine --install", body["error"])
         self.assertIsNone(sync._SIGNIN.thread)
 
-    def test_a_revoked_machine_can_sign_in_again(self) -> None:
+    def test_signin_on_a_machine_that_is_signed_in_is_a_409_and_runs_nothing(self) -> None:
+        self.use_engine()
+        self.sign_in_state()
+        server = self.serve()
+        os.environ["VT_SERVER"] = self.server
+        status, body = server.act("signin", {})
+        self.assertEqual(status, 409, body)
+        self.assertEqual(self.engine.calls(), [])
+
+    def test_a_signed_out_machine_can_sign_in_again(self) -> None:
+        self.use_engine()
         self.sign_in_state()
         sync.write_auth("signed_out", "revoked")
+        self.assertFalse(sync.signed_in())
         server = self.serve()
-        os.environ["VT_SERVER"] = self.dev.origin
+        os.environ["VT_SERVER"] = self.server
         status, body = server.act("signin", {})
         self.assertEqual(status, 202, body)
         sync._SIGNIN.thread.join(30)
+        self.assertEqual(self.status_file()["login"]["state"], "done")
+        self.assertTrue(sync.signed_in())
 
     def test_a_waiting_login_that_has_expired_reads_failed(self) -> None:
         sync.write_status(state="signed_out", login={"state": "waiting", "user_code": "ABCD-EFGH", "url": "x",

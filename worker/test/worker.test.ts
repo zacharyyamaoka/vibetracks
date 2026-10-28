@@ -1,37 +1,34 @@
 // The Worker on bare Node (node --test worker/test/worker.test.ts; no npm modules, no network, no ports, no login).
 //
 // What must hold:
-// - PEP 0011b, the boundary between people: a machine's storage keys cover exactly users/<its person's id>/ (with the
-//   trailing slash), only a bearer session gets them, a page reads only the session's own prefix, and with no
-//   session or no configuration nothing is served. The mutations at the bottom prove those tests can go red.
 // - PEP 0011 §4, shares: a non-public share's files need a valid Access token for that share's own app; a file is an
 //   exact manifest lookup under exports/<id>/; ".." and "%2e%2e" are refused; Range, ETag, no-store, no-referrer.
+// - folder-sync PEP 0003 (one identity, 2026-10-27): every /fs/* request reaches folder-sync-accounts exactly as sent
+//   (method, URL, body, cookies, Origin, X-Folder-Sync headers), and its answer comes back as it is (Set-Cookie
+//   included); this Worker keeps no sign-in, no session and no storage key: its old routes answer 410 and say where
+//   sign-in went, and nothing it serves holds anyone's files.
+// - The page is the one vt serve shows plus site/account.js before app.js, under a strict policy, never framed; /privacy
+//   and /terms cover the one account across the apps.
 //
-// The accounts layer is a stand-in (`fakeDeps`): Better Auth itself is exercised end to end by test/sync-proof.mjs.
+// The account service itself (its two-people boundary, sessions, keys) is folder-sync's, tested there; the end to end
+// of both together is test/owner-view-proof.mjs.
 
 import assert from "node:assert/strict";
-import { createHash, createHmac } from "node:crypto";
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { forgetKeys } from "../src/access.ts";
-import { handle, PAGE_POLICY, rawPath, segments, type Deps, type Env, type Person } from "../src/app.ts";
-import { claimsOf, mint, ttlOf, userRoot } from "../src/creds.ts";
-import { signUpAllowed } from "../src/signup.ts";
+import { handle, PAGE_POLICY, rawPath, segments, type Env } from "../src/app.ts";
 import { MemoryBucket } from "./memory-bucket.ts";
-import { MemoryS3 } from "./memory-s3.ts";
 
 const WRITER = "b55e9683-7854-4121-a56a-9bae7c3ab1da";
-const SISTER_HOST = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const TEAM = "fixture-team.cloudflareaccess.com";
 const ISS = `https://${TEAM}`;
 const AUD_ME = "aud-home-me-0123456789abcdef";
 const VERSION = "0.4.0";
 const SERIES = "0123456789abcdefghijklmnopqrstuvwxyz\n";
-const ENDPOINT = "https://acct0123.r2.cloudflarestorage.com";
-// WHY these two ids: the sister's starts with the owner's, so only the trailing slash of a root keeps them apart
-const OWNER = { userId: "ownerABC123", email: "owner@example.com", name: "Owner", sessionId: "sess-owner-browser" };
-const SISTER = { userId: "ownerABC1234", email: "sister@example.com", name: "Sister", sessionId: "sess-sister-browser" };
+const WORKER = new URL("..", import.meta.url);
 
 type Handle = typeof handle;
 let signer: CryptoKey;
@@ -100,83 +97,6 @@ function setup(): { bucket: MemoryBucket; env: Env } {
 	return { bucket, env };
 }
 
-// ------------------------------------------------------------------------------------------------ people (0011b)
-
-/** Two people's synced spaces in one bucket, each under their own root. */
-function people(): MemoryS3 {
-	const s3 = new MemoryS3(ENDPOINT, "folder-sync");
-	const spaces: [Person, string, Record<string, string>][] = [
-		[OWNER, WRITER, { "exports/me/bundle.json": '{"schema": "vt-bundle/1", "who": "owner"}\n', "exports/me/state.json": '{"tracks": ["side-project"]}\n', "exports/me/evidence/x/report.html": "<script>1</script>\n", "tracks/side-project.md": "a note\n" }],
-		[SISTER, SISTER_HOST, { "exports/me/bundle.json": '{"schema": "vt-bundle/1", "who": "sister"}\n', "exports/me/state.json": '{"tracks": ["garden-beds"]}\n' }],
-	];
-	for (const [person, host, files] of spaces) {
-		const root = `users/${person.userId}/`;
-		s3.put(`${root}home/hosts/${host}/manifest.json`, JSON.stringify(manifest("home", host, files)));
-		for (const [path, body] of Object.entries(files)) s3.put(`${root}home/hosts/${host}/${path}`, body);
-		s3.put(`${root}_trash/home/${host}/20261009T000000Z/exports/me/bundle.json`, '{"trashed": true}\n');
-	}
-	return s3;
-}
-
-function peopleEnv(): Env {
-	const { env } = setup();
-	delete env.BUCKET;
-	env.SHARES = "{}";
-	Object.assign(env, {
-		ENVIRONMENT: "production",
-		PUBLIC_URL: "https://vibetracks.dev",
-		R2_ACCOUNT_ID: "acct0123",
-		R2_PARENT_ACCESS_KEY_ID: "parent-key-id",
-		R2_PARENT_SECRET_ACCESS_KEY: "parent-secret-not-real",
-		SYNC_BUCKET: "folder-sync",
-		SYNC_CREDENTIAL_TTL_S: "900",
-		BETTER_AUTH_SECRET: "x".repeat(40),
-		DB: {},
-	});
-	return env;
-}
-
-/** Sessions: a browser cookie `s=<sessionId>`, or a machine's bearer `<token>`. Revoking deletes one. */
-function fakeDeps(s3: MemoryS3, extra: Partial<Deps> = {}) {
-	const browsers = new Map<string, Person>([[OWNER.sessionId, OWNER], [SISTER.sessionId, SISTER]]);
-	const machines = new Map<string, Person>([
-		["token-owner-laptop", { ...OWNER, sessionId: "sess-owner-laptop" }],
-		["token-owner-mac", { ...OWNER, sessionId: "sess-owner-mac" }],
-		["token-sister-laptop", { ...SISTER, sessionId: "sess-sister-laptop" }],
-	]);
-	const authCalls: string[] = [];
-	const deps: Deps = {
-		async auth(request) {
-			authCalls.push(new URL(request.url).pathname);
-			return new Response("{}", { status: 200 });
-		},
-		async person(request, via) {
-			if (via === "bearer") {
-				const match = /^bearer\s+(\S+)$/i.exec(request.headers.get("Authorization") || "");
-				return match ? machines.get(match[1]) ?? null : null;
-			}
-			const match = /(?:^|;\s*)s=([^;]+)/.exec(request.headers.get("Cookie") || "");
-			return match ? browsers.get(match[1]) ?? null : null;
-		},
-		async devices(person) {
-			return [...machines.values()].filter((m) => m.userId === person.userId).map((m) => ({ id: m.sessionId, label: "vt on a machine", kind: "machine" as const, created: "", lastUsed: "", current: false }));
-		},
-		async revoke(person, id) {
-			for (const [token, m] of machines) if (m.sessionId === id && m.userId === person.userId) { machines.delete(token); return true; }
-			return false;
-		},
-		s3: s3.fetch,
-		now: () => Date.parse("2026-10-25T20:00:00Z"),
-		...extra,
-	};
-	return { deps, authCalls, machines };
-}
-
-function callRaw(h: Handle, env: Env, deps: Deps | null, path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
-	return h(new Request(`https://vibetracks.dev${path}`, { method: init.method || "GET", headers: init.headers, body: init.body }), env, deps);
-}
-const call = callRaw;
-
 // ------------------------------------------------------------------------------------------------ shares (0011 §4)
 
 function b64url(data: Uint8Array | string): string {
@@ -194,7 +114,11 @@ async function token(claims: Record<string, unknown>, key: CryptoKey = signer, h
 
 function get(h: Handle, env: Env, path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Response> {
 	// a plain object, not a Request: its url keeps the path exactly as sent (no dot-segment resolution)
-	return h({ method, url: `https://vibetracks.dev${path}`, headers: new Headers(headers) } as unknown as Request, env, null);
+	return h({ method, url: `https://vibetracks.dev${path}`, headers: new Headers(headers) } as unknown as Request, env);
+}
+
+function call(env: Env, path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Response> {
+	return handle(new Request(`https://vibetracks.dev${path}`, { method: init.method || "GET", headers: init.headers, body: init.body }), env);
 }
 
 before(async () => {
@@ -204,7 +128,7 @@ before(async () => {
 	stranger = other.privateKey;
 	const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k1", alg: "RS256", use: "sig" };
 	realFetch = globalThis.fetch;
-	// the team's published keys; any other fetch is a test bug (the S3 calls go through deps.s3)
+	// the team's published keys; any other fetch is a test bug (the account service is a binding, never a fetch)
 	globalThis.fetch = (async (input: string | URL | Request) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		if (url === `${ISS}/cdn-cgi/access/certs`) return Response.json({ keys: [jwk] });
@@ -257,7 +181,7 @@ test("a public share's file: the exact bytes, its sha256 as the ETag, public cac
 
 test("a share and the page are GET and HEAD only: every other method is refused, with no-referrer", async () => {
 	const { env } = setup();
-	for (const path of ["/s/work/public/bundle.json", "/", "/device", "/me/home/x/me/bundle.json", "/app/0.4.0/static/app.js"]) {
+	for (const path of ["/s/work/public/bundle.json", "/", "/privacy", "/app/0.4.0/static/app.js"]) {
 		for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
 			const answer = await get(handle, env, path, {}, method);
 			assert.equal(answer.status, 405, `${method} ${path}`);
@@ -310,8 +234,6 @@ test("'..' and '%2e%2e' never leave a share or a person's prefix: refused before
 		"/s/home//me/bundle.json",
 		"/s/home/me/%00.json",
 		"/%2e%2e/s/home/me/bundle.json",
-		`/me/home/${WRITER}/me/..%2F..%2F..%2Fusers%2Fx%2Fbundle.json`,
-		`/me/home/${WRITER}/me/../../../bundle.json`,
 	]) {
 		bucket.calls.length = 0;
 		const answer = await get(handle, env, path, auth);
@@ -337,293 +259,173 @@ test("Range, If-None-Match and a sandboxed report", async () => {
 	assert.equal(report.headers.get("Content-Security-Policy"), "sandbox allow-scripts");
 });
 
-test("mutation: dropping the token check from the source turns the share boundary test red", async () => {
-	const failures = await withMutant([{ file: "app.ts", marker: "await accessDenied(request, env, share); // vt-mutation: the token check", replacement: "null; // MUTANT" }], (m) => tokenBoundary(m.handle));
-	assert.ok(failures.length > 0, "the boundary test stayed green with the token check removed");
-	assert.ok(failures.some((f) => f.includes("no token")), failures.join("\n"));
-});
 
-// ------------------------------------------------------------------------------------------------ the credential (0011b)
+// ------------------------------------------------------------------------------------------------ the one account (PEP 0003)
 
-test("a minted credential is R2's local signing exactly: HS256 with the parent secret, the derived secret, one prefix", async () => {
-	const env = peopleEnv();
-	const now = Date.parse("2026-10-25T20:00:00Z");
-	const minted = await mint(env, "users/ownerABC123/", "object-read-write", 900, now);
-	const jwt = Buffer.from(minted.SessionToken, "base64").toString("utf8");
-	assert.ok(jwt.startsWith("jwt/"), "the session token is base64(\"jwt/\" + JWT)");
-	const [header, payload, signature] = jwt.slice(4).split(".");
-	// an independent oracle: node's own HMAC and SHA-256, not the WebCrypto code under test
-	assert.equal(signature, createHmac("sha256", "parent-secret-not-real").update(`${header}.${payload}`).digest("base64url"));
-	assert.equal(minted.SecretAccessKey, createHash("sha256").update(jwt.slice(4)).digest("hex"));
-	assert.equal(minted.AccessKeyId, "parent-key-id");
-	assert.deepEqual(JSON.parse(Buffer.from(header, "base64url").toString()), { alg: "HS256", typ: "JWT" });
-	assert.deepEqual(claimsOf(minted.SessionToken), {
-		bucket: "folder-sync", scope: "object-read-write", paths: { prefixPaths: ["users/ownerABC123/"], objectPaths: [] },
-		sub: "acct0123", iss: "parent-key-id", aud: "acct0123.r2.cloudflarestorage.com", iat: now / 1000, exp: now / 1000 + 900,
-	});
-	assert.equal(minted.Expiration, "2026-10-25T20:15:00.000Z");
-	assert.deepEqual([minted.Endpoint, minted.Bucket, minted.Prefix, minted.Version], [ENDPOINT, "folder-sync", "users/ownerABC123/", 1]);
-	await assert.rejects(mint(env, "users/", "object-read-only", 60, now));
-	await assert.rejects(mint({ ...env, R2_PARENT_SECRET_ACCESS_KEY: "" }, "users/ownerABC123/", "object-read-only", 60, now));
-	assert.deepEqual([ttlOf({}), ttlOf({ SYNC_CREDENTIAL_TTL_S: "5" }), ttlOf({ SYNC_CREDENTIAL_TTL_S: "86400" }), ttlOf({ SYNC_CREDENTIAL_TTL_S: "nope" })], [900, 30, 3600, 900]);
-});
-
-test("only the sign-up list may create an account; unset or empty lets nobody new, \"*\" lets anyone", () => {
-	// WHY closed when unset (signup.ts): the secrets go in one at a time, and sign-in works before the list is set
-	assert.equal(signUpAllowed("a@b.co", ""), false);
-	assert.equal(signUpAllowed("a@b.co", undefined), false);
-	assert.equal(signUpAllowed("a@b.co", " , ;"), false);
-	assert.equal(signUpAllowed("a@b.co", "*"), true);
-	assert.equal(signUpAllowed("a@b.co", "x@y.z, *"), true);
-	assert.equal(signUpAllowed("A@B.co", "x@y.z, a@b.co"), true, "emails compare without case");
-	assert.equal(signUpAllowed("stranger@b.co", "x@y.z a@b.co"), false);
-	assert.equal(signUpAllowed("", "x@y.z"), false);
-	assert.equal(signUpAllowed(null, "x@y.z"), false);
-	const auth = readFileSync(fileURLToPath(new URL("../src/auth.ts", import.meta.url)), "utf-8");
-	assert.match(auth, /before: async \(user: \{ email\?: string \}\) => \{\s*if \(!signUpAllowed\(user\.email, env\.SIGN_UP_EMAILS\)\) \{\s*throw new APIError\("FORBIDDEN"/,
-		"Better Auth's user-create hook asks the list (the proof signs a stranger in and is refused)");
-});
-
-test("a root is users/<id>/ for a well-formed id only, always with its trailing slash", () => {
-	assert.equal(userRoot("ownerABC123"), "users/ownerABC123/");
-	for (const bad of ["", "short", "../../x", "a/b/cdefgh", "ownerABC123/", "ownerABC123\n", "x".repeat(65)]) assert.throws(() => userRoot(bad), bad);
-});
-
-/** The boundary between two people, as a list of what went wrong (empty: it holds). Mutations run it on mutants. */
-async function peopleBoundary(h: Handle): Promise<string[]> {
-	const failures: string[] = [];
-	// WHY every call caught: a mutant may throw on one route; the failures of the others must still be counted
-	const call = (...args: Parameters<typeof callRaw>) => callRaw(...args).catch((e) => new Response(`threw: ${e}`, { status: 599 }));
-	const env = peopleEnv();
-	const s3 = people();
-	const { deps } = fakeDeps(s3);
-	const as = (who: "owner" | "sister") => ({ Cookie: `s=${(who === "owner" ? OWNER : SISTER).sessionId}` });
-	// 1. each machine's keys, then a direct probe of the other person's files with them
-	for (const [machine, mine, theirs] of [["token-owner-laptop", OWNER, SISTER], ["token-sister-laptop", SISTER, OWNER]] as const) {
-		const answer = await call(h, env, deps, "/api/sync/credentials", { method: "POST", headers: { Authorization: `Bearer ${machine}` } });
-		if (answer.status !== 200) { failures.push(`${machine}: credentials ${answer.status}`); continue; }
-		const body = await answer.json();
-		const prefixes = (claimsOf(body.SessionToken).paths as { prefixPaths?: string[] } | undefined)?.prefixPaths;
-		if (JSON.stringify(prefixes) !== JSON.stringify([`users/${mine.userId}/`])) failures.push(`${machine}: prefixPaths ${JSON.stringify(prefixes)}`);
-		if (body.Prefix !== `users/${mine.userId}/`) failures.push(`${machine}: Prefix ${body.Prefix}`);
-		const host = theirs === SISTER ? SISTER_HOST : WRITER;
-		for (const key of [`users/${theirs.userId}/home/hosts/${host}/manifest.json`, `users/${theirs.userId}/home/hosts/${host}/exports/me/bundle.json`]) {
-			const probe = await s3.fetch(new Request(`${ENDPOINT}/folder-sync/${key}`, { headers: { "X-Amz-Security-Token": body.SessionToken } }));
-			if (probe.status !== 403) failures.push(`${machine} read ${key}: ${probe.status}`);
-		}
-		const list = await s3.fetch(new Request(`${ENDPOINT}/folder-sync?list-type=2&prefix=${encodeURIComponent(`users/${theirs.userId}/`)}&delimiter=%2F`, { headers: { "X-Amz-Security-Token": body.SessionToken } }));
-		if (list.status !== 403) failures.push(`${machine} listed the other root: ${list.status}`);
-	}
-	// 2. each person's page: their own export only, and nothing of the other's by any address
-	for (const [who, mine, theirHost, theirWord] of [["owner", "owner", SISTER_HOST, "sister"], ["sister", "sister", WRITER, "owner"]] as const) {
-		const meAnswer = await call(h, env, deps, "/api/me", { headers: as(who) });
-		const body = meAnswer.status === 200 ? await meAnswer.json() : null;
-		const listed = (body?.shares || []).map((s: { host: string }) => s.host);
-		const myHost = who === "owner" ? WRITER : SISTER_HOST;
-		if (JSON.stringify(listed) !== JSON.stringify([myHost])) failures.push(`${who}'s /api/me lists hosts ${JSON.stringify(listed)}`);
-		const own = await call(h, env, deps, `/me/home/${myHost}/me/bundle.json`, { headers: as(who) });
-		const ownText = own.status === 200 ? await own.text() : "";
-		if (!ownText.includes(`"who": "${mine}"`)) failures.push(`${who} can't read their own bundle: ${own.status}`);
-		const crossed = await call(h, env, deps, `/me/home/${theirHost}/me/bundle.json`, { headers: as(who) });
-		const crossedText = await crossed.text();
-		if (crossed.status === 200 || crossedText.includes(theirWord)) failures.push(`${who} read the other's bundle: ${crossed.status} ${crossedText.slice(0, 60)}`);
-	}
-	// 3. signed out: nothing
-	for (const path of ["/api/me", `/me/home/${WRITER}/me/bundle.json`]) {
-		const answer = await call(h, env, deps, path);
-		if (answer.status !== 401) failures.push(`signed out ${path}: ${answer.status}`);
-	}
-	const anonymous = await call(h, env, deps, "/api/sync/credentials", { method: "POST" });
-	if (anonymous.status !== 401) failures.push(`credentials with no session: ${anonymous.status}`);
-	// a browser's cookie never gets storage keys
-	const cookie = await call(h, env, deps, "/api/sync/credentials", { method: "POST", headers: as("owner") });
-	if (cookie.status !== 401) failures.push(`credentials with a browser cookie: ${cookie.status}`);
-	return failures;
+/** folder-sync-accounts as a binding: records every request it is handed, answers like the service. */
+function accountService() {
+	const seen: { method: string; url: string; headers: Record<string, string>; body: string }[] = [];
+	const service = {
+		async fetch(request: Request): Promise<Response> {
+			seen.push({ method: request.method, url: request.url, headers: Object.fromEntries(request.headers), body: request.method === "GET" || request.method === "HEAD" ? "" : await request.text() });
+			const path = new URL(request.url).pathname;
+			if (path === "/fs/v1/me") return Response.json({ error: "signed_out", why: "not signed in" }, { status: 401 });
+			return new Response("from the account service", { status: 200, headers: { "Set-Cookie": "fs_session=abc; HttpOnly; Path=/; SameSite=Lax", "X-From": "folder-sync-accounts" } });
+		},
+	};
+	return { service, seen };
 }
 
-test("two people: each machine's keys and each page cover exactly that person's prefix", async () => {
-	assert.deepEqual(await peopleBoundary(handle), []);
-});
+function pageEnv(): Env {
+	const { env } = setup();
+	delete env.BUCKET;
+	env.SHARES = "{}";
+	return env;
+}
 
-test("a machine signed out on the account page gets no new keys", async () => {
-	const env = peopleEnv();
-	const s3 = people();
-	const { deps } = fakeDeps(s3);
-	const owner = { Cookie: `s=${OWNER.sessionId}`, Origin: "https://vibetracks.dev", "Content-Type": "application/json" };
-	const before = await call(handle, env, deps, "/api/sync/credentials", { method: "POST", headers: { Authorization: "Bearer token-owner-mac" } });
-	assert.equal(before.status, 200);
-	// the sister can't sign the owner's machine out
-	const sister = { Cookie: `s=${SISTER.sessionId}`, Origin: "https://vibetracks.dev", "Content-Type": "application/json" };
-	assert.equal((await call(handle, env, deps, "/api/devices/revoke", { method: "POST", headers: sister, body: JSON.stringify({ id: "sess-owner-mac" }) })).status, 404);
-	// another site's page can't either, even with the owner's cookie
-	assert.equal((await call(handle, env, deps, "/api/devices/revoke", { method: "POST", headers: { ...owner, Origin: "https://evil.example" }, body: JSON.stringify({ id: "sess-owner-mac" }) })).status, 403);
-	assert.equal((await call(handle, env, deps, "/api/devices/revoke", { method: "POST", headers: owner, body: JSON.stringify({ id: "sess-owner-mac" }) })).status, 200);
-	const afterwards = await call(handle, env, deps, "/api/sync/credentials", { method: "POST", headers: { Authorization: "Bearer token-owner-mac" } });
-	assert.equal(afterwards.status, 401);
-	assert.equal((await afterwards.json()).error, "signed_out");
-	assert.equal((await call(handle, env, deps, "/api/sync/credentials", { method: "POST", headers: { Authorization: "Bearer token-owner-laptop" } })).status, 200, "the owner's other machine keeps syncing");
-});
-
-test("a page never serves an export's .html, .htm or .svg, a note, or a trashed version", async () => {
-	const env = peopleEnv();
-	const s3 = people();
-	const { deps } = fakeDeps(s3);
-	const as = { Cookie: `s=${OWNER.sessionId}` };
-	assert.equal((await call(handle, env, deps, `/me/home/${WRITER}/me/evidence/x/report.html`, { headers: as })).status, 404);
-	assert.equal((await call(handle, env, deps, `/me/home/${WRITER}/me/tracks/side-project.md`, { headers: as })).status, 404, "a note is not in the export");
-	const ok = await call(handle, env, deps, `/me/home/${WRITER}/me/state.json`, { headers: as });
-	assert.equal(ok.status, 200);
-	assert.equal(ok.headers.get("Cache-Control"), "private, no-store");
-	assert.equal(ok.headers.get("Referrer-Policy"), "no-referrer");
-	assert.ok(s3.calls.every((c) => !c.key.includes("_trash/")), "a trashed version was read");
-	assert.ok(s3.calls.every((c) => !c.allowed || (c.scoped?.length === 1 && c.scoped[0] === `users/${OWNER.userId}/`)), "a read used a credential for another root");
-});
-
-test("/privacy and /terms: the shared account's pages, in the account pages' style and policy, before any secret", async () => {
-	const env = peopleEnv();
-	const shared = /Vibe Tracks[\s\S]*Robot Parts[\s\S]*folder-sync[\s\S]*BAM Robotics/;
-	for (const [path, words] of [["/privacy", /What is stored[\s\S]*never stored[\s\S]*Nothing is sold[\s\S]*zach\.yamaoka@gmail\.com/], ["/terms", /as is, without warranty[\s\S]*may change/]] as const) {
-		for (const deps of [null, fakeDeps(people()).deps]) {
-			const answer = await call(handle, env, deps, path);
+test("/fs/*: every request reaches folder-sync-accounts exactly as sent, and its answer comes back as it is", async () => {
+	const env = pageEnv();
+	const { service, seen } = accountService();
+	env.FOLDER_SYNC = service;
+	const cases: [string, string, Record<string, string>, string | undefined][] = [
+		["GET", "/fs/v1/me", { Cookie: "fs_session=abc" }, undefined],
+		["GET", "/fs/signin?return=%2F", {}, undefined],
+		["GET", "/fs/device?user_code=ABCD-EFGH", {}, undefined],
+		["POST", "/fs/api/auth/sign-in/social", { "Content-Type": "application/json", Origin: "https://vibetracks.dev" }, '{"provider":"google","callbackURL":"/"}'],
+		["POST", "/fs/v1/sign-out", { Cookie: "fs_session=abc", Origin: "https://vibetracks.dev", "X-Folder-Sync": "1", "X-Folder-Sync-User": "ownerABC123", "Content-Type": "application/json" }, "{}"],
+		["POST", "/fs/v1/credentials", { Authorization: "Bearer tok" }, ""],
+		["GET", "/fs/v1/folders/vibetracks/files/b55e9683-7854-4121-a56a-9bae7c3ab1da/bundle/bundle.json?owner=ownerABC123", { Cookie: "fs_session=abc" }, undefined],
+		["GET", "/fs/v1/folders/vibetracks?owner=ownerABC123&x=%2Fy", { "X-Folder-Sync": "1", "X-Folder-Sync-User": "ownerABC123" }, undefined],
+	];
+	for (const [method, path, sentHeaders, body] of cases) {
+		const answer = await call(env, path, { method, headers: sentHeaders, body });
+		const got = seen[seen.length - 1];
+		assert.equal(got.method, method, path);
+		assert.equal(got.url, `https://vibetracks.dev${path}`, "no path rewrite: the service decides the app from this URL");
+		for (const [name, value] of Object.entries(sentHeaders)) assert.equal(got.headers[name.toLowerCase()], value, `${path}: ${name}`);
+		if (body !== undefined) assert.equal(got.body, body, path);
+		if (path === "/fs/v1/me") {
+			assert.equal(answer.status, 401);
+			assert.deepEqual(await answer.json(), { error: "signed_out", why: "not signed in" });
+		} else {
 			assert.equal(answer.status, 200, path);
-			const html = await answer.text();
-			assert.match(html, words, path);
-			assert.match(html, shared, `${path} covers the one account across the apps, run by BAM Robotics`);
-			assert.match(html, /href="\/privacy"[\s\S]*href="\/terms"/, `${path} links both pages`);
-			assert.match(html, new RegExp(`/app/${VERSION}/site/account\\.css`), `${path} wears the sign-in card's style`);
-			assert.equal(answer.headers.get("Content-Security-Policy"), PAGE_POLICY);
-			assert.equal(answer.headers.get("X-Frame-Options"), "DENY");
+			assert.equal(answer.headers.get("Set-Cookie"), "fs_session=abc; HttpOnly; Path=/; SameSite=Lax", "the session cookie is set on vibetracks.dev itself");
+			assert.equal(answer.headers.get("X-From"), "folder-sync-accounts");
 		}
-		const unstyled = await call(handle, { ...env, APP_VERSION: "" }, null, path);
-		assert.equal(unstyled.status, 200, `${path} with no APP_VERSION yet`);
-		assert.doesNotMatch(await unstyled.text(), /\/app\/\/site/);
-		assert.equal((await call(handle, env, null, path, { method: "POST" })).status, 405);
 	}
-	const signin = readFileSync(fileURLToPath(new URL("../site/signin.js", import.meta.url)), "utf-8");
-	assert.match(signin, /href="\/privacy"[\s\S]*href="\/terms"/, "the sign-in card links both");
-	assert.doesNotMatch(signin, /invite-only|ask its owner/, "no wording that assumes a closed list (sign-up is open, Oct 27)");
+	assert.equal(seen.length, cases.length, "one forward per request, and nothing else");
 });
 
-test("not configured or signed out, nothing is served: the deployed-before-the-secrets shape", async () => {
-	const env = peopleEnv();
-	for (const [path, method, want] of [
-		["/api/sync/credentials", "POST", 503], ["/api/me", "GET", 503], ["/api/auth/get-session", "GET", 503],
-		["/api/devices/revoke", "POST", 503], [`/me/home/${WRITER}/me/bundle.json`, "GET", 401], ["/dev/mailbox?email=x@y.z", "GET", 404],
+test("/fs/* with no binding yet is a 503 that says so; /fs alone and other prefixes are never forwarded", async () => {
+	const env = pageEnv();
+	const answer = await call(env, "/fs/v1/me");
+	assert.equal(answer.status, 503);
+	assert.equal((await answer.json()).error, "not_configured");
+	const { service, seen } = accountService();
+	env.FOLDER_SYNC = service;
+	for (const path of ["/fs", "/fsx/v1/me", "/api/fs/v1/me", "/s/fs/v1/me"]) await call(env, path);
+	assert.equal(seen.length, 0);
+});
+
+test("the old sign-in, key and file routes are gone: 410 with where sign-in went, and nothing from anyone's storage", async () => {
+	const env = pageEnv();
+	const { service, seen } = accountService();
+	env.FOLDER_SYNC = service;
+	for (const [method, path] of [
+		["POST", "/api/auth/device/code"], ["GET", "/api/auth/get-session"], ["POST", "/api/sync/credentials"], ["GET", "/api/me"],
+		["POST", "/api/devices/revoke"], [`GET`, `/me/home/${WRITER}/me/bundle.json`], ["GET", "/dev/mailbox?email=a@b.c"],
 	] as const) {
-		const answer = await call(handle, env, null, path, { method });
-		assert.equal(answer.status, want, `${method} ${path}`);
-		assert.doesNotMatch(await answer.text(), /owner|sister|users\//);
+		const answer = await call(env, path, { method, body: method === "POST" ? "{}" : undefined });
+		assert.equal(answer.status, 410, `${method} ${path}`);
+		const body = await answer.json();
+		assert.equal(body.error, "gone");
+		assert.match(body.why, /folder-sync accounts at \/fs\/[\s\S]*vt login/);
 	}
-	const page = await call(handle, env, null, "/");
+	assert.equal(seen.length, 0, "an old route is never forwarded");
+	const device = await call(env, "/device?user_code=ABCD-EFGH");
+	assert.equal(device.status, 302);
+	assert.equal(device.headers.get("Location"), "/fs/device?user_code=ABCD-EFGH", "an old vt login link lands on the account service's page");
+});
+
+test("this Worker holds no sign-in, session or key: no such source, no auth library, no database, the binding instead", async () => {
+	for (const gone of ["auth.ts", "creds.ts", "signup.ts", "me.ts", "s3-bucket.ts"]) {
+		assert.equal(existsSync(new URL(`src/${gone}`, WORKER)), false, `worker/src/${gone} is retired (PEP 0003)`);
+	}
+	const pkg = JSON.parse(readFileSync(new URL("package.json", WORKER), "utf-8"));
+	assert.equal(JSON.stringify(pkg).includes("better-auth"), false, "no auth library");
+	const toml = readFileSync(new URL("wrangler.toml", WORKER), "utf-8");
+	assert.doesNotMatch(toml, /d1_databases|R2_PARENT|BETTER_AUTH|SYNC_BUCKET|GOOGLE_CLIENT/, "no database, no storage key, no sign-in secret");
+	assert.match(toml, /services = \[\{ binding = "FOLDER_SYNC", service = "folder-sync-accounts" \}\]/);
+	const source = readFileSync(new URL("src/app.ts", WORKER), "utf-8");
+	assert.doesNotMatch(source, /crypto\.subtle\.sign|prefixPaths|getSession/, "nothing here signs a key or reads a session");
+});
+
+// ------------------------------------------------------------------------------------------------ the pages
+
+test("the page: the same page with site/account.js before app.js, a strict policy, never framed", async () => {
+	const env = pageEnv();
+	const page = await call(env, "/");
 	assert.equal(page.status, 200);
-	assert.match(await page.text(), /site\/account\.js/);
-});
-
-test("production never offers email codes or a mailbox; dev offers both, on this machine only", async () => {
-	const env = peopleEnv();
-	const { deps, authCalls } = fakeDeps(people(), { mailbox: () => "123456" });
-	for (const path of ["/api/auth/email-otp/send-verification-otp", "/api/auth/sign-in/email-otp"]) {
-		assert.equal((await call(handle, env, deps, path, { method: "POST", body: "{}" })).status, 404, path);
-	}
-	assert.equal((await call(handle, env, deps, "/dev/mailbox?email=a@b.c")).status, 404);
-	assert.deepEqual(authCalls, []);
-	const dev = { ...env, ENVIRONMENT: "dev" };
-	assert.equal((await call(handle, dev, deps, "/dev/mailbox?email=a@b.c")).status, 404, "not from vibetracks.dev");
-	const local = await handle(new Request("http://127.0.0.1:4901/dev/mailbox?email=a@b.c"), dev, deps);
-	assert.equal(local.status, 200);
-	assert.equal((await local.json()).code, "123456");
-	await handle(new Request("http://127.0.0.1:4901/api/auth/email-otp/send-verification-otp", { method: "POST", body: "{}" }), dev, deps);
-	assert.deepEqual(authCalls, ["/api/auth/email-otp/send-verification-otp"]);
-});
-
-test("the pages: the same page with signin.js and account.js before app.js, a strict policy, never framed", async () => {
-	const env = peopleEnv();
-	const page = await call(handle, env, null, "/");
 	const html = await page.text();
-	assert.ok(html.indexOf("site/signin.js") < html.indexOf("site/account.js") && html.indexOf("site/account.js") < html.indexOf("static/app.js"), html);
-	assert.match(html, /<meta name="vt-signin" content="none">/, "no Google client yet: sign-in says it is not switched on");
+	assert.ok(html.includes(`/app/${VERSION}/site/account.js`) && html.indexOf("site/account.js") < html.indexOf("static/app.js"), html);
+	assert.doesNotMatch(html, /signin\.js|vt-signin/, "the sign-in page is the account service's (/fs/signin)");
 	assert.equal(page.headers.get("Content-Security-Policy"), PAGE_POLICY);
 	assert.equal(page.headers.get("X-Frame-Options"), "DENY");
 	assert.doesNotMatch(PAGE_POLICY, /https?:/, "no script, connection or frame from anywhere else");
-	const google = await call(handle, { ...env, GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret" }, null, "/");
-	assert.match(await google.text(), /content="google"/);
-	const device = await call(handle, env, null, "/device?user_code=ABCDEFGH");
-	assert.equal(device.status, 200);
-	assert.equal(device.headers.get("Content-Security-Policy"), PAGE_POLICY);
-	assert.match(await device.text(), /site\/signin\.js[\s\S]*site\/device\.js/);
-	assert.equal((await call(handle, env, null, "/install.sh")).status, 200);
+	assert.equal((await call(env, "/install.sh")).status, 200);
+	const site = readFileSync(new URL("site/account.js", WORKER), "utf-8");
+	assert.match(site, /\/fs\/v1\/me/, "who is signed in comes from the account service");
+	assert.match(site, /'X-Folder-Sync': '1'[\s\S]*'X-Folder-Sync-User'/, "its requests name the user the page shows (PEP 0003 §3.3)");
+	assert.match(site, /\/fs\/signin\?return=/, "signing in is the account service's page");
+	assert.doesNotMatch(site, /\/api\/|\/me\//, "no route this Worker retired");
+});
+
+test("/privacy and /terms: the shared account's pages, in the account pages' style and policy, before any secret", async () => {
+	const env = pageEnv();
+	const shared = /Vibe Tracks[\s\S]*Robot Parts[\s\S]*folder-sync[\s\S]*BAM Robotics/;
+	for (const [path, words] of [["/privacy", /What is stored[\s\S]*never stored[\s\S]*Nothing is sold[\s\S]*zach\.yamaoka@gmail\.com/], ["/terms", /as is, without warranty[\s\S]*may change/]] as const) {
+		const answer = await call(env, path);
+		assert.equal(answer.status, 200, path);
+		const html = await answer.text();
+		assert.match(html, words, path);
+		assert.match(html, shared, `${path} covers the one account across the apps, run by BAM Robotics`);
+		assert.match(html, /href="\/privacy"[\s\S]*href="\/terms"/, `${path} links both pages`);
+		assert.match(html, new RegExp(`/app/${VERSION}/site/account\\.css`), `${path} wears the account cards' style`);
+		assert.equal(answer.headers.get("Content-Security-Policy"), PAGE_POLICY);
+		assert.equal(answer.headers.get("X-Frame-Options"), "DENY");
+		const unstyled = await call({ ...env, APP_VERSION: "" }, path);
+		assert.equal(unstyled.status, 200, `${path} with no APP_VERSION yet`);
+		assert.doesNotMatch(await unstyled.text(), /\/app\/\/site/);
+		assert.equal((await call(env, path, { method: "POST" })).status, 405);
+	}
+	const site = readFileSync(new URL("site/account.js", WORKER), "utf-8");
+	assert.match(site, /href="\/privacy"[\s\S]*href="\/terms"/, "the page's cards link both");
+	assert.doesNotMatch(site, /invite-only|ask its owner/, "no wording that assumes a closed list (sign-up is open, Oct 27)");
 });
 
 // ------------------------------------------------------------------------------------------------ mutations
 
-type Edit = { file: "app.ts" | "creds.ts"; marker: string; replacement: string };
+type Edit = { marker: string; replacement: string };
 
-/** Imports a copy of app.ts (and creds.ts when an edit names it) with the marked lines changed; always removes the
- *  copies. */
+/** Imports a copy of app.ts with the marked lines changed; always removes the copy. */
 async function withMutant<T>(edits: Edit[], run: (m: { handle: Handle }) => Promise<T>): Promise<T> {
 	const dir = new URL("../src/", import.meta.url);
-	const tag = `${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
-	const written: string[] = [];
-	const read = (name: string) => readFileSync(fileURLToPath(new URL(name, dir)), "utf-8");
-	const copy = (name: string, text: string) => {
-		const path = fileURLToPath(new URL(`.mutant-${tag}-${name}`, dir));
-		writeFileSync(path, text);
-		written.push(path);
-		return path;
-	};
-	const mutate = (name: string) => {
-		let text = read(name);
-		for (const edit of edits.filter((e) => e.file === name)) {
-			assert.ok(text.includes(edit.marker), `the marker moved in ${name}: ${edit.marker}`);
-			text = text.replace(edit.marker, edit.replacement);
-		}
-		return text;
-	};
+	const path = fileURLToPath(new URL(`.mutant-${process.pid}-${Math.random().toString(36).slice(2, 8)}-app.ts`, dir));
+	let text = readFileSync(fileURLToPath(new URL("app.ts", dir)), "utf-8");
+	for (const edit of edits) {
+		assert.ok(text.includes(edit.marker), `the marker moved in app.ts: ${edit.marker}`);
+		text = text.replace(edit.marker, edit.replacement);
+	}
+	writeFileSync(path, text);
 	try {
-		let app = mutate("app.ts");
-		if (edits.some((e) => e.file === "creds.ts")) {
-			copy("creds.ts", mutate("creds.ts"));
-			app = app.replace('from "./creds.ts"', `from "./.mutant-${tag}-creds.ts"`);
-		}
-		const loaded = (await import(pathToFileURL(copy("app.ts", app)).href)) as { handle: Handle };
-		return await run(loaded);
+		return await run((await import(pathToFileURL(path).href)) as { handle: Handle });
 	} finally {
-		for (const path of written) unlinkSync(path);
+		unlinkSync(path);
 	}
 }
 
-test("mutation: minting without the prefix scope lets one person's machine read the other's files (red)", async () => {
-	const failures = await withMutant([{ file: "creds.ts", marker: "paths: { prefixPaths: [root], objectPaths: [] as string[] },", replacement: "// MUTANT: no paths, the whole bucket" }],
-		(m) => peopleBoundary(m.handle));
-	assert.ok(failures.some((f) => f.includes(" read users/")), `the boundary test stayed green without the prefix scope:\n${failures.join("\n")}`);
-});
-
-test("mutation: a root without its trailing slash lets users/ownerABC123 cover users/ownerABC1234/ (red)", async () => {
-	const slash = { file: "creds.ts" as const, marker: "return `users/${userId}/`;", replacement: "return `users/${userId}`;" };
-	const guard = { file: "creds.ts" as const, marker: 'if (!ONE_ROOT.test(root)) throw new Error("a credential is only ever minted for one person\'s root");', replacement: "" };
-	// the slash dropped alone: mint's own guard still refuses to sign anything but one person's root
-	await withMutant([slash], async (m) => {
-		const { deps } = fakeDeps(people());
-		await assert.rejects(m.handle(new Request("https://vibetracks.dev/api/sync/credentials", { method: "POST", headers: { Authorization: "Bearer token-owner-laptop" } }), peopleEnv(), deps));
-	});
-	const failures = await withMutant([slash, guard], (m) => peopleBoundary(m.handle));
-	assert.ok(failures.some((f) => f.startsWith("token-owner-laptop read users/ownerABC1234/")), `the boundary test stayed green with users/<id> and no slash:\n${failures.join("\n")}`);
-});
-
-test("mutation: storage keys for a browser cookie, with both guards dropped, reach any page (red)", async () => {
-	const failures = await withMutant([
-		{ file: "app.ts", marker: 'if (!/^bearer\\s+\\S/i.test(request.headers.get("Authorization") || "")) return json(401, { error: "signed_out", why: "a machine signs in with vt login" });', replacement: "" },
-		{ file: "app.ts", marker: 'const person = await deps.person(request, "bearer"); // vt-mutation: the session check', replacement: 'const person = (await deps.person(request, "bearer")) ?? (await deps.person(request, "cookie"));' },
-	], (m) => peopleBoundary(m.handle));
-	assert.ok(failures.some((f) => f.startsWith("credentials with a browser cookie: 200")), `the boundary test stayed green:\n${failures.join("\n")}`);
-});
-
-test("mutation: a page reading with a root that is not the session's shows another person's tracks (red)", async () => {
-	// the route takes its root from the session; the mutant takes it from the host the URL names (a plausible bug),
-	// and its read credential then covers the whole bucket too: the page must show the other person's bundle
-	const failures = await withMutant([
-		{ file: "app.ts", marker: "const root = userRoot(person.userId); // vt-mutation: the session's root. WHY: never a URL's, a body's or a header's", replacement: `const root = userRoot(host === "${SISTER_HOST}" ? "${SISTER.userId}" : "${OWNER.userId}");` },
-		{ file: "creds.ts", marker: "paths: { prefixPaths: [root], objectPaths: [] as string[] },", replacement: "// MUTANT: no paths" },
-	], (m) => peopleBoundary(m.handle));
-	assert.ok(failures.some((f) => f.startsWith("owner read the other's bundle: 200")), `the boundary test stayed green:\n${failures.join("\n")}`);
+test("mutation: dropping the token check from the source turns the share boundary test red", async () => {
+	const failures = await withMutant([{ marker: "await accessDenied(request, env, share); // vt-mutation: the token check", replacement: "null; // MUTANT" }], (m) => tokenBoundary(m.handle));
+	assert.ok(failures.length > 0, "the boundary test stayed green with the token check removed");
+	assert.ok(failures.some((f) => f.includes("no token")), failures.join("\n"));
 });

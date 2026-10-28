@@ -41,7 +41,7 @@
   // so the next time the menu opens it draws from them.
   const wanted = () => VT.pop === 'acct' || waiting();
   function load(force) {
-    if (inflight || !VT.B.owner() || (!force && Date.now() - at < EVERY_MS)) return;
+    if (inflight || !VT.B.onMachine() || (!force && Date.now() - at < EVERY_MS)) return;
     inflight = true;
     at = Date.now();
     fetch('sync.json', { headers: { Accept: 'application/json' }, cache: 'no-store' })
@@ -64,9 +64,10 @@
     }, EVERY_MS);
   }
 
-  /** The settings menu's Sync section (owner bundle only; '' otherwise). */
+  /** The settings menu's Sync section: the owner bundle on its own machine only; '' otherwise (a share, and the owner's
+   *  view online, which is no machine: vibetracks.dev has its own account pill). */
   VT.ui.syncSection = () => {
-    if (!VT.B || !VT.B.owner()) return '';
+    if (!VT.B || !VT.B.onMachine()) return '';
     load(false);
     watch();
     const login = doc && doc.login && doc.login.state === 'waiting' ? doc.login : waiting() ? signin : null;

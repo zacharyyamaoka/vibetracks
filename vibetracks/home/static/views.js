@@ -124,7 +124,7 @@
     const live = t.sessions_live;
     const why = (t.summary && t.summary.sessions && t.summary.sessions.why) || null;
     const title = live == null && notShared(t) ? 'this share leaves agent sessions out'
-      : VT.B.notIngested(t) ? why || 'no agent events ingested on this machine yet (vt serve or vt tick ingests)'
+      : VT.B.notIngested(t) ? why || `no agent events ingested on ${VT.B.machine()} yet (vt serve or vt tick ingests)`
         : live == null ? VT.B.liveWhy(t)
           : live ? `${live} live session${live === 1 ? '' : 's'} joined this track (the Agents tab lists them)` : 'no live session joined this track';
     return `<a class="agn${live ? '' : ' none'}" data-testid="vt-home-agents" href="#/track/${encodeURIComponent(t.id)}?tab=agents" title="${esc(title)}">${esc(agentsText(t))}</a>`;

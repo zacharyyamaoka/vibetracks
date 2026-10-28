@@ -1,47 +1,39 @@
-"""``vt login`` · ``vt logout`` · ``vt sync``: built-in sync, like Obsidian Sync: sign in once on vibetracks.dev and this
-machine's spaces follow you (the frozen contract is the lane's sync-contract §4-§9; the engine is folder-sync).
+"""``vt login`` · ``vt logout`` · ``vt sync``: built-in sync, like Obsidian Sync: sign in once and this machine's spaces
+follow you. The engine is folder-sync, and so is the account: one identity across Vibe Tracks, Robot Parts and
+folder-sync (folder-sync PEP 0003; Vibe Tracks PEP 0011b, amended 2026-10-27). Vibe Tracks keeps no sign-in of its own
+and never mints or holds a storage key.
 
-    vt login [--server URL] [--no-wait] [--json]   sign this machine in with a device code (RFC 8628), then set sync up
-    vt logout [--json]                             sign this machine out and stop syncing
-    vt sync [--json]                               account, engine, each space's last round, the one status line
-    vt sync now [--json]                           one sync pass now
+    vt login [--server URL] [--json]   sign this machine in: ``folder-sync login --server <server>`` (a code you approve
+                                       in a browser), the owner check, then the first sync pass
+    vt logout [--json]                 ``folder-sync logout``, and syncing stops
+    vt sync [--json]                   account, engine, each space's last round, the view online, the one status line
+    vt sync now [--json]               one sync pass now
     vt sync engine [--install] [--from URL] [--json]   where folder-sync is; ``--install`` fetches the pinned one
-    vt sync credentials                            the credential process folder-sync runs (you never run it)
 
-**One session per machine, no long-lived key.** ``vt login`` prints a code, the person approves it in a browser, and the
-Worker (vibetracks.dev, Better Auth) makes one session for this machine: the revocable device grant. folder-sync never
-holds a key of its own; before each round it runs ``vt sync credentials``, which trades the session for R2 credentials
-that last 15 minutes and reach one prefix, ``users/<user-id>/``. So deleting the session on vibetracks.dev stops a
-machine at its next refresh, and the separation between people is R2's own check on every request.
+**One session per machine, no long-lived key, and none of it vt's.** ``folder-sync login`` runs the device grant (RFC
+8628) against the accounts Worker mounted at ``<server>/fs/`` and keeps the machine's session in
+``~/.folder-sync/account.json`` (0600). Then folder-sync is its own credential process: before a round it runs
+``folder-sync credentials --account <user id>@<server>``, which trades the session for R2 keys that last minutes and
+open one prefix, ``users/<user id>/``. vt sets no ``FOLDER_SYNC_CREDENTIAL_PROCESS`` and passes no key, and removes any
+from the environment it hands the engine. WHY folder-sync's process and not a variable naming it: the argv it builds for
+itself names the sign-in, so keys cached for one person are never handed to another (PEP 0003 §3.5, review r1 #1).
 
-**The token lives in ``account.json`` and nowhere else.** Mode 0600 from the first byte, in ``<vt home>``, never in a
-space (folder-sync copies a space to other machines and does not encrypt it). It is sent only to the server named in
-that file, never follows a redirect, and is never printed, logged, put in ``sync.json`` or handed to folder-sync: the
-engine gets the credential process, which reads the token itself. WHY a process and not an environment variable: an
-environment is inherited by every child and shows in ``ps eww``; the process shows only the path of a program.
+**vt reads folder-sync's account.json for who is signed in, never to use its token**: the token is read only to cut it
+out of anything shown and to check that it never reaches the online copy (core/online.py).
 
 **Whose spaces these are (the owner check).** ``sync-owner.json`` records the user id this computer account's spaces
-sync to, at the first sign-in, and survives ``vt logout``. A later sign-in as another user id is refused and its new
-session is signed out again. WHY: folder-sync keeps one state per folder, and the prefix comes from the credentials; a
-second person signing in on the same computer account would otherwise copy the first person's folders into their own
-prefix. folder-sync refuses that too (its ``root`` check); this refuses it before any file moves, and says why.
-
-**Why ``vt sync credentials`` refuses a terminal.** Its stdout is the R2 secret for the next 15 minutes. It is meant to
-be a pipe folder-sync reads; run by hand it would put the secret in a scrollback. So it says what it is and exits.
-
-**Why every folder-sync call gets ``FOLDER_SYNC_CREDENTIAL_PROCESS`` and ``VT_HOME``.** The first names the program
-that fetches keys, as an argv whose first item is an absolute path: the installed ``vt`` shim when this process is one,
-else this interpreter running ``-m vibetracks`` (with the folder holding the package on ``PYTHONPATH``, so a checkout
-works too). Never ``which vt``: PATH can hold another install, and a credential process that signs in as another
-account is the one bug that must not happen. ``VT_HOME`` makes that process read THIS vt home's ``account.json`` (a test
-or a second profile sets it; the credential process otherwise falls back to ``~/.vibetracks``). The old key variables
-are removed from the engine's environment: folder-sync refuses both at once.
+sync to, at the first sign-in, and survives ``vt logout``. A pass signed in as anyone else syncs nothing and says why,
+and ``vt login`` as someone else signs that new session out again. WHY: folder-sync keeps one state per folder, and the
+prefix comes from the credentials; a second person signing in on the same computer account would otherwise copy the
+first person's folders into their own prefix. folder-sync refuses that too (a folder keeps the root it was first synced
+under); this refuses it before any file moves, and says why.
 
 **The pass** (:func:`tick`, the ``vt service`` seam, ``vt tick`` and ``vt serve``'s tick) writes ``sync.json``, the
 document the page reads (``vt serve``'s ``/sync.json``): ``signed_out``, ``offline``, ``syncing`` or ``synced``. A space
 with no ``.folder-sync.toml`` is set up first (``folder-sync init``). Exit 4 from folder-sync means signed out (sync
-stops until ``vt login``), 75 means another round holds the folder (counted as syncing), anything else is a failure
-shown as ``offline`` with its first line. Files are written whole (temp file, then ``os.replace``).
+stops until a new sign-in), 75 means another round holds the folder (counted as syncing), anything else is a failure
+shown as ``offline`` with its first line. Files are written whole (temp file, then ``os.replace``). On the machine that
+writes the home space the pass also puts the person's own view online (core/online.py).
 """
 
 from __future__ import annotations
@@ -53,10 +45,10 @@ import http.client
 import json
 import os
 import platform
+import queue
 import re
 import shutil
 import socket
-import stat
 import subprocess
 import sys
 import tempfile
@@ -70,18 +62,16 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import config as cfg
+from . import online
 from . import space as spaces_mod
 
 UTC = timezone.utc
 DEFAULT_SERVER = "https://vibetracks.dev"
-CLIENT_ID = "vt"
-DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 TIMEOUT_S = 30
-MAX_BODY = 1 << 20
 ENGINE_MAX_BYTES = 256 * 1024 * 1024
 
-ACCOUNT = "account.json"
-ACCOUNT_SCHEMA = "vt-account/1"
+#: folder-sync's sign-in, ``~/.folder-sync/account.json`` (folder-sync PEP 0003 §3.5): server, token, user
+FS_ACCOUNT_SCHEMA = "folder-sync-account/1"
 OWNER = "sync-owner.json"
 OWNER_SCHEMA = "vt-sync-owner/1"
 AUTH = "sync-auth.json"
@@ -92,14 +82,12 @@ STATUS_SCHEMA = "vt-sync-status/1"
 #: folder-sync's exit codes (contract §3)
 EXIT_SIGNED_OUT = 4
 EXIT_BUSY = 75
-#: ``vt sync credentials``' exit codes (contract §6; the same numbers folder-sync reads, contract §2)
-CREDENTIALS_SIGNED_OUT = 3
-CREDENTIALS_OFFLINE = 4
-CREDENTIALS_REFUSED = 2
 
 ROUND_TIMEOUT_S = 15 * 60
 INIT_TIMEOUT_S = 120
 SMALL_TIMEOUT_S = 30
+#: how long ``folder-sync login`` may wait for the approval (its code lasts 15 minutes)
+LOGIN_TIMEOUT_S = 16 * 60
 ERROR_CHARS = 160
 
 #: The pinned engine: version and one SHA-256 per os-arch (contract §8). Patched by tests.
@@ -112,8 +100,7 @@ SIGNED_OUT_TEXT = "Sign in to sync"
 NO_ENGINE_TEXT = "Not syncing: the sync engine is not installed (vt sync engine --install)"
 REFUSED_TEXT = ("This computer account's spaces sync to {email}. To use Vibe Tracks as another person, use your own "
                 "computer account.")
-SIGNED_OUT_CREDENTIALS = ("this machine is signed out of Vibe Tracks (signed out or revoked on vibetracks.dev): run "
-                          "vt login")
+SIGNED_OUT_ROUND = "this machine is signed out (signed out or revoked): run vt login"
 
 #: Seams a test replaces: how long to wait between polls, and the clock.
 _sleep: Callable[[float], None] = time.sleep
@@ -143,7 +130,9 @@ def home() -> Path:
 
 
 def account_path() -> Path:
-    return home() / ACCOUNT
+    """folder-sync's sign-in: ``~/.folder-sync/account.json``, beside its host.json (folder-sync writes it, never vt)."""
+
+    return cfg.host_file().parent / "account.json"
 
 
 def owner_path() -> Path:
@@ -219,9 +208,14 @@ def write_json(path: Path, data: Any, mode: int = 0o644) -> None:
 
 
 def read_account() -> dict[str, Any] | None:
+    """folder-sync's ``account.json`` (``folder-sync-account/1``), or None. WHY read here at all: to name who is signed in
+    (the status line, the owner check); the token in it is never sent anywhere by vt."""
+
     data = read_json(account_path())
-    if (isinstance(data, dict) and data.get("schema") == ACCOUNT_SCHEMA and isinstance(data.get("token"), str)
-            and data["token"] and isinstance(data.get("server"), str) and isinstance(data.get("user"), dict)):
+    user = data.get("user") if isinstance(data, dict) else None
+    if (isinstance(data, dict) and data.get("schema") == FS_ACCOUNT_SCHEMA and isinstance(data.get("token"), str)
+            and data["token"] and isinstance(data.get("server"), str) and isinstance(user, dict)
+            and isinstance(user.get("id"), str) and user["id"]):
         return data
     return None
 
@@ -247,9 +241,19 @@ def write_auth(state: str, why: str | None = None, **extra: Any) -> None:
 
 
 def signed_in() -> bool:
-    """Whether this machine has a live sign-in: ``account.json``, and the last credentials call didn't say revoked."""
+    """Whether this machine has a live sign-in: folder-sync's account.json, and no "signed out" word from vt since it was
+    made (a round that exited 4, or ``vt logout``). WHY the times: a sign-in made later (``vt login``, or ``folder-sync
+    login`` run by hand) replaces account.json, and it wins over the older word."""
 
-    return read_account() is not None and (read_auth() or {}).get("state") != "signed_out"
+    account = read_account()
+    if account is None:
+        return False
+    auth = read_auth() or {}
+    if auth.get("state") != "signed_out":
+        return True
+    since = parse_stamp(account.get("signed_in_at"))
+    word = parse_stamp(auth.get("at"))
+    return since is not None and (word is None or since > word)
 
 
 # ---------------------------------------------------------------- the server
@@ -287,51 +291,11 @@ def user_agent() -> str:
     return f"vibetracks/{__version__} ({name}; {platform.system().lower() or sys.platform})"
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """WHY: urllib would resend ``Authorization`` to wherever a 3xx points; the token goes to the one server."""
-
-    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
-        return None
-
-
-_OPENER = urllib.request.build_opener(_NoRedirect)
-
-
 def _json(raw: bytes) -> Any:
     try:
         return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         return None
-
-
-def call(method: str, url: str, body: Any = None, bearer: str | None = None) -> tuple[int, Any]:
-    """One JSON request: ``(status, parsed body or None)``. SyncError only when the server can't be reached."""
-
-    headers = {"User-Agent": user_agent(), "Accept": "application/json"}
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode("utf-8")
-        headers["Content-Type"] = "application/json"
-    if bearer:
-        headers["Authorization"] = f"Bearer {bearer}"
-    request = urllib.request.Request(url, data=data, method=method, headers=headers)
-    try:
-        with _OPENER.open(request, timeout=TIMEOUT_S) as answer:  # noqa: S310 - https or loopback only (check_server)
-            return answer.status, _json(answer.read(MAX_BODY))
-    except urllib.error.HTTPError as error:
-        return error.code, _json(error.read(MAX_BODY))
-    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as error:
-        raise SyncError(f"{url.split('/api/')[0]} did not answer ({getattr(error, 'reason', error)})") from error
-
-
-def _reason(body: Any, status: int) -> str:
-    if isinstance(body, dict):
-        # WHY "why" first: vibetracks.dev's own errors say what is wrong in a sentence there ("sync storage is not set
-        # up on vibetracks.dev yet"), where `not_configured` alone tells a person nothing
-        for key in ("why", "error_description", "message", "error"):
-            if isinstance(body.get(key), str) and body[key]:
-                return body[key]
-    return f"HTTP {status}"
 
 
 def _scrub(text: str) -> str:
@@ -394,124 +358,143 @@ def status() -> dict[str, Any]:
 # ---------------------------------------------------------------- the device flow (RFC 8628)
 
 
-class Device:
-    def __init__(self, server: str, doc: dict[str, Any]) -> None:
-        self.server = server
-        self.device_code = str(doc["device_code"])
-        raw = str(doc["user_code"])
-        # WHY shown as ABCD-EFGH: the approval page shows it that way, and the person compares the two by eye
-        self.user_code = f"{raw[:4]}-{raw[4:]}" if re.fullmatch(r"[A-Z0-9]{8}", raw) else raw
-        complete = doc.get("verification_uri_complete")
-        # WHY the page is built when the server's is odd: the link is shown to the person, so only http(s) is accepted
-        self.url = complete if isinstance(complete, str) and re.match(r"^https?://", complete) else \
-            f"{server}/device?user_code={urllib.parse.quote(self.user_code)}"
-        self.expires_in = int(doc.get("expires_in") or 600)
-        try:
-            self.interval = max(0.0, float(doc.get("interval") if doc.get("interval") is not None else 5))
-        except (TypeError, ValueError):
-            self.interval = 5.0
-        self.deadline = time.monotonic() + self.expires_in
-
-    def line(self) -> str:
-        minutes = max(1, -(-self.expires_in // 60))
-        return (f"Sign in to sync: open {self.url} and approve the code {self.user_code} "
-                f"(it expires in {minutes} min).")
-
-    def as_dict(self) -> dict[str, Any]:
-        return {"user_code": self.user_code, "url": self.url, "expires_in": self.expires_in}
+#: ``folder-sync login``'s first line: "To sign this machine in, open <link> and approve the code <code> (it expires in
+#: <n> min)." (folder-sync cmd/folder-sync/accounts.go, loginDevice)
+LOGIN_LINE = re.compile(r"open (https?://\S+) and approve the code (\S+) \(it expires in (\d+) min\)")
 
 
-def begin_login(server: str) -> Device:
-    server = check_server(server)
-    status_code, body = call("POST", f"{server}/api/auth/device/code", {"client_id": CLIENT_ID})
-    if status_code != 200 or not isinstance(body, dict) or not body.get("device_code") or not body.get("user_code"):
-        raise SyncError(f"{server} did not start a sign-in ({_reason(body, status_code)})")
-    return Device(server, body)
+def owner_problem(account: dict[str, Any] | None) -> str | None:
+    """Why this sign-in may not sync this computer account's spaces (the owner check), or None."""
 
-
-def await_approval(device: Device) -> str:
-    """Poll until the person approves: the access token. SyncError says if it was denied, expired or unreachable."""
-
-    interval = device.interval
-    unreachable = 0
-    while time.monotonic() < device.deadline:
-        _sleep(interval)
-        try:
-            status_code, body = call("POST", f"{device.server}/api/auth/device/token",
-                                     {"grant_type": DEVICE_GRANT, "device_code": device.device_code,
-                                      "client_id": CLIENT_ID})
-        except SyncError:
-            unreachable += 1
-            if unreachable >= 5:
-                raise
-            continue
-        unreachable = 0
-        if status_code == 200 and isinstance(body, dict) and isinstance(body.get("access_token"), str) \
-                and body["access_token"]:
-            return body["access_token"]
-        error = body.get("error") if isinstance(body, dict) else None
-        if error == "authorization_pending":
-            continue
-        if error == "slow_down":
-            interval += 5
-            continue
-        if error == "access_denied":
-            raise SyncError("the sign-in was denied on vibetracks.dev")
-        if error in ("expired_token", "invalid_grant"):
-            raise SyncError("the sign-in code expired before it was approved: run vt login again")
-        raise SyncError(f"{device.server} refused the sign-in ({_reason(body, status_code)})")
-    raise SyncError("the sign-in code expired before it was approved: run vt login again")
-
-
-def get_session(server: str, token: str) -> dict[str, Any]:
-    """The user a token belongs to (``id``, ``email``, ``name``)."""
-
-    status_code, body = call("GET", f"{server}/api/auth/get-session", bearer=token)
-    user = body.get("user") if isinstance(body, dict) else None
-    if status_code != 200 or not isinstance(user, dict) or not user.get("id") or not isinstance(user.get("email"), str):
-        raise SyncError(f"{server} did not recognise the new sign-in ({_reason(body, status_code)})")
-    return user
-
-
-def sign_out_remote(server: str, token: str) -> bool:
-    """Delete that session on the server. Best effort: False when it could not be reached."""
-
-    try:
-        status_code, _ = call("POST", f"{server}/api/auth/sign-out", {}, bearer=token)
-    except SyncError:
-        return False
-    return status_code == 200
-
-
-def complete_login(server: str, token: str) -> dict[str, Any]:
-    """After approval: the owner check, then ``account.json``, ``sync-owner.json`` and ``person`` (contract §6)."""
-
-    user = get_session(server, token)
     owner = read_owner()
-    if owner is not None and owner.get("user_id") != user["id"]:
-        # WHY sign that session out: it exists on the server now, and nothing here will ever use it
-        sign_out_remote(server, token)
-        raise OwnerRefused(REFUSED_TEXT.format(email=owner.get("email") or "another person"))
-    if owner is None or owner.get("email") != user["email"]:
-        write_json(owner_path(), {"schema": OWNER_SCHEMA, "user_id": user["id"], "email": user["email"],
+    if account is None or owner is None or owner.get("user_id") == account["user"]["id"]:
+        return None
+    return REFUSED_TEXT.format(email=owner.get("email") or "another person")
+
+
+def adopt_sign_in(account: dict[str, Any]) -> None:
+    """The first sign-in names this computer account's owner (``sync-owner.json``), and config.toml's person when it has
+    none. Called by ``vt login``, the page's Sign in, and a pass that finds a sign-in made with ``folder-sync login``."""
+
+    user = account["user"]
+    email = user.get("email") if isinstance(user.get("email"), str) else None
+    owner = read_owner()
+    if owner is None or owner.get("email") != email:
+        write_json(owner_path(), {"schema": OWNER_SCHEMA, "user_id": user["id"], "email": email,
                                   "since": (owner or {}).get("since") or stamp(_now())}, 0o600)
-    previous = read_account()
-    write_json(account_path(), {"schema": ACCOUNT_SCHEMA, "server": server, "token": token,
-                                "user": {"id": user["id"], "email": user["email"], "name": user.get("name")},
-                                "signed_in": stamp(_now())}, 0o600)
-    if previous is not None and previous["token"] != token:
-        # WHY: a second `vt login` replaces the session; the old one would sit on the account page for 90 days
-        sign_out_remote(previous["server"], previous["token"])
-    write_auth("ok")
+    if (read_auth() or {}).get("state") != "ok":
+        write_auth("ok")
     try:
         config = cfg.read_config()
-        if config.person is None:
-            config.data["person"] = user["email"]
+        if config.person is None and email:
+            config.data["person"] = email
             cfg.write_config(config)
     except (cfg.ConfigError, OSError):
         pass    # a config.toml that can't be read is vt doctor's to report, not a reason to fail a sign-in
-    write_status(state="syncing", text="Syncing…", user=user["email"])
-    return {"user": {"id": user["id"], "email": user["email"], "name": user.get("name")}, "server": server}
+
+
+class Login:
+    """One ``folder-sync login --server <server>`` running: the code and link it prints, then its exit. WHY a process
+    and not a device flow of vt's own: the sign-in is folder-sync's (PEP 0003), so its account.json, its cached keys and
+    its own credential process stay one consistent thing."""
+
+    def __init__(self, server: str) -> None:
+        self.server = check_server(server)
+        engine = ensure_engine()
+        self.engine = engine
+        self.process = subprocess.Popen([str(engine), "login", "--server", self.server], stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                        errors="replace", env=engine_env())
+        self.lines: queue.Queue[str | None] = queue.Queue()
+        self.errors: list[str] = []
+        self.link: dict[str, Any] | None = None
+        self.started = time.monotonic()
+        threading.Thread(target=self._pump, args=(self.process.stdout, True), daemon=True).start()
+        threading.Thread(target=self._pump, args=(self.process.stderr, False), daemon=True).start()
+
+    def _pump(self, stream: Any, out: bool) -> None:
+        for line in stream:
+            if out:
+                self.lines.put(line)
+            else:
+                self.errors.append(line.rstrip())
+        if out:
+            self.lines.put(None)
+
+    def code(self, timeout: float = 60) -> dict[str, Any]:
+        """The code and link once folder-sync prints them: ``{user_code, url, expires_in}``. SyncError when it ends
+        first (it says why)."""
+
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                line = self.lines.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            match = LOGIN_LINE.search(line)
+            if match:
+                self.link = {"user_code": match.group(2), "url": match.group(1),
+                             "expires_in": int(match.group(3)) * 60}
+                return self.link
+        self.stop()
+        self.process.wait(timeout=10)
+        raise SyncError(self.why() or "folder-sync login printed no code")
+
+    def wait(self, timeout: float = LOGIN_TIMEOUT_S) -> int:
+        try:
+            return self.process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.stop()
+            return 1
+
+    def why(self) -> str:
+        time.sleep(0.05)        # the stderr pump's last line
+        lines = [line for line in self.errors if line.strip()]
+        return _scrub(lines[-1])[:ERROR_CHARS * 2] if lines else ""
+
+    def stop(self) -> None:
+        with contextlib.suppress(OSError):
+            self.process.kill()
+
+    def line(self) -> str:
+        link = self.link or {}
+        minutes = max(1, -(-int(link.get("expires_in") or 900) // 60))
+        return (f"Sign in to sync: open {link.get('url')} and approve the code {link.get('user_code')} (it expires in "
+                f"{minutes} min).")
+
+
+def ensure_engine() -> Path:
+    """The engine a sign-in runs: the one ``$VT_FOLDER_SYNC`` names, else the pinned one, installed now (checked against
+    its SHA-256) when the engine vt would run is missing or not the pinned build. WHY at sign-in: folder-sync's own
+    ``login`` signs a machine in (PEP 0003), and an engine older than the pin has none, so a person who runs ``vt
+    login`` (or presses Sign in) never has to run ``vt sync engine --install`` first."""
+
+    if os.environ.get("VT_FOLDER_SYNC"):
+        named = engine_path()
+        if named is None:
+            raise SyncError("$VT_FOLDER_SYNC names no engine file")
+        return named
+    found = engine_path()
+    if pinned() is None:
+        if found is None:
+            raise SyncError("the sync engine is not installed: vt sync engine --install")
+        return found
+    try:
+        install_engine()                # nothing is downloaded when the installed engine already matches the pin
+    except SyncError as error:
+        raise SyncError(f"the pinned sync engine could not be installed ({error}): vt sync engine --install") from error
+    return installed_engine()
+
+
+def _logout_engine() -> bool:
+    """``folder-sync logout``: the session ends on the server and account.json goes. Best effort: False on failure."""
+
+    engine = engine_path()
+    if engine is None:
+        return False
+    return _run([str(engine), "logout"], engine_env(), SMALL_TIMEOUT_S).returncode == 0
 
 
 # ---------------------------------------------------------------- the engine
@@ -639,38 +622,16 @@ def install_engine(source: str | None = None) -> dict[str, Any]:
 # ---------------------------------------------------------------- what the engine is told
 
 
-def installed_shim() -> str | None:
-    """The absolute path of the ``vt`` shim, when this process IS one (``vt``, ``vtw`` or ``vibetracks``) and ``vt`` sits
-    beside it; else None."""
-
-    running = Path(sys.argv[0] or "")
-    if running.stem.lower() not in ("vt", "vtw", "vibetracks"):
-        return None
-    shim = running.parent / ("vt.exe" if os.name == "nt" else "vt")
-    return str(shim.absolute()) if shim.is_file() else None
-
-
-def credential_argv() -> tuple[list[str], dict[str, str]]:
-    """The credential process (contract §2, §7) and the environment it needs beyond the caller's."""
-
-    shim = installed_shim()
-    if shim:
-        return [shim, "sync", "credentials"], {}
-    package_root = str(Path(__file__).resolve().parents[2])
-    existing = os.environ.get("PYTHONPATH")
-    python = os.path.abspath(sys.executable or "python3")
-    return ([python, "-m", "vibetracks", "sync", "credentials"],
-            {"PYTHONPATH": package_root + (os.pathsep + existing if existing else "")})
+#: What vt never hands the engine: a credential process of anyone's or a bucket key. WHY: folder-sync then signs every
+#: round with this machine's own sign-in (its account.json), the one identity (PEP 0003 §3.5).
+ENGINE_DROPS = ("FOLDER_SYNC_CREDENTIAL_PROCESS", "FOLDER_SYNC_ACCESS_KEY_ID", "FOLDER_SYNC_SECRET_ACCESS_KEY",
+                "FOLDER_SYNC_SESSION_TOKEN", "FOLDER_SYNC_ACCOUNT_ID", "FOLDER_SYNC_ENDPOINT")
 
 
 def engine_env() -> dict[str, str]:
-    argv, extra = credential_argv()
     env = dict(os.environ)
-    for name in ("FOLDER_SYNC_ACCESS_KEY_ID", "FOLDER_SYNC_SECRET_ACCESS_KEY", "FOLDER_SYNC_SESSION_TOKEN"):
+    for name in ENGINE_DROPS:
         env.pop(name, None)
-    env.update(extra)
-    env["FOLDER_SYNC_CREDENTIAL_PROCESS"] = json.dumps(argv)
-    env["VT_HOME"] = str(home())
     return env
 
 
@@ -859,6 +820,65 @@ def follow_writers(config: cfg.Config) -> list[str]:
     return notes
 
 
+# ---------------------------------------------------------------- the owner's view online (core/online.py)
+
+
+def _online_round(config: cfg.Config, now: datetime, engine: Path, env: dict[str, str],
+                  previous: dict[str, Any]) -> tuple[dict[str, Any] | None, int | None]:
+    """Put the person's own view online when this machine writes their home space (PEP 0011b, 2026-10-27): a new copy
+    of the owner bundle at most once a minute (core/online.py: built, scanned, written into ``<vt home>/online``), then
+    one folder-sync round of that folder as the project ``vibetracks`` (the copy in its ``bundle/``). Returns ``(the online row of sync.json, the
+    round's exit code or None when no round ran)``; the row is None when this machine does not put the view online.
+
+    WHY in the sync pass: "It updates whenever sync pushes" (the brief, 2026-10-27); the copy goes to the same prefix
+    with the same short-lived keys as the spaces, after them, so every file its refs name is already there."""
+
+    me = cfg.this_host_or_none()
+    if not online.pushes(config, me):
+        return None, None
+    was = previous.get("online") if isinstance(previous.get("online"), dict) else {}
+    target = online.folder()
+    row: dict[str, Any] = {"project": online.PROJECT, "ok": was.get("ok"), "error": was.get("error"),
+                           "checked": was.get("checked"), "last_round": was.get("last_round"), "as_of": was.get("as_of")}
+    bundle = online.bundle_dir(config)
+    if not (bundle / "bundle.json").is_file():
+        row.update(ok=None, error=None, why="no owner bundle yet (vt state writes it)")
+        return row, None
+    row.pop("why", None)
+    checked = parse_stamp(was.get("checked"))
+    changed = False
+    if checked is None or now - checked >= online.EVERY or not (online.copy_dir() / "bundle.json").is_file():
+        account = read_account()
+        try:
+            name = cfg.load_host().get("name") or ""
+        except cfg.ConfigError:
+            name = ""
+        copy = online.build(bundle, me, name or me[:8], account["token"] if account else None)
+        row["checked"] = stamp(now)
+        if copy.findings:
+            row.update(ok=False, error=_scrub(online.say(copy.findings))[:ERROR_CHARS * 2])
+            return row, None
+        done = online.write(copy, online.copy_dir())
+        changed = bool(done["written"] or done["removed"])
+        shown = _json(copy.files["bundle.json"])
+        row["as_of"] = shown.get("generated_at") if isinstance(shown, dict) else None
+    if not changed and row["ok"] is True:
+        return row, None                # nothing new since the last round that went through
+    if not (target / ".folder-sync.toml").is_file():
+        done = _run([str(engine), "init", "--project", online.PROJECT, "--dir", str(target)], env, INIT_TIMEOUT_S)
+        if done.returncode:
+            row.update(ok=False, error=_scrub(_last_line(done.stderr) or f"folder-sync init exited {done.returncode}"))
+            return row, done.returncode
+    done = _run([str(engine), "sync", "--once", "--dir", str(target)], env, ROUND_TIMEOUT_S)
+    if done.returncode == 0:
+        row.update(ok=True, error=None, last_round=stamp(now))
+    elif done.returncode == EXIT_BUSY:
+        row.update(ok=None)
+    else:
+        row.update(ok=False, error=_scrub(_last_line(done.stderr) or f"folder-sync exited {done.returncode}"))
+    return row, done.returncode
+
+
 def tick(*, config: cfg.Config, now: datetime, discover: bool = False) -> dict[str, Any]:
     """One sync pass: the ``vt service`` seam (``tick(*, config, now)``). Never raises for a sync that can't happen; it
     says so in ``sync.json``. A pass already running in this process answers ``syncing`` and does nothing.
@@ -880,9 +900,15 @@ def tick(*, config: cfg.Config, now: datetime, discover: bool = False) -> dict[s
 
 
 def _pass(config: cfg.Config, now: datetime, discover: bool = False) -> dict[str, Any]:
-    account, auth = read_account(), read_auth() or {}
-    if account is None or auth.get("state") == "signed_out":
+    account = read_account()
+    if account is None or not signed_in():
         return write_status(state="signed_out", text=SIGNED_OUT_TEXT, user=_user_email())
+    refused = owner_problem(account)
+    if refused:
+        # nothing moves: another person's sign-in must never copy this computer account's folders into their prefix
+        return write_status(state="signed_out", text=refused, user=_user_email())
+    if read_owner() is None:
+        adopt_sign_in(account)          # signed in with `folder-sync login` itself: the first sign-in names the owner
     user = _user_email()
     engine = engine_path()
     if engine is None:
@@ -934,6 +960,14 @@ def _pass(config: cfg.Config, now: datetime, discover: bool = False) -> dict[str
             message = _scrub(_last_line(done.stderr) or f"folder-sync exited {done.returncode}")
             rows[name] = _row(False, message)
             problems.append(message)
+    online_row, online_exit = (None, None) if signed_out else _online_round(config, now, engine, env, previous)
+    if online_exit == EXIT_SIGNED_OUT:
+        signed_out = True
+    elif online_exit == EXIT_BUSY:
+        busy = True
+    elif online_exit and online_row and online_row.get("error"):
+        problems.append(online_row["error"])
+    write_status(online=online_row)
     if ran:
         reported = _projects(engine, env)
         for name, folder in ran.items():
@@ -954,8 +988,8 @@ def _pass(config: cfg.Config, now: datetime, discover: bool = False) -> dict[str
     if notes:
         write_status(notes=notes[-10:])
     if signed_out:
-        if auth.get("state") != "signed_out":
-            write_auth("signed_out", SIGNED_OUT_CREDENTIALS)
+        if (read_auth() or {}).get("state") != "signed_out":
+            write_auth("signed_out", SIGNED_OUT_ROUND)
         return write_status(state="signed_out", text=SIGNED_OUT_TEXT, user=user, spaces=rows)
     last_synced = previous.get("last_synced")
     if problems:
@@ -977,31 +1011,49 @@ class _SignIn:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.thread: threading.Thread | None = None
-        self.device: Device | None = None
+        self.login: Login | None = None
 
 
 _SIGNIN = _SignIn()
 
 
-def _set_login(device: Device, state: str, why: str | None = None) -> None:
-    block: dict[str, Any] = {"state": state, "user_code": device.user_code, "url": device.url,
-                             "expires": stamp(_now() + timedelta(seconds=max(0, device.deadline - time.monotonic())))}
+def _set_login(link: dict[str, Any], state: str, why: str | None = None, started: float | None = None) -> None:
+    left = int(link.get("expires_in") or 900) - int(time.monotonic() - (started or time.monotonic()))
+    block: dict[str, Any] = {"state": state, "user_code": link.get("user_code"), "url": link.get("url"),
+                             "expires": stamp(_now() + timedelta(seconds=max(0, left)))}
     if why:
         block["why"] = why
     write_status(login=block)
 
 
-def _signin_run(device: Device) -> None:
+def finish_login(code: int, why: str) -> tuple[dict[str, Any] | None, str | None]:
+    """After ``folder-sync login`` exits: ``(the account, None)``, or ``(None, why not)``. The owner check runs here, and
+    a refused person's new session is signed out again (WHY: it exists on the server now, and nothing here will ever
+    use it)."""
+
+    if code != 0:
+        return None, why or f"folder-sync login exited {code}"
+    account = read_account()
+    if account is None:
+        return None, "folder-sync signed in but left no account.json"
+    refused = owner_problem(account)
+    if refused:
+        _logout_engine()
+        return None, refused
+    adopt_sign_in(account)
+    write_status(state="syncing", text="Syncing…", user=_user_email())
+    return account, None
+
+
+def _signin_run(login: Login) -> None:
     try:
-        token = await_approval(device)
-        complete_login(device.server, token)
-    except SyncError as error:
-        _set_login(device, "failed", _scrub(str(error)))
-        return
+        account, why = finish_login(login.wait(), login.why())
     except Exception as error:  # noqa: BLE001 - the thread ends in a visible state, never silently
-        _set_login(device, "failed", f"{type(error).__name__}: {error}")
+        account, why = None, f"{type(error).__name__}: {error}"
+    if account is None:
+        _set_login(login.link or {}, "failed", _scrub(why or "the sign-in did not complete"), login.started)
         return
-    _set_login(device, "done")
+    _set_login(login.link or {}, "done", None, login.started)
     try:
         tick(config=cfg.read_config(), now=_now(), discover=True)
     except Exception:  # noqa: BLE001 - the first round is the service's to repeat
@@ -1009,95 +1061,68 @@ def _signin_run(device: Device) -> None:
 
 
 def start_signin(server: str | None = None) -> dict[str, Any]:
-    """``act/signin``: start the device flow in a background thread, one at a time (a second call while one waits
-    returns the same code). Raises :class:`AlreadySignedIn` or :class:`SyncError` (the server can't be reached)."""
+    """``act/signin``: ``folder-sync login`` in a background thread, one at a time (a second call while one waits returns
+    the same code). Raises :class:`AlreadySignedIn`, or :class:`SyncError` (no engine, or no code came)."""
 
     with _SIGNIN.lock:
-        thread, device = _SIGNIN.thread, _SIGNIN.device
-        if thread is not None and thread.is_alive() and device is not None:
-            return {**device.as_dict(), "expires_in": max(0, int(device.deadline - time.monotonic()))}
+        thread, login = _SIGNIN.thread, _SIGNIN.login
+        if thread is not None and thread.is_alive() and login is not None and login.link:
+            left = int(login.link["expires_in"]) - int(time.monotonic() - login.started)
+            return {**login.link, "expires_in": max(0, left)}
         if signed_in():
-            raise AlreadySignedIn("this machine is already signed in to Vibe Tracks")
-        device = begin_login(server or default_server())
-        _SIGNIN.device = device
-        _set_login(device, "waiting")
-        _SIGNIN.thread = threading.Thread(target=_signin_run, args=(device,), name="vt-signin", daemon=True)
+            raise AlreadySignedIn("this machine is already signed in")
+        login = Login(server or default_server())
+        link = login.code()
+        _SIGNIN.login = login
+        _set_login(link, "waiting", None, login.started)
+        _SIGNIN.thread = threading.Thread(target=_signin_run, args=(login,), name="vt-signin", daemon=True)
         _SIGNIN.thread.start()
-        return device.as_dict()
+        return dict(link)
 
 
 # ---------------------------------------------------------------- vt login · vt logout
 
 
-def _stdio_to_devnull() -> None:
-    null = os.open(os.devnull, os.O_RDWR)
-    for fd in (0, 1, 2):
-        os.dup2(null, fd)
-
-
 def login_main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="vt login", description="Sign this machine in to Vibe Tracks with a code you "
-                                     "approve in your browser, then set sync up for every space.")
-    parser.add_argument("--server", default=None, help="the Vibe Tracks server (default: $VT_SERVER, else "
-                        f"{DEFAULT_SERVER})")
-    parser.add_argument("--no-wait", action="store_true", help="print the code and return at once; the sign-in "
-                        "finishes in the background (where this OS can fork)")
+    parser = argparse.ArgumentParser(prog="vt login", description="Sign this machine in with a code you approve in your "
+                                     "browser (folder-sync login), then set sync up for every space.")
+    parser.add_argument("--server", default=None, help="where to sign in (default: $VT_SERVER, else "
+                        f"{DEFAULT_SERVER}); folder-sync's accounts answer at <server>/fs/")
     parser.add_argument("--json", action="store_true", help="one JSON document on stdout")
     args = parser.parse_args(argv)
+    say = lambda text: print(text, file=sys.stderr if args.json else sys.stdout, flush=True)  # noqa: E731
     try:
-        device = begin_login(args.server or default_server())
+        login = Login(args.server or default_server())
+        login.code()
     except SyncError as error:
         print(f"vt login: {error}", file=sys.stderr)
         return 1
-    if args.json:
-        print(device.line(), file=sys.stderr, flush=True)
-    else:
-        print(device.line(), flush=True)
-    if args.no_wait and hasattr(os, "fork"):
-        if args.json:
-            print(json.dumps(device.as_dict()), flush=True)
-        if os.fork():
-            return 0
-        os.setsid()
-        _stdio_to_devnull()
-        os._exit(_login_finish(device, quiet=True, as_json=False))  # noqa: SLF001 - the detached child must not unwind
-    return _login_finish(device, quiet=False, as_json=args.json)
-
-
-def _login_finish(device: Device, *, quiet: bool, as_json: bool) -> int:
     # WHY stderr under --json: stdout is then exactly one JSON document
-    say = (lambda text: None) if quiet else (lambda text: print(text, file=sys.stderr if as_json else sys.stdout,
-                                                                flush=True))
-    try:
-        token = await_approval(device)
-        done = complete_login(device.server, token)
-    except OwnerRefused as error:
-        print(f"vt login: {error}", file=sys.stderr)
-        return 2
-    except SyncError as error:
-        print(f"vt login: {error}", file=sys.stderr)
-        return 1
-    say(f"vt login: signed in as {done['user']['email']} at {device.server}")
+    say(login.line())
+    account, why = finish_login(login.wait(), login.why())
+    if account is None:
+        print(f"vt login: {why}", file=sys.stderr)
+        return 2 if why and why.startswith("This computer account's spaces sync to") else 1
+    say(f"vt login: signed in as {account['user'].get('email')} at {account['server']}")
     try:
         after = tick(config=cfg.read_config(), now=_now(), discover=True)
     except cfg.ConfigError as error:
         after = {"state": "offline", "text": str(error)}
     say(f"vt login: {after.get('text')}")
-    if as_json:
-        print(json.dumps({"signed_in": True, "user": done["user"], "server": device.server, "sync": status()},
-                         indent=1, ensure_ascii=False))
+    if args.json:
+        user = {k: account["user"].get(k) for k in ("id", "email", "name")}
+        print(json.dumps({"signed_in": True, "user": user, "server": account["server"], "sync": status()}, indent=1,
+                         ensure_ascii=False))
     return 0
 
 
 def logout_main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="vt logout", description="Sign this machine out of Vibe Tracks and stop "
+    parser = argparse.ArgumentParser(prog="vt logout", description="Sign this machine out (folder-sync logout) and stop "
                                      "syncing. Your files stay where they are, here and online.")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     account = read_account()
-    remote = sign_out_remote(account["server"], account["token"]) if account else False
-    with contextlib.suppress(FileNotFoundError):
-        account_path().unlink()
+    remote = _logout_engine() if account else False
     write_auth("signed_out", "signed out with vt logout")
     write_status(state="signed_out", text=SIGNED_OUT_TEXT, user=None)
     result = {"signed_out": True, "was_signed_in": account is not None, "session_deleted": remote}
@@ -1107,46 +1132,7 @@ def logout_main(argv: list[str] | None = None) -> int:
         print("vt logout: this machine was not signed in; syncing is stopped")
     else:
         print(f"vt logout: this machine is signed out of {account['server']} and no longer syncs"
-              + ("" if remote else f" (the server could not be reached: remove this machine on its account page"
-                                   f" to end the session there)"))
-    return 0
-
-
-# ---------------------------------------------------------------- vt sync credentials
-
-
-def credentials_main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="vt sync credentials", description="The credential process folder-sync runs.")
-    parser.parse_args(argv)
-    if sys.stdout.isatty():
-        print("vt sync credentials: this is how folder-sync gets this machine's short-lived storage keys; you never "
-              "need to run it. Its output is a secret, so it will not print to a terminal.", file=sys.stderr)
-        return CREDENTIALS_REFUSED
-    account = read_account()
-    if account is None:
-        print("vt sync credentials: this machine is not signed in to Vibe Tracks: run vt login", file=sys.stderr)
-        return CREDENTIALS_SIGNED_OUT
-    try:
-        server = check_server(account["server"])
-        code, body = call("POST", f"{server}/api/sync/credentials", {}, bearer=account["token"])
-    except SyncError as error:
-        write_auth("offline", str(error))
-        print(f"vt sync credentials: {_scrub(str(error))}", file=sys.stderr)
-        return CREDENTIALS_OFFLINE
-    if code == 401:
-        write_auth("signed_out", SIGNED_OUT_CREDENTIALS)
-        print(f"vt sync credentials: {SIGNED_OUT_CREDENTIALS}", file=sys.stderr)
-        return CREDENTIALS_SIGNED_OUT
-    needed = ("AccessKeyId", "SecretAccessKey")
-    if code != 200 or not isinstance(body, dict) or not all(isinstance(body.get(k), str) and body[k] for k in needed):
-        why = _reason(body, code) if code != 200 else "the server's answer holds no storage keys"
-        write_auth("offline", why)
-        print(f"vt sync credentials: {server} gave no storage keys ({why})", file=sys.stderr)
-        return CREDENTIALS_OFFLINE
-    out = {key: value for key, value in body.items() if key != "User"}
-    write_auth("ok", expires=out.get("Expiration"), bucket=out.get("Bucket"), prefix=out.get("Prefix"))
-    sys.stdout.write(json.dumps(out) + "\n")
-    sys.stdout.flush()
+              + ("" if remote else " (folder-sync logout failed: run it yourself to end the session there)"))
     return 0
 
 
@@ -1191,10 +1177,27 @@ def describe() -> dict[str, Any]:
             "sync": status()}
 
 
+def online_line(row: Any, server: str | None) -> str:
+    """``vt sync``'s line about the person's own view online (sync.json's ``online``)."""
+
+    where = server or default_server()
+    if not isinstance(row, dict):
+        return (f"this machine does not put your tracks on {where}: the machine that writes your home space does "
+                "(vt doctor names each space's writer)")
+    if row.get("why"):
+        return f"not yet: {row['why']}"
+    if row.get("ok") is False:
+        return f"failed: {row.get('error') or 'the last round failed'}"
+    if row.get("ok") is None:
+        return f"{where} · waiting for its first round"
+    return (f"{where} shows you this machine's view as of {hhmm(row.get('as_of')) or 'unknown'} "
+            f"(sent {hhmm(row.get('last_round')) or 'never'})")
+
+
 def sync_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="vt sync", description="Built-in sync: the account, the engine, each space's "
-                                     "last round and the one status line. `vt sync now`, `vt sync engine` and `vt sync "
-                                     "credentials` are its verbs.")
+                                     "last round, your view online and the one status line. `vt sync now` and `vt sync "
+                                     "engine` are its verbs.")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     info = describe()
@@ -1214,6 +1217,7 @@ def sync_main(argv: list[str]) -> int:
         said = "ok" if row.get("ok") else ("busy" if row.get("ok") is None else f"failed: {row.get('error')}")
         print(f"space {name}: {said} · last round {row.get('last_round') or 'never'} · {row.get('uploaded') or 0} up, "
               f"{row.get('fetched') or 0} down, {row.get('peers') or 0} peer(s)")
+    print(f"online: {online_line(doc.get('online'), (account or {}).get('server'))}")
     print(f"sync: {doc.get('text')}")
     return 0
 
@@ -1236,10 +1240,10 @@ def now_main(argv: list[str]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """``vt sync [now | credentials | engine] …``."""
+    """``vt sync [now | engine] …``."""
 
     arguments = list(sys.argv[1:] if argv is None else argv)
-    verbs = {"now": now_main, "credentials": credentials_main, "engine": engine_main}
+    verbs = {"now": now_main, "engine": engine_main}
     if arguments and arguments[0] in verbs:
         return verbs[arguments[0]](arguments[1:])
     return sync_main(arguments)
@@ -1273,5 +1277,5 @@ def doctor_rows() -> list[dict[str, str]]:
     return rows
 
 
-__all__ = ["AlreadySignedIn", "OwnerRefused", "SyncError", "credential_argv", "doctor_rows", "engine_path", "login_main",
+__all__ = ["AlreadySignedIn", "Login", "OwnerRefused", "SyncError", "doctor_rows", "engine_path", "login_main",
            "logout_main", "main", "start_signin", "status", "tick"]

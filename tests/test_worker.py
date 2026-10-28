@@ -1,11 +1,12 @@
-"""The vibetracks.dev Worker (worker/; PEP 0011 §4 shares, PEP 0011b accounts and sync) inside the Python gate.
+"""The vibetracks.dev Worker (worker/; PEP 0011 §4 shares; the one account at /fs/, folder-sync PEP 0003) inside the
+Python gate.
 
 - ``worker/wrangler.toml`` keeps ``workers_dev`` and ``preview_urls`` off (a route Access doesn't cover would skip it),
-  runs the Worker before any asset, ships ``ENVIRONMENT = "production"`` (email codes and the dev mailbox exist only
-  under a dev override), binds no bucket, and holds no secret: the five secrets are ``wrangler secret put`` values;
-- ``node --test worker/test/worker.test.ts`` passes: the two-people boundary (each machine's keys and each page cover
-  exactly that person's prefix), revocation, the signed-out and not-configured shape, shares behind Access, and the
-  mutations that must turn those tests red (skipped, and said so, on a machine without Node 22.18+);
+  runs the Worker before any asset, binds folder-sync-accounts as ``FOLDER_SYNC`` (the one account, mounted at /fs/),
+  binds no bucket and no database, and holds no secret and no storage key (sign-in and keys are folder-sync's);
+- ``node --test worker/test/worker.test.ts`` passes: /fs/* reaches the account service unchanged, the retired sign-in
+  and key routes answer 410, shares behind Access, the page and its policy, and the mutation that must turn the share
+  boundary red (skipped, and said so, on a machine without Node 22.18+);
 - ``worker/build_app.py`` lays the page, its site/ scripts and the installers out where the Worker looks for them.
 """
 
@@ -21,8 +22,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 WORKER = REPO / "worker"
+#: what this Worker must never hold now that the account is folder-sync's (PEP 0003): a sign-in secret or a storage key
 SECRETS = ("BETTER_AUTH_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "R2_PARENT_ACCESS_KEY_ID", "SIGN_UP_EMAILS",
-           "R2_PARENT_SECRET_ACCESS_KEY")
+           "R2_PARENT_SECRET_ACCESS_KEY", "R2_ACCOUNT_ID", "SYNC_BUCKET")
 
 
 def node_version() -> tuple[int, ...] | None:
@@ -48,22 +50,20 @@ class WranglerConfigTest(unittest.TestCase):
         self.assertTrue((WORKER / self.config["main"]).is_file())
         self.assertEqual(self.config["routes"], [{"pattern": "vibetracks.dev", "custom_domain": True}])
 
-    def test_production_values_and_no_secret_in_the_file(self) -> None:
-        """PEP 0011b: what `wrangler deploy` ships is production (no email codes, no mailbox), reads every person's
-        files through credentials it mints (no bucket binding), and keeps its five secrets out of the repo."""
+    def test_the_one_account_is_bound_and_nothing_of_it_is_held_here(self) -> None:
+        """folder-sync PEP 0003 (one identity, 2026-10-27): /fs/* goes to folder-sync-accounts through a service binding;
+        this Worker has no database, no bucket, no sign-in secret and no storage key."""
 
-        variables = self.config["vars"]
-        self.assertEqual(variables["ENVIRONMENT"], "production")
-        self.assertEqual(variables["PUBLIC_URL"], "https://vibetracks.dev")
-        self.assertEqual(variables["SYNC_BUCKET"], "folder-sync")
+        self.assertEqual(self.config["services"], [{"binding": "FOLDER_SYNC", "service": "folder-sync-accounts"}])
+        self.assertNotIn("d1_databases", self.config)
         self.assertNotIn("r2_buckets", self.config)
-        self.assertNotIn("R2_ENDPOINT", variables, "production derives the endpoint from the account id")
+        variables = self.config["vars"]
         for name in SECRETS:
-            self.assertNotIn(name, variables, f"{name} is a secret: wrangler secret put, never [vars]")
-        self.assertEqual([d["binding"] for d in self.config["d1_databases"]], ["DB"])
-        self.assertEqual(self.config["d1_databases"][0]["migrations_dir"], "migrations")
-        self.assertIn("nodejs_compat", self.config["compatibility_flags"])
+            self.assertNotIn(name, variables, f"{name} is folder-sync-accounts', never this Worker's")
         self.assertEqual(variables["SHARES"], "{}")
+        self.assertFalse((WORKER / "migrations").exists(), "no database of its own")
+        for gone in ("auth.ts", "creds.ts", "signup.ts", "me.ts", "s3-bucket.ts"):
+            self.assertFalse((WORKER / "src" / gone).exists(), f"worker/src/{gone} is retired")
 
 
 class WorkerTest(unittest.TestCase):
@@ -90,9 +90,9 @@ class WorkerTest(unittest.TestCase):
             self.assertIn('src="static/app.js"', (app / "index.html").read_text(encoding="utf-8"))
             self.assertTrue((app / "static" / "bundle.js").is_file())
             self.assertTrue((app / "static" / "vendor" / "echarts").is_dir())
-            # PEP 0011b: the sign-in card, the account script and the device page, which the Worker adds to its pages
-            self.assertEqual(sorted(p.name for p in (app / "site").iterdir()),
-                             ["account.css", "account.js", "device.js", "signin.js"])
+            # the account script and its style, which the Worker adds to the page (sign-in and the device page are the
+            # account service's own, at /fs/signin and /fs/device)
+            self.assertEqual(sorted(p.name for p in (app / "site").iterdir()), ["account.css", "account.js"])
             self.assertTrue((out / "app" / "vendor" / "perspective").is_dir())
             self.assertFalse(list(app.rglob("*.woff2")), "a local-only font must never ship")
             # the installers are served at /install.sh and /install.cmd. With no wheel published here they never fall

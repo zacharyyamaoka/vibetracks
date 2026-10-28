@@ -274,8 +274,12 @@
     const computed = own && VT.kpi && VT.kpi.section ? VT.kpi.section(t, W.vtkmini) : null;
     const head = own ? (computed ? computed.html : '<p class="faint pg-p">Reading the producer\'s KPIs…</p>') : '';
     const kpis = readIn + head || '<p class="pg-p"><span class="unk">not measured: no KPI declared</span></p>';
+    // WHY (the owner's view online, PEP 0011b): a {local} or {repo, path} producer folder stays on its machine, so its
+    // KPIs' values (vt state's, in the track file) are here and their points are not; said, never a silent empty chart
+    const away = VT.B.online() ? ((d.file.refs || {}).kpi || []).filter((k) => k && k.catalog && k.local_only).length : 0;
+    const awayNote = away ? `<p class="pg-note" data-testid="vt-kpi-away">${away === 1 ? 'One producer folder is' : `${away} producer folders are`} on ${esc(VT.B.machine())} only: ${away === 1 ? 'its' : 'their'} KPIs' latest values are here, ${away === 1 ? 'its' : 'their'} points are not.</p>` : '';
     return `<h2 class="pg-h2 bar2">KPIs <span class="faint pg-hs">· computed from runs; the headline, then its drivers${readIn ? '; a headline read in a sub-track names it' : ''}${claims ? '; what was claimed, apart' : ''}</span></h2>
-      <div class="kgrid${claims ? ' with-claims' : ''}" data-testid="vt-kpi-grid"><div class="kcomp" data-testid="vt-kpi-computed">${kpis}</div>${claims}</div>`;
+      <div class="kgrid${claims ? ' with-claims' : ''}" data-testid="vt-kpi-grid"><div class="kcomp" data-testid="vt-kpi-computed">${kpis}${awayNote}</div>${claims}</div>`;
   }
 
   // ------------------------------------------------------------------ the Overview: one layout for every track
@@ -481,7 +485,7 @@
     // and a share that leaves sessions out has none to show; each says which it is (null is "not observed", never 0)
     if (!all.length) {
       if (notShared) return '<div class="empty-state" data-testid="vt-agents-empty" data-why="share">Agent sessions are not in this share.</div>';
-      if (ingested === false) return '<div class="empty-state" data-testid="vt-agents-empty" data-why="not-ingested">No agent events ingested on this machine yet (vt serve or vt tick ingests).</div>';
+      if (ingested === false) return `<div class="empty-state" data-testid="vt-agents-empty" data-why="not-ingested">No agent events ingested on ${esc(VT.B.machine())} yet (vt serve or vt tick ingests).</div>`;
       return '<div class="empty-state" data-testid="vt-agents-empty" data-why="none">No agent matched this track in the last 7 days.</div>';
     }
     // WHY by the row's parent and never by parsing a sid (contract F; a sid is opaque): a track listed two dozen rows
@@ -634,7 +638,7 @@
     return `<div class="rp-list" data-testid="vt-reports" role="list">${reports.map((ref, i) => {
       const local = VT.B.isLocal(ref);
       const name = VT.B.refName(ref, { names }) || 'a report';
-      const where = local ? 'on this machine only' : String(ref);
+      const where = local ? `on ${VT.B.machine()} only` : String(ref);
       return `<div class="rp-row${i === selected ? ' on' : ''}" role="listitem" data-testid="vt-report" data-ref="${esc(ref)}"><button class="rp-pick" data-act="rppick" data-id="${i}" aria-pressed="${i === selected}">${VT.ui.icon({ name: 'open' })}<span class="ell">${esc(name)}</span></button><small class="faint ell" title="${esc(where)}">${esc(where)}</small><a class="openag" href="${esc(VT.B.ref(ref) || '#')}" target="_blank" rel="noopener" data-testid="vt-report-open">Open on its own</a></div>`;
     }).join('')}</div>`;
   };
@@ -849,7 +853,7 @@
   function header(t, d, tab) {
     const n = t.needs_you || {};
     const live = t.sessions_live;
-    const covering = VT.B.owner() ? VT.B.sharesOf(t.id) : null;   // the shares vt serve says cover it (owner only)
+    const covering = VT.B.onMachine() ? VT.B.sharesOf(t.id) : null;   // the shares vt serve says cover it (owner only)
     const rounds = d && d.audits ? (d.audits.rounds || []).length : null;
     const reports = d && d.refs ? (d.refs.reports || []).length : null;
     // WHY (polish W-10, K-07): a null live count is unknown (nothing ingested, or a live file past its ttl), said so;
@@ -873,7 +877,7 @@
         questions: 0, waitingSessions: 0, why: n.why || t.state.why, waitingSeconds: VT.needAge(t), unknownAges: 0 } : null,
       treeProblems: [],
       fileProblems: ((d && d.files) || {}).problems || [],
-      share: VT.B.owner() ? { count: covering ? covering.length : null } : null,
+      share: VT.B.onMachine() ? { count: covering ? covering.length : null } : null,
       renaming: VT.isRenaming('track', t.id, 'title') ? VT.rnInput('h1') : null,
       tabs: { tabs, selected: tab },
     });

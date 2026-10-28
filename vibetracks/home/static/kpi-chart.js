@@ -115,6 +115,10 @@
   async function assemble(f) {
     const refs = refsOf(f);
     const read = await Promise.all(refs.map(async (k) => {
+      // WHY skipped away from its machine (the owner's view online, PEP 0011b): a {local} or {repo, path} folder is read
+      // on its own machine only, so online its files are never served; the chart still draws the other folders, and
+      // this folder's KPIs keep the values vt state computed (the track file), without points (track.js says so)
+      if (k.local_only && VT.B.online()) return { ref: k, catalog: {}, series: [], runs: [], away: true };
       const [catalog, series, runs] = await Promise.all([
         VT.B.text(k.catalog).then((t) => JSON.parse(t)),
         k.series ? VT.B.jsonl(k.series).catch(() => []) : Promise.resolve([]),
