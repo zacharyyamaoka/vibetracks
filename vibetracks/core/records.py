@@ -628,6 +628,21 @@ def parse_value(key: str, words: Sequence[str]) -> Any:
             return yaml.safe_load(text)
         except yaml.YAMLError as exc:
             raise VerbError(f"{key}: {text!r} is not a YAML mapping") from exc
+    if key == "vibe-kpi-layout":
+        # PEP 0014: a layout is a mapping (hero, groups), YAML flow or block; `@<file>` reads it from a file, since an
+        # agent's first layout of a busy track is many lines (vt set <track> vibe-kpi-layout @layout.yaml)
+        if len(words) == 1 and words[0].startswith("@"):
+            try:
+                text = Path(words[0][1:]).expanduser().read_text(encoding="utf-8")
+            except OSError as exc:
+                raise VerbError(f"{key}: cannot read {words[0][1:]!r}: {exc}") from exc
+        try:
+            value = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise VerbError(f"{key}: not a YAML mapping ({exc})") from exc
+        if not isinstance(value, dict):
+            raise VerbError(f"{key}: a layout is a mapping, {{hero: 1, groups: [{{title: …, kpis: [<kpi id>, …]}}]}}")
+        return value
     return text
 
 

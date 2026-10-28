@@ -314,6 +314,7 @@ class Checker:
         self._check_tree()
         self._check_shadowed_rules()
         self._check_refs()
+        self._check_kpi_layouts()
         self._check_shares()
         for (root, name), holders in sorted(self.producers.items()):
             if len(holders) > 1:
@@ -945,6 +946,32 @@ class Checker:
                 for ref in _ref_strings(note.data.get(key)):
                     if isinstance(ref, str) and not re.search(r"[*?\[]", ref) and not (note.space / ref).exists():
                         self.report.add("warning", note.where, f"{key} {ref!r} is not in this space")
+
+    def _check_kpi_layouts(self) -> None:
+        """``vibe-kpi-layout`` (PEP 0014): its shape is the schema's; here, what the schema cannot say. A KPI listed
+        twice keeps its first place (vt state says so on the page too), so the second is a warning naming both."""
+
+        for note in self.notes:
+            layout = note.data.get("vibe-kpi-layout")
+            if not isinstance(layout, dict) or not isinstance(layout.get("groups"), list):
+                continue
+            seen: dict[str, str] = {}
+            for group in layout["groups"]:
+                if not isinstance(group, dict):
+                    continue
+                places = [(str(group.get("title")), group.get("kpis"))]
+                places += [(f"{group.get('title')} › {sub.get('title')}", sub.get("kpis"))
+                           for sub in group.get("groups") or [] if isinstance(sub, dict)]
+                for where, entries in places:
+                    for item in entries if isinstance(entries, list) else []:
+                        kid = item.get("id") if isinstance(item, dict) else item
+                        if not isinstance(kid, str):
+                            continue
+                        if kid in seen:
+                            self.report.add("warning", note.where, f"vibe-kpi-layout lists {kid} twice ({seen[kid]}, "
+                                            f"{where}): the first place is kept")
+                        else:
+                            seen[kid] = where
 
     def _check_shares(self) -> None:
         children = getattr(self, "_children", {})

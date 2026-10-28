@@ -139,9 +139,10 @@
         "vibe-target",
         "vibe-targets",
         "vibe-stall-hours",
-        "vibe-headline"
+        "vibe-headline",
+        "vibe-kpi-layout"
       ],
-      "description": "Keys whose values cannot point at a file. Ref-bearing keys (vibe-kpi, -readme, -tabs, -reports, -spec) and vibe-sessions are edited on the writer host only."
+      "description": "Keys whose values cannot point at a file. Ref-bearing keys (vibe-kpi, -readme, -tabs, -reports, -spec) and vibe-sessions are edited on the writer host only. vibe-kpi-layout (PEP 0014) names KPI ids and titles only."
     },
     "value": {},
     "base": {

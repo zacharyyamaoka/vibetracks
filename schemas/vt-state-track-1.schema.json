@@ -1151,6 +1151,37 @@
         }
       }
     },
+    "kpi_layout": {
+      "$ref": "#/$defs/kpi_layout"
+    },
+    "kpi_layout_proposals": {
+      "type": "array",
+      "description": "Agents' open proposals of vibe-kpi-layout (records in destination.proposals), each resolved like kpi_layout, so the page can preview one before a person accepts it.",
+      "items": {
+        "type": "object",
+        "required": [
+          "record",
+          "by",
+          "ts",
+          "layout"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "record": {
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/$defs/by"
+          },
+          "ts": {
+            "$ref": "#/$defs/ts"
+          },
+          "layout": {
+            "$ref": "#/$defs/kpi_layout"
+          }
+        }
+      }
+    },
     "refs": {
       "type": "object",
       "additionalProperties": false,
@@ -2024,6 +2055,206 @@
         "done",
         "archived"
       ]
+    },
+    "kpi_layout_entry": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "One KPI placed in the layout, by id; the page reads its numbers from the track file's kpis[].",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The note's name for a KPI no producer writes yet."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The note's line under the row."
+        },
+        "missing": {
+          "type": "boolean",
+          "description": "true: no producer of this track writes this KPI yet; the page says 'not measured yet', never 0."
+        },
+        "why": {
+          "type": "string"
+        }
+      }
+    },
+    "kpi_layout_subgroup": {
+      "type": "object",
+      "required": [
+        "key",
+        "title",
+        "kpis"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "<group key>/<slug>: stable while the title is."
+        },
+        "title": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kpis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/kpi_layout_entry"
+          }
+        }
+      }
+    },
+    "kpi_layout_group": {
+      "type": "object",
+      "required": [
+        "key",
+        "title",
+        "kpis",
+        "groups"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The title's slug, -2, -3 for a repeat: what the page keys a fold by."
+        },
+        "title": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kpis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/kpi_layout_entry"
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/kpi_layout_subgroup"
+          }
+        }
+      }
+    },
+    "kpi_layout_other": {
+      "type": "object",
+      "required": [
+        "key",
+        "title",
+        "count",
+        "groups"
+      ],
+      "additionalProperties": false,
+      "description": "Every KPI of the track no group lists, so none is hidden: by vt state's group (Tests), then by producer folder in the note's order.",
+      "properties": {
+        "key": {
+          "const": "other"
+        },
+        "title": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "title",
+              "kpis"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "folder": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kpis": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/kpi_layout_entry"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "kpi_layout": {
+      "type": "object",
+      "required": [
+        "source",
+        "hero",
+        "groups",
+        "other",
+        "problems"
+      ],
+      "additionalProperties": false,
+      "description": "The note's vibe-kpi-layout resolved against the track's KPIs (PEP 0014): what the Overview draws. Present only when the note declares one; without it the page arranges the KPIs as the classic head does.",
+      "properties": {
+        "source": {
+          "enum": [
+            "note",
+            "proposal"
+          ]
+        },
+        "hero": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "string"
+          },
+          "description": "The first `hero` ids, in the groups' order."
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/kpi_layout_group"
+          }
+        },
+        "other": {
+          "$ref": "#/$defs/kpi_layout_other"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What vt state could not follow (a KPI listed twice), said once."
+        }
+      }
     }
   }
 }
