@@ -335,16 +335,16 @@
       this.host = host; this.el = el; this.blocks = new Map(); this.gen = 0;
       el.classList.add('vt-kh');
     }
-    destroy() { for (const b of this.blocks.values()) { try { b.kpi.destroy(); b.chart.destroy(); } catch (e) { /* their own cleanup */ } } this.blocks.clear(); this.el.innerHTML = ''; }
+    destroy() { for (const b of this.blocks.values()) { try { b.kpi.destroy(); } catch (e) { /* its own cleanup */ } } this.blocks.clear(); this.el.innerHTML = ''; }
     async update(input) {
       const gen = ++this.gen;
       const core = kit.core;
-      const [kv, cv] = await Promise.all([core.loadView('kpi'), core.loadView('chart')]);
+      const kv = await core.loadView('kpi');
       if (gen !== this.gen) return;
       const byKpi = new Map();
       for (const r of input.rows) { if (!byKpi.has(r.kpi)) byKpi.set(r.kpi, []); byKpi.get(r.kpi).push(r); }
       const keep = new Set(byKpi.keys());
-      for (const [k, b] of this.blocks) if (!keep.has(k)) { b.kpi.destroy(); b.chart.destroy(); b.box.remove(); this.blocks.delete(k); }
+      for (const [k, b] of this.blocks) if (!keep.has(k)) { b.kpi.destroy(); b.box.remove(); this.blocks.delete(k); }
       this.el.dataset.count = String(byKpi.size);
       if (!byKpi.size) { this.el.innerHTML = '<p class="faint vt-kh-none">No hero: the layout draws no KPI large (hero: 0), or its first KPI is not measured yet.</p>'; return; }
       const none = this.el.querySelector('.vt-kh-none');
@@ -356,13 +356,15 @@
           box.className = 'vt-kh-b';
           box.dataset.heroKpi = kpi;     // WHY not data-kpi: a row's [data-kpi] must name the row alone
           box.dataset.testid = 'vt-ov-hero-kpi';
-          box.innerHTML = '<div class="vt-kh-card dv-view dv-view-kpi"></div><div class="vt-kh-chart dv-view dv-view-chart" data-bare=""></div>';
+          // WHY <vt-kpi-live>, not data-ui's chart view (Zach, 2026-10-28: "the X axis etc are not clear ... These graphs should
+          // feel like system monitor"): the history's x was the reading's order (1, 2, 3); the live chart is real time to now,
+          // with ranges, a now line, the running value and the producer's freshness (PEP 0015 §3; data-ui gap G-21)
+          box.innerHTML = '<div class="vt-kh-card dv-view dv-view-kpi"></div><vt-kpi-live class="vt-kh-chart vt-kh-live" data-testid="vt-ov-hero-live"></vt-kpi-live>';
           const open = (stack) => () => { if (VT.peek) VT.peek.open(stack, false); };
           const self = this;
           const cardShim = Object.freeze({ setView: () => null, propose: (x) => self.host.propose(x), open: () => open([{ type: 'kpi', id: kpi }])(), setStatus: () => {}, get element() { return self.host.element; } });
-          const chartShim = Object.freeze({ setView: () => null, propose: (x) => self.host.propose(x), setStatus: () => {}, get element() { return self.host.element; },
-            open: (rowId) => { const row = rows.find((r) => r.id === rowId) || (self.rows || []).find((r) => r.id === rowId); open(row && row.t ? [{ type: 'kpi', id: kpi }, { type: 'point', id: `${kpi}@${row.t}` }] : [{ type: 'kpi', id: kpi }])(); } });
-          b = { box, kpi: new kv.View(cardShim, box.firstChild), chart: new cv.View(chartShim, box.lastChild) };
+          box.lastChild.addEventListener('click', (ev) => { if (!ev.target.closest('[data-live-range], .vt-ago')) open([{ type: 'kpi', id: kpi }])(); });
+          b = { box, kpi: new kv.View(cardShim, box.firstChild), live: box.lastChild };
           this.blocks.set(kpi, b);
         }
         this.el.appendChild(b.box);      // in the hero's order
@@ -372,9 +374,10 @@
         const label = rows[0].label;
         const view = input.view || {};
         await b.kpi.update(Object.assign({}, input, { rows, groups, view: Object.freeze({ type: 'kpi', name: label, kpi: view.card || { value: { property: 'value' } } }) }));
-        const chart = JSON.parse(JSON.stringify(view.chart || {}));
-        if (cards.length > 1) for (const layer of chart.layer || []) layer.encoding = Object.assign({}, layer.encoding, { color: { field: 'label', title: null, legend: { orient: 'top' } } });
-        await b.chart.update(Object.assign({}, input, { rows, groups: null, view: Object.freeze({ type: 'chart', name: label, chart, hover: view.hover, status: false, controls: false }) }));
+        // the live chart reads the KPI document the dataset was built from (kpi-chart.js assemble: settled series, vt
+        // state's latest, partial and freshness)
+        const entry = VT.kpi && VT.kpi.load ? VT.kpi.load(rows[0].track) : null;
+        if (entry && entry.data && typeof b.live.show === 'function') b.live.show(entry.data, kpi, { height: 230 });
         if (gen !== this.gen) return;
       }
     }
@@ -490,7 +493,7 @@
     row(core, r, col, edit) {
       const handle = edit ? `<span class="vt-kg-handle" aria-hidden="true" title="Drag to rearrange">${ICON.grip}</span>` : '';
       const hero = r.hero ? '<span class="vt-kg-hero" title="drawn large at the top (the layout\'s hero)">hero</span>' : '';
-      const name = `<span class="vt-kg-name"><span class="vt-kg-nt" title="${esc(`${r.label}${r.kpi && r.kpi !== r.label ? ` (${r.kpi})` : ''}`)}">${esc(r.label)}</span>${hero}${r.note ? `<small class="vt-kg-note" title="${esc(r.note)}">${esc(r.note)}</small>` : ''}</span>`;
+      const name = `<span class="vt-kg-name"><span class="vt-kg-nt" title="${esc(`${r.label}${r.kpi && r.kpi !== r.label ? ` (${r.kpi})` : ''}`)}">${esc(r.label)}</span>${hero}${r.note ? `<small class="vt-kg-note" title="${esc(r.note)}">${esc(r.note)}</small>` : ''}${!r.missing && VT.live ? VT.live.agoHtml(r.fresh, r.value && r.value.asOf ? { t: r.value.asOf, as_of: r.as_of } : null, 'vt-kg-ago') : ''}</span>`;
       let value, chg = '', spark = '', target = '';
       if (r.missing) {
         value = `<span class="vt-kg-unk" title="${esc(r.why || '')}" data-testid="vt-kg-missing">not measured yet</span>`;
@@ -499,7 +502,7 @@
         const first = r.lines.find((l) => (l.spark || []).some(num));
         if (first) { r.spark = first.spark.map((y) => ({ y })); spark = `<span class="vt-kg-spark" data-spark="${esc(r.id)}"></span>`; }
       } else {
-        value = `<span class="vt-kg-v">${core.valueHtml(r.value, col)}</span>`;
+        value = `<span class="vt-kg-v">${core.valueHtml(r.value, col)}</span>${r.partial ? `<small class="vt-kg-partial" data-testid="vt-kg-partial" title="the producer's running value for today, not a finished day">today so far${r.as_of && VT.live ? ` · ${esc(VT.live.clock(r.as_of))}` : ''}</small>` : ''}`;
         const d = delta(core, r);
         chg = d.text ? `<span class="vt-kg-chg ${d.tone}" data-tone="${d.tone}">${esc(d.text)}</span>` : '';
         spark = r.spark && r.spark.length > 1 ? `<span class="vt-kg-spark" data-spark="${esc(r.id)}"></span>` : '';

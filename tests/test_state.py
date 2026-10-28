@@ -54,14 +54,18 @@ def context(root: Path = FIXTURES, *, now: datetime = NOW, local: Path | None = 
 
 
 def unpinned(doc: dict) -> dict:
-    """The golden leaves out the timeline and the KPI slices (fixtures/README.md); so does the comparison."""
+    """The golden leaves out the timeline and the KPI slices (fixtures/README.md); so does the comparison. It also
+    leaves out ``producers`` and ``kpis[].fresh`` (freshness, 2026-10-28): the golden was computed before they existed
+    and nothing in it is stale; tests/test_kpi_live.py pins them against hand-worked times instead."""
 
     doc = json.loads(json.dumps(doc))
     if doc.get("schema") == "vt-state-track/1":
         doc.pop("timeline", None)
+        doc.pop("producers", None)
         for kpi in doc.get("kpis", []):
             kpi.pop("slices", None)
             kpi.pop("omitted", None)
+            kpi.pop("fresh", None)
     return doc
 
 

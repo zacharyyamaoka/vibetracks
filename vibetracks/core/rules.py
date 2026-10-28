@@ -78,6 +78,45 @@ def newest(times: Iterable[str | None]) -> str | None:
 # ---------------------------------------------------------------- vt-kpi/1: which points count
 
 
+def is_partial(point: dict) -> bool:
+    """A running value: ``labels.partial`` true (today's value so far, status ``estimate``, ``labels.as_of`` when the
+    producer last updated it)."""
+
+    labels = point.get("labels")
+    return isinstance(labels, dict) and labels.get("partial") is True
+
+
+def settle(lines: Iterable[dict]) -> list[dict]:
+    """The series with each running value replaced by its newest line: for a key of (kpi, instant, slice, role), when
+    any line is partial only the last line of that key (file order) stays, at its own position; a key with no partial
+    line is untouched, duplicates and all.
+
+    WHY (Zach, 2026-10-28: "the data is now stale!!!! These graphs should feel like system monitor ... real time"):
+    kpi_series.jsonl only held finished UTC days, so the newest point was always yesterday. A producer now appends
+    today's running value every update; without this each update would be another point at the same instant. WHY the
+    last line, and only where a partial line is: a finished measurement for the day replaces its partial, and the
+    duplicates every existing track already carries keep counting exactly as they did. WHY the instant, not the
+    string: the same moment written with Z and +00:00 is one key. A line whose ``t`` does not parse is left to the
+    readers' own filters."""
+
+    lines = list(lines)
+
+    def key(line: dict) -> tuple | None:
+        try:
+            instant = parse_ts(line["t"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
+        return (line.get("kpi"), instant, json.dumps(line.get("slice") or None, sort_keys=True, default=str),
+                (line.get("labels") or {}).get("role") if isinstance(line.get("labels"), dict) else None)
+
+    keys = [key(line) for line in lines]
+    running = {k for line, k in zip(lines, keys) if k is not None and is_partial(line)}
+    if not running:
+        return lines
+    last = {k: i for i, k in enumerate(keys) if k in running}
+    return [line for i, (line, k) in enumerate(zip(lines, keys)) if k not in running or last[k] == i]
+
+
 def headline_points(series: Iterable[dict], kpi: str, headline_role: str | None = None) -> list[dict]:
     """The KPI's headline points, oldest first (PEP 0011 §2.2, "Which points count").
 
@@ -320,6 +359,96 @@ def last_producer_write(series: Iterable[dict], runs: Iterable[dict], needs: Ite
     """
 
     return newest([p.get("t") for p in series] + [r.get("t") for r in runs] + [n.get("t") for n in needs])
+
+
+# ---------------------------------------------------------------- freshness: is a producer keeping its pace?
+
+#: A producer with a declared cadence is "late" past this many cadences since its last write, "stale" past the next.
+LATE_CADENCES = 2
+STALE_CADENCES = 6
+#: ... but never later than this many seconds past one cadence (a daily cadence: late past 26 h, stale past 36 h)
+LATE_GRACE_S = 2 * 3600
+STALE_GRACE_S = 12 * 3600
+#: A producer that declares no cadence but buckets by ``unit_of_iteration: day`` is stale past this many seconds.
+DAILY_STALE_S = 36 * 3600
+
+
+def cadence_of(entry: Any) -> float | None:
+    """A catalog's (or a KPI entry's) ``cadence_s`` when it is a number above zero, else None."""
+
+    value = entry.get("cadence_s") if isinstance(entry, dict) else None
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def write_times(series: Iterable[dict], day: bool, now: datetime) -> list[tuple[datetime, str]]:
+    """When each series point was written, as (instant, the time as a producer or vt writes it): its ``t`` and its
+    ``labels.as_of``.
+
+    WHY the day bucket (``day``: the folder's catalog says ``unit_of_iteration: day``): a finished day is stamped at its
+    start (midnight in its own offset) and written after it ends, so such a point counts as written a day later, capped
+    at ``now``; without it a healthy daily producer reads 24 to 48 h old. A running (partial) point is never shifted:
+    it was written at its ``as_of``. File modification times are never read."""
+
+    out: list[tuple[datetime, str]] = []
+    for point in series:
+        try:
+            when = parse_ts(point["t"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if day and not is_partial(point) and when.hour == when.minute == when.second == when.microsecond == 0:
+            shifted = min(when + timedelta(days=1), now)
+            out.append((shifted, fmt_ts(shifted)))
+        else:
+            out.append((when, as_written(point["t"])))
+        labels = point.get("labels")
+        as_of = labels.get("as_of") if isinstance(labels, dict) else None
+        if isinstance(as_of, str):
+            try:
+                out.append((parse_ts(as_of), as_written(as_of)))
+            except ValueError:
+                pass
+    return out
+
+
+def folder_last_write(series: Iterable[dict], runs: Iterable[dict], needs: Iterable[dict], day: bool,
+                      now: datetime) -> str | None:
+    """A producer folder's last write for freshness: the newest of its series points' times (:func:`write_times`), its
+    runs' ``t`` and its needs' ``t``. Not :func:`last_producer_write`, which is "moving"'s plain newest ``t``."""
+
+    found = write_times(series, day, now)
+    for line in [*runs, *needs]:
+        try:
+            found.append((parse_ts(line["t"]), as_written(line["t"])))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return max(found, key=lambda pair: pair[0])[1] if found else None
+
+
+def freshness(last_write: str | None, cadence_s: float | None, day: bool, now: datetime) -> tuple[str, str | None]:
+    """(``fresh`` | ``late`` | ``stale`` | ``unknown``, what pace was judged: ``cadence``, ``daily`` or None).
+
+    With a cadence c: stale past min(6c, c + 12 h) since the last write, late past min(2c, c + 2 h), else fresh. Without one but under
+    ``unit_of_iteration: day``: stale past 36 h, else fresh (never late). Otherwise, or with no write at all, unknown.
+    WHY unknown for the rest: a run-driven producer (a bench someone runs when they choose) has no pace to break, and
+    saying "stale" of it would be a guess."""
+
+    if cadence_s is not None:
+        expect = "cadence"
+    elif day:
+        expect = "daily"
+    else:
+        return "unknown", None
+    if last_write is None:
+        return "unknown", expect
+    age = (now - parse_ts(last_write)).total_seconds()
+    if expect == "daily":
+        return ("stale" if age > DAILY_STALE_S else "fresh"), expect
+    # WHY capped (2026-10-28): a slow cadence would otherwise wait six whole cadences, so a producer that declares it
+    # runs daily would read fresh for six days where one that declares nothing (the daily rule above) is stale at 36 h.
+    # A long cadence is late a couple of hours past due and stale half a day past due; a short one keeps 2c and 6c.
+    if age > min(STALE_CADENCES * cadence_s, cadence_s + STALE_GRACE_S):
+        return "stale", expect
+    return ("late" if age > min(LATE_CADENCES * cadence_s, cadence_s + LATE_GRACE_S) else "fresh"), expect
 
 
 #: At most this many failing slices named on one gate (the rest counted, "N more").

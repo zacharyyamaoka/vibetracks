@@ -84,6 +84,11 @@
    "trend": null,
    "target": 1.0,
    "headline_role": "release",
+   "fresh": {
+    "last_write": "2026-10-08T12:00:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   },
    "group": "Tests"
   },
   {
@@ -105,6 +110,11 @@
    "trend": null,
    "target": 0,
    "headline_role": "release",
+   "fresh": {
+    "last_write": "2026-10-08T12:00:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   },
    "group": "Tests"
   },
   {
@@ -126,6 +136,11 @@
    "trend": null,
    "target": 0,
    "headline_role": "release",
+   "fresh": {
+    "last_write": "2026-10-08T12:00:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   },
    "group": "Tests"
   },
   {
@@ -147,6 +162,11 @@
    "trend": null,
    "target": null,
    "headline_role": "release",
+   "fresh": {
+    "last_write": "2026-10-08T12:00:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   },
    "group": "Tests"
   },
   {
@@ -168,6 +188,11 @@
    "trend": null,
    "target": 0,
    "headline_role": "release",
+   "fresh": {
+    "last_write": "2026-10-08T12:00:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   },
    "group": "Tests"
   }
  ],
@@ -206,6 +231,16 @@
   "lane": null,
   "history": "f/work/self/producers/spec-t-history/history_grid.json"
  },
+ "producers": [
+  {
+   "folder": "producers/spec-t-history",
+   "title": null,
+   "last_write": "2026-10-08T12:00:00Z",
+   "cadence_s": null,
+   "expect": null,
+   "freshness": "unknown"
+  }
+ ],
  "refs": {
   "note": "f/work/self/tracks/t-history.md",
   "readme": null,

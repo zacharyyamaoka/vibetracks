@@ -688,7 +688,7 @@ def read_folder(path: Path, label: str, refs: dict[str, str] | None, local_only:
         except (OSError, ValueError):
             catalog = None
     return {"ref": label, "path": path, "catalog": catalog if isinstance(catalog, dict) else None,
-            "series": _times_ok(_jsonl(path / "kpi_series.jsonl")), "runs": _times_ok(_jsonl(path / "runs_table.jsonl")),
+            "series": rules.settle(_times_ok(_jsonl(path / "kpi_series.jsonl"))), "runs": _times_ok(_jsonl(path / "runs_table.jsonl")),
             "needs": [n for n in _times_ok(_jsonl(path / "needs.jsonl")) if isinstance(n.get("id"), str)],
             "refs": refs or {}, "local_only": local_only}
 
@@ -707,6 +707,8 @@ class State:
         self.tracks: dict[str, Track] = {}
         self.spaces = {space.name: space for space in ctx.spaces}
         self._points: dict[int, dict[str, list[dict]]] = {}
+        self._fresh: dict[int, dict | None] = {}              # id(folder) -> its freshness, once per pass
+        self._by_kpi: dict[int, dict[str, list[dict]]] = {}   # id(folder) -> its series by KPI, once per pass
         #: the host-local roots the notes declare, by key (contract B): {key: {path, kind, tracks}}
         self.roots: dict[str, dict[str, Any]] = {}
         #: worked_daily's calendar days (contract E): Context.tz, UTC when this host does not know the zone
@@ -1469,6 +1471,97 @@ class State:
         return rules.last_producer_write([p for f in folders for p in f["series"]], [r for f in folders for r in f["runs"]],
                                          [n for f in folders for n in f["needs"]])
 
+    # -- freshness: is a producer keeping the pace its catalog declares?
+    def folder_fresh(self, folder: dict) -> dict | None:
+        """``{last_write, cadence_s, state, expect, day}`` for a producer folder with a catalog (:func:`rules.freshness`),
+        once per pass; None without one. ``last_write`` is as the producer wrote it (rules.folder_last_write)."""
+
+        if id(folder) not in self._fresh:
+            catalog = folder["catalog"]
+            if catalog is None:
+                self._fresh[id(folder)] = None
+            else:
+                day = catalog.get("unit_of_iteration") == "day"
+                cadence = rules.cadence_of(catalog)
+                last = rules.folder_last_write(folder["series"], folder["runs"], folder["needs"], day, self.now)
+                state, expect = rules.freshness(last, cadence, day, self.now)
+                self._fresh[id(folder)] = {"last_write": last, "cadence_s": cadence, "state": state, "expect": expect,
+                                           "day": day}
+        return self._fresh[id(folder)]
+
+    def kpi_fresh(self, entry: dict, folder: dict) -> dict | None:
+        """The KPI's freshness: its own, from its own series lines, when its catalog entry declares ``cadence_s``; else
+        its folder's. Same shape as :meth:`folder_fresh`."""
+
+        base = self.folder_fresh(folder)
+        own = rules.cadence_of(entry)
+        if own is None or base is None:
+            return base
+        if id(folder) not in self._by_kpi:
+            by_kpi: dict[str, list[dict]] = {}
+            for point in folder["series"]:
+                by_kpi.setdefault(point.get("kpi"), []).append(point)
+            self._by_kpi[id(folder)] = by_kpi
+        last = rules.folder_last_write(self._by_kpi[id(folder)].get(entry["id"], []), [], [], base["day"], self.now)
+        state, expect = rules.freshness(last, own, base["day"], self.now)
+        return {"last_write": last, "cadence_s": own, "state": state, "expect": expect, "day": base["day"]}
+
+    def producers_of(self, track: Track) -> list[dict]:
+        """``producers`` of the track file: each producer folder with a catalog, the note's vibe-kpi folders then the
+        spec producers, with when it last wrote and whether it keeps its pace. Empty when none has a catalog."""
+
+        out = []
+        for folder in [*track.folders, *track.spec_extra]:
+            fresh = self.folder_fresh(folder)
+            if fresh is None:
+                continue
+            title = folder["catalog"].get("title")
+            out.append({"folder": folder["ref"], "title": title if isinstance(title, str) else None,
+                        "last_write": fresh["last_write"], "cadence_s": fresh["cadence_s"], "expect": fresh["expect"],
+                        "freshness": fresh["state"]})
+        return out
+
+    def stale_needs(self, track: Track) -> list[dict]:
+        """A core need for each producer folder, and each KPI with a cadence of its own, that is stale.
+
+        WHY (Zach, 2026-10-28, "why are the KPIs here not automatically updating?"): a hand-run producer stopped on
+        Oct 25 and nothing said so. WHY the date in the id: after an ack, a later staleness is a new need, not the old
+        one dismissed. WHY ``-`` in the id, not ``:``: an ack record names its need by vt-record/1's ``need_id``
+        (``^[A-Za-z0-9._-]{1,64}$``), so an id with a colon could never be acked. WHY every copy: a space folder is read
+        from each machine that holds it, and one machine's unsynced copy is not a stale producer."""
+
+        found: dict[tuple[str, str | None], dict] = {}
+        for folder in [*track.folders, *track.spec_extra]:
+            fresh = self.folder_fresh(folder)
+            if fresh is None:
+                continue
+            catalog = folder["catalog"]
+            title = catalog.get("title") if isinstance(catalog.get("title"), str) else folder["ref"].rstrip("/").rsplit("/", 1)[-1]
+            found.setdefault((folder["ref"], None), {"title": title, "kpi": None, "copies": []})["copies"].append(fresh)
+            for entry in catalog.get("kpis") or []:
+                if isinstance(entry, dict) and isinstance(entry.get("id"), str) and rules.cadence_of(entry):
+                    kpi_title = entry.get("title") if isinstance(entry.get("title"), str) else entry["id"]
+                    item = found.setdefault((folder["ref"], entry["id"]), {"title": kpi_title, "kpi": entry["id"], "copies": []})
+                    item["copies"].append(self.kpi_fresh(entry, folder))
+        out = []
+        for (ref, _kpi), item in found.items():
+            copies = item["copies"]
+            if not copies or any(c["state"] != "stale" for c in copies):
+                continue
+            newest = max(copies, key=lambda c: parse(c["last_write"]))
+            when = parse(newest["last_write"]).astimezone(self.zone)
+            slug = re.sub(r"[^a-z0-9]+", "-", ref.lower()).strip("-")
+            kpi_slug = re.sub(r"[^a-z0-9]+", "-", item["kpi"].lower()).strip("-") if item["kpi"] else ""
+            head = "-".join(part for part in ("stale", slug, kpi_slug) if part)[:64 - 11].rstrip("-")
+            expect = ("daily" if newest["expect"] == "daily" or newest["cadence_s"] == 86400
+                      else f"every {cadence_words(newest['cadence_s'])}")
+            out.append({"schema": "vt-need/1", "id": f"{head}-{when.date().isoformat()}",
+                        "ask": f"{item['title']} hasn't updated since {MONTHS[when.month - 1]} {when.day} (expected {expect})",
+                        "created": None, "default": None, "blocking": False, "source": "core",
+                        "recommendation_md": "Run its producer again, or declare a slower cadence_s in its "
+                                             "kpi_catalog.json if this pace is expected."})
+        return out
+
     # -- needs
     def need_counts(self, track: Track, needs: list[dict]) -> dict[str, int]:
         counts = dict.fromkeys(rules.NEED_GROUPS, 0)
@@ -1587,13 +1680,15 @@ class State:
             points = self.headline_points(folders, entry["id"], role)
             every = self.headline_points(folders, entry["id"], None) if role else points
             latest = points[-1] if points else None
-            change = rules.improving(points, self.now, entry.get("direction"))
-            delta = latest["value"] - change["from"] if latest and change["from"] is not None else None
+            measured = measured_of(points)
+            change = rules.improving(measured, self.now, entry.get("direction"))
+            delta = measured[-1]["value"] - change["from"] if measured and change["from"] is not None else None
             head = {"kpi": entry["id"], "title": entry.get("title"), "value": latest["value"] if latest else None,
                     "unit": entry.get("unit"), "status": latest.get("status") if latest else None,
                     "t": rules.as_written(latest["t"]) if latest else None, "delta_7d": delta,
                     "direction": entry.get("direction"), "target": self.target(track, entry),
-                    "format": entry.get("format") if isinstance(entry.get("format"), str) else None}
+                    "format": entry.get("format") if isinstance(entry.get("format"), str) else None,
+                    **(running_of(latest) if latest else {})}
             return head, points, {"role": role, "uncounted": len(every) - len(points)}
         return None, [], NO_ROLE
 
@@ -1626,16 +1721,20 @@ class State:
                 continue
             points = self.headline_points(folders, entry["id"], entry.get("headline_role"))
             latest = points[-1] if points else None
-            change = rules.improving(points, self.now, entry.get("direction"))
-            values = [p["value"] for p in points]
+            # WHY the finished points alone: a running day is not comparable with finished days (see rules.settle)
+            measured = measured_of(points)
+            change = rules.improving(measured, self.now, entry.get("direction"))
+            values = [p["value"] for p in measured]
             best = (min(values) if entry.get("direction") == "lower" else max(values)) if values else None
+            fresh = self.kpi_fresh(entry, folder)
             row = {"id": entry["id"], "title": entry.get("title"), "level": entry["level"], "unit": entry.get("unit"),
                    "direction": entry.get("direction"), "folder": folder["ref"],
-                   "latest": {"t": rules.as_written(latest["t"]), "value": latest["value"], "status": latest.get("status"),
-                              "n": latest.get("n"), "runs": run_count(latest)} if latest else None,
-                   "best": best, "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
+                   "latest": latest_of(latest) if latest else None,
+                   "best": best,
+                   "change": measured[-1]["value"] - change["from"] if measured and change["from"] is not None else None,
                    "trend": change["word"], "target": self.target(track, entry),
-                   "headline_role": entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None}
+                   "headline_role": entry.get("headline_role") if isinstance(entry.get("headline_role"), str) else None,
+                   **({"fresh": {k: fresh[k] for k in ("last_write", "cadence_s", "state")}} if fresh else {})}
             slices, omitted = self.slices(entry, kpis, folders, latest)
             if slices:
                 row["slices"] = slices
@@ -1673,14 +1772,14 @@ class State:
         for value in values[:rules.LINES_CAP]:
             points = rules.line_points(mine, entry["id"], facet, value, role)
             latest = points[-1] if points else None
-            change = rules.improving(points, self.now, entry.get("direction"))
-            numbers = [p["value"] for p in points]
+            measured = measured_of(points)
+            change = rules.improving(measured, self.now, entry.get("direction"))
+            numbers = [p["value"] for p in measured]
             kept = points[-rules.LINE_POINTS_CAP:]
             line = {"value": value,
-                    "latest": {"t": rules.as_written(latest["t"]), "value": latest["value"], "status": latest.get("status"),
-                               "n": latest.get("n"), "runs": run_count(latest)} if latest else None,
+                    "latest": latest_of(latest) if latest else None,
                     "best": (min(numbers) if entry.get("direction") == "lower" else max(numbers)) if numbers else None,
-                    "change": latest["value"] - change["from"] if latest and change["from"] is not None else None,
+                    "change": measured[-1]["value"] - change["from"] if measured and change["from"] is not None else None,
                     "trend": change["word"], "why": change["why"],
                     "points": [{"t": rules.as_written(p["t"]), "value": p["value"], "status": p.get("status")} for p in kept]}
             if len(points) > len(kept):
@@ -1839,6 +1938,10 @@ class State:
             computed[tid]["due"] = self.due_of(track, conds, computed)
             if conds and all(c["met"] for c in computed[tid]["conds"]) and not self.acked("need", tid, DESTINATION_NEED):
                 needs = needs + [self.destination_need(computed[tid]["conds"])]
+                computed[tid]["needs"] = needs
+            stale = [n for n in self.stale_needs(track) if not self.acked("need", tid, n["id"])]
+            if stale:
+                needs = needs + stale
                 computed[tid]["needs"] = needs
             computed[tid]["state"] = self.state_word(track, needs)
             computed[tid]["waiting"] = self.waiting_of(track, needs)
@@ -2012,9 +2115,10 @@ class State:
         moving = {k: moving[k] for k in ("word", "worked_s_24h", "worked_s_7d", "last_activity", "why")}
         head, points = info["headline"], info["points"]
         if head:
-            change = rules.improving(points, now, head["direction"])
+            measured = measured_of(points)
+            change = rules.improving(measured, now, head["direction"])
             improving = {"word": change["word"], "kpi": head["kpi"], "from": change["from"], "to": change["to"],
-                         "window_d": change["window_d"], "why": role_why(change["why"], points, info["role"])}
+                         "window_d": change["window_d"], "why": role_why(change["why"], measured, info["role"])}
         else:
             improving = {"word": None, "kpi": None, "from": None, "to": None, "window_d": rules.WINDOW_D,
                          "why": "no headline KPI"}
@@ -2181,6 +2285,7 @@ class State:
                 "needs": need_rows, "sessions": session_rows, "worked_daily": worked_daily,
                 "timeline": self.timeline(track, info), "memory": self.memory(track, info), "claims": self.claims(track, info),
                 "spec": self.spec_of(track), **({"ledger": rows} if (rows := self.ledger_of(track)) else {}),
+                **({"producers": rows} if (rows := self.producers_of(track)) else {}),
                 **self.kpi_layout_of(track, kpis, proposals),
                 "refs": self.refs(track), "problems": list(track.problems)}
 
@@ -2558,6 +2663,41 @@ def role_why(why: str, points: list[dict], role: dict) -> str:
     if not points:
         return f"no {name} measurement yet (headline_role {name}{others})"
     return f"{why} (headline_role {name}{others})"
+
+
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def cadence_words(seconds: float) -> str:
+    """A cadence as plain words after "every": ``15 min`` under an hour, else ``2 h`` (``1.5 h``)."""
+
+    if seconds < 3600:
+        return f"{max(1, round(seconds / 60))} min"
+    return f"{seconds / 3600:g} h"
+
+
+def measured_of(points: list[dict]) -> list[dict]:
+    """The counted points without the running one: best, change, trend and improving read finished periods only."""
+
+    return [p for p in points if not rules.is_partial(p)]
+
+
+def running_of(point: dict) -> dict:
+    """``{"partial": true, "as_of": <labels.as_of as written>}`` for a running point, else nothing. WHY absent, never
+    false: every existing track file stays byte for byte what it was. ``as_of`` is left out when it is not a time in
+    the state schemas' form."""
+
+    if not rules.is_partial(point):
+        return {}
+    as_of = point["labels"].get("as_of")
+    return {"partial": True, **({"as_of": as_of} if isinstance(as_of, str) and rules.RFC3339.match(as_of) else {})}
+
+
+def latest_of(point: dict) -> dict:
+    """A KPI row's (or a line's) ``latest``: the newest counted point, marked when it is a running value."""
+
+    return {"t": rules.as_written(point["t"]), "value": point["value"], "status": point.get("status"),
+            "n": point.get("n"), "runs": run_count(point), **running_of(point)}
 
 
 def run_count(point: dict) -> int | None:
