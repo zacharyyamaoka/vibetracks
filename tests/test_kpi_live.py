@@ -83,14 +83,6 @@ class World(unittest.TestCase):
             for line in lines:
                 handle.write(json.dumps(line) + "\n")
 
-    def ack(self, need_id: str) -> None:
-        folder = self.space / "records" / HOST
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "2026-10-28.jsonl").write_text(json.dumps({
-            "schema": "vt-record/1", "host": HOST, "by": {"person": CONTEXT["person"], "via": "cli"}, "id": "rec-ack-live",
-            "ts": "2026-10-28T17:00:00Z", "type": "ack", "track": TID, "of": {"kind": "need", "track": TID, "id": need_id}}) + "\n",
-            encoding="utf-8")
-
     def context(self, now: datetime = NOW) -> state.Context:
         spaces = [state.Space("demo", self.space, HOST)]
         return state.Context(now=now, host=HOST, host_name=CONTEXT["host_name"], person=CONTEXT["person"],
@@ -101,6 +93,16 @@ class World(unittest.TestCase):
 
     def doc(self, now: datetime = NOW) -> dict:
         return self.compute(now)["tracks"][TID]
+
+    def stale(self, now: datetime = NOW) -> list[dict]:
+        """The built-in stale issues (PEP 0016 §4: a stale producer is an issue now, no longer a need)."""
+
+        return [i for i in (self.compute(now)["state"].get("issues") or {}).get("items", []) if i["kind"] == "stale"]
+
+    def stale_now(self, now: datetime = NOW) -> list[str]:
+        """The titles of the stale issues that are open on the producer's pace right now (red or regressed)."""
+
+        return [i["title"] for i in self.stale(now) if i["proof"]["state"] in ("red", "regressed")]
 
 
 def kpi(doc: dict, kid: str = "green") -> dict:
@@ -228,7 +230,8 @@ class FreshnessTest(World):
                 self.assertEqual(self.producer(doc), {"folder": FOLDER, "title": "Live bench", "last_write": wrote,
                                                       "cadence_s": 900, "expect": "cadence", "freshness": word})
                 self.assertEqual(kpi(doc)["fresh"], {"last_write": wrote, "cadence_s": 900, "state": word})
-                self.assertEqual([n["source"] for n in doc["needs"]], ["core"] if word == "stale" else [])
+                self.assertEqual(doc["needs"], [], "a stale producer is an issue, not a need (PEP 0016 §4)")
+                self.assertEqual(len(self.stale_now()), 1 if word == "stale" else 0)
 
     def test_the_bounds_are_two_and_six_cadences(self) -> None:
         self.assertEqual(rules.freshness(iso(NOW - timedelta(seconds=1800)), 900, False, NOW), ("fresh", "cadence"))
@@ -293,26 +296,23 @@ class FreshnessTest(World):
         self.assertEqual(kpi(doc, "slow")["fresh"], {"last_write": recent, "cadence_s": None, "state": "fresh"},
                          "the folder's own: a day catalog, written an hour ago")
         self.assertEqual(self.producer(doc)["freshness"], "fresh")
-        asks = [n["ask"] for n in doc["needs"]]
-        self.assertEqual(asks, ["Fast hasn't updated since Oct 28 (expected every 15 min)"])
+        self.assertEqual(self.stale_now(), ["Fast hasn't updated since Oct 28 (expected every 15 min)"])
 
-    def test_one_folder_with_several_stale_kpis_is_one_need(self) -> None:
+    def test_one_folder_with_several_stale_kpis_is_one_issue(self) -> None:
         # seen 2026-10-28: native parity's four daily KPIs (cadence on each, none on the catalog) made four needs
         ids = ("parity", "linux", "macos", "windows")
         self.catalog([{"id": i, "title": i.title(), "level": 0 if i == "parity" else 1, "direction": "higher",
                        "cadence_s": 900} for i in ids])
         old = iso(NOW - timedelta(hours=5))
         self.series(*(point(i, old, 1) for i in ids))
-        asks = [n["ask"] for n in self.doc()["needs"]]
-        self.assertEqual(asks, ["Parity and 3 more KPIs hasn't updated since Oct 28 (expected every 15 min)"])
+        self.assertEqual(self.stale_now(), ["Parity and 3 more KPIs hasn't updated since Oct 28 (expected every 15 min)"])
 
-    def test_a_stale_folder_and_its_stale_kpis_are_one_need(self) -> None:
+    def test_a_stale_folder_and_its_stale_kpis_are_one_issue(self) -> None:
         self.catalog([{"id": "a", "title": "A", "level": 0, "direction": "higher", "cadence_s": 900},
                       {"id": "b", "title": "B", "level": 1, "direction": "higher", "cadence_s": 900}], cadence_s=900)
         old = iso(NOW - timedelta(hours=5))
         self.series(point("a", old, 1), point("b", old, 1))
-        asks = [n["ask"] for n in self.doc()["needs"]]
-        self.assertEqual(asks, ["Live bench (2 KPIs) hasn't updated since Oct 28 (expected every 15 min)"])
+        self.assertEqual(self.stale_now(), ["Live bench (2 KPIs) hasn't updated since Oct 28 (expected every 15 min)"])
 
     def test_as_of_counts_as_a_write(self) -> None:
         self.catalog(cadence_s=900)
@@ -349,8 +349,9 @@ class FreshnessTest(World):
             self.assertNotEqual(schema.validator("vt-kpi-catalog-1").errors({**catalog, **broken}), [])
 
 
-class StaleNeedTest(World):
-    """The Oct 25 case: a hand-run daily producer stops, and the track says so."""
+class StaleIssueTest(World):
+    """The Oct 25 case: a hand-run daily producer stops, and the track says so: a built-in issue of kind stale, with the
+    lifecycle of any issue (PEP 0016 §4; it replaced PEP 0015's stale need)."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -359,38 +360,52 @@ class StaleNeedTest(World):
         self.now = rules.parse_ts("2026-10-28T12:00:00Z")
         self.series(point("green", "2026-10-24T00:00:00Z", 70, status="measured"))     # written 10-25 00:00Z: 84 h old
 
-    ASK = "Native parity hasn't updated since Oct 25 (expected daily)"
-    NEED = "stale-producers-live-2026-10-25"
+    TITLE = "Native parity hasn't updated since Oct 25 (expected daily)"
+    ID = "stale-producers-live"
 
-    def test_a_stale_daily_producer_raises_one_core_need(self) -> None:
+    def test_a_stale_daily_producer_files_one_red_issue_and_no_need(self) -> None:
         result = self.compute(self.now)
         doc = result["tracks"][TID]
-        self.assertEqual([(n["target"], n["ask"], n["source"], n["group"]) for n in doc["needs"]],
-                         [(f"need:{TID}/{self.NEED}", self.ASK, "core", "no_default")])
-        self.assertEqual(doc["needs"][0]["recommendation_md"],
-                         "Run its producer again, or declare a slower cadence_s in its kpi_catalog.json if this pace is expected.")
-        waiting = doc["summary"]["answer"]["waiting"]
-        self.assertEqual((waiting["count"], waiting["blocking"]), (1, 0))
-        self.assertIn("1 need", waiting["why"])
-        self.assertEqual([str(e) for e in schema.validator("vt-state-track-1").errors(doc)], [])
-
-    def test_the_need_row_is_exactly_this(self) -> None:
-        run = state.State(self.context(self.now))
-        run.compute()
-        need = run.stale_needs(run.tracks[TID])[0]
-        self.assertEqual(need, {"schema": "vt-need/1", "id": self.NEED, "ask": self.ASK, "created": None, "default": None,
-                                "blocking": False, "source": "core",
-                                "recommendation_md": "Run its producer again, or declare a slower cadence_s in its "
-                                                     "kpi_catalog.json if this pace is expected."})
-
-    def test_an_ack_dismisses_it_and_a_later_staleness_is_a_new_need(self) -> None:
-        self.ack(self.NEED)
-        doc = self.doc(self.now)
+        [issue] = result["state"]["issues"]["items"]
+        self.assertEqual((issue["id"], issue["kind"], issue["title"], issue["filed_as"], issue["track"]),
+                         (self.ID, "stale", self.TITLE, "core", TID))
+        self.assertEqual((issue["proof"]["state"], issue["proof"]["why"]), ("red", "its producer has been stale since Oct 26"))
+        self.assertEqual(issue["tests"], [{"id": "freshness:producers/live", "title": "Native parity writes daily",
+                                           "result": "fail", "sha": None, "t": "2026-10-25T00:00:00Z"}])
+        self.assertEqual((issue["work"]["state"], issue["work"]["holder"]), ("ready", None))
+        # WHY no need (PEP 0016 §4): one fact, one object; the issue is claimable and closes on evidence
         self.assertEqual(doc["needs"], [])
         self.assertEqual(doc["summary"]["answer"]["waiting"]["count"], 0)
-        self.series(point("green", "2026-10-27T00:00:00Z", 71, status="measured"))        # written 10-28 00:00Z
-        self.assertEqual(self.doc(rules.parse_ts("2026-10-30T12:00:00Z"))["needs"][0]["ask"],
-                         "Native parity hasn't updated since Oct 28 (expected daily)")
+        self.assertEqual([str(e) for e in schema.validator("vt-state-track-1").errors(doc)], [])
+        self.assertEqual([str(e) for e in schema.validator("vt-state-1").errors(result["state"])], [])
+
+    def test_the_issue_line_is_exactly_this(self) -> None:
+        run = state.State(self.context(self.now))
+        run.compute()
+        line = {k: v for k, v in run.stale_issues(run.tracks[TID])[0].items() if not k.startswith("_")}
+        self.assertEqual(line, {"id": self.ID, "kind": "stale", "title": self.TITLE, "source": FOLDER, "kpi": None,
+                                "reported": "2026-10-26T12:00:00Z", "last_seen": "2026-10-26T12:00:00Z", "occurrences": 1,
+                                "severity": "degraded", "clean_days": 3, "test": "freshness:producers/live",
+                                "feature": None, "folder": FOLDER,
+                                "repro": "Run its producer again, or declare a slower cadence_s in its kpi_catalog.json "
+                                         "if this pace is expected."})
+
+    def test_it_watches_once_written_again_then_regresses_with_the_same_id(self) -> None:
+        self.append(point("green", "2026-10-27T00:00:00Z", 71, status="measured"))        # written 10-28 00:00Z
+        [issue] = self.stale(self.now)
+        self.assertEqual((issue["id"], issue["proof"]["state"], issue["work"]["state"]), (self.ID, "green", "done"))
+        self.assertEqual(issue["proof"]["why"], "its producer writes again since Oct 28; watching, day 1 of 3 "
+                                                "(closes Oct 31 if it stays quiet)")
+        self.assertEqual(issue["title"], "Native parity went stale (expected daily)")
+        later = rules.parse_ts("2026-10-30T12:00:00Z")                                    # 60 h after its last write
+        [again] = self.stale(later)
+        self.assertEqual((again["id"], again["proof"]["state"], again["occurrences"]), (self.ID, "regressed", 2))
+        self.assertEqual(again["title"], "Native parity hasn't updated since Oct 28 (expected daily)")
+
+    def test_it_closes_after_three_quiet_days(self) -> None:
+        self.append(*(point("green", f"2026-10-{day}T00:00:00Z", 71, status="measured") for day in (27, 28, 29, 30)))
+        [issue] = self.stale(rules.parse_ts("2026-10-31T06:00:00Z"))                     # green since 10-28 00:00Z
+        self.assertEqual((issue["proof"]["state"], issue["proof"]["since"]), ("closed", "2026-10-31T00:00:00Z"))
 
     def test_a_cadence_is_named_in_plain_words(self) -> None:
         self.catalog([{"id": "green", "title": "Green", "level": 0, "direction": "higher"}], title="Bench")
@@ -399,22 +414,23 @@ class StaleNeedTest(World):
                 self.catalog([{"id": "green", "title": "Green", "level": 0, "direction": "higher"}], title="Bench",
                              cadence_s=cadence)
                 self.series(point("green", iso(self.now - timedelta(seconds=cadence * 7)), 1))
-                asks = [n["ask"] for n in self.doc(self.now)["needs"]]
-                self.assertEqual(len(asks), 1)
-                self.assertTrue(asks[0].startswith("Bench hasn't updated since Oct "), asks)
-                self.assertTrue(asks[0].endswith(f"(expected {words})"), asks)
+                titles = self.stale_now(self.now)
+                self.assertEqual(len(titles), 1)
+                self.assertTrue(titles[0].startswith("Bench hasn't updated since Oct "), titles)
+                self.assertTrue(titles[0].endswith(f"(expected {words})"), titles)
 
     def test_the_title_falls_back_to_the_folders_last_part(self) -> None:
         self.catalog([{"id": "green", "title": "Green", "level": 0, "direction": "higher"}], unit_of_iteration="day")
         catalog = json.loads((self.space / FOLDER / "kpi_catalog.json").read_text(encoding="utf-8"))
         del catalog["title"]
         (self.space / FOLDER / "kpi_catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
-        self.assertTrue(self.doc(self.now)["needs"][0]["ask"].startswith("live hasn't updated"))
+        self.assertTrue(self.stale_now(self.now)[0].startswith("live hasn't updated"))
 
-    def test_a_late_producer_raises_no_need(self) -> None:
+    def test_a_late_producer_files_no_issue(self) -> None:
         self.catalog(cadence_s=900)
         self.series(point("green", iso(self.now - timedelta(minutes=40)), 1))
-        self.assertEqual(self.doc(self.now)["needs"], [])
+        self.assertEqual(self.stale(self.now), [])
+        self.assertIsNone(self.compute(self.now)["state"].get("issues"), "no issue: state.json is as it was")
 
 
 class ExportTest(World):

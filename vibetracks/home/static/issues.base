@@ -1,0 +1,58 @@
+# Vibe Tracks · the issue tracker as data-ui views (docs/peps/0016, on PEP 0013's seam).
+#
+# Zach, 2026-10-28: "the board I think is a nice view but remember that is just one of such views you could also see it
+# as a table type thing." So one issue list, two stock data-ui views over one dataset, switched by data-ui's own view
+# tabs (Notion's and Linear's way): Table and Board. The dataset is vt-dataui-issues/1, built in the page from
+# state.json's `issues` (static/issues.js, issuesDataset): one row per issue, every state as vt state computed it.
+# This file and that dataset are the contract; the kit underneath is vendored whole and never patched. A data-ui update
+# that changes what a key below means turns tests/test_issues.py's .base checks red.
+#
+# A row opens data-ui's side peek (open: side), docked beside the list from 1000 px of list (the page's wide column is
+# 1080) and an overlay below that, resizable either way, its width remembered (data-ui CONTRACT §11, §13): the issue's
+# proof, its spec items and tests, and who holds it. WHY 200 px columns: the board's five work states fit that column. Nothing here can move an issue: both
+# states are computed (no `editable`, so the board has no drag).
+properties:
+  title: { displayName: Issue }
+  kind: { displayName: Kind }
+  proof: { displayName: Proof }
+  proof_why: { displayName: Why }
+  work: { displayName: Work }
+  work_why: { displayName: Why }
+  holder: { displayName: Holder }
+  lease: { displayName: Lease }
+  spec: { displayName: Spec items }
+  tests: { displayName: Tests on main }
+  track: { displayName: Track }
+  reported: { displayName: Reported }
+  last_seen: { displayName: Last seen }
+  occurrences: { displayName: Occurrences }
+  severity: { displayName: Severity }
+  source: { displayName: Source }
+  notes: { displayName: Notes }
+open: { mode: side, splitAt: 1000 }
+views:
+  # Every issue once, what is broken first (vt state's order: regressed, red, unguarded, green, closed).
+  - type: table
+    name: Table
+    order: [title, kind, proof, work, holder, spec, tests, track, reported]
+    columnSize: { title: 300, holder: 200, tests: 260 }
+    display: { proof: badge, work: badge, kind: badge }
+    record:
+      sections:
+        - { name: Proof, properties: [proof, proof_why, tests, spec, notes] }
+        - { name: Work, properties: [work, work_why, holder, lease] }
+        - { name: From reality, properties: [kind, severity, reported, last_seen, occurrences, source, track] }
+  # The work in progress: one column per work state, left to right; each card wears its proof state (the second
+  # dimension) and its holder.
+  - type: kanban
+    name: Board
+    groupBy: { property: work }
+    groupOrder: [Ready, Claimed, In progress, In review, Done]
+    order: [title, proof, kind, holder, spec]
+    display: { proof: badge, kind: badge }
+    columnWidth: 200
+    record:
+      sections:
+        - { name: Proof, properties: [proof, proof_why, tests, spec, notes] }
+        - { name: Work, properties: [work, work_why, holder, lease] }
+        - { name: From reality, properties: [kind, severity, reported, last_seen, occurrences, source, track] }

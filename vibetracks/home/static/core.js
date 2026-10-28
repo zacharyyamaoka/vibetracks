@@ -9,6 +9,7 @@
      #/                 home (Rows / Table / Board / Cards over state.json)
      #/review[?track=]  review: the inbox, one line per top-level track (?open=<id>|all unfolds; ?track= one track)
      #/review?zen=1     Zen: one decision at a time (&top= or &track= narrows it, &i= is the position)
+     #/issues           the issue tracker (issues.js, docs/peps/0016): one list, Table and Board
      #/track/<id>       a track's page (tracks/<id>.json), the same page with or without sub-tracks
    A link written before Oct 25 for a top-level track's page, or Review's one-tree run under its old key, is rewritten
    to these in place (VT.redirectOld), so no other route exists.
@@ -83,6 +84,7 @@
   VT.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const P = {
     home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>', review: '<path d="M4 12l5 5L20 6"/>',
+    issues: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', chev: '<path d="M6 9l6 6 6-6"/>', caret: '<path d="M9 6l6 6-6 6"/>',
     display: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
     rows: '<path d="M4 6h16M4 12h16M4 18h16"/>', table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>',
@@ -535,7 +537,7 @@
     const out = `#${to}${qs ? `?${qs}` : ''}`;
     return out === `#${raw}` ? null : out;
   };
-  /** The route a hash names: Home, Review, or a track's page (the one page every track has). */
+  /** The route a hash names: Home, Review, Issues, or a track's page (the one page every track has). */
   VT.routeOf = (hash) => {
     const raw = (VT.canonicalHash(hash) || hash || '#/').replace(/^#/, '');
     const [path, qs] = raw.split('?');
@@ -543,6 +545,7 @@
     const query = {};
     new URLSearchParams(qs || '').forEach((v, k) => { query[k] = v; });
     if (parts[0] === 'review') return { name: 'review', id: null, query };
+    if (parts[0] === 'issues') return { name: 'issues', id: null, query };
     if (parts[0] === 'track' && parts[1]) return { name: 'track', id: parts[1], query };
     return { name: 'home', id: null, query };
   };

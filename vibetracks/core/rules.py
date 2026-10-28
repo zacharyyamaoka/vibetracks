@@ -441,14 +441,24 @@ def freshness(last_write: str | None, cadence_s: float | None, day: bool, now: d
     if last_write is None:
         return "unknown", expect
     age = (now - parse_ts(last_write)).total_seconds()
-    if expect == "daily":
-        return ("stale" if age > DAILY_STALE_S else "fresh"), expect
-    # WHY capped (2026-10-28): a slow cadence would otherwise wait six whole cadences, so a producer that declares it
-    # runs daily would read fresh for six days where one that declares nothing (the daily rule above) is stale at 36 h.
-    # A long cadence is late a couple of hours past due and stale half a day past due; a short one keeps 2c and 6c.
-    if age > min(STALE_CADENCES * cadence_s, cadence_s + STALE_GRACE_S):
+    if age > stale_after_s(cadence_s, day):
         return "stale", expect
+    if expect == "daily":
+        return "fresh", expect
     return ("late" if age > min(LATE_CADENCES * cadence_s, cadence_s + LATE_GRACE_S) else "fresh"), expect
+
+
+def stale_after_s(cadence_s: float | None, day: bool) -> float | None:
+    """How long after a write a producer is stale (:func:`freshness`'s bound), in seconds; None when it is never judged.
+
+    WHY capped (2026-10-28): a slow cadence would otherwise wait six whole cadences, so a producer that declares it runs
+    daily would read fresh for six days where one that declares nothing (the daily rule) is stale at 36 h. A long
+    cadence is stale half a day past due; a short one keeps 6c. The issue tracker reads the same bound over a folder's
+    history (PEP 0016 §4), so a stale producer and its stale issue are one rule."""
+
+    if cadence_s is not None:
+        return min(STALE_CADENCES * cadence_s, cadence_s + STALE_GRACE_S)
+    return DAILY_STALE_S if day else None
 
 
 #: At most this many failing slices named on one gate (the rest counted, "N more").

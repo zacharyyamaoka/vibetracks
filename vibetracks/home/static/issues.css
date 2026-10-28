@@ -1,0 +1,16 @@
+/* The issue tracker's page (docs/peps/0016): data-ui's --data-* tokens set from this page's own (tokens.css), as
+   dataui.css does for the KPI head, so light, dark and a pinned theme follow. Nothing here reaches into data-ui's
+   private --dv-* or its class names: the list, its view tabs, the board and the resizable side peek are the kit's own. */
+.vt-issues-views, .vt-keep:has(> .vt-issues-views) {
+  --data-bg: var(--surface); --data-fg: var(--ink); --data-muted: var(--ink-2); --data-subtle: var(--alpha-1);
+  --data-border: var(--line); --data-rule: var(--alpha-1); --data-hover: var(--hover); --data-accent: var(--accent);
+  --data-on-accent: #fff; --data-warn: var(--warn-ink); --data-good: var(--success-ink); --data-bad: var(--danger-ink);
+  --data-font: var(--font, system-ui, sans-serif); --data-mono: var(--mono, ui-monospace, monospace); --data-radius: var(--radius, 6px);
+}
+/* the list fills the window under the page's head: the slot decides the height and the kept host copies it (keep.js
+   'slot' mode), so the board's columns and the docked peek have a height to scroll within */
+.iss-slot { height: calc(100vh - 210px); min-height: 420px; margin-top: 10px; }
+.vt-issues-views { display: block; height: 100%; --data-height: 100%; background: transparent; }
+.iss-solved { margin: 2px 0 4px; font-size: 14px; }
+.iss-solved b { font-weight: 600; }
+.iss-page .sub { max-width: 820px; }

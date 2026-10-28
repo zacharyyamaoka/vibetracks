@@ -1,6 +1,6 @@
 """The page stories' bundles: ``vt state`` over synthetic spaces at the fixture's clock, plus vt serve's shares.json.
 
-    python3 storybook/scripts/make_bundle.py            (from anywhere; writes storybook/fixtures/bundle/ and bundle-lines/)
+    python3 storybook/scripts/make_bundle.py            (from anywhere; writes storybook/fixtures/bundle/, bundle-lines/ and bundle-issues/)
     python3 storybook/scripts/make_bundle.py --check    (exit 1 when a committed copy differs from a fresh one)
 
 Each set is ``bundle.json``, ``state.json``, ``tracks/<id>.json`` (exactly what ``vt state`` writes: ``state.write_bundle``)
@@ -10,6 +10,8 @@ host and the spaces are each set's context file's.
 - ``storybook/fixtures/bundle/``: ``fixtures/spaces``, the golden spaces (``fixtures/expected/context.json``).
 - ``storybook/fixtures/bundle-lines/``: ``fixtures/lines``, VT-076's one-track space whose KPIs draw several lines in
   one chart (``fixtures/lines/context.json``); the story ``Pages/Track · KPI lines`` reads it.
+- ``storybook/fixtures/bundle-issues/``: ``fixtures/issues``, PEP 0016's one-track space with an issue of every kind,
+  proof state and work state (``fixtures/issues/context.json``); the story ``Pages/Issues`` reads it.
 
 WHY a computed copy beside the golden (``fixtures/expected/bundle``): the golden leaves out the two parts it does not
 pin, the timeline and the KPI slices (fixtures/README.md), and the Activity tab and the side peek show exactly those.
@@ -36,7 +38,8 @@ FIXTURES = REPO / "fixtures"
 OUT = REPO / "storybook" / "fixtures" / "bundle"
 #: (context file, the folder its space paths are relative to, where the set is written)
 SETS = [(FIXTURES / "expected" / "context.json", FIXTURES, OUT),
-        (FIXTURES / "lines" / "context.json", FIXTURES / "lines", REPO / "storybook" / "fixtures" / "bundle-lines")]
+        (FIXTURES / "lines" / "context.json", FIXTURES / "lines", REPO / "storybook" / "fixtures" / "bundle-lines"),
+        (FIXTURES / "issues" / "context.json", FIXTURES / "issues", REPO / "storybook" / "fixtures" / "bundle-issues")]
 
 
 def context(path: Path = SETS[0][0], root: Path = FIXTURES) -> state.Context:

@@ -52,7 +52,7 @@ from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, match, parse_rules
-from . import kpi_layout, rules, schema
+from . import issues, kpi_layout, rules, schema
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 
 UTC = timezone.utc
@@ -687,9 +687,13 @@ def read_folder(path: Path, label: str, refs: dict[str, str] | None, local_only:
             catalog = json.loads((path / "kpi_catalog.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             catalog = None
+    raw = _times_ok(_jsonl(path / "kpi_series.jsonl"))
+    # WHY the raw series kept beside the settled one (PEP 0016 §4): a stale issue reads a producer's write history,
+    # and settling drops every running line but the last, which would read a producer written each 15 min as daily
     return {"ref": label, "path": path, "catalog": catalog if isinstance(catalog, dict) else None,
-            "series": rules.settle(_times_ok(_jsonl(path / "kpi_series.jsonl"))), "runs": _times_ok(_jsonl(path / "runs_table.jsonl")),
+            "series": rules.settle(raw), "series_raw": raw, "runs": _times_ok(_jsonl(path / "runs_table.jsonl")),
             "needs": [n for n in _times_ok(_jsonl(path / "needs.jsonl")) if isinstance(n.get("id"), str)],
+            "issues": issues.lines_of(_jsonl(path / issues.ISSUES_FILE), _jsonl(path / issues.BUGS_FILE)),
             "refs": refs or {}, "local_only": local_only}
 
 
@@ -1521,14 +1525,20 @@ class State:
                         "freshness": fresh["state"]})
         return out
 
-    def stale_needs(self, track: Track) -> list[dict]:
-        """A core need for each producer folder, and each KPI with a cadence of its own, that is stale.
+    def stale_issues(self, track: Track) -> list[dict]:
+        """A built-in issue of kind ``stale`` for each producer folder that went stale, now or within the look-back
+        (PEP 0016 §4): the producer folder, and each KPI with a cadence of its own, judged by PEP 0015's rule over the
+        folder's whole write history, so the issue has the lifecycle of any issue: red while stale, green once it writes
+        again, closed after clean days, regressed when it goes stale again.
 
-        WHY (Zach, 2026-10-28, "why are the KPIs here not automatically updating?"): a hand-run producer stopped on
-        Oct 25 and nothing said so. WHY the date in the id: after an ack, a later staleness is a new need, not the old
-        one dismissed. WHY ``-`` in the id, not ``:``: an ack record names its need by vt-record/1's ``need_id``
-        (``^[A-Za-z0-9._-]{1,64}$``), so an id with a colon could never be acked. WHY every copy: a space folder is read
-        from each machine that holds it, and one machine's unsynced copy is not a stale producer."""
+        WHY an issue and not PEP 0015's need (Zach, 2026-10-28: "if you are expecting an update every X its like
+        detecting stale things... they can automatically add bugs.. its like built in diagnostics"): one fact, one object.
+        A need only waits on a person and vanishes when the producer writes again, so "solved" could never be counted;
+        an issue keeps its stable id, counts its occurrences, can be leased by an agent, and closes on evidence.
+        WHY one per folder (Zach's calm-UI rule; seen 2026-10-28: native parity's four KPIs made four needs for one late
+        producer): a folder is one issue that names how many of its KPIs went stale. WHY every copy: a space folder is
+        read from each machine that holds it, and a write in any copy is a write (one machine's unsynced copy is not a
+        stale producer)."""
 
         found: dict[tuple[str, str | None], dict] = {}
         for folder in [*track.folders, *track.spec_extra]:
@@ -1537,43 +1547,207 @@ class State:
                 continue
             catalog = folder["catalog"]
             title = catalog.get("title") if isinstance(catalog.get("title"), str) else folder["ref"].rstrip("/").rsplit("/", 1)[-1]
-            found.setdefault((folder["ref"], None), {"title": title, "kpi": None, "copies": []})["copies"].append(fresh)
+            raw = folder.get("series_raw", folder["series"])
+            if fresh["expect"] is not None:
+                item = found.setdefault((folder["ref"], None), {"title": title, "kpi": None, "copies": [], "writes": []})
+                item["copies"].append(fresh)
+                item["writes"] += [w for w, _s in rules.write_times(raw, fresh["day"], self.now)]
+                item["writes"] += [w for line in [*folder["runs"], *folder["needs"]] if (w := _parse_or_none(line.get("t")))]
+                item["bound"] = rules.stale_after_s(fresh["cadence_s"], fresh["day"])
             for entry in catalog.get("kpis") or []:
                 if isinstance(entry, dict) and isinstance(entry.get("id"), str) and rules.cadence_of(entry):
                     kpi_title = entry.get("title") if isinstance(entry.get("title"), str) else entry["id"]
-                    item = found.setdefault((folder["ref"], entry["id"]), {"title": kpi_title, "kpi": entry["id"], "copies": []})
+                    item = found.setdefault((folder["ref"], entry["id"]), {"title": kpi_title, "kpi": entry["id"], "copies": [], "writes": []})
                     item["copies"].append(self.kpi_fresh(entry, folder))
-        # WHY one need per folder (Zach's calm-UI rule; seen 2026-10-28: native parity's four KPIs made four needs for
-        # one late producer): a stale folder is one need that counts its stale KPIs; a folder that keeps its pace but
-        # has stale KPIs of its own is one need led by the first of them.
-        stale: dict[str, list[dict]] = {}
+                    item["writes"] += [w for w, _s in rules.write_times([p for p in raw if p.get("kpi") == entry["id"]],
+                                                                         fresh["day"], self.now)]
+                    item["bound"] = rules.stale_after_s(rules.cadence_of(entry), fresh["day"])
+        by_folder: dict[str, list[dict]] = {}
         for (ref, _kpi), item in found.items():
-            copies = item["copies"]
-            if not copies or any(c["state"] != "stale" for c in copies):
-                continue
-            item["newest"] = max(copies, key=lambda c: parse(c["last_write"]))
-            stale.setdefault(ref, []).append(item)
+            item["spans"] = issues.stale_intervals(item["writes"], item["bound"], self.now) if item["bound"] else []
+            item["stale_now"] = bool(item["copies"]) and all(c["state"] == "stale" for c in item["copies"])
+            if item["spans"]:
+                by_folder.setdefault(ref, []).append(item)
         out = []
-        for ref, items in stale.items():
+        for ref, items in by_folder.items():
             folder_item = next((i for i in items if i["kpi"] is None), None)
             kpis = [i for i in items if i["kpi"] is not None]
-            item = folder_item or kpis[0]
-            newest = item["newest"]
-            when = parse(newest["last_write"]).astimezone(self.zone)
-            slug = re.sub(r"[^a-z0-9]+", "-", ref.lower()).strip("-")
-            kpi_slug = re.sub(r"[^a-z0-9]+", "-", item["kpi"].lower()).strip("-") if item["kpi"] else ""
-            head = "-".join(part for part in ("stale", slug, kpi_slug) if part)[:64 - 11].rstrip("-")
+            lead = folder_item or kpis[0]
+            newest = max(lead["copies"], key=lambda c: parse(c["last_write"]) if c["last_write"] else datetime.min.replace(tzinfo=UTC))
             expect = ("daily" if newest["expect"] == "daily" or newest["cadence_s"] == 86400
                       else f"every {cadence_words(newest['cadence_s'])}")
             others = len(kpis) - (0 if folder_item else 1)
-            subject = item["title"] + (f" ({len(kpis)} KPIs)" if folder_item and len(kpis) > 1
+            subject = lead["title"] + (f" ({len(kpis)} KPIs)" if folder_item and len(kpis) > 1
                                        else f" and {others} more KPI{'s' if others != 1 else ''}" if others > 0 else "")
-            out.append({"schema": "vt-need/1", "id": f"{head}-{when.date().isoformat()}",
-                        "ask": f"{subject} hasn't updated since {MONTHS[when.month - 1]} {when.day} (expected {expect})",
-                        "created": None, "default": None, "blocking": False, "source": "core",
-                        "recommendation_md": "Run its producer again, or declare a slower cadence_s in its "
-                                             "kpi_catalog.json if this pace is expected."})
+            spans = issues.merge_intervals(s for i in items for s in i["spans"])
+            stale_now = any(i["stale_now"] for i in items)
+            if stale_now and newest["last_write"]:
+                when = parse(newest["last_write"]).astimezone(self.zone)
+                title = f"{subject} hasn't updated since {MONTHS[when.month - 1]} {when.day} (expected {expect})"
+            else:
+                title = f"{subject} went stale (expected {expect})"
+            slug = re.sub(r"[^a-z0-9]+", "-", ref.lower()).strip("-")
+            check = f"freshness:{ref}"
+            out.append({"id": f"stale-{slug}"[:120].rstrip("-"), "kind": "stale", "title": title, "source": ref,
+                        "kpi": lead["kpi"], "reported": rules.fmt_ts(spans[0][0]), "last_seen": rules.fmt_ts(spans[-1][0]),
+                        "occurrences": len(spans), "severity": "degraded", "clean_days": issues.CLEAN_DAYS,
+                        "test": check, "feature": None, "folder": ref, "_schema": "core",
+                        "repro": "Run its producer again, or declare a slower cadence_s in its kpi_catalog.json if this "
+                                 "pace is expected.",
+                        "_timeline": issues.stale_timeline(spans),
+                        "_tests": [{"id": check, "title": f"{lead['title']} writes {expect}",
+                                    "result": "fail" if stale_now else "pass", "sha": None,
+                                    "t": newest["last_write"]}],
+                        "_spec": [{"id": f"{ref}/kpi_catalog.json#cadence_s", "title": f"the producer's declared pace: {expect}"}]})
         return out
+
+    # -- issues (PEP 0016): filed by producers and by the core's own diagnostics, every state computed
+    def guards(self, track: Track) -> tuple[Any, list[datetime]]:
+        """The track's counted main runs (release channel, clean) as records.SpecVerdicts reads them, once per pass,
+        with their times oldest first. WHY release only: "the proof state is read on main" (the design note §1.3)."""
+
+        cache = self.__dict__.setdefault("_guards", {})
+        if track.id not in cache:
+            from .records import SpecVerdicts  # noqa: PLC0415
+
+            folders = [{**f, "runs": [r for r in f["runs"] if (r.get("facets") or {}).get("channel") == "release"]}
+                       for f in [*track.folders, *track.spec_extra]]
+            verdicts = SpecVerdicts(folders)
+            cache[track.id] = (verdicts, sorted({when for when, _run, _path in verdicts.runs}))
+        return cache[track.id]
+
+    @staticmethod
+    def guard_at(verdicts: Any, test: str, at: datetime | None = None) -> tuple[str, dict | None, dict | None]:
+        """(``pass`` | ``fail`` | ``not_run``, its item row, its run) for one test in the latest counted runs at ``at``."""
+
+        hits = [(run, row) for run, rows in verdicts.latest(at) for row in rows if verdicts._is(row, test)]
+        if not hits:
+            return "not_run", None, None
+        run, row = max(hits, key=lambda hit: parse(hit[0]["t"]))
+        ok = row.get("success")
+        return ("pass" if ok is True else "fail" if ok is False else "not_run"), row, run
+
+    def filed(self) -> list[tuple[Track, dict]]:
+        """Every issue line, the latest per id within a track: its producer folders' issues.jsonl and bugs.jsonl, then
+        the core's built-in ones (a stale producer)."""
+
+        out = []
+        for tid in sorted(self.tracks):
+            track = self.tracks[tid]
+            lines = [{**line, "folder": folder["ref"]} for folder in [*track.folders, *track.spec_extra]
+                     for line in folder.get("issues") or []]
+            out += [(track, line) for line in issues.latest(lines)]
+            out += [(track, line) for line in self.stale_issues(track)]
+        return out
+
+    def proof_row(self, track: Track, line: dict) -> tuple[issues.Proof, list[dict], list[dict], dict]:
+        """(the proof, the tests with their results on main, the spec items, the why and notes) of one issue."""
+
+        reported = _parse_or_none(line.get("reported")) or parse(line["t"])
+        last_seen = _parse_or_none(line.get("last_seen"))
+        clean = line.get("clean_days") if isinstance(line.get("clean_days"), int) and line["clean_days"] >= 1 else issues.CLEAN_DAYS
+        builtin = "_timeline" in line
+        test = line.get("test") if isinstance(line.get("test"), str) and line.get("test") else None
+        spec = [{"id": line["feature"], "title": None, "from": "issue"}] if isinstance(line.get("feature"), str) else []
+        if builtin:
+            timeline, tests = line["_timeline"], line["_tests"]
+            spec = line["_spec"]
+        elif test:
+            verdicts, times = self.guards(track)
+            timeline = [(t, self.guard_at(verdicts, test, t)[0]) for t in times if t >= reported]
+            result, row, run = self.guard_at(verdicts, test)
+            facets = (run or {}).get("facets") or {}
+            tests = [{"id": test, "title": row.get("title") if row and isinstance(row.get("title"), str) else None,
+                      "result": result, "sha": facets.get("sha"), "t": rules.as_written(run["t"]) if run else None}]
+            for feature in (row or {}).get("features") or []:
+                if isinstance(feature, str) and all(s["id"] != feature for s in spec):
+                    spec.append({"id": feature, "title": None, "from": "test"})
+        else:
+            timeline, tests = [], []
+        proof = issues.proof_of(timeline, guarded=bool(builtin or test), reported=reported, last_seen=last_seen,
+                                clean_days=clean, now=self.now)
+        day = lambda when: issues.day_words(when, self.zone)  # noqa: E731
+        failing = "its producer has not written" if builtin else "its test fails on main"
+        passing = "its producer writes again" if builtin else "its test passes on main"
+        if proof.state == "unguarded":
+            why = "no test guards it yet: it needs a failing test first"
+        elif proof.state == "red":
+            if builtin:
+                why = f"its producer has been stale since {day(proof.since)}" if proof.since else failing
+            elif tests and tests[0]["result"] == "fail":
+                why = f"{failing} ({tests[0]['sha'] or 'no sha'}, {tests[0]['t']})"
+            else:
+                why = "its test has not run on main since it was reported"
+        elif proof.state == "regressed":
+            if proof.green_since is not None and proof.since is not None and last_seen is not None and last_seen == proof.since:
+                why = f"it came back on {day(proof.since)}, after its fix went live on {day(proof.green_since)}"
+            else:
+                again = "it went stale again" if builtin else "its test fails on main again"
+                why = f"it was green, and {again}" + (f" since {day(proof.since)}" if proof.since else "")
+        elif proof.state == "green":
+            why = (f"{passing} since {day(proof.green_since)}; watching, day {proof.watching_day + 1} of {clean} "
+                   f"(closes {day(proof.closes)} if it stays quiet)")
+        else:
+            why = f"{passing} since {day(proof.green_since)} and it stayed quiet for {clean} days"
+        notes = []
+        if test and not builtin and proof.state in ("green", "closed") and not proof.seen_red:
+            # PEP 0007's red-first rule: a note, never a state
+            notes.append("never seen red: no counted main run measured its test failing")
+        detail = {"state": proof.state, "why": why, "since": rules.fmt_ts(proof.since) if proof.since else None,
+                  "clean_days": clean, "watching_day": proof.watching_day,
+                  "closes": rules.fmt_ts(proof.closes) if proof.closes else None, "notes": notes}
+        return proof, tests, spec, detail
+
+    def issue_rows(self) -> list[dict]:
+        """``state.json``'s ``issues.items``: every issue with its proof state, its work state and its holder."""
+
+        filed = self.filed()
+        if not filed:
+            return []
+        proofs = {(track.id, line["id"]): (track, line, *self.proof_row(track, line)) for track, line in filed}
+        targets = lambda r: (r.get("target") or {}).get("kind") == "issue"  # noqa: E731
+        leases = [r for r in self.records if r["type"] == "claim" and r.get("kind") in ("lease", "release") and targets(r)]
+        dones = [r for r in self.records if r["type"] == "claim" and r.get("kind") == "done" and targets(r)]
+
+        def done_of(key: tuple, lease: issues.Lease, at: datetime) -> datetime | None:
+            """The holder's latest done claim on the issue that counts at ``at``: after it took the lease and after the
+            proof last went red (WHY: a done said before a regression is not about the work that is open now)."""
+
+            entry = proofs.get(key)
+            red = entry[2].since if entry and entry[2].state in ("red", "regressed") and entry[2].since else None
+            said = [parse(r["ts"]) for r in dones if (r.get("track"), r["target"]["id"]) == key
+                    and issues.holder_of(r.get("by") or {})[0] == lease.hid and lease.acquired <= parse(r["ts"]) <= at
+                    and (red is None or parse(r["ts"]) >= red)]
+            return max(said) if said else None
+
+        def activity_of(sid: str | None) -> list[datetime]:
+            session = self.sessions.get(sid) if sid else None
+            return list(session.work) if session else []
+
+        slots = issues.fold_leases(leases, activity_of, reviewing=lambda key, lease, at: done_of(key, lease, at) is not None)
+        rows = []
+        for key, (track, line, proof, tests, spec, detail) in proofs.items():
+            slot = slots.get(key)
+            done = done_of(key, slot.lease, self.now) if slot and slot.lease else None
+            work = issues.work_of(slot, proof, done, self.now, issues.LEASE_TTL_S)
+            if slot and slot.events:
+                work["history"] = slot.events[-10:]
+            row = {"id": line["id"], "track": track.id, "folder": line.get("folder"), "kind": line["kind"],
+                   "title": line["title"].strip(), "severity": line.get("severity") if line.get("severity") in
+                   ("blocking", "degraded", "cosmetic") else "degraded",
+                   "reported": rules.as_written(line["reported"]) if _parse_or_none(line.get("reported")) else rules.as_written(line["t"]),
+                   "last_seen": rules.as_written(line["last_seen"]) if _parse_or_none(line.get("last_seen")) else None,
+                   "occurrences": line.get("occurrences") if isinstance(line.get("occurrences"), int) else None,
+                   "source": line.get("source") if isinstance(line.get("source"), str) else None,
+                   "kpi": line.get("kpi") if isinstance(line.get("kpi"), str) else None,
+                   "repro": line.get("repro") if isinstance(line.get("repro"), str) else None,
+                   "filed_as": "core" if line["_schema"] == "core" else line["_schema"],
+                   "spec": spec, "tests": tests, "proof": detail, "work": work}
+            if isinstance(line.get("impact"), dict):
+                row["impact"] = line["impact"]
+            rows.append(row)
+        rows.sort(key=lambda r: (issues.PROOF_RANK.get(r["proof"]["state"], 9), parse(r["reported"]), r["track"], r["id"]))
+        return rows
 
     # -- needs
     def need_counts(self, track: Track, needs: list[dict]) -> dict[str, int]:
@@ -1904,6 +2078,7 @@ class State:
         self.read_notes()
         self.check_tree()
         sessions = fold_sessions(self.reader.events)
+        self.sessions = sessions
         for session in sessions.values():
             live = self.reader.lives.get(session.host)
             session.live = rules.liveness(session.sid, live, self.now) if live else None
@@ -1952,13 +2127,11 @@ class State:
             if conds and all(c["met"] for c in computed[tid]["conds"]) and not self.acked("need", tid, DESTINATION_NEED):
                 needs = needs + [self.destination_need(computed[tid]["conds"])]
                 computed[tid]["needs"] = needs
-            stale = [n for n in self.stale_needs(track) if not self.acked("need", tid, n["id"])]
-            if stale:
-                needs = needs + stale
-                computed[tid]["needs"] = needs
+            # WHY no stale need any more (PEP 0016 §4): a stale producer is a built-in issue (issue_rows), not a need
             computed[tid]["state"] = self.state_word(track, needs)
             computed[tid]["waiting"] = self.waiting_of(track, needs)
 
+        self.issues = self.issue_rows()
         summaries, details = {}, {}
         for tid in sorted(self.tracks, key=lambda t: (self.space_rank(self.tracks[t].space), *self.priority_key(t))):
             summaries[tid] = self.summary(self.tracks[tid], computed)
@@ -1970,6 +2143,11 @@ class State:
                                   "vt": ctx.vt, "tz": self.tz},
                  "inputs": self.inputs(), "tracks": list(summaries.values()), "other_sessions": other_sessions,
                  "problems": problems}
+        # WHY only when there is one (PEP 0016 §5): a bundle with no issue stays byte for byte what it was
+        if self.issues:
+            state["issues"] = {"items": self.issues, "counts": issues.counts(self.issues),
+                               "rules": {"clean_days": issues.CLEAN_DAYS, "lease_ttl": issues.LEASE_TTL_S,
+                                         "in_progress_per_account": issues.IN_PROGRESS_PER_ACCOUNT}}
         bundle = {"schema": "vt-bundle/1", "generated_at": ts(self.now), "vt": ctx.vt, "audience": {"kind": "owner"},
                   "capabilities": dict(CAPABILITIES), "state": "state.json", "as_of": self.as_of()}
         newest = self.newest_input()
@@ -2372,8 +2550,10 @@ class State:
 
     def claims(self, track: Track, info: dict) -> list[dict]:
         out = []
-        for r in sorted((r for r in self.records if r["type"] == "claim" and r.get("track") == track.id),
-                        key=lambda r: r["ts"], reverse=True):
+        # WHY not a lease or a release (PEP 0016 §3): they are an issue's work state, shown on the issue with its
+        # history; a done claim on an issue stays here, checked against main like any done claim
+        for r in sorted((r for r in self.records if r["type"] == "claim" and r.get("track") == track.id
+                         and r.get("kind") not in ("lease", "release")), key=lambda r: r["ts"], reverse=True):
             if r["kind"] == "done":
                 check, why = self.check_claim(track, info, r.get("target") or {})
             else:
@@ -2408,6 +2588,12 @@ class State:
                 return "unchecked", "its target has no evaluation yet"
             group = self.need_group(track, need)
             return ("agrees" if group in ("answered", "done", "defaulted") else "disagrees", f"need {name} is {group}")
+        if kind == "issue":
+            row = next((r for r in getattr(self, "issues", []) if r["track"] == track.id and r["id"] == name), None)
+            if row is None:
+                return "unchecked", f"no issue {name} on this track"
+            return ("agrees" if row["proof"]["state"] in ("green", "closed") else "disagrees",
+                    f"issue {name} is {row['proof']['state']} on main: {row['proof']['why']}")
         # test and feature targets: the clean spec runs in the track's own folders (core lane F, records.py)
         from .records import check_spec_claim  # noqa: PLC0415
 

@@ -253,6 +253,12 @@
       // each track's own waiting count is on its row.
       h += row({ href: '#/review', sel: r.name === 'review', testid: 'vt-side-review', lead: lead('review'), text: 'Review',
         title: 'Everything waiting on you, track by track' });
+      // PEP 0016: the issue tracker. WHY a count here when Review has none: vt state counts the open issues itself
+      // (state.json's issues.counts), so the page shows a number it did not compute
+      const ic = d.issues && d.issues.counts;
+      h += row({ href: '#/issues', sel: r.name === 'issues', testid: 'vt-side-issues', lead: lead('issues'), text: 'Issues',
+        meta: ic && ic.open ? `<span class="fc" data-testid="vt-side-issues-open">${ic.open}</span>` : '',
+        title: ic ? `${ic.solved} of ${ic.total} issues solved; ${ic.open} open` : 'Feedback from reality: bugs, failures, stale producers' });
     }
     // WHY only with edit: a new track is a note the writer host writes (vt new); the dialog prints that command.
     // WHY "New track" (Zach, Oct 25: "one concept. that of a track"): it makes a top-level track or, under a parent, a

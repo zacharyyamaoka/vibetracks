@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vibetracks.dev/schemas/vt-record-1.schema.json",
   "title": "vt-record/1 — one line of <space>/records/<host>/<YYYY-MM-DD>.jsonl (UTC day)",
-  "description": "What a person or an agent said: memory, claims, answers, note edits and new notes, and decisions about earlier records. Written only by `vt ingest` on <host>, from its spool; the id is minted when the spool file is written. The state word, health, KPIs and gates never read records. Answers feed the waiting count, claims are checked and shown apart, memory feeds the brief, and edit and create reach a note only through the writer host's `vt apply`. Every edit or create made by an agent is a proposal until a person accepts it.",
+  "description": "What a person or an agent said: memory, claims, answers, note edits and new notes, and decisions about earlier records. Written only by `vt ingest` on <host>, from its spool; the id is minted when the spool file is written. The state word, health, KPIs and gates never read records. Answers feed the waiting count, claims are checked and shown apart, memory feeds the brief, and edit and create reach a note only through the writer host's `vt apply`. Every edit or create made by an agent is a proposal until a person accepts it. A claim of kind lease or release targets one issue (PEP 0016): the one state an agent asserts, renewed only by its session's observed activity.",
   "type": "object",
   "required": [
     "schema",
@@ -76,7 +76,8 @@
             "feature",
             "gate",
             "kpi",
-            "need"
+            "need",
+            "issue"
           ]
         },
         "id": {
@@ -155,6 +156,11 @@
       "minLength": 20,
       "maxLength": 65536,
       "description": "create: the whole new note, front matter and body; vt checks it before spooling."
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "lease (PEP 0016): the issue's epoch as the agent read it. vt state takes the lease only at that epoch (fencing), so a lease another agent took meanwhile wins."
     }
   },
   "additionalProperties": false,
@@ -205,7 +211,9 @@
             "enum": [
               "done",
               "audit",
-              "note"
+              "note",
+              "lease",
+              "release"
             ]
           },
           "text": {
@@ -386,6 +394,38 @@
         "required": [
           "of"
         ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "claim"
+          },
+          "kind": {
+            "enum": [
+              "lease",
+              "release"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "target": {
+            "properties": {
+              "kind": {
+                "const": "issue"
+              }
+            }
+          }
+        }
       }
     }
   ],

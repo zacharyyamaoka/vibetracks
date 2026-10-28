@@ -131,6 +131,397 @@
           }
         }
       }
+    },
+    "issues": {
+      "type": "object",
+      "required": [
+        "items",
+        "counts"
+      ],
+      "additionalProperties": false,
+      "description": "PEP 0016, the issue tracker: every issue a producer filed (vt-issue/1, and vt-bug/1 read as kind bug) and every one vt state filed itself (a stale producer), with its computed proof state (unguarded > red > green > closed, and regressed: read on main) and work state (ready > claimed > in progress > in review > done: one agent per issue, by a lease renewed only by observed activity). Absent when there is none. Owner bundle only.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "track",
+              "kind",
+              "title",
+              "reported",
+              "spec",
+              "tests",
+              "proof",
+              "work"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "track": {
+                "$ref": "#/$defs/id"
+              },
+              "folder": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "blocking",
+                  "degraded",
+                  "cosmetic"
+                ]
+              },
+              "reported": {
+                "$ref": "#/$defs/ts"
+              },
+              "last_seen": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ts"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "occurrences": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kpi": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "repro": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "impact": {
+                "type": "object"
+              },
+              "filed_as": {
+                "enum": [
+                  "vt-issue/1",
+                  "vt-bug/1",
+                  "core"
+                ],
+                "description": "core: filed by vt state itself (a stale producer)."
+              },
+              "spec": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "from": {
+                      "enum": [
+                        "issue",
+                        "test"
+                      ]
+                    }
+                  }
+                }
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "result"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "result": {
+                      "enum": [
+                        "pass",
+                        "fail",
+                        "not_run"
+                      ]
+                    },
+                    "sha": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "t": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/ts"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "proof": {
+                "type": "object",
+                "required": [
+                  "state",
+                  "why"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "state": {
+                    "enum": [
+                      "unguarded",
+                      "red",
+                      "green",
+                      "closed",
+                      "regressed"
+                    ]
+                  },
+                  "why": {
+                    "type": "string"
+                  },
+                  "since": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/ts"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "clean_days": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "watching_day": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "closes": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/ts"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "notes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "work": {
+                "type": "object",
+                "required": [
+                  "state",
+                  "why",
+                  "holder",
+                  "lease"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "state": {
+                    "enum": [
+                      "ready",
+                      "claimed",
+                      "in_progress",
+                      "in_review",
+                      "done"
+                    ]
+                  },
+                  "why": {
+                    "type": "string"
+                  },
+                  "holder": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "agent": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "model": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "account": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "sid": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "lease": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "holder",
+                          "acquired",
+                          "renewed",
+                          "ttl",
+                          "epoch",
+                          "expires"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "holder": {
+                            "type": "string"
+                          },
+                          "acquired": {
+                            "$ref": "#/$defs/ts"
+                          },
+                          "renewed": {
+                            "$ref": "#/$defs/ts"
+                          },
+                          "ttl": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "epoch": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "expires": {
+                            "$ref": "#/$defs/ts"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "history": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "required": [
+            "total",
+            "solved",
+            "open"
+          ],
+          "properties": {
+            "total": {
+              "type": "integer"
+            },
+            "solved": {
+              "type": "integer",
+              "description": "closed issues: the kaizen count"
+            },
+            "open": {
+              "type": "integer"
+            },
+            "proof": {
+              "type": "object"
+            },
+            "work": {
+              "type": "object"
+            },
+            "kinds": {
+              "type": "object"
+            }
+          }
+        },
+        "rules": {
+          "type": "object",
+          "properties": {
+            "clean_days": {
+              "type": "integer"
+            },
+            "lease_ttl": {
+              "type": "integer"
+            },
+            "in_progress_per_account": {
+              "type": "integer"
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {
