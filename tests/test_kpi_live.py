@@ -296,6 +296,24 @@ class FreshnessTest(World):
         asks = [n["ask"] for n in doc["needs"]]
         self.assertEqual(asks, ["Fast hasn't updated since Oct 28 (expected every 15 min)"])
 
+    def test_one_folder_with_several_stale_kpis_is_one_need(self) -> None:
+        # seen 2026-10-28: native parity's four daily KPIs (cadence on each, none on the catalog) made four needs
+        ids = ("parity", "linux", "macos", "windows")
+        self.catalog([{"id": i, "title": i.title(), "level": 0 if i == "parity" else 1, "direction": "higher",
+                       "cadence_s": 900} for i in ids])
+        old = iso(NOW - timedelta(hours=5))
+        self.series(*(point(i, old, 1) for i in ids))
+        asks = [n["ask"] for n in self.doc()["needs"]]
+        self.assertEqual(asks, ["Parity and 3 more KPIs hasn't updated since Oct 28 (expected every 15 min)"])
+
+    def test_a_stale_folder_and_its_stale_kpis_are_one_need(self) -> None:
+        self.catalog([{"id": "a", "title": "A", "level": 0, "direction": "higher", "cadence_s": 900},
+                      {"id": "b", "title": "B", "level": 1, "direction": "higher", "cadence_s": 900}], cadence_s=900)
+        old = iso(NOW - timedelta(hours=5))
+        self.series(point("a", old, 1), point("b", old, 1))
+        asks = [n["ask"] for n in self.doc()["needs"]]
+        self.assertEqual(asks, ["Live bench (2 KPIs) hasn't updated since Oct 28 (expected every 15 min)"])
+
     def test_as_of_counts_as_a_write(self) -> None:
         self.catalog(cadence_s=900)
         recent = iso(NOW - timedelta(minutes=5))

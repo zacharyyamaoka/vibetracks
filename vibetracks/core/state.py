@@ -1543,20 +1543,33 @@ class State:
                     kpi_title = entry.get("title") if isinstance(entry.get("title"), str) else entry["id"]
                     item = found.setdefault((folder["ref"], entry["id"]), {"title": kpi_title, "kpi": entry["id"], "copies": []})
                     item["copies"].append(self.kpi_fresh(entry, folder))
-        out = []
+        # WHY one need per folder (Zach's calm-UI rule; seen 2026-10-28: native parity's four KPIs made four needs for
+        # one late producer): a stale folder is one need that counts its stale KPIs; a folder that keeps its pace but
+        # has stale KPIs of its own is one need led by the first of them.
+        stale: dict[str, list[dict]] = {}
         for (ref, _kpi), item in found.items():
             copies = item["copies"]
             if not copies or any(c["state"] != "stale" for c in copies):
                 continue
-            newest = max(copies, key=lambda c: parse(c["last_write"]))
+            item["newest"] = max(copies, key=lambda c: parse(c["last_write"]))
+            stale.setdefault(ref, []).append(item)
+        out = []
+        for ref, items in stale.items():
+            folder_item = next((i for i in items if i["kpi"] is None), None)
+            kpis = [i for i in items if i["kpi"] is not None]
+            item = folder_item or kpis[0]
+            newest = item["newest"]
             when = parse(newest["last_write"]).astimezone(self.zone)
             slug = re.sub(r"[^a-z0-9]+", "-", ref.lower()).strip("-")
             kpi_slug = re.sub(r"[^a-z0-9]+", "-", item["kpi"].lower()).strip("-") if item["kpi"] else ""
             head = "-".join(part for part in ("stale", slug, kpi_slug) if part)[:64 - 11].rstrip("-")
             expect = ("daily" if newest["expect"] == "daily" or newest["cadence_s"] == 86400
                       else f"every {cadence_words(newest['cadence_s'])}")
+            others = len(kpis) - (0 if folder_item else 1)
+            subject = item["title"] + (f" ({len(kpis)} KPIs)" if folder_item and len(kpis) > 1
+                                       else f" and {others} more KPI{'s' if others != 1 else ''}" if others > 0 else "")
             out.append({"schema": "vt-need/1", "id": f"{head}-{when.date().isoformat()}",
-                        "ask": f"{item['title']} hasn't updated since {MONTHS[when.month - 1]} {when.day} (expected {expect})",
+                        "ask": f"{subject} hasn't updated since {MONTHS[when.month - 1]} {when.day} (expected {expect})",
                         "created": None, "default": None, "blocking": False, "source": "core",
                         "recommendation_md": "Run its producer again, or declare a slower cadence_s in its "
                                              "kpi_catalog.json if this pace is expected."})
