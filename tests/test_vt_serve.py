@@ -174,6 +174,16 @@ class ReadTest(ServeCase):
             status, _, _ = self.server.request("POST", path, b"{}", {"Content-Type": "application/json"})
             self.assertEqual(status, 404, path)
 
+    def test_the_old_clank_plugin_address_redirects_home(self) -> None:
+        # WHY: app windows opened before vt serve (2026-10-27) remember /api/plugins/vibetracks/home/#/track/…;
+        # a redirect keeps them working, and the browser carries the #/track/… fragment across it (RFC 9110 §10.2.2)
+        for path in ("/api/plugins/vibetracks/home/", "/api/plugins/vibetracks/home", "/api/plugins/vibetracks/home/index.html"):
+            status, headers, _ = self.server.request("GET", path)
+            self.assertEqual(status, 301, path)
+            self.assertEqual(headers.get("location"), "/", path)
+        status, _, _ = self.server.request("GET", "/api/plugins/vibetracks/home/doc")
+        self.assertEqual(status, 404, "only the page itself moved; the old computed routes stay retired")
+
     def test_another_host_name_is_refused(self) -> None:
         status, _, _ = self.server.request("GET", "/bundle.json", headers={"Host": f"evil.example:{self.server.port}"})
         self.assertEqual(status, 403, "a DNS-rebinding name never reads the bundle")

@@ -353,6 +353,10 @@ def make_handler(served: Served):
             if path in ("/", "/index.html"):
                 body = served.index()
                 return self._send(200, body, {"Content-Type": "text/html; charset=utf-8"}, head)
+            if path.rstrip("/") in ("/api/plugins/vibetracks/home", "/api/plugins/vibetracks/home/index.html"):
+                # WHY: the home's old Clank address lives on in open app windows and launchers; the browser keeps
+                # the #/track/… fragment across the redirect, so the window lands on the same track
+                return self._send(301, b"", {"Location": "/"}, head)
             if path == "/health":
                 return self._json(200, {"ok": True, "audience": (served.bundle().get("audience") or {}).get("kind"),
                                         "capabilities": served.capabilities(), "cleared_env": served.cleared,
