@@ -11,6 +11,7 @@
 //
 //   node tests/browser/live_push.mjs                       the checks above
 //   node tests/browser/live_push.mjs --measure 10          the write -> pixel time, 10 trials: per hop and the median
+//                                    [--jitter 60000]      a random pause of up to 60 s before each trial
 //   node tests/browser/live_push.mjs --record <file.webm>  a short clip of a value updating live
 //   VT_REPO=<another checkout> ...                         serve and draw that checkout's code (a "before" figure)
 //
@@ -37,6 +38,9 @@ const { chromium } = await import(pathToFileURL(PLAYWRIGHT).href)
 const args = process.argv.slice(2)
 const MEASURE = args.includes('--measure') ? Number(args[args.indexOf('--measure') + 1] || 10) : 0
 const RECORD = args.includes('--record') ? args[args.indexOf('--record') + 1] : null
+// a random pause before each trial, up to this many ms: a timer-driven server (a 60 s state pass) is otherwise met at the
+// same phase every trial, and the median measures the phase, not the wait
+const JITTER = args.includes('--jitter') ? Number(args[args.indexOf('--jitter') + 1] || 0) : 0
 
 let failures = 0
 const check = (ok, message) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${message}`); if (!ok) failures++ }
@@ -123,7 +127,7 @@ try {
   if (MEASURE) {
     await sleep(3000)   // past the first pass's own writes
     const rows = []
-    for (let i = 0; i < MEASURE; i++) { rows.push(await trial(page, m, 501 + i, `trial ${i + 1}/${MEASURE}`)); await sleep(1500) }
+    for (let i = 0; i < MEASURE; i++) { await sleep(1500 + Math.round(Math.random() * JITTER)); rows.push(await trial(page, m, 501 + i, `trial ${i + 1}/${MEASURE}`)) }
     const pick = (k) => rows.map((r) => r[k])
     console.log(`MEDIAN ${JSON.stringify({ repo: REPO, trials: rows.length, state_ms: median(pick('state_ms')), page_ms: median(pick('page_ms')), total_ms: median(pick('total_ms')),
       min_ms: Math.min(...pick('total_ms')), max_ms: Math.max(...pick('total_ms')) })}`)
