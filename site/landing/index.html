@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Vibe Tracks</title>
+<meta name="description" content="Vibe Tracks computes, from files, whether each work track is moving, improving and waiting on you.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect x='16' y='16' width='224' height='224' rx='52' fill='%231E1E1E'/%3E%3Cg fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='20'%3E%3Cpath d='M52 194H118.9L178.9 134H204' stroke='%23FFFFFF'/%3E%3Cpath d='M52 158H104.0L164.0 98H204' stroke='%23FFFFFF'/%3E%3Cpath d='M52 122H89.1L149.1 62H204' stroke='%233B8FE8'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* WHY these values: they are the app's own tokens (vibetracks/home/static/tokens.css), so this page and the product
+   read as one thing. Calm-UI rule: one quiet sans-serif, hairlines, near-black on white, colour only for exceptions. */
+:root {
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --page: #fcfcfb;
+  --surface: #ffffff;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --ink-3: #898781;
+  --line: rgba(11, 11, 11, .10);
+  --line-2: rgba(11, 11, 11, .20);
+  --tint: rgba(11, 11, 11, .035);
+  --accent: #2a78d6;
+  --accent-ink: #184f95;
+  --warn: #fab219;
+  --warn-ink: #734500;
+  --bad: #d03b3b;
+  --ok: #2f7a4a;
+  --warn-shade: rgba(250, 178, 25, .16);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0d0d0d;
+    --surface: #1a1a1a;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --ink-3: #898781;
+    --line: rgba(255, 255, 255, .10);
+    --line-2: rgba(255, 255, 255, .22);
+    --tint: rgba(255, 255, 255, .04);
+    --accent-ink: #6da7ec;
+    --warn-ink: #db9300;
+    --bad: #e05a5a;
+    --ok: #6fbf8b;
+    --warn-shade: rgba(250, 178, 25, .14);
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0d0d0d; --surface: #1a1a1a; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #898781;
+  --line: rgba(255, 255, 255, .10); --line-2: rgba(255, 255, 255, .22); --tint: rgba(255, 255, 255, .04);
+  --accent-ink: #6da7ec; --warn-ink: #db9300; --bad: #e05a5a; --ok: #6fbf8b; --warn-shade: rgba(250, 178, 25, .14);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 16px/1.6 var(--sans); font-feature-settings: "kern"; text-rendering: optimizeLegibility;
+}
+a { color: inherit; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+code { font: .86em/1 var(--mono); background: var(--tint); border-radius: 4px; padding: 2px 5px; overflow-wrap: anywhere; }
+b, strong { font-weight: 600; }
+h1, h2, h3, h4 { line-height: 1.25; margin: 0; font-weight: 600; letter-spacing: -.01em; }
+p { margin: 0 0 14px; }
+p:last-child { margin-bottom: 0; }
+
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+
+/* ---- top bar ---- */
+.top { position: sticky; top: 0; z-index: 5; background: var(--page); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; gap: 16px; height: 52px; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 600; text-decoration: none; font-size: 15px; }
+.brand svg { width: 24px; height: 24px; flex: none; }
+.top nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; color: var(--ink-2); }
+.top nav a { text-decoration: none; }
+.top nav a:hover { color: var(--ink); }
+
+/* ---- hero ---- */
+.hero { padding: 64px 0 56px; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 48px; align-items: start; }
+.hero h1 { font-size: 44px; letter-spacing: -.02em; margin-bottom: 18px; }
+.lead { font-size: 22px; line-height: 1.45; margin-bottom: 18px; }
+.hero .body { color: var(--ink-2); font-size: 17px; max-width: 34em; }
+.meta { font-size: 14px; color: var(--ink-2); margin-top: 22px; }
+
+.glance { margin: 6px 0 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 18px 14px; }
+.g-head { display: flex; align-items: center; gap: 10px; font-size: 15px; margin-bottom: 12px; }
+.g-head .word { margin-left: auto; font-size: 13px; color: var(--ink-2); }
+.glance dl { margin: 0; display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 9px; font-size: 14px; }
+.glance dt { color: var(--ink-2); white-space: nowrap; }
+.glance dd { margin: 0; }
+.glance figcaption { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* status dots, with Claude's meanings (PEP 0002): grey blinking = working, amber = needs you, ring = idle */
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; vertical-align: 1px; }
+.dot.working { background: var(--ink-3); animation: blink 1.2s ease-in-out infinite; }
+.dot.needs { background: var(--warn); }
+.dot.idle { box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+@keyframes blink { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } html { scroll-behavior: auto; } }
+
+/* ---- quotes ---- */
+blockquote { margin: 18px 0 0; padding: 2px 0 2px 16px; border-left: 2px solid var(--line-2); }
+blockquote p { margin: 0 0 6px; font-size: 16px; }
+blockquote cite { display: block; font-style: normal; font-size: 13px; color: var(--ink-2); }
+blockquote.big { border-left: 0; padding: 0; margin: 0 0 28px; }
+blockquote.big p { font-size: 26px; line-height: 1.35; letter-spacing: -.01em; }
+blockquote.big p::before { content: "\201C"; }
+blockquote.big p::after { content: "\201D"; }
+
+/* ---- sections ---- */
+section.band { padding: 64px 0; border-top: 1px solid var(--line); }
+.kicker { font-size: 13px; color: var(--ink-2); letter-spacing: .02em; margin-bottom: 8px; }
+section h2 { font-size: 30px; letter-spacing: -.015em; margin-bottom: 16px; }
+.intro { font-size: 17px; color: var(--ink-2); max-width: 40em; }
+.rule { margin-top: 26px; max-width: 46em; }
+
+/* files in, state out */
+.flow { display: grid; grid-template-columns: minmax(0, 1.15fr) 36px minmax(0, 1fr) 36px minmax(0, 1.15fr); align-items: center; margin: 30px 0 4px; }
+.flow-col { display: grid; gap: 8px; }
+.node { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font-size: 14px; line-height: 1.4; }
+.node b { display: block; font-size: 14px; }
+.node span { color: var(--ink-2); font-size: 13px; }
+.node.core { border-color: var(--line-2); text-align: center; padding: 18px 12px; }
+.node.core b { font: 600 16px/1.3 var(--mono); margin-bottom: 4px; }
+.views { display: flex; flex-wrap: wrap; gap: 6px; }
+.views span { font-size: 13px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; color: var(--ink-2); background: var(--surface); }
+.flow-arrow { display: flex; justify-content: center; color: var(--ink-3); }
+.flow-arrow svg { width: 28px; height: 12px; }
+
+/* principles */
+.principle { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 44px; padding: 44px 0; border-top: 1px solid var(--line); }
+.principle:first-of-type { border-top: 0; padding-top: 16px; }
+.principle h3 { font-size: 21px; margin-bottom: 12px; }
+.principle .text { max-width: 36em; }
+figure { margin: 0; }
+.fig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; align-self: start; }
+.fig svg { display: block; width: 100%; height: auto; }
+figcaption, .cap { font-size: 12.5px; line-height: 1.5; color: var(--ink-2); margin-top: 10px; }
+.span-all { grid-column: 1 / -1; }
+
+sup.c { font-size: 10.5px; line-height: 0; color: var(--ink-2); margin-left: 1px; font-feature-settings: "tnum"; }
+sup.c a { text-decoration: none; }
+sup.c a:hover { text-decoration: underline; }
+
+.coming { display: inline-block; font-size: 11px; line-height: 1.5; letter-spacing: .02em; color: var(--ink-2); border: 1px dashed var(--line-2); border-radius: 999px; padding: 0 7px; vertical-align: 1px; white-space: nowrap; font-weight: 400; }
+
+/* svg paint, themed */
+svg text { font-family: var(--sans); fill: var(--ink); }
+svg .mono { font-family: var(--mono); }
+svg .t2 { fill: var(--ink-2); }
+svg .t3 { fill: var(--ink-3); }
+svg .tw { fill: var(--warn-ink); }
+svg .b { font-weight: 600; }
+svg .hl { stroke: var(--line); fill: none; }
+svg .hl2 { stroke: var(--line-2); fill: none; }
+svg .box { fill: var(--surface); stroke: var(--line-2); }
+svg .boxp { fill: var(--page); stroke: var(--line-2); }
+svg .arr { stroke: var(--ink-3); fill: none; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+svg .head { fill: var(--ink-3); }
+svg .f-ink3 { fill: var(--ink-3); }
+svg .f-ink2 { fill: var(--ink-2); }
+svg .f-ink { fill: var(--ink); }
+svg .f-warn { fill: var(--warn); }
+svg .f-ok { fill: var(--ok); }
+svg .f-bad { fill: var(--bad); }
+svg .f-acc { fill: var(--accent); }
+svg .f-surf { fill: var(--surface); }
+svg .f-tint { fill: var(--tint); }
+svg .s-acc { stroke: var(--accent); fill: none; }
+svg .s-ink2 { stroke: var(--ink-2); fill: none; }
+svg .ring { fill: none; stroke: var(--ink-3); stroke-width: 1.5; }
+svg .shade { fill: var(--warn-shade); }
+svg .blink { animation: blink 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { svg .blink { animation: none; } }
+
+pre.files { margin: 0; font: 11.5px/1.7 var(--mono); color: var(--ink); overflow-x: auto; white-space: pre; }
+pre.files .m { color: var(--ink-2); }
+
+/* engine strip */
+.engine { display: grid; gap: 0; }
+.engine .cell { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); font-size: 14px; line-height: 1.45; }
+.engine .cell b { display: block; }
+.engine .cell span { color: var(--ink-2); font-size: 13px; }
+.engine .down { display: flex; justify-content: center; color: var(--ink-3); height: 20px; align-items: center; }
+.engine .down svg { width: 12px; height: 14px; }
+
+/* scope card */
+.scope { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.scope > div { padding: 16px 18px; }
+.scope > div + div { border-left: 1px solid var(--line); }
+.scope h4 { font-size: 13px; color: var(--ink-2); font-weight: 500; letter-spacing: .02em; margin-bottom: 8px; }
+.scope ul { margin: 0; padding: 0; list-style: none; font-size: 14.5px; }
+.scope li { padding: 5px 0; border-top: 1px solid var(--line); }
+.scope li:first-child { border-top: 0; }
+
+/* issues band */
+section.issues { background: var(--surface); }
+.issues .lede { max-width: 40em; }
+.issues-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 44px; margin-top: 40px; }
+.issues h3 { font-size: 19px; margin-bottom: 10px; }
+.steps-head { margin: 38px 0 0; font-size: 14.5px; color: var(--ink-2); }
+.steps-head b { color: var(--ink); }
+.soon { font-size: 14.5px; color: var(--ink-2); }
+.soon .coming { margin-right: 6px; }
+code.nw { white-space: nowrap; }
+.issues .fig { max-width: 400px; }
+.steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+.steps li { position: relative; padding: 14px 16px 14px 0; }
+.steps li + li { padding-left: 22px; }
+.steps li + li::before { content: ""; position: absolute; left: 0; top: 24px; width: 12px; height: 1.5px; background: var(--ink-3); }
+.steps li + li::after { content: ""; position: absolute; left: 7px; top: 20.5px; border: 4px solid transparent; border-left: 6px solid var(--ink-3); border-right: 0; }
+.steps .name { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15.5px; }
+.steps .name svg { width: 14px; height: 14px; flex: none; }
+.steps .what { display: block; font-size: 13.5px; color: var(--ink-2); margin-top: 4px; line-height: 1.45; }
+.reopen { font-size: 13.5px; color: var(--ink-2); margin-top: 6px; }
+.reopen::before { content: "\21BA"; margin-right: 8px; color: var(--ink-3); }
+.solved { margin-top: 22px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; font-size: 14px; }
+.solved .bar { display: flex; gap: 3px; }
+.solved .bar i { display: block; width: 18px; height: 10px; border-radius: 2px; }
+.solved .bar .u { box-shadow: inset 0 0 0 1px var(--ink-3); background: transparent; }
+.solved .bar .r { background: var(--bad); }
+.solved .bar .g { background: var(--ok); }
+.solved .bar .x { background: var(--ink); }
+.solved .formula { font-family: var(--mono); font-size: 13px; }
+.built-coming { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--line); }
+.built-coming h4 { font-size: 13px; color: var(--ink-2); font-weight: 500; letter-spacing: .02em; margin-bottom: 10px; }
+.built-coming ul { margin: 0; padding-left: 18px; font-size: 14.5px; }
+.built-coming li { margin-bottom: 8px; }
+.built-coming li::marker { color: var(--ink-3); }
+
+/* status */
+.status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 26px; }
+.status-grid h3 { font-size: 15px; margin-bottom: 12px; display: flex; gap: 8px; align-items: center; }
+.status-grid ul { margin: 0; padding: 0; list-style: none; font-size: 15px; }
+.status-grid li { padding: 9px 0; border-top: 1px solid var(--line); }
+
+/* sources */
+footer { border-top: 1px solid var(--line); padding: 48px 0 64px; font-size: 13.5px; color: var(--ink-2); }
+footer h2 { font-size: 17px; color: var(--ink); margin-bottom: 10px; }
+footer .note { max-width: 46em; margin-bottom: 20px; }
+footer ol { margin: 0; padding-left: 26px; columns: 2; column-gap: 40px; }
+footer li { margin-bottom: 6px; break-inside: avoid; }
+footer li:target { color: var(--ink); }
+footer .end { margin-top: 30px; display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+footer .end svg { width: 18px; height: 18px; }
+
+/* ---- narrow ---- */
+@media (max-width: 900px) {
+  .hero-grid { grid-template-columns: 1fr; gap: 32px; }
+  .principle { grid-template-columns: 1fr; gap: 22px; }
+  .issues-grid { grid-template-columns: 1fr; gap: 32px; }
+  .flow { grid-template-columns: 1fr; gap: 0; }
+  .flow-arrow { padding: 6px 0; }
+  .flow-arrow svg { transform: rotate(90deg); }
+}
+@media (max-width: 700px) {
+  .steps { grid-template-columns: 1fr; margin-top: 10px; }
+  .steps li, .steps li + li { padding: 10px 0 10px 24px; }
+  .steps li::before, .steps li + li::before { content: ""; position: absolute; left: 6.5px; top: 0; bottom: 0; width: 1.5px; height: auto; background: var(--line-2); }
+  .steps li:first-child::before { top: 18px; }
+  .steps li:last-child::before { bottom: auto; height: 18px; }
+  .steps li + li::after { display: none; }
+  .steps .name svg { position: absolute; left: 0; top: 14px; background: var(--surface); }
+  .built-coming, .status-grid, .scope { grid-template-columns: 1fr; }
+  .scope > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  footer ol { columns: 1; }
+}
+@media (max-width: 560px) {
+  .wrap { padding: 0 16px; }
+  .top nav { display: none; }
+  .hero { padding: 40px 0 40px; }
+  .hero h1 { font-size: 34px; }
+  .lead { font-size: 19px; }
+  .hero .body { font-size: 16px; }
+  section.band { padding: 44px 0; }
+  section h2 { font-size: 25px; }
+  .principle { padding: 34px 0; }
+  .principle h3 { font-size: 19px; }
+  blockquote.big p { font-size: 21px; }
+  .glance dl { grid-template-columns: 1fr; row-gap: 0; }
+  .glance dt { margin-top: 8px; font-size: 13px; }
+  .glance dt:first-child { margin-top: 0; }
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Vibe Tracks, top of page">
+      <svg viewBox="0 0 256 256" aria-hidden="true"><rect x="16" y="16" width="224" height="224" rx="52" fill="#1E1E1E"/><rect x="19" y="19" width="218" height="218" rx="49" fill="none" stroke="#FFFFFF" stroke-opacity=".28" stroke-width="4"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="20"><path d="M52 194H118.9L178.9 134H204" stroke="#FFFFFF"/><path d="M52 158H104.0L164.0 98H204" stroke="#FFFFFF"/><path d="M52 122H89.1L149.1 62H204" stroke="#3B8FE8"/></g></svg>
+      Vibe Tracks
+    </a>
+    <nav aria-label="On this page">
+      <a href="#model">The model</a>
+      <a href="#principles">Principles</a>
+      <a href="#issues">Issues</a>
+      <a href="#status">Status</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- ================================================================ hero -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <h1>Vibe Tracks</h1>
+      <p class="lead">It computes, from files, whether each track of work is moving, improving and waiting on you.<sup class="c"><a href="#s1">1</a></sup></p>
+      <p class="body">A track is a Markdown note plus, if you want, a folder of measurements that the work's own code writes. A track can have sub-tracks. That is the whole model.<sup class="c"><a href="#s1">1</a>,<a href="#s2">2</a></sup> Agents do the work; Vibe Tracks keeps the score from evidence, never from what anyone says.<sup class="c"><a href="#s2">2</a></sup></p>
+      <blockquote>
+        <p>“I really like the idea of Vibe Tracks; it helps you juggle many AI agents at once.”</p>
+        <cite>Zach Yamaoka, Oct 20 2026<sup class="c"><a href="#s3">3</a></sup></cite>
+      </blockquote>
+      <p class="meta">Version 0.4.0. Not published yet: the one-line install is <span class="coming">coming</span>, and until then it installs from a checkout.<sup class="c"><a href="#s1">1</a></sup></p>
+    </div>
+
+    <figure class="glance" aria-label="Illustration: one track and its three computed answers">
+      <div class="g-head"><span class="dot working" aria-hidden="true"></span><b>Arm tracking</b><span class="word">Working</span></div>
+      <dl>
+        <dt>Moving</dt><dd>2 h 10 min of agent time in the last 24 h</dd>
+        <dt>Improving</dt><dd>pick success 58 % → 62 % over 7 days</dd>
+        <dt>Waiting on you</dt><dd>1 question, with a recommendation</dd>
+      </dl>
+      <figcaption>Illustration, synthetic data. Each answer is computed from files and says why.<sup class="c"><a href="#s2">2</a></sup></figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ================================================================ the model -->
+<section class="band" id="model">
+  <div class="wrap">
+    <p class="kicker">The mental model</p>
+    <h2>Files in, state out</h2>
+    <p class="intro">Four kinds of file go in. People <b>declare</b>: track notes and shares. Producers, the work's own code, <b>measure</b>: KPI folders. Adapters <b>observe</b>: each agent's logs become one neutral event log. People and agents <b>say</b> things: answers, claims, memory. <code>vt state</code> folds all of it into one computed bundle, and every view only reads that bundle.<sup class="c"><a href="#s1">1</a>,<a href="#s2">2</a></sup></p>
+
+    <div class="flow" role="img" aria-label="Diagram: declared, measured, observed and said files go into vt state, which writes the bundle that the page, an export and vibetracks.dev read">
+      <div class="flow-col">
+        <div class="node"><b>People declare</b><span>track notes, shares</span></div>
+        <div class="node"><b>Producers measure</b><span>KPI folders the work's code writes</span></div>
+        <div class="node"><b>Adapters observe</b><span>one neutral event log per machine</span></div>
+        <div class="node"><b>People and agents say</b><span>answers, claims, memory</span></div>
+      </div>
+      <div class="flow-arrow" aria-hidden="true"><svg viewBox="0 0 28 12"><path d="M1 6H25M20 1.5L25.5 6L20 10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="flow-col">
+        <div class="node core"><b>vt state</b><span>a pure function: the same files always give the same state</span></div>
+      </div>
+      <div class="flow-arrow" aria-hidden="true"><svg viewBox="0 0 28 12"><path d="M1 6H25M20 1.5L25.5 6L20 10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="flow-col">
+        <div class="node"><b>The bundle</b><span><code>state.json</code> and one file per track</span></div>
+        <div class="views"><span>the page</span><span>a static export</span><span>vibetracks.dev</span></div>
+      </div>
+    </div>
+
+    <p class="rule"><b>What was said never becomes what was measured.</b> The state word, the KPIs and the headline come only from events and producer files. A claim sits in its own column and is checked against the evidence, never trusted.<sup class="c"><a href="#s2">2</a></sup></p>
+    <blockquote>
+      <p>“State should be derived, never claimed.”</p>
+      <cite>Zach, Oct 6 2026<sup class="c"><a href="#s5">5</a></sup></cite>
+    </blockquote>
+  </div>
+</section>
+
+<!-- ================================================================ principles -->
+<section class="band" id="principles">
+  <div class="wrap">
+    <p class="kicker">Principles</p>
+    <h2>What it holds to</h2>
+    <p class="intro">Each of these is a decision written down in the repo's PEPs, most of them in Zach's own words.</p>
+
+    <!-- 1 · one concept -->
+    <article class="principle" id="tracks">
+      <div class="text">
+        <h3>One concept: a track</h3>
+        <p>A track is a lasting line of work: a note, its measurements, its tests and its memory. Tracks have sub-tracks at any depth, and a top-level track is a track like any other, with the same row and the same page.<sup class="c"><a href="#s2">2</a></sup> Agents and chats are detail of a track: they come and go, and the track stays.<sup class="c"><a href="#s6">6</a>,<a href="#s5">5</a></sup></p>
+        <blockquote>
+          <p>“Let's just have one concept, that of a track. Tracks can have children tracks. That is all that is needed to know.”</p>
+          <cite>Zach, Oct 25 2026<sup class="c"><a href="#s2">2</a></sup></cite>
+        </blockquote>
+      </div>
+      <figure class="fig">
+        <svg viewBox="0 0 300 158" role="img" aria-label="A tree of five tracks: Robot, with sub-tracks Arm tracking (which has Grasp bench), Gripper and Perception, each with its own status dot and note file">
+          <path class="hl2" d="M12 29V142M12 52H27M12 112H27M12 142H27M34 59V82M34 82H49"/>
+          <circle class="f-ink3 blink" cx="12" cy="22" r="4"/>
+          <circle class="f-warn" cx="16.5" cy="26.5" r="2.6" stroke="var(--surface)" stroke-width="1.2"/>
+          <text x="24" y="26" font-size="12.5" class="b">Robot</text>
+          <text x="292" y="26" font-size="10.5" class="mono t3" text-anchor="end">robot.md</text>
+          <circle class="f-ink3 blink" cx="34" cy="52" r="4"/>
+          <text x="46" y="56" font-size="12.5">Arm tracking</text>
+          <text x="292" y="56" font-size="10.5" class="mono t3" text-anchor="end">arm.md</text>
+          <circle class="f-warn" cx="56" cy="82" r="4"/>
+          <text x="68" y="86" font-size="12.5">Grasp bench</text>
+          <text x="292" y="86" font-size="10.5" class="mono t3" text-anchor="end">grasp-bench.md</text>
+          <circle class="ring" cx="34" cy="112" r="3.6"/>
+          <text x="46" y="116" font-size="12.5">Gripper</text>
+          <text x="292" y="116" font-size="10.5" class="mono t3" text-anchor="end">gripper.md</text>
+          <circle class="f-ink3 blink" cx="34" cy="142" r="4"/>
+          <text x="46" y="146" font-size="12.5">Perception</text>
+          <text x="292" y="146" font-size="10.5" class="mono t3" text-anchor="end">perception.md</text>
+        </svg>
+        <figcaption>One note per track; <code>vibe-parent</code> makes a sub-track. Each dot is that track's own state (grey: working, amber: needs you, ring: idle), and a parent wears a small pip when a sub-track needs you.<sup class="c"><a href="#s7">7</a></sup> Illustration.</figcaption>
+      </figure>
+    </article>
+
+    <!-- 2 · computed -->
+    <article class="principle" id="computed">
+      <div class="text">
+        <h3>Computed, never typed</h3>
+        <p>A KPI is declared once, with its formula, and computed from the producer's raw table of runs, so every point says how many runs it came from. Vibe Tracks never holds a number typed by hand, because it couldn't be traced to the rows behind it.<sup class="c"><a href="#s7">7</a></sup></p>
+        <p>Gates bound the design space and are pass or fail, never averaged. KPIs are what you optimise, each with a direction. Missing is null, never 0.<sup class="c"><a href="#s7">7</a></sup></p>
+        <blockquote>
+          <p>“The gates set the bounds of the design space, and the KPIs are the things to optimise for.”</p>
+          <cite>Zach, Oct 14 2026<sup class="c"><a href="#s7">7</a>,<a href="#s8">8</a></sup></cite>
+        </blockquote>
+      </div>
+      <figure class="fig">
+        <svg viewBox="0 0 300 176" role="img" aria-label="Three runs with attempts and successes are summed, and the KPI pick success is computed as total successes over total attempts: 62 percent, from 3 runs">
+          <text x="0" y="13" font-size="10.5" class="mono t2">runs_table.jsonl</text>
+          <text x="0" y="34" font-size="11" class="t2">run</text>
+          <text x="196" y="34" font-size="11" class="t2" text-anchor="end">attempts</text>
+          <text x="292" y="34" font-size="11" class="t2" text-anchor="end">successes</text>
+          <path class="hl" d="M0 41H300"/>
+          <text x="0" y="57" font-size="11.5" class="mono">r-101</text><text x="196" y="57" font-size="11.5" class="mono" text-anchor="end">400</text><text x="292" y="57" font-size="11.5" class="mono" text-anchor="end">236</text>
+          <text x="0" y="75" font-size="11.5" class="mono">r-102</text><text x="196" y="75" font-size="11.5" class="mono" text-anchor="end">300</text><text x="292" y="75" font-size="11.5" class="mono" text-anchor="end">189</text>
+          <text x="0" y="93" font-size="11.5" class="mono">r-103</text><text x="196" y="93" font-size="11.5" class="mono" text-anchor="end">300</text><text x="292" y="93" font-size="11.5" class="mono" text-anchor="end">195</text>
+          <path class="hl2" d="M0 101H300"/>
+          <text x="0" y="117" font-size="11.5" class="mono b">Σ</text><text x="196" y="117" font-size="11.5" class="mono b" text-anchor="end">1000</text><text x="292" y="117" font-size="11.5" class="mono b" text-anchor="end">620</text>
+          <text x="0" y="141" font-size="11" class="t2">pick success = Σ successes ÷ Σ attempts</text>
+          <text x="0" y="170" font-size="24" class="b">62 %</text>
+          <text x="292" y="168" font-size="11" class="t2" text-anchor="end">computed from 3 runs</text>
+        </svg>
+        <figcaption>Runs store counts and sums, never means, so any slice of the data can be recomputed from the raw table.<sup class="c"><a href="#s7">7</a></sup> Illustration.</figcaption>
+      </figure>
+    </article>
+
+    <!-- 3 · live -->
+    <article class="principle" id="live">
+      <div class="text">
+        <h3>Live, like a system monitor</h3>
+        <p>A producer can write today's running value as the day goes, so a chart's time axis ends at now, not at yesterday. A producer can declare how often it writes, and vt state judges it late or stale from the times inside its files, never from file dates; a stale producer becomes a need on its track, a question waiting on you. Every KPI says when it was last updated.<sup class="c"><a href="#s9">9</a></sup></p>
+        <blockquote>
+          <p>“These graphs should feel like a system monitor… like they are real time.”</p>
+          <cite>Zach, Oct 28 2026<sup class="c"><a href="#s9">9</a></sup></cite>
+        </blockquote>
+      </div>
+      <figure class="fig">
+        <svg viewBox="0 0 300 166" role="img" aria-label="A seven-day chart: six finished days as filled points joined by a line, today's running value as a hollow point at the end of a dashed segment, and a now line at the right edge">
+          <text x="0" y="12" font-size="10.5" class="t2">min</text>
+          <text x="262" y="12" font-size="10.5" class="t2" text-anchor="middle">now</text>
+          <path class="hl" d="M26 22H272M26 72H272"/>
+          <path class="hl2" d="M26 122H272"/>
+          <text x="20" y="26" font-size="10" class="t3" text-anchor="end">60</text>
+          <text x="20" y="76" font-size="10" class="t3" text-anchor="end">30</text>
+          <text x="20" y="125" font-size="10" class="t3" text-anchor="end">0</text>
+          <path d="M262 18V122" stroke="var(--ink-2)" stroke-width="1" stroke-dasharray="2 3"/>
+          <polyline class="s-acc" stroke-width="1.8" stroke-linejoin="round" points="30,65.3 66,58.7 102,70.3 138,53.7 174,47 210,42"/>
+          <path d="M210 42L252 85.3" class="s-acc" stroke-width="1.6" stroke-dasharray="4 3"/>
+          <g class="f-acc"><circle cx="30" cy="65.3" r="3"/><circle cx="66" cy="58.7" r="3"/><circle cx="102" cy="70.3" r="3"/><circle cx="138" cy="53.7" r="3"/><circle cx="174" cy="47" r="3"/><circle cx="210" cy="42" r="3"/></g>
+          <circle cx="252" cy="85.3" r="3.6" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.6"/>
+          <text x="244" y="104" font-size="10.5" class="t2" text-anchor="end">today so far · as of 14:05</text>
+          <g font-size="10.5" class="t2"><text x="30" y="139" text-anchor="middle" class="t2">Thu</text><text x="66" y="139" text-anchor="middle" class="t2">Fri</text><text x="102" y="139" text-anchor="middle" class="t2">Sat</text><text x="138" y="139" text-anchor="middle" class="t2">Sun</text><text x="174" y="139" text-anchor="middle" class="t2">Mon</text><text x="210" y="139" text-anchor="middle" class="t2">Tue</text><text x="246" y="139" text-anchor="middle" class="t2">Wed</text></g>
+          <text x="0" y="161" font-size="11" class="t2">updated 3 min ago</text>
+          <text x="292" y="161" font-size="11" class="t2" text-anchor="end">1 h · 24 h · <tspan class="b" style="fill:var(--ink)">7 d</tspan> · 30 d · All</text>
+        </svg>
+        <figcaption>Finished days are filled; today so far is hollow, at the end of a dashed line, and its 7-day change waits until the day is done.<sup class="c"><a href="#s9">9</a></sup> Illustration.</figcaption>
+      </figure>
+    </article>
+
+    <!-- 4 · proof -->
+    <article class="principle" id="proof">
+      <div class="text">
+        <h3>Proof it works is the deliverable<sup class="c"><a href="#s14">14</a></sup></h3>
+        <p>The tree is the spec. Each feature sits beside the tests that prove it, and each test carries one sentence saying what it proves. Results are only what a run wrote: pass or fail, stamped with the commit it ran on, rolled up the tree, re-run with one click.<sup class="c"><a href="#s10">10</a>,<a href="#s11">11</a></sup> Only clean runs on main count, and "main commits green" has a target line at 100 %.<sup class="c"><a href="#s12">12</a></sup></p>
+        <p>Every input ends as a test, never a ticket. A request becomes tests with a purpose; a bug becomes a test seen failing first; taste becomes an approved screenshot or a WHY comment; a real design fork becomes a decision record. Those hold memory, so they compound.<sup class="c"><a href="#s11">11</a></sup></p>
+        <blockquote>
+          <p>“After a while of just prompting you lose context of what you have prompted; prompts are loose, tests are not. So to make complex systems one very powerful approach is to compound the tests and functionality.”</p>
+          <cite>Zach, Oct 16 2026<sup class="c"><a href="#s10">10</a>,<a href="#s13">13</a></sup></cite>
+        </blockquote>
+      </div>
+      <figure class="fig">
+        <svg viewBox="0 0 300 178" role="img" aria-label="A feature, Rename a track, with three tests: two pass and one fails, so the feature reads 2 of 3 passing. Below, twelve commits on main: seven green, one not run, then four red from the first red commit">
+          <circle class="f-bad" cx="5" cy="13" r="4"/>
+          <text x="16" y="17" font-size="12.5" class="b">Rename a track</text>
+          <text x="292" y="17" font-size="11" class="t2" text-anchor="end">2 / 3 passing</text>
+          <path class="hl2" d="M5 22V86M5 39H18M5 61H18M5 86H18"/>
+          <circle class="f-ok" cx="26" cy="39" r="3.6"/>
+          <text x="36" y="43" font-size="11.5">renames it in place</text>
+          <text x="292" y="43" font-size="10" class="mono t3" text-anchor="end">a1b2c3d</text>
+          <circle class="f-ok" cx="26" cy="61" r="3.6"/>
+          <text x="36" y="65" font-size="11.5">keeps the track's id</text>
+          <text x="292" y="65" font-size="10" class="mono t3" text-anchor="end">a1b2c3d</text>
+          <circle class="f-bad" cx="26" cy="86" r="3.6"/>
+          <text x="36" y="90" font-size="11.5">refuses an empty title</text>
+          <text x="292" y="90" font-size="10" class="mono t3" text-anchor="end">a1b2c3d</text>
+          <path class="hl" d="M0 106H300"/>
+          <text x="0" y="125" font-size="10.5" class="t2">main, one column per commit, oldest → newest</text>
+          <g>
+            <rect class="f-ok" x="0" y="134" width="18" height="16" rx="2.5"/><rect class="f-ok" x="24" y="134" width="18" height="16" rx="2.5"/><rect class="f-ok" x="48" y="134" width="18" height="16" rx="2.5"/><rect class="f-ok" x="72" y="134" width="18" height="16" rx="2.5"/><rect class="f-ok" x="96" y="134" width="18" height="16" rx="2.5"/><rect class="f-ok" x="120" y="134" width="18" height="16" rx="2.5"/><rect class="f-ok" x="144" y="134" width="18" height="16" rx="2.5"/>
+            <rect x="168.5" y="134.5" width="17" height="15" rx="2.5" fill="none" stroke="var(--line-2)"/>
+            <rect class="f-bad" x="192" y="134" width="18" height="16" rx="2.5"/><rect class="f-bad" x="216" y="134" width="18" height="16" rx="2.5"/><rect class="f-bad" x="240" y="134" width="18" height="16" rx="2.5"/><rect class="f-bad" x="264" y="134" width="18" height="16" rx="2.5"/>
+          </g>
+          <path d="M201 156L197 161H205Z" class="f-ink2"/>
+          <text x="0" y="172" font-size="10.5" class="t2">target: 100 % green</text>
+          <text x="201" y="174" font-size="10.5" class="t2" text-anchor="middle">first red</text>
+        </svg>
+        <figcaption>A feature, its tests named by their purposes, and main's history: the empty cell is a commit nobody ran.<sup class="c"><a href="#s10">10</a>,<a href="#s12">12</a></sup> Illustration.</figcaption>
+      </figure>
+    </article>
+  </div>
+</section>
+
+<!-- ================================================================ issues -->
+<section class="band issues" id="issues">
+  <div class="wrap">
+    <p class="kicker">Issues</p>
+    <h2>Issues are feedback from reality</h2>
+    <blockquote class="big">
+      <p>In the product design and engineering domain, bugs are important to track and improve on. They are actually like little presents!</p>
+      <cite>Zach, Oct 28 2026<sup class="c"><a href="#s15">15</a></sup></cite>
+    </blockquote>
+
+    <div class="lede">
+      <p>"Issue" is the general word. An issue can be a bug, a failure, a customer complaint: anything reality tells you about the work. In Zach's words, issues are like feedback from reality, so in Vibe Tracks they are first-class.<sup class="c"><a href="#s15">15</a></sup></p>
+      <p>This is kaizen. Issues accumulate over time and you slowly improve them all, and the tracker counts how many are solved.<sup class="c"><a href="#s15">15</a></sup></p>
+      <blockquote>
+        <p>“Kaizen: fast continuous improvement through failure.”</p>
+        <cite>Zach, BAM's company values<sup class="c"><a href="#s16">16</a></sup></cite>
+      </blockquote>
+    </div>
+
+    <p class="steps-head"><b>An issue's lifecycle</b>, read from its tests <span class="coming">coming</span></p>
+    <ol class="steps" aria-label="An issue's lifecycle">
+      <li>
+        <span class="name"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.2" fill="var(--surface)" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="2.4 2"/></svg>Unguarded</span>
+        <span class="what">Reported. No test guards it yet.</span>
+      </li>
+      <li>
+        <span class="name"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="var(--bad)"/></svg>Red test</span>
+        <span class="what">A test reproduces it, and is seen failing first.</span>
+      </li>
+      <li>
+        <span class="name"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="var(--ok)"/></svg>Green</span>
+        <span class="what">The fix lands and the test passes on main.</span>
+      </li>
+      <li>
+        <span class="name"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="var(--ink)"/><path d="M4.2 7.2L6.2 9.1L9.9 5.1" fill="none" stroke="var(--surface)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Closed</span>
+        <span class="what">Green, and quiet for a few clean days (3 by default).</span>
+      </li>
+    </ol>
+    <p class="reopen">If it comes back after the fix is live, it reopens with the same id.<sup class="c"><a href="#s17">17</a></sup></p>
+
+    <div class="solved" aria-label="Illustration: a solved count of 3 of 8 issues">
+      <span class="bar" aria-hidden="true"><i class="u"></i><i class="u"></i><i class="r"></i><i class="g"></i><i class="g"></i><i class="x"></i><i class="x"></i><i class="x"></i></span>
+      <span><b>3 of 8 solved</b></span>
+      <span class="formula">solved = closed ÷ issues</span>
+      <span class="cap" style="margin:0">Illustration.</span>
+    </div>
+
+    <div class="issues-grid">
+      <div>
+        <h3>An issue tracker, not a ticket tracker</h3>
+        <p>Every issue links to one or more spec items with tests. Nobody moves an issue by hand: each step is read from its tests on main and from the evidence.<sup class="c"><a href="#s15">15</a>,<a href="#s17">17</a></sup> So there are no assignees, story points or priority fields to keep up.<sup class="c"><a href="#s11">11</a></sup></p>
+        <h3 style="margin-top:28px">Agents meet the test</h3>
+        <p>Agents just do the work, as long as it meets the test. Forward-looking intent lives in the roadmap, which in Vibe Tracks is a track's destination and its ordered gates, not in per-task check-ins.<sup class="c"><a href="#s15">15</a>,<a href="#s2">2</a></sup> And the agent that fixes a bug can't grade its own test: a fix that edited its own bug test is flagged.<sup class="c"><a href="#s11">11</a></sup></p>
+      </div>
+      <div>
+        <h3>Built-in diagnostics</h3>
+        <p>If a data source is expected to update every so often and doesn't, that is caught without anyone looking. Today vt state raises it as a need on its track, a question waiting on you.<sup class="c"><a href="#s9">9</a>,<a href="#s15">15</a></sup></p>
+        <p class="soon"><span class="coming">coming</span>Filing it as an issue, automatically.<sup class="c"><a href="#s15">15</a></sup></p>
+        <figure class="fig" style="margin-top:16px">
+          <svg viewBox="0 0 300 114" role="img" aria-label="A producer that declares it writes every 15 minutes: its writes stop, it turns late after 30 minutes and stale after 90 minutes, and the gap is shaded until now">
+            <text x="0" y="12" font-size="10.5" class="t2">a producer that declares: every 15 min</text>
+            <rect class="shade" x="100" y="49" width="186" height="22" rx="2"/>
+            <path class="hl2" d="M6 60H292"/>
+            <g class="f-ink2"><circle cx="10" cy="60" r="3"/><circle cx="25" cy="60" r="3"/><circle cx="40" cy="60" r="3"/><circle cx="55" cy="60" r="3"/><circle cx="70" cy="60" r="3"/></g>
+            <path d="M100 46V74M160 46V74" stroke="var(--warn-ink)" stroke-width="1.2"/>
+            <path d="M286 44V76" stroke="var(--ink-2)" stroke-width="1" stroke-dasharray="2 3"/>
+            <text x="100" y="40" font-size="10.5" class="tw" text-anchor="middle">late</text>
+            <text x="160" y="40" font-size="10.5" class="tw" text-anchor="middle">stale</text>
+            <text x="286" y="40" font-size="10.5" class="t2" text-anchor="end">now</text>
+            <text x="74" y="88" font-size="10" class="t2" text-anchor="end">last write</text>
+            <text x="100" y="88" font-size="10" class="t3" text-anchor="middle">+30 min</text>
+            <text x="160" y="88" font-size="10" class="t3" text-anchor="middle">+90 min</text>
+            <text x="0" y="109" font-size="11">→ a need on its track today; an issue, coming</text>
+          </svg>
+          <figcaption>Late past twice the cadence, stale past six times it (each capped), judged from the times inside the files.<sup class="c"><a href="#s9">9</a></sup> Illustration.</figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <div class="built-coming">
+      <div>
+        <h4>Built today</h4>
+        <ul>
+          <li>Bug tests that carry the reporter's words and are meant to be seen red before the fix; one never seen red, or changed along with its fix, is called out.<sup class="c"><a href="#s10">10</a></sup></li>
+          <li>Each feature counts its bugs: "N bugs · M still failing".<sup class="c"><a href="#s10">10</a></sup></li>
+          <li><code class="nw">vt-bug/1</code>, the file a producer appends to when one of its KPIs catches a regression.<sup class="c"><a href="#s17">17</a></sup></li>
+          <li>A stale data source raised as a need on its track.<sup class="c"><a href="#s9">9</a></sup></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Coming</h4>
+        <ul>
+          <li>One word, "issue", for bugs, failures and complaints.<sup class="c"><a href="#s15">15</a></sup></li>
+          <li>The computed lifecycle, unguarded → red test → green → closed, and the solved count.<sup class="c"><a href="#s15">15</a></sup></li>
+          <li>Diagnostics filed as issues automatically.<sup class="c"><a href="#s15">15</a></sup></li>
+          <li>One issue linked to several spec items.<sup class="c"><a href="#s15">15</a>,<a href="#s17">17</a></sup></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ principles, continued -->
+<section class="band">
+  <div class="wrap">
+    <p class="kicker">Principles, continued</p>
+
+    <!-- 5 · destination -->
+    <article class="principle" id="destination">
+      <div class="text">
+        <h3>You set the destination</h3>
+        <p>A person owns each track's destination: its goal, the conditions that say it's done, and its target date. An agent reads one command, <code>vt brief &lt;track&gt;</code>, for where the track stands, its next leg, its rules of the road and its dead ends, then reports back in small, attributed lines with <code>vt claim</code> and <code>vt remember</code>. Any change an agent makes to a note is a proposal, and changes nothing until a person accepts it.<sup class="c"><a href="#s2">2</a></sup></p>
+        <p>In the terms of Zach's own notes: agents run the inner loop, solving the given problem against its test, and the person runs the outer loop, deciding which problem is worth solving.<sup class="c"><a href="#s18">18</a></sup></p>
+        <blockquote>
+          <p>“The agent is the engine, Vibe Tracks is the driver (and you the human set the destination).”</p>
+          <cite>Zach, Oct 20 2026<sup class="c"><a href="#s2">2</a></sup></cite>
+        </blockquote>
+      </div>
+      <figure class="fig">
+        <div class="engine" role="img" aria-label="Three roles: you set the destination, Vibe Tracks computes the position and next leg, the agent does the work and its claims are checked">
+          <div class="cell"><b>You · the destination</b><span>goal, done-when conditions, target date</span></div>
+          <div class="down" aria-hidden="true"><svg viewBox="0 0 12 14"><path d="M6 1V12M2 8L6 12.5L10 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="cell"><b>Vibe Tracks · the position</b><span>where it stands and the next leg, computed</span></div>
+          <div class="down" aria-hidden="true"><svg viewBox="0 0 12 14"><path d="M6 1V12M2 8L6 12.5L10 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="cell"><b>The agent · the work</b><span>reports with claims, which are checked, never trusted</span></div>
+        </div>
+        <figcaption>The brief is pulled, never pushed, and prints even in a read-only sandbox.<sup class="c"><a href="#s2">2</a></sup></figcaption>
+      </figure>
+    </article>
+
+    <!-- 6 · adapters -->
+    <article class="principle" id="adapters">
+      <div class="text">
+        <h3>Any agent, through an adapter</h3>
+        <p>The core never names an agent. Each agent gets an adapter, a small program that turns that agent's own logs into one neutral event log. Adapters for Claude Code and Codex ship today, and the core finds any other as a program on your PATH.<sup class="c"><a href="#s4">4</a>,<a href="#s2">2</a></sup></p>
+        <p>Adapters pass metadata only: never prompts, replies, tool output or code.<sup class="c"><a href="#s2">2</a></sup></p>
+        <blockquote>
+          <p>“I feel it should be independent from any particular AI agent. However we can provide adapters that help it play nicely with the agents.”</p>
+          <cite>Zach, Oct 20 2026<sup class="c"><a href="#s3">3</a></sup></cite>
+        </blockquote>
+      </div>
+      <figure class="fig">
+        <svg viewBox="0 0 300 132" role="img" aria-label="Claude Code, Codex and another agent each feed an adapter that writes vt-event lines, which vt state reads">
+          <rect class="box" x="0.5" y="6.5" width="98" height="30" rx="6"/>
+          <text x="49.5" y="25.5" font-size="11.5" text-anchor="middle">Claude Code</text>
+          <rect class="box" x="0.5" y="51.5" width="98" height="30" rx="6"/>
+          <text x="49.5" y="70.5" font-size="11.5" text-anchor="middle">Codex</text>
+          <rect x="0.5" y="96.5" width="98" height="30" rx="6" fill="none" stroke="var(--line-2)" stroke-dasharray="3 3"/>
+          <text x="49.5" y="115.5" font-size="11.5" class="t2" text-anchor="middle">another agent</text>
+          <path class="arr" d="M99 21.5C112 21.5 113 66.5 124 66.5M99 66.5H124"/>
+          <path class="arr" d="M99 111.5C112 111.5 113 66.5 124 66.5" stroke-dasharray="3 3"/>
+          <path class="head" d="M123 62.5L129 66.5L123 70.5Z"/>
+          <rect class="box" x="130.5" y="51.5" width="80" height="30" rx="6"/>
+          <text x="170.5" y="70.5" font-size="11" class="mono" text-anchor="middle">vt-event/1</text>
+          <path class="arr" d="M211 66.5H228"/>
+          <path class="head" d="M227 62.5L233 66.5L227 70.5Z"/>
+          <rect class="box" x="234.5" y="51.5" width="65" height="30" rx="6"/>
+          <text x="267" y="70.5" font-size="11" class="mono b" text-anchor="middle">vt state</text>
+          <text x="170.5" y="40" font-size="10" class="t2" text-anchor="middle">one log per machine</text>
+        </svg>
+        <figcaption>Each adapter is its own program, <code class="nw">vt-adapter-&lt;agent&gt;</code>, found on PATH the way git finds its subcommands.<sup class="c"><a href="#s2">2</a></sup></figcaption>
+      </figure>
+    </article>
+
+    <!-- 7 · scope and files -->
+    <article class="principle" id="files">
+      <div class="text">
+        <h3>Small scope, plain files</h3>
+        <p>Vibe Tracks defines the file contracts and everything else implements them, so adding a track takes zero app commits.<sup class="c"><a href="#s4">4</a>,<a href="#s1">1</a></sup> There is no database to run: tracks are Markdown notes, measurements are JSON lines the work's own code writes, each file has exactly one writer, and any person or agent can read them.<sup class="c"><a href="#s2">2</a>,<a href="#s19">19</a></sup></p>
+        <blockquote>
+          <p>“Vibe Tracks defines the API and then the other things implement to it! That is how you stop the churn.”</p>
+          <cite>Zach, Oct 20 2026<sup class="c"><a href="#s4">4</a></sup></cite>
+        </blockquote>
+      </div>
+      <figure class="fig">
+<pre class="files" aria-label="A space's folder layout">~/vt/work/
+  tracks/arm.md      <span class="m">a track</span>
+  producers/arm/     <span class="m">what the work measured</span>
+  events/&lt;host&gt;/     <span class="m">what adapters saw</span>
+  records/&lt;host&gt;/    <span class="m">what people said</span></pre>
+        <figcaption>“Vibe Tracks is basically a renderer of the files.” Zach, in his project notes.<sup class="c"><a href="#s19">19</a></sup></figcaption>
+      </figure>
+      <div class="scope span-all" aria-label="What Vibe Tracks does and does not do">
+        <div>
+          <h4>Vibe Tracks does</h4>
+          <ul>
+            <li>Keep a registry of tracks as files</li>
+            <li>Take in agent activity through adapters</li>
+            <li>Compute state: files in, <code>state.json</code> out</li>
+            <li>Show state: the page, a static export, your view online</li>
+            <li>Re-run a track's declared checks</li>
+          </ul>
+        </div>
+        <div>
+          <h4>Vibe Tracks does not</h4>
+          <ul>
+            <li>Sync files itself: folder-sync does that, bundled in</li>
+            <li>Run, launch or steer agents</li>
+            <li>Hold a number typed by hand</li>
+            <li>Act as a ticket tracker</li>
+            <li>Store prompts, transcripts or code</li>
+          </ul>
+        </div>
+      </div>
+    </article>
+
+    <!-- 8 · calm -->
+    <article class="principle" id="calm">
+      <div class="text">
+        <h3>Calm: one answer first, detail on demand</h3>
+        <p>A track's Overview reads like a landing page: its state and three answers first, then the KPIs that matter most, in an order you set by dragging, then the story from its README.<sup class="c"><a href="#s20">20</a></sup> Any number opens in a side peek beside the page, with a breadcrumb back through every level, down to the run and the item behind it.<sup class="c"><a href="#s21">21</a>,<a href="#s7">7</a></sup></p>
+        <p>Colour is for exceptions: a KPI turns amber only when its producer is late or stale. And the browser only displays: it never computes a state, a headline or a count.<sup class="c"><a href="#s9">9</a>,<a href="#s2">2</a></sup></p>
+        <blockquote>
+          <p>“We use this principle of progressive disclosure that allows me to slowly drill in more and more.”</p>
+          <cite>Zach, Oct 14 2026<sup class="c"><a href="#s21">21</a>,<a href="#s8">8</a></sup></cite>
+        </blockquote>
+      </div>
+      <figure class="fig">
+        <svg viewBox="0 0 300 172" role="img" aria-label="A track page on the left with its headline number, and a side peek on the right with a breadcrumb Track, KPI, run, a chart and media thumbnails">
+          <rect x="0.5" y="0.5" width="299" height="171" rx="8" fill="var(--page)"/>
+          <text x="12" y="22" font-size="12" class="b">Arm tracking</text>
+          <text x="12" y="38" font-size="10" class="t2">Working · improving</text>
+          <text x="12" y="72" font-size="22" class="b">62 %</text>
+          <text x="12" y="86" font-size="10" class="t2">pick success</text>
+          <polyline class="s-acc" stroke-width="1.5" points="80,76 92,72 104,74 116,66 128,64 140,58"/>
+          <path class="hl" d="M12 104H140M12 126H140M12 148H140"/>
+          <text x="12" y="119" font-size="10" class="t2">grasp time</text><text x="140" y="119" font-size="10" text-anchor="end">1.4 s</text>
+          <text x="12" y="141" font-size="10" class="t2">gate · success ≥ 80 %</text><text x="140" y="141" font-size="10" class="t2" text-anchor="end">fail</text>
+          <text x="12" y="163" font-size="10" class="t2">README</text>
+          <path d="M152 1H291.5A7.5 7.5 0 0 1 299 8.5V163.5A7.5 7.5 0 0 1 291.5 171H152Z" class="f-surf"/>
+          <path class="hl2" d="M152 1V171"/>
+          <text x="162" y="20" font-size="10" class="t2">Track › KPI › <tspan style="fill:var(--ink)">run</tspan></text>
+          <path d="M279 11H288V20M288 11L281 18" class="s-ink2" stroke-width="1.2" stroke-linecap="round"/>
+          <path class="hl" d="M162 98H290"/>
+          <polyline class="s-acc" stroke-width="1.5" points="164,84 182,80 200,86 218,70 236,64 254,58 272,50 288,44"/>
+          <g class="f-acc"><circle cx="164" cy="84" r="2.2"/><circle cx="182" cy="80" r="2.2"/><circle cx="200" cy="86" r="2.2"/><circle cx="218" cy="70" r="2.2"/><circle cx="236" cy="64" r="2.2"/><circle cx="254" cy="58" r="2.2"/><circle cx="272" cy="50" r="2.2"/><circle cx="288" cy="44" r="3.2"/></g>
+          <g class="f-tint" stroke="var(--line)"><rect x="162" y="114" width="28" height="28" rx="4"/><rect x="194" y="114" width="28" height="28" rx="4"/><rect x="226" y="114" width="28" height="28" rx="4"/><rect x="258" y="114" width="28" height="28" rx="4"/></g>
+          <text x="162" y="160" font-size="10" class="t2">items and media</text>
+          <rect class="hl2" x="0.5" y="0.5" width="299" height="171" rx="8"/>
+        </svg>
+        <figcaption>The page stays in view beside the peek; Back pops one level, and the peek can expand to full screen.<sup class="c"><a href="#s7">7</a></sup> Illustration.</figcaption>
+      </figure>
+    </article>
+
+    <!-- 9 · sync -->
+    <article class="principle" id="sync">
+      <div class="text">
+        <h3>Sync built in, your own view online</h3>
+        <p>Install it, sign in once, and your machines keep your tracks in step. Nobody handles a storage key, and each person's machines sync only that person's own folder, so the storage itself keeps people apart.<sup class="c"><a href="#s22">22</a></sup></p>
+        <p>At vibetracks.dev you see what you see locally: the same page, display only, saying how fresh each machine's copy is. Work on another machine always reads "as of" its last report, never live.<sup class="c"><a href="#s22">22</a>,<a href="#s6">6</a></sup></p>
+        <p class="soon"><span class="coming">coming</span>The one-line install, and other people editing tracks you share.<sup class="c"><a href="#s1">1</a>,<a href="#s2">2</a></sup></p>
+        <blockquote>
+          <p>“I should be able to login to vibetracks.dev into my account and see what I see locally.”</p>
+          <cite>Zach, Oct 27 2026<sup class="c"><a href="#s22">22</a></sup></cite>
+        </blockquote>
+      </div>
+      <figure class="fig">
+        <svg viewBox="0 0 300 128" role="img" aria-label="A desktop and a laptop sync both ways with your own folder, and vibetracks.dev reads it to show your view, display only">
+          <rect class="box" x="0.5" y="8.5" width="72" height="30" rx="6"/>
+          <text x="36.5" y="27.5" font-size="11.5" text-anchor="middle">desktop</text>
+          <rect class="box" x="0.5" y="56.5" width="72" height="30" rx="6"/>
+          <text x="36.5" y="75.5" font-size="11.5" text-anchor="middle">laptop</text>
+          <path class="arr" d="M79 23.5C89 23.5 87 40 95 40M79 71.5C89 71.5 87 55 95 55"/>
+          <path class="head" d="M95 36.5L100.5 40L95 43.5ZM95 51.5L100.5 55L95 58.5ZM79 20L73.5 23.5L79 27ZM79 68L73.5 71.5L79 75Z"/>
+          <rect class="box" x="101.5" y="27.5" width="84" height="40" rx="6"/>
+          <text x="143.5" y="44" font-size="11" class="b" text-anchor="middle">your folder</text>
+          <text x="143.5" y="59" font-size="9.5" class="mono t2" text-anchor="middle">users/&lt;you&gt;/</text>
+          <path class="arr" d="M187 47.5H199"/>
+          <path class="head" d="M199 44L204.5 47.5L199 51Z"/>
+          <rect class="box" x="205.5" y="27.5" width="94" height="40" rx="6"/>
+          <text x="252.5" y="44" font-size="10.5" class="b" text-anchor="middle">vibetracks.dev</text>
+          <text x="252.5" y="59" font-size="9.5" class="t2" text-anchor="middle">display only</text>
+          <text x="0" y="106" font-size="10.5" class="t2">sign in once · no storage key to handle</text>
+          <text x="0" y="123" font-size="10.5" class="t2">another machine reads “as of”, never live</text>
+        </svg>
+        <figcaption>Sync rides on folder-sync, bundled and pinned; the online page is the page <code>vt serve</code> shows.<sup class="c"><a href="#s22">22</a></sup></figcaption>
+      </figure>
+    </article>
+  </div>
+</section>
+
+<!-- ================================================================ status -->
+<section class="band" id="status">
+  <div class="wrap">
+    <p class="kicker">Status · Oct 28 2026</p>
+    <h2>Where it stands</h2>
+    <div class="status-grid">
+      <div>
+        <h3>Built</h3>
+        <ul>
+          <li>Tracks and sub-tracks as notes, one page per track<sup class="c"><a href="#s2">2</a></sup></li>
+          <li><code>vt state</code>: moving, improving and waiting, each with its why<sup class="c"><a href="#s2">2</a></sup></li>
+          <li>Computed KPIs that drill down to runs and items; today's running value and producer freshness<sup class="c"><a href="#s7">7</a>,<a href="#s9">9</a></sup></li>
+          <li>Tests with a purpose, pass and fail rolled up, one-click and debug re-runs, test history by commit<sup class="c"><a href="#s10">10</a>,<a href="#s12">12</a></sup></li>
+          <li>Adapters for Claude Code and Codex<sup class="c"><a href="#s1">1</a></sup></li>
+          <li><code>vt brief</code>, <code>vt claim</code>, <code>vt remember</code>; agent edits as proposals<sup class="c"><a href="#s1">1</a>,<a href="#s2">2</a></sup></li>
+          <li>Sync built in, and your own view at vibetracks.dev<sup class="c"><a href="#s22">22</a></sup></li>
+          <li>View-only shares as static exports<sup class="c"><a href="#s1">1</a></sup></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Coming</h3>
+        <ul>
+          <li>The issue lifecycle and solved count; diagnostics filed as issues<sup class="c"><a href="#s15">15</a></sup></li>
+          <li>The one-line install, once the public history is cut<sup class="c"><a href="#s1">1</a></sup></li>
+          <li><code>vt status</code>, a terminal reader of the bundle<sup class="c"><a href="#s1">1</a></sup></li>
+          <li>Other people editing shared tracks<sup class="c"><a href="#s2">2</a></sup></li>
+          <li>A device list with sign-out on the account page<sup class="c"><a href="#s22">22</a></sup></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ================================================================ sources -->
+<footer id="sources">
+  <div class="wrap">
+    <h2>Sources</h2>
+    <p class="note">The quotes are Zach Yamaoka's own words, from his notes and chats while building Vibe Tracks, with spelling lightly corrected; "…" marks a cut. The repo's PEPs are its decision records. Illustrations use synthetic data. Written Oct 28 2026 against <code>main</code> at <code>311d2f5</code>.</p>
+    <ol>
+      <li id="s1"><a href="../../README.md">README</a>: the one sentence, the scope card, status</li>
+      <li id="s2"><a href="../../docs/peps/0011-file-contracts.md">PEP 0011</a>: the file contracts; §14, one concept, a track (Oct 25)</li>
+      <li id="s3">Zach, chat, Oct 20 2026, quoted in the note "Vibe Tracks — Scope, Sync and Ten Proposals"</li>
+      <li id="s4"><a href="../../docs/peps/0010-scope-files-in-state-out.md">PEP 0010</a>: scope, files in, state out</li>
+      <li id="s5">Zach, daily note, Oct 6 2026</li>
+      <li id="s6"><a href="../../docs/peps/0003-home-across-machines.md">PEP 0003</a>: across machines, "as of", never live</li>
+      <li id="s7"><a href="../../docs/peps/0005-runs-in-kpis-out.md">PEP 0005</a>: runs in, KPIs out; nested tracks; the side peek</li>
+      <li id="s8">Zach, daily note, Oct 14 2026</li>
+      <li id="s9"><a href="../../docs/peps/0015-live-kpis-freshness.md">PEP 0015</a>: live KPIs and producer freshness</li>
+      <li id="s10"><a href="../../docs/peps/0007-feature-tree-computed-spec.md">PEP 0007</a>: the feature tree, bugs, red first</li>
+      <li id="s11"><a href="../../docs/peps/0009-process-the-tree-is-the-spec.md">PEP 0009</a>: the tree is the spec</li>
+      <li id="s12"><a href="../../docs/peps/0012-test-history.md">PEP 0012</a>: test history, main green</li>
+      <li id="s13">Zach, daily note, Oct 16 2026</li>
+      <li id="s14">Zach's working rules: "proof it works is the deliverable"</li>
+      <li id="s15">Zach, chat, Oct 28 2026: issues, kaizen, diagnostics, the lifecycle</li>
+      <li id="s16">Zach, "BAM Company &amp; Culture Values"</li>
+      <li id="s17"><a href="../../schemas/vt-bug-1.schema.json">vt-bug/1 schema</a> (Oct 28)</li>
+      <li id="s18">Zach, note "Inner Loop vs Outer Loop Optimization"</li>
+      <li id="s19">Zach, "PROJECT - Vibe Tracks", Database description approach</li>
+      <li id="s20"><a href="../../docs/peps/0014-overview-landing-kpi-layout.md">PEP 0014</a>: the Overview is a landing page</li>
+      <li id="s21"><a href="../../docs/peps/0006-peek-tabs-readme-pivot.md">PEP 0006</a>: the side peek and the README</li>
+      <li id="s22"><a href="../../docs/peps/0011b-sync.md">PEP 0011b</a>: sync built in; your own view online (Oct 27)</li>
+    </ol>
+    <div class="end">
+      <svg viewBox="0 0 256 256" aria-hidden="true"><rect x="16" y="16" width="224" height="224" rx="52" fill="#1E1E1E"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="20"><path d="M52 194H118.9L178.9 134H204" stroke="#FFFFFF"/><path d="M52 158H104.0L164.0 98H204" stroke="#FFFFFF"/><path d="M52 122H89.1L149.1 62H204" stroke="#3B8FE8"/></g></svg>
+      Vibe Tracks · vibetracks.dev
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
