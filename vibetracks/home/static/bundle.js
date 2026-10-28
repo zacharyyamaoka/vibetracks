@@ -32,6 +32,20 @@
   B.base = '';              // where the bundle's files are, relative to the page ('' under vt serve and in an export)
   /** Replaces the network (Storybook): ({path, kind}) => Promise<Response-like {ok, status, json(), text()}>. */
   B.source = null;
+  /** Other machines' copies of this person's view the host knows of, [{name, at}] (vibetracks.dev's account.js: when
+   *  several machines put a view online, the newest is shown and these are named in the freshness line). */
+  B.also = [];
+  /** The person the page is for, {name, email}, when its host knows it (vibetracks.dev's account.js, from the signed-in
+   *  account); null under vt serve. */
+  B.person = null;
+  /** What the sidebar's account button reads: the signed-in person's first name (or their email's name part) online.
+   *  WHY (sign-up is open, Oct 27): every person online must see themselves there, never the owner of this repo. */
+  B.personLabel = (fallback) => {
+    const p = B.person;
+    const name = p && typeof p.name === 'string' && p.name.trim() ? p.name.trim().split(/\s+/)[0]
+      : p && typeof p.email === 'string' && p.email.includes('@') ? p.email.split('@')[0] : null;
+    return name || fallback;
+  };
 
   const meta = (name) => { const el = document.querySelector(`meta[name="${name}"]`); return el ? el.getAttribute('content') : null; };
   B.token = () => meta('vt-token');
@@ -145,6 +159,15 @@
     return !!(owner && b.capabilities && b.capabilities[name] === true);
   };
   B.owner = () => !!(B.bundle && B.bundle.audience && B.bundle.audience.kind === 'owner');
+  /** The machine an online copy of the owner bundle came from, {host, name}; null under vt serve and in an export
+   *  (PEP 0011b, "The owner's view online": vibetracks.dev shows its owner the bundle their machine computed). */
+  B.online = () => { const o = B.bundle && B.bundle.online; return o && typeof o === 'object' ? o : null; };
+  /** Whether the owner's machine-only parts are drawn (the Sync section, Sharing): they belong to the machine vt serve
+   *  runs on. WHY not a capability: they write nothing to the bundle's tracks; an online copy simply has no machine (its
+   *  owner signs in on vibetracks.dev itself, and shares from the machine). */
+  B.onMachine = () => B.owner() && !B.online();
+  /** The words for the machine the bundle was computed on: "this machine" under vt serve, its name online. */
+  B.machine = () => { const o = B.online(); return o ? (o.name || 'its machine') : 'this machine'; };
   // ------------------------------------------------------------------ ref names (polish W-08, K-09)
   /** Whether a ref is host-local: a {local} or {repo, path} root vt serve maps on this machine only (f/local/<key>…). */
   B.isLocal = (ref) => typeof ref === 'string' && ref.startsWith('f/local/');
@@ -162,11 +185,12 @@
     }
     return ref.split('/').pop() || null;
   };
-  /** What a part prints for a ref: its file name, and "on this machine only" for a host-local one; never the key. */
+  /** What a part prints for a ref: its file name, and "on this machine only" for a host-local one (online: "on desktop
+   *  only", the machine the copy came from, which alone holds it); never the key. */
   B.refLabel = (ref, refs) => {
     const name = B.refName(ref, refs);
     if (!B.isLocal(ref)) return name || '';
-    return name ? `${name} · on this machine only` : 'a file on this machine only';
+    return name ? `${name} · on ${B.machine()} only` : `a file on ${B.machine()} only`;
   };
   /** A vt-state problem as words: "where: what" (vt-state-1 and vt-state-track-1 problems are {where, what}); a plain
    *  string as written. WHY (polish W-07): the track page printed the object with JSON.stringify, so a reader saw
@@ -234,7 +258,8 @@
    *  tracks it covers, worked out by vt serve, never here). Null when this bundle is a share: a share's viewer sees only
    *  what it carries (PEP 0011 §4), so the Sharing part is absent, not greyed. */
   B.shares = () => {
-    if (!B.owner()) return null;
+    // WHY onMachine: the share list is vt serve's (it reads the writer's share files); an online copy carries none
+    if (!B.onMachine()) return null;
     if (shares && (!shares.stale || shares.inflight)) return shares;
     if (!shares) shares = { data: null, error: null, inflight: false, stale: false };
     const e = shares;
@@ -286,6 +311,18 @@
     const input = b.newest_input && typeof b.newest_input.t === 'string' && !isNaN(Date.parse(b.newest_input.t)) ? b.newest_input : null;
     const later = (iso) => (input && (!iso || Date.parse(input.t) > Date.parse(iso)) ? input : null);
     const asOf = (iso) => { const i = later(iso); return i ? `${at(i.t)}${i.what ? `, ${i.what}` : ''}` : at(iso); };
+    const away = B.online();
+    if (away) {
+      // the owner's view online (PEP 0011b): "as of 22:45 (2 min ago), from desktop · laptop as of 18:02", then any other
+      // machine's copy the host knows of ("also from a-mac, sent 22:50"). WHY its own words: the page is not on that
+      // machine, so nothing here is "computed on" where it is read
+      const mine = list.find((x) => x.name && x.name === away.name) || null;
+      const t = mine ? (later(mine.as_of) || { t: mine.as_of }).t : (input ? input.t : b.generated_at);
+      const parts = [`as of ${t ? at(t) : 'an unknown time'}, from ${away.name || 'your machine'}`];
+      for (const x of list) if (x.name && x !== mine) parts.push(`${x.name} as of ${at(x.as_of)}`);
+      for (const c of B.also || []) if (c && c.name) parts.push(`also from ${c.name}, sent ${c.at ? at(c.at) : 'at an unknown time'}`);
+      return parts.join(' · ');
+    }
     if (!list.length) return input ? `as of ${asOf(null)}` : `computed ${b.generated_at ? 'as of ' + at(b.generated_at) : 'at an unknown time'}`;
     const named = list.filter((x) => x.name);
     if (!named.length) return `as of ${asOf(list[0].as_of)}`;

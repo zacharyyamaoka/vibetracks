@@ -1,7 +1,13 @@
 # 0011b — Sync is built in: sign in once, and your machines sync
 
+> [!important] **Amended 2026-10-27: one identity, and your own view online.** The account moved out of Vibe Tracks
+> before it went live. Sign-in, sessions and every person's storage keys are now **folder-sync-accounts**, folder-sync
+> PEP 0003, which supersedes Decision 2 and the Worker half of Decision 1 below. vibetracks.dev mounts it at `/fs/`;
+> `vt login` is `folder-sync login --server <server>`, and folder-sync is its own credential process. Your own tracks
+> are online with no share and no setup. Both changes are in [the dated section at the end](#2026-10-27-one-identity-and-the-owners-view-online).
+
 - **Status:** proposed 2026-10-25, built as a tracer bullet on `claude/vibetracks-0011-sync` (this repo) and
-  `claude/folder-sync-builtin` (folder-sync). Final when Zach merges it.
+  `claude/folder-sync-builtin` (folder-sync). Final when Zach merges it. Amended 2026-10-27 (the last section).
 - **Source:** Zach, Oct 25: "I want this to be more integrated into the application like obsidan sync. the user just
   downloads vibetracsk they don't need to think about the sync feature its already backed in". Then: "The sign in
   shouldn't come from simple hosted files though I think? it should probably be integrated like standalone.. as we
@@ -193,8 +199,8 @@ person installs Vibe Tracks and signs in; they never install folder-sync.
   person who writes notes on two machines of one space first is asked to pick (`vt space set-writer`).
 - **One person per computer account.** A second person on the same computer account is refused (gate 1); they use their
   own computer account.
-- **The online view needs a share.** vibetracks.dev shows the exports a person's writer host makes (`shares/me.yaml`).
-  An implicit `me` share for everyone is the next step (Zach's call).
+- **The online view needs a share.** Superseded 2026-10-27: your own view is online by default, with no share and no
+  setup (the last section).
 - **Unverified here:** real R2's handling of a listing's prefix and a copy's source under a prefix scope (the stand-in
   is strict; `check-r2.mjs` checks the real thing); Windows (folder-sync's Windows path is unit-tested, not run there);
   the Workers CPU budget for a large evidence file (files over 1 MB are size-checked, not hashed).
@@ -208,3 +214,126 @@ person installs Vibe Tracks and signs in; they never install folder-sync.
 
 Decision record: this file. The WHY comments at the seams point here: `worker/src/creds.ts`, `worker/src/app.ts`,
 `worker/src/auth.ts`, `vibetracks/core/sync.py`, folder-sync `internal/creds/process.go`.
+
+## 2026-10-27: one identity, and the owner's view online
+
+**Sources.**
+- Zach, Oct 27: "What does success look like here for the login? I want it to be user friendly and I should be able to
+  like login to vibetracks.dev into my account and see what I see locally".
+- The same day, on sign-up: "Can you just make it public? so anyone can join?"
+- One identity across Vibe Tracks, Robot Parts and folder-sync: folder-sync PEP 0003. It was agreed between the lanes
+  the same day and relayed to this one.
+
+### One identity (supersedes Decision 2 and the Worker half of Decision 1)
+
+- **Sign-in, sessions and keys are folder-sync-accounts'.** vibetracks.dev's Worker forwards `/fs/*` to it unchanged
+  through a service binding (`FOLDER_SYNC`; PEP 0003 §3.2). That covers:
+  - the sign-in page `/fs/signin` (Google, whose callback is `https://vibetracks.dev/fs/api/auth/callback/google`);
+  - the page that approves a machine, `/fs/device`;
+  - `/fs/v1/me` and `/fs/v1/folders/…`;
+  - a machine's keys, `/fs/v1/credentials`.
+- **Vibe Tracks' own accounts are deleted, before they ever went live.** That means Better Auth (`worker/src/auth.ts`),
+  the key minter (`creds.ts`), the sign-up list (`signup.ts`), the D1 `vibetracks-accounts`, `/api/*`, `/me/*` and
+  `/device`.
+  - Their old paths answer 410 with where sign-in went.
+  - `/device` redirects to `/fs/device`.
+  - The Worker now holds no secret, no database and no storage key.
+- **On a machine** (`vibetracks/core/sync.py`):
+  - `vt login` runs `folder-sync login --server <server>`. The machine's session is folder-sync's
+    `~/.folder-sync/account.json`.
+  - folder-sync is its own credential process (`folder-sync credentials --account <id>@<server>`, PEP 0003 §3.5). vt
+    sets no `FOLDER_SYNC_CREDENTIAL_PROCESS`, drops any key from what it hands the engine, and has no
+    `vt sync credentials` any more.
+  - The owner check stays vt's: `sync-owner.json`. A pass signed in as another person syncs nothing.
+  - The engine pin moves to folder-sync `v0-23fddac69516`, the build with `login`.
+- **Sign-up is open** (`SIGN_UP_EMAILS=*` on folder-sync-accounts). The pages carry no wording that assumes a closed
+  list. Each person's storage is capped by PEP 0003 §3.7's quota.
+- **`/privacy` and `/terms`** on vibetracks.dev cover the one account across the three apps, operated by BAM Robotics
+  (`worker/src/legal.ts`). Google's OAuth review asks for both before the sign-in is published.
+
+### The owner's view online
+
+**The decision (made in the brief).** The owner sees their own data by default, with no share and no setup:
+- the machine computes the owner bundle;
+- sync puts it in the person's own prefix;
+- the Worker side serves it to that signed-in person only;
+- the page is the same page in display-only capability (P6).
+
+**How it is built.**
+
+| Part | What | Where |
+|---|---|---|
+| The copy | The owner bundle as `vt state` writes it: `state.json` and every `tracks/<id>.json` byte for byte. `bundle.json` gets `capabilities: {}` and `online: {host, name}` (vt-bundle-1 gains the optional `online`). | `vibetracks/core/online.py` |
+| Where it lives | `users/<id>/vibetracks/hosts/<machine>/bundle/…`: Vibe Tracks' own folder-sync project under the one account (apps.json: vibetracks → project vibetracks). A space named `vibetracks` is now refused. | `online.py` `PROJECT`, `config.RESERVED_SPACES` |
+| Who sends it | The pinned writer of the home space, in its sync pass, at most once a minute, after the spaces (so every file its refs name is already up). | `sync.py` `_online_round` |
+| How the page reads it | `account.js` maps the page's data seam to the account service, cookie plus `X-Folder-Sync` headers, every read naming `?owner=<the signed-in id>`. | `worker/site/account.js` |
+| Freshness | "as of 22:45 (2 min ago), from desktop · laptop as of 18:02 · also from a-mac, sent 22:50". The writer's view is shown; another machine's copy is named, and can be picked in the account pill. | `bundle.js` `B.freshness`, `B.also` |
+| Away from its machine | The page draws no part that belongs to a machine: no Sync section, no Sharing. Host-local wording reads "on desktop only". | `bundle.js` `B.online`, `B.onMachine`, `B.machine` |
+
+How the page's data seam maps to the account service:
+- `bundle.json`, `state.json` and `tracks/<id>.json` → `/fs/v1/folders/vibetracks/files/<host>/bundle/<path>`;
+- a ref `f/<space>/<self|host>/<path>` → `/fs/v1/folders/<space>/files/<host>/<path>`, read from the person's own
+  synced spaces;
+- `f/local/…` is never asked for: a host-local file stays on its machine and the page says "on desktop only". A
+  host-local KPI folder keeps its values (from the track file) and loses its points, and the page says so.
+
+**The owner-audience scan.** It runs before the first write, as vt export's does.
+- It refuses:
+  - any file but the bundle's own;
+  - any document the strict schemas refuse;
+  - any bundle that isn't this machine's owner bundle;
+  - this machine's session token anywhere.
+- Absolute paths, machine names and the owner's emails stay, because only the owner reads them. Shares to other people
+  keep the strict scan.
+- Prompts and transcripts never go online. Adapters emit metadata only, and no field of the strict schemas can hold
+  either. `tests/test_online.py` asserts it: it replays a Claude transcript that plants `VTCANARY-*` in every forbidden
+  field through the real adapter, the event files and `vt state`, and finds none in the copy. The copy does hold the
+  replay's sessions, so the check isn't vacuous. A planted leak turns the same check red.
+
+**Forks decided here.**
+
+1. **Who sends the view: the home writer only, not every machine.** Weights: see what I see locally 35, no setup 25,
+   cost and bandwidth 15, least new mechanism 15, honest freshness 10.
+
+   | Option | Score |
+   |---|---|
+   | Home writer only | **455** |
+   | Every machine | 440 |
+
+   Every machine scores 5 on freshness when the writer is off, but each extra copy is about 1.7 MB changing about 0.3
+   MB a minute (measured on Zach's bundle). folder-sync also fetches every other machine's copy. A second copy (a
+   writer that moved, two machines each pinned as writer) is still handled: the newest is shown and the others are
+   named.
+2. **Refs read the synced spaces; they aren't copied.** The page maps `f/<space>/…` to the person's own synced space
+   files. Copying evidence into the copy would double the uploads of every series file that changes.
+3. **The page learns it is away from its machine from `bundle.json`'s `online`, not from a new capability.** The
+   capabilities stay {} (P6). Sync and Sharing are the machine's parts, not writes to tracks, and the act/signin
+   "not a capability" decision of 2026-10-25 stands.
+
+**Proof** (`worker/test/owner-view-proof.mjs`, 32 checks, all green on 2026-10-27).
+- The setup:
+  - one `wrangler dev` runs both Workers, bound as on vibetracks.dev;
+  - folder-sync-accounts is a copy of `claude/folder-sync-v0` at 23fddac, with email codes instead of Google;
+  - the R2 stand-in sits in front of `rclone serve s3`;
+  - there are two people on two machines;
+  - the pinned engine installs from the Worker's `/dl/`;
+  - `vt login` is approved in a headless browser.
+- A's page and A1's own `vt serve` of the same bundle show:
+  - the same 14 tracks and states;
+  - the same KPI chart points (the headline's mini chart, its drill-down's ECharts series and the 224 series rows);
+  - the same waiting counts;
+  - the same 36 test-history cells.
+- B sees only B's. B's session asking for A's view by five addresses gets 404. Signed out gets 401.
+- A copy of the account service with its owner check removed lets B read A's view (red). Restored, it's refused.
+
+**Named limits.**
+- **Revocation from a page.**
+  - folder-sync-accounts has no device list or revoke route yet, so the Devices dialog is gone from vibetracks.dev.
+  - Gate 3 now rests on `folder-sync logout` and the session's expiry.
+  - This is written down for folder-sync-accounts' owner.
+- **Types.** folder-sync-accounts serves no `.log`, `.mp4` or `.webm` as such, so a run's videos and logs aren't shown
+  online. `.html` and `.svg` are served only under its CSP sandbox, so a report runs no script online.
+- **A writer that is off** leaves the view as old as its last push. The freshness line says how old.
+- **Cost.** About 0.4 GB a day of replaced copies goes into the 30-day `_trash/` for an active writer, measured from
+  4.4 changed files every 30 s on Zach's bundle, at the one-a-minute cadence.
+- **Locally the sidebar still says "Zach".** Online it names the signed-in person.

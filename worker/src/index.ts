@@ -1,16 +1,14 @@
-// The Worker's entry: the routes are app.ts, the accounts layer auth.ts (PEP 0011b). Deploy config (wrangler.toml):
-// vars ENVIRONMENT, PUBLIC_URL, R2_ACCOUNT_ID, SYNC_BUCKET, SYNC_CREDENTIAL_TTL_S, APP_VERSION, ACCESS_TEAM_DOMAIN,
-// SHARES; secrets BETTER_AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, R2_PARENT_ACCESS_KEY_ID,
-// R2_PARENT_SECRET_ACCESS_KEY; the D1 database DB. Until the secrets and the database are there, every account route
-// answers 503 and nothing can be read: no data is ever served signed out.
+// The Worker's entry: every route is app.ts. Deploy config (wrangler.toml): vars APP_VERSION, ACCESS_TEAM_DOMAIN,
+// SHARES; the service binding FOLDER_SYNC (folder-sync-accounts, the one account, mounted at /fs/); the ASSETS binding;
+// an R2 binding BUCKET only once a share goes live. No secret, no database and no storage key: sign-in, sessions and
+// every person's keys are folder-sync-accounts' (folder-sync PEP 0003), so nothing here can read anyone's files.
 
 import { handle, type Env } from "./app.ts";
-import { liveDeps } from "./auth.ts";
 
 export type { Env } from "./app.ts";
 
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
-		return handle(request, env, liveDeps(env));
+		return handle(request, env);
 	},
 };

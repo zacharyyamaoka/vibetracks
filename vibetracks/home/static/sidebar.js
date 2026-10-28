@@ -271,7 +271,7 @@
       }
     }
     h += '</div>';
-    h += `<div class="side-foot"><button class="acct" data-act="pop" data-id="acct" data-testid="vt-home-account" aria-haspopup="menu"><span class="av">Z</span><span class="who">Zach</span>${VT.ui.icon({ name: 'chev', cls: 'chev' })}</button>`
+    h += `<div class="side-foot"><button class="acct" data-act="pop" data-id="acct" data-testid="vt-home-account" aria-haspopup="menu"><span class="av">${esc(VT.B.personLabel('Zach').slice(0, 1).toUpperCase())}</span><span class="who">${esc(VT.B.personLabel('Zach'))}</span>${VT.ui.icon({ name: 'chev', cls: 'chev' })}</button>`
       + `<button class="gear" data-act="pop" data-id="acct" title="Settings" aria-label="Settings">${VT.ui.icon({ name: 'gear' })}</button></div></aside>`;
     return h;
   };
@@ -306,8 +306,9 @@
     // a sub-track under this one: the New track dialog with this track as its parent (vt new --parent), where the
     // bundle grants edit, as the sidebar's own "New track" (absent, never greyed)
     if (VT.B && VT.B.can('edit')) items += act('plus', 'New sub-track…', `data-act="newtrack" data-parent="${esc(t.id)}" data-testid="vt-rowmenu-newsub"`);
-    // Sharing (docs/VIEWS.md, "Sharing"): the owner's to see; a share's viewer gets no such item (absent, not greyed)
-    if (VT.B && VT.B.owner()) items += act('open', 'Share…', `data-act="share" data-id="${esc(t.id)}" data-testid="vt-rowmenu-share"`);
+    // Sharing (docs/VIEWS.md, "Sharing"): the owner's to see on their machine; a share's viewer, and the owner's view
+    // online, get no such item (absent, not greyed)
+    if (VT.B && VT.B.onMachine()) items += act('open', 'Share…', `data-act="share" data-id="${esc(t.id)}" data-testid="vt-rowmenu-share"`);
     if (!items) items = '<div class="mi faint">Nothing to do here yet</div>';
     const anchor = document.querySelector(`[data-testid="vt-side-more"][data-node="${CSS.escape(m.key)}"]`);
     const b = anchor ? anchor.getBoundingClientRect() : { left: m.left, bottom: m.bottom };

@@ -39,8 +39,10 @@ HOST_SCHEMA = "folder-sync-host/1"
 HOST_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 SPACE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 #: Space names a space may not take. WHY ``local``: the owner bundle's host-local refs are ``f/local/<key>``, so a space
-#: named local would shadow them (``f/<space>/…``) (PEP 0011 contract B).
-RESERVED_SPACES = frozenset({"local"})
+#: named local would shadow them (``f/<space>/…``) (PEP 0011 contract B). WHY ``vibetracks``: it is Vibe Tracks' own
+#: folder-sync project under the one account, where the owner bundle goes online (core/online.py; folder-sync PEP
+#: 0003), so a space of that name would sync into the same project as that copy.
+RESERVED_SPACES = frozenset({"local", "vibetracks"})
 
 
 def space_name_problem(name: str) -> str | None:
@@ -48,6 +50,9 @@ def space_name_problem(name: str) -> str | None:
 
     if not SPACE_NAME.match(name):
         return f"space name {name!r}: lowercase letters, digits and '-' (it is a folder-sync project)"
+    if name == "vibetracks":
+        return ("space name 'vibetracks' is reserved: it is the folder-sync project your own view goes online in; "
+                "pick another name")
     if name in RESERVED_SPACES:
         return (f"space name {name!r} is reserved: the owner bundle's host-local refs are f/{name}/<key>, which a "
                 "space of that name would shadow; pick another name")

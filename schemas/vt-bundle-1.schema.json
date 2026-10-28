@@ -106,6 +106,25 @@
         }
       }
     },
+    "online": {
+      "type": "object",
+      "required": [
+        "host",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "Only in the online copy of an owner bundle (PEP 0011b, the owner's view online): the machine that computed it and put it in its person's own prefix. The page is then away from that machine: it names it in the freshness line ('as of 22:45, from desktop') and in 'on <name> only' for a host-local ref, and draws no part that belongs to a machine (Sync, Sharing). The copy carries capabilities {}.",
+      "properties": {
+        "host": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
     "newest_input": {
       "type": "object",
       "required": [

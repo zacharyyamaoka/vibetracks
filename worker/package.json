@@ -2,12 +2,9 @@
   "name": "vibetracks-shares",
   "private": true,
   "type": "module",
-  "description": "The Vibe Tracks Worker on vibetracks.dev (PEP 0011b): its own sign-in (Better Auth + D1 + the device grant), short-lived R2 keys per person, the person's own tracks, and view-only shares behind Cloudflare Access.",
+  "description": "The Vibe Tracks Worker on vibetracks.dev: the page, its installers and pinned sync engine, view-only shares behind Cloudflare Access, and the one account (folder-sync-accounts, PEP 0003) mounted at /fs/ through a service binding. No sign-in, session or storage key of its own.",
   "scripts": {
     "test": "node --test test/worker.test.ts"
-  },
-  "dependencies": {
-    "better-auth": "1.7.11"
   },
   "devDependencies": {
     "wrangler": "4.151.2"
