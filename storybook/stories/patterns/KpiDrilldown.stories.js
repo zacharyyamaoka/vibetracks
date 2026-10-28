@@ -34,7 +34,7 @@ window.addEventListener('hashchange', () => {
 const meta = {
   title: 'Patterns/KPI drill-down',
   tags: ['autodocs'],
-  parameters: { home: false, docs: { description: { component: 'The KPI view inside the side peek: the focused panel larger with the other L0/L1 panels, presets, run order ↔ time, slice-by with a breakdown, the formula line, then a point\'s runs, a run\'s items with media, an item.' } } },
+  parameters: { home: false, docs: { description: { component: 'The KPI view inside the side peek: the focused KPI\'s panel alone (Compare with… adds one more under it), presets, run order ↔ time, slice-by with a breakdown, the formula line, the runs behind the latest reading, then a point\'s runs, a run\'s items with media, an item.' } } },
   argTypes: {
     track: { control: 'inline-radio', options: ['syn', 'ruck'], description: 'synthetic producer' },
     kpi: { control: 'select', options: ['sppm', 'success_rate', 'compute_mean_s', 'compute_p95_s', 'wp_duration_ratio_geomean', 'wp_calc_time_ratio', 'p2p_calc_time_ratio'], description: 'the KPI the peek opened at (its panel is focused)' },
@@ -69,18 +69,60 @@ export default meta;
 
 const drill = (root) => root.querySelector('vt-kpi-drilldown');
 
+const columns = (el) => [...el.querySelectorAll('.vtk-table thead th')].map((th) => th.textContent);
+const titleOf = (id) => DOCS.syn.catalog.kpis.find((k) => k.id === id).title;
+
 export const KpiLevel = {
-  name: 'KPI · panels and controls',
+  name: 'KPI · one panel and controls',
   play: async ({ canvasElement }) => {
     const el = drill(canvasElement);
     const chart = await drawn(await until(() => el.querySelector('vt-kpi-progress')));
-    await expect(chart.model.panels.length).toBe(4);
+    // the focused KPI alone (Zach, Oct 27): no other L0/L1 panel, and no other KPI's column in the table
+    await expect(chart.model.panels.map((p) => p.id)).toEqual(['sppm']);
+    await expect(chart.chart.getOption().grid.length).toBe(chart.model.strip ? 2 : 1);
+    const others = DOCS.syn.catalog.kpis.filter((k) => k.id !== 'sppm').map((k) => k.title);
+    await expect(columns(el)).toContain(titleOf('sppm'));
+    for (const t of others) await expect(columns(el)).not.toContain(t);
     await expect(chart.chart.getModel().getComponent('grid', 0).coordinateSystem.getRect().height).toBeGreaterThanOrEqual(300);
     // the point's runs and the KPI's formula as the catalog writes it; the recomputed parts ("60 × … = …") came from the
     // retired /kpi/slice route and no bundle carries them (PEP 0011 §6: the page recomputes nothing)
     await until(() => /computed from 3 runs/.test(el.querySelector('[data-testid="vtk-formula"]').textContent));
     await expect(el.querySelectorAll('[data-testid^="vtk-window-"]').length).toBe(3);
     await expect(el.querySelector('[data-testid="vtk-legend-oracle"]')).not.toBeNull();
+  },
+};
+
+/** "Compare with…": one more KPI's panel under the focused one on the shared x, and its column; none takes it away. */
+export const CompareWith = {
+  name: 'KPI · compare with one other KPI',
+  play: async ({ canvasElement }) => {
+    const el = drill(canvasElement);
+    const chart = await drawn(await until(() => el.querySelector('vt-kpi-progress')));
+    const pick = async (value) => {
+      const sel = el.querySelector('[data-testid="vtk-compare"]');
+      sel.value = value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    // the other KPIs, L0 then L1 then L2, by title; none picked
+    const sel = el.querySelector('[data-testid="vtk-compare"]');
+    await expect(sel.value).toBe('');
+    const want = DOCS.syn.catalog.kpis.filter((k) => k.id !== 'sppm').sort((a, b) => a.level - b.level || a.title.localeCompare(b.title)).map((k) => k.id);
+    await expect([...sel.options].map((o) => o.value)).toEqual([''].concat(want));
+    await pick('success_rate');
+    await until(() => chart.model && chart.model.panels.length === 2 && chart.dataset.state === 'ready');
+    await expect(chart.model.panels.map((p) => p.id)).toEqual(['sppm', 'success_rate']);
+    // both panels drawn, one under the other on one x range
+    const g0 = chart.chart.getModel().getComponent('grid', 0).coordinateSystem.getRect(), g1 = chart.chart.getModel().getComponent('grid', 1).coordinateSystem.getRect();
+    await expect(g1.y).toBeGreaterThan(g0.y + g0.height);
+    await expect(g1.x).toBe(g0.x);
+    await expect(g1.width).toBe(g0.width);
+    await until(() => columns(el).includes(titleOf('success_rate')));
+    await expect(columns(el)).not.toContain(titleOf('compute_mean_s'));
+    await expect(el.querySelector('[data-testid="vtk-compare"]').value).toBe('success_rate');
+    await pick('');
+    await until(() => chart.model.panels.length === 1);
+    await expect(chart.model.panels[0].id).toBe('sppm');
+    await until(() => !columns(el).includes(titleOf('success_rate')));
   },
 };
 

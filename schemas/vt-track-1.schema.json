@@ -120,6 +120,30 @@
       "pattern": "^[A-Za-z0-9_.:/-]{1,120}( in [a-z0-9][a-z0-9-]{0,62})?$",
       "description": "A KPI id, optionally ' in <descendant track>'. Absent: the first folder's level-0 KPI; no producer: null."
     },
+    "vibe-kpi-layout": {
+      "type": "object",
+      "required": [
+        "groups"
+      ],
+      "additionalProperties": false,
+      "description": "How the Overview arranges this track's KPIs (PEP 0014): groups with a header and optional sub-groups, each listing KPI ids in importance order, the most important first. The first `hero` KPIs (default 1) are drawn large. A KPI no group lists is shown in a folded Other group, never hidden. An id no producer of this track writes yet is shown as 'not measured yet', never 0. Set by a person (the Overview's drag, or vt set); an agent's change is a proposal.",
+      "properties": {
+        "hero": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "description": "How many of the first KPIs, in the groups' order, are drawn large. Default 1."
+        },
+        "groups": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/kpi_group"
+          }
+        }
+      }
+    },
     "vibe-readme": {
       "$ref": "#/$defs/ref"
     },
@@ -326,6 +350,102 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "kpi_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:/-]{1,120}$",
+      "description": "A KPI id as its producer's catalog writes it."
+    },
+    "kpi_entry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/kpi_id"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/kpi_id"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "description": "The name shown while no producer writes this KPI yet; once one does, the producer's own title is shown."
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280,
+              "description": "A person's line under the row (what good looks like: 'ideally zero')."
+            }
+          }
+        }
+      ]
+    },
+    "kpi_subgroup": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "kpis": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "$ref": "#/$defs/kpi_entry"
+          }
+        }
+      }
+    },
+    "kpi_group": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "kpis": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "$ref": "#/$defs/kpi_entry"
+          }
+        },
+        "groups": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/kpi_subgroup"
+          },
+          "description": "Sub-groups (one level): a sub-header and its KPIs, drawn after the group's own KPIs."
+        }
+      }
+    },
     "glob": {
       "type": "string",
       "minLength": 1,

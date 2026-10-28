@@ -52,7 +52,7 @@ from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, match, parse_rules
-from . import rules, schema
+from . import kpi_layout, rules, schema
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 
 UTC = timezone.utc
@@ -2171,15 +2171,39 @@ class State:
             # Vancouver as tomorrow ("Wed 21"). The page prints the date string as given; worked_s_7d is their sum.
             times = [t for s in track.sessions for t in s.work]
             worked_daily = [{"date": day, "s": rules.worked_seconds(times, start, end)} for day, start, end in self.days()]
+        proposals = self.proposals(track)
+        kpis = self.kpis_of(track)
         return {"schema": "vt-state-track/1", "id": track.id, "summary": summary,
                 "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"],
-                                "conditions": info["conds"], "proposals": self.proposals(track)},
+                                "conditions": info["conds"], "proposals": proposals},
                 # the ladder's order is gates_of's (per folder, then order: K-04), never one sort across folders
-                "kpis": self.kpis_of(track), "gates": list(info["gates"].values()),
+                "kpis": kpis, "gates": list(info["gates"].values()),
                 "needs": need_rows, "sessions": session_rows, "worked_daily": worked_daily,
                 "timeline": self.timeline(track, info), "memory": self.memory(track, info), "claims": self.claims(track, info),
                 "spec": self.spec_of(track), **({"ledger": rows} if (rows := self.ledger_of(track)) else {}),
+                **self.kpi_layout_of(track, kpis, proposals),
                 "refs": self.refs(track), "problems": list(track.problems)}
+
+    def kpi_layout_of(self, track: Track, kpis: list[dict], proposals: list[dict]) -> dict[str, Any]:
+        """``kpi_layout`` (the note's ``vibe-kpi-layout`` resolved, PEP 0014) and ``kpi_layout_proposals`` (each agent's
+        open proposal of it, resolved the same way so the page can preview it), each only when there is one.
+
+        WHY absent without the key: the Overview arranges an undeclared track exactly as the classic head does (the
+        headline, then its drivers), so every track file that declares nothing stays byte for byte what it was."""
+
+        folders = []
+        for folder in [*track.folders, *track.spec_extra]:
+            catalog = folder.get("catalog") or {}
+            folders.append((folder["ref"], catalog.get("title") if isinstance(catalog.get("title"), str) else None))
+        out: dict[str, Any] = {}
+        if kpi_layout.KEY in track.data:
+            out["kpi_layout"] = kpi_layout.resolve(track.data.get(kpi_layout.KEY), kpis, folders, "note")
+        open_layouts = [p for p in proposals if p["key"] == kpi_layout.KEY]
+        if open_layouts:
+            out["kpi_layout_proposals"] = [{"record": p["record"], "by": p["by"], "ts": p["ts"],
+                                            "layout": kpi_layout.resolve(p.get("value"), kpis, folders, "proposal")}
+                                           for p in open_layouts]
+        return out
 
     def memory(self, track: Track, info: dict) -> list[dict]:
         """Every track above this one first, top-level first, then the track's own; each one's newest first. Each entry

@@ -1,0 +1,173 @@
+{
+ "value": {
+  "hero": 1,
+  "groups": [
+   {
+    "title": "Throughput",
+    "note": "what the bench is for",
+    "kpis": [
+     "success_rate",
+     "sppm",
+     {
+      "id": "picks_per_hour",
+      "title": "Picks per hour",
+      "note": "ideally high"
+     }
+    ]
+   },
+   {
+    "title": "Speed",
+    "groups": [
+     {
+      "title": "Compute",
+      "kpis": [
+       "compute_mean_s"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "kpi_layout": {
+  "source": "note",
+  "hero": [
+   "success_rate"
+  ],
+  "groups": [
+   {
+    "key": "throughput",
+    "title": "Throughput",
+    "note": "what the bench is for",
+    "kpis": [
+     {
+      "id": "success_rate",
+      "title": null,
+      "note": null
+     },
+     {
+      "id": "sppm",
+      "title": null,
+      "note": null
+     },
+     {
+      "id": "picks_per_hour",
+      "title": "Picks per hour",
+      "note": "ideally high",
+      "missing": true,
+      "why": "not measured yet: no producer of this track writes picks_per_hour"
+     }
+    ],
+    "groups": []
+   },
+   {
+    "key": "speed",
+    "title": "Speed",
+    "note": null,
+    "kpis": [],
+    "groups": [
+     {
+      "key": "speed/compute",
+      "title": "Compute",
+      "note": null,
+      "kpis": [
+       {
+        "id": "compute_mean_s",
+        "title": null,
+        "note": null
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "other": {
+   "key": "other",
+   "title": "Other",
+   "count": 1,
+   "groups": [
+    {
+     "key": "other/synthetic-grasp-bench-fixture",
+     "title": "Synthetic grasp bench (fixture)",
+     "folder": "producers/syn",
+     "kpis": [
+      {
+       "id": "compute_p95_s",
+       "title": null,
+       "note": null
+      }
+     ]
+    }
+   ]
+  },
+  "problems": []
+ },
+ "proposal": {
+  "record": "rec-fixture-layout-1",
+  "key": "vibe-kpi-layout",
+  "value": {
+   "hero": 2,
+   "groups": [
+    {
+     "title": "Everything",
+     "kpis": [
+      "compute_p95_s",
+      "compute_mean_s",
+      "sppm",
+      "success_rate"
+     ]
+    }
+   ]
+  },
+  "by": {
+   "person": "owner@example.com",
+   "agent": "claude-code",
+   "sid": "claude-code:fixture-agent",
+   "model": "claude-opus-5-5"
+  },
+  "ts": "2026-10-09T18:30:00Z",
+  "layout": {
+   "source": "proposal",
+   "hero": [
+    "compute_p95_s",
+    "compute_mean_s"
+   ],
+   "groups": [
+    {
+     "key": "everything",
+     "title": "Everything",
+     "note": null,
+     "kpis": [
+      {
+       "id": "compute_p95_s",
+       "title": null,
+       "note": null
+      },
+      {
+       "id": "compute_mean_s",
+       "title": null,
+       "note": null
+      },
+      {
+       "id": "sppm",
+       "title": null,
+       "note": null
+      },
+      {
+       "id": "success_rate",
+       "title": null,
+       "note": null
+      }
+     ],
+     "groups": []
+    }
+   ],
+   "other": {
+    "key": "other",
+    "title": "Other",
+    "count": 0,
+    "groups": []
+   },
+   "problems": []
+  }
+ }
+}
