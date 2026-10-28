@@ -1,9 +1,10 @@
-# Vibe Tracks · a track's Decisions tab as data-ui views (docs/peps/0014).
+# Vibe Tracks · a track's History tab as data-ui views (docs/peps/0014).
 #
 # This file and the dataset it reads are the contract between Vibe Tracks and data-ui (the seam of docs/peps/0013 §2).
-# The dataset is vt-dataui-decisions/1: one row per decision record (vt state's `decisions`, read from the note's
-# vibe-decisions folder), per decision / dead end / gotcha / convention in the track's memory, and per report, built
-# in the page by reshaping the track files (static/decisions.js, decisionsDataset). Nothing is computed there (P6).
+# The dataset is vt-dataui-history/1: one row per decision record (vt state's `history`, read from the note's
+# vibe-history folder), per decision / dead end / gotcha / convention in the track's memory, and per report (the Kind
+# column says which), built in the page by reshaping the track files (static/history.js, VT.history.dataset). Nothing
+# is computed there (P6).
 #
 # Zach, 2026-10-27: "a decision that we can see as a table (from most recent to oldest) or even as a tree that shows
 # the dependencies … mermaid js for doing simple layouts, and also reactflow for more interactive layouts."

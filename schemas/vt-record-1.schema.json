@@ -158,7 +158,7 @@
         "vibe-stall-hours",
         "vibe-headline"
       ],
-      "description": "Keys whose values cannot point at a file. Ref-bearing keys (vibe-kpi, -readme, -tabs, -reports, -spec, -decisions) and vibe-sessions are edited on the writer host only."
+      "description": "Keys whose values cannot point at a file. Ref-bearing keys (vibe-kpi, -readme, -tabs, -reports, -spec, -history) and vibe-sessions are edited on the writer host only."
     },
     "value": {},
     "base": {

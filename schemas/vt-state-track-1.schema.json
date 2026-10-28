@@ -1162,9 +1162,9 @@
         }
       }
     },
-    "decisions": {
+    "history": {
       "type": "array",
-      "description": "The track note's vibe-decisions records (docs/peps/0014): present only when the note declares the key, one row per NNNN*.md file. An edge (builds_on, amends, supersedes) exists only where a record's header states it. Computed by vt state; the Decisions tab only reshapes it.",
+      "description": "The decision records in the track note's vibe-history folders (docs/peps/0014): present only when the note declares the key, one row per NNNN*.md file. An edge (builds_on, amends, supersedes) exists only where a record's header states it. Computed by vt state; the History tab only reshapes it (and adds the track's memory lines and reports as rows).",
       "items": {
         "type": "object",
         "required": [

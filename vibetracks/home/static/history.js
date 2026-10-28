@@ -1,16 +1,20 @@
-/* The Decisions tab (docs/peps/0014): a track's decisions as data-ui views over one dataset, newest first, as a tree of
-   what builds on what (React Flow) and as a map (Mermaid, once data-ui's graph view reads `engine: mermaid`).
+/* The History tab (docs/peps/0014): a track's history (decision records, memory lines, reports) as data-ui views over one
+   dataset, newest first, as a tree of what builds on what (React Flow) and as a map (Mermaid, once data-ui's graph view
+   reads `engine: mermaid`).
 
    Zach, 2026-10-27: "add a decision tree/analysis/report page to vibe tracks. The 'row' in this case is like a decision
    that we can see as a table (from most recent to oldest) or even as a tree that shows the dependencies (Use data UI of
    course to generate these views please)." The seam is PEP 0013's: the DATASET this module builds and the .BASE beside
-   it (static/track-decisions.base), both Vibe Tracks'; the vendored kit draws them and is never patched.
+   it (static/track-history.base), both Vibe Tracks'; the vendored kit draws them and is never patched.
+   Renamed from Decisions the same day (Zach: "just call it History, and then we can put lots of things into that
+   history and relate them to each other: decisions, reports, etc."): the tab holds more than decisions.
 
-     VT.decisions.dataset(docs, opts) -> the vt-dataui-decisions/1 dataset (pure; also runs under node for the tests)
-     VT.decisions.count(file)         -> how many rows one track file gives (the tab shows when it is ≥ 1)
+     VT.history.dataset(docs, opts) -> the vt-dataui-history/1 dataset (pure; also runs under node for the tests)
+     VT.history.count(file)           -> how many rows one track file gives (the tab shows when it is ≥ 1)
 
-   The dataset reshapes the track files and computes nothing (P6, docs/peps/0011): one row per
-     - record    vt state's `decisions` (the note's vibe-decisions folder, core/decisions.py): passed through;
+   The dataset reshapes the track files and computes nothing (P6, docs/peps/0011): one row per entry, its Kind column
+   saying what it is:
+     - record    vt state's `history` (the note's vibe-history folder, read by core/decisions.py): passed through;
      - memory    a `memory` entry of kind decision, dead_end, gotcha or convention: id <track>:mem:<id>, title its text,
                  date its ts's day, status its status, builds_on and supersedes as the record says them (a memory id
                  mapped to its row id, a decision row id kept), plus why and by;
@@ -36,14 +40,14 @@
   };
 
   /** How many rows one track file gives: its records, its memory's decisions, dead ends, gotchas and conventions, and
-   *  its reports. The tab is shown on a track with at least one. */
+   *  its reports (its history entries). The tab is shown on a track with at least one. */
   function count(file) {
     if (!file) return 0;
-    return (Array.isArray(file.decisions) ? file.decisions.length : 0) + memoryOf(file).length
+    return (Array.isArray(file.history) ? file.history.length : 0) + memoryOf(file).length
       + (Array.isArray((file.refs || {}).reports) ? file.refs.reports.length : 0);
   }
 
-  /** The vt-dataui-decisions/1 dataset. `docs` is the track files (tracks/<id>.json), the track's own first, then its
+  /** The vt-dataui-history/1 dataset. `docs` is the track files (tracks/<id>.json), the track's own first, then its
    *  sub-tracks'; `opts.track` names the track ({id, title}), `opts.url(ref)` turns a bundle ref into a URL (VT.B.ref;
    *  absent, the ref is kept) and `opts.refName(ref, refs)` names a report (VT.B.refName; absent, refs.names, else its last segment). */
   function dataset(docs, opts = {}) {
@@ -60,7 +64,7 @@
     const rows = [], seen = new Set();
     const push = (row) => { if (!seen.has(row.id)) { seen.add(row.id); rows.push(row); } };
     for (const f of files) {
-      for (const r of Array.isArray(f.decisions) ? f.decisions : []) {
+      for (const r of Array.isArray(f.history) ? f.history : []) {
         push({ id: r.id, kind: 'record', ref: r.ref == null ? null : r.ref, title: r.title == null ? null : r.title, date: r.date || null,
           status: r.status || null, status_text: r.status_text == null ? null : r.status_text, track: r.track || f.id,
           builds_on: list(r.builds_on), amends: list(r.amends), supersedes: list(r.supersedes), depends_on: list(r.depends_on),
@@ -89,9 +93,9 @@
     const track = opts.track || (files[0] ? { id: files[0].id, title: null } : { id: 'track', title: null });
     const rel = (displayName) => ({ type: 'list', displayName, relation: true });
     return {
-      schema: 'vt-dataui-decisions/1',
-      id: `vt-decisions:${track.id}`,
-      title: `${track.title || track.id} · Decisions`,
+      schema: 'vt-dataui-history/1',
+      id: `vt-history:${track.id}`,
+      title: `${track.title || track.id} · History`,
       titleProperty: 'title',
       properties: {
         title: { type: 'text', displayName: 'Title' },
@@ -117,9 +121,9 @@
     };
   }
 
-  const DEC = (VT.decisions = VT.decisions || {});
-  DEC.dataset = dataset;
-  DEC.count = count;
+  const HIST = (VT.history = VT.history || {});
+  HIST.dataset = dataset;
+  HIST.count = count;
   if (typeof module === 'object' && module.exports) module.exports = { dataset, count };
   if (typeof document === 'undefined') return;
 
@@ -127,12 +131,12 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // WHY the vendor mount, as dataui.js: data-ui.js loads views/<type>.js beside itself, so its layout must be kept
   const KIT = 'vendor/data-ui/';
-  const BASE_URL = 'static/track-decisions.base';
+  const BASE_URL = 'static/track-history.base';
   const state = { kit: null, failed: null, ready: false, baseText: null, base: null };
   /** Loads the vendored kit, its table and graph views and the .base, once. WHY its own loader beside dataui.js's: the
    *  KPI head's loader is the data-ui lane's and preloads only views/kpi.js; this one is additive and shares the same
    *  module instances (an import of one URL is one module) and the same stylesheet link. */
-  DEC.load = function load() {
+  HIST.load = function load() {
     if (state.kit) return state.kit;
     if (!document.querySelector('link[data-dui-css]')) {
       const link = document.createElement('link');
@@ -157,11 +161,11 @@
     state.kit.catch(() => {});
     return state.kit;
   };
-  DEC.failed = () => state.failed;
-  DEC.ready = () => state.ready;
+  HIST.failed = () => state.failed;
+  HIST.ready = () => state.ready;
 
   const parts = new Map();   // track id -> {el, files, data}
-  const KEY = (id) => `decisions:${id}`;
+  const KEY = (id) => `history:${id}`;
   /** The track's file, then each sub-track's the page has (a sub-track's file is asked for; it arrives on a later render). */
   function filesOf(t, d) {
     const out = [d.file];
@@ -187,13 +191,13 @@
   /** The tab's body: one kept slot for the <data-views> (its tabs are the .base's three views) and a line saying what
    *  the rows are. A kit that could not load is said plainly. */
   function render(t, d) {
-    if (state.failed) return `<p class="pg-note" data-testid="vt-dec-error">The decision views could not load (data-ui: ${esc(state.failed)}).</p>`;
-    DEC.load();
+    if (state.failed) return `<p class="pg-note" data-testid="vt-hist-error">The history views could not load (data-ui: ${esc(state.failed)}).</p>`;
+    HIST.load();
     dataOf(t, d);
     // WHY no count here: a count of rows is a number the page would compute (P6); data-ui's own view says what it draws
-    return `<div class="vt-dec" data-testid="vt-decisions">
-      ${VT.keep.slot(KEY(t.id), { mode: 'host', cls: 'vt-dec-slot', testid: 'vt-dec-slot' })}
-      <p class="pg-note" data-testid="vt-dec-foot">The track's decision records (its note's vibe-decisions folder), the decisions, dead ends, gotchas and conventions in its memory, and its reports, with its sub-tracks'. An arrow is a dependency a record states (Builds on, Amends, Supersedes), never one inferred. <span class="faint">Drawn by data-ui.</span></p>
+    return `<div class="vt-hist" data-testid="vt-history">
+      ${VT.keep.slot(KEY(t.id), { mode: 'host', cls: 'vt-hist-slot', testid: 'vt-hist-slot' })}
+      <p class="pg-note" data-testid="vt-hist-foot">The track's history: its decision records (its note's vibe-history folder), the decisions, dead ends, gotchas and conventions in its memory, and its reports, with its sub-tracks'. An arrow is a dependency a record states (Builds on, Amends, Supersedes), never one inferred. <span class="faint">Drawn by data-ui.</span></p>
     </div>`;
   }
 
@@ -208,23 +212,23 @@
       el.setAttribute('toolbar', 'compact');
       // WHY no-url: the page's hash is Vibe Tracks' router (#/track/<id>?tab=…); data-ui must not write its view there
       el.setAttribute('no-url', '');
-      el.className = 'vt-dec-views';
-      el.dataset.testid = 'vt-dec-views';
+      el.className = 'vt-hist-views';
+      el.dataset.testid = 'vt-hist-views';
       el.baseText = state.baseText;
       if (state.base) el.base = state.base;
       p.el = el;
     }
     if (p.fed !== data) { p.el.data = data; p.fed = data; }
     const host = VT.keep.mount(KEY(t.id), p.el, { mode: 'host' });
-    host.dataset.testid = 'vt-dec-host';
+    host.dataset.testid = 'vt-hist-host';
     host.setAttribute('data-entity-track', t.id);
   }
 
   // ------------------------------------------------------------------ the tab (track.js's slot)
   VT.trackTabs = VT.trackTabs || [];
   VT.trackTabs.push({
-    id: 'decisions',
-    label: 'Decisions',
+    id: 'history',
+    label: 'History',
     when: (t, d) => !!(d && d.file && count(d.file) >= 1),
     render: (t, d) => render(t, d),
     after: (main, t, d) => after(main, t, d),

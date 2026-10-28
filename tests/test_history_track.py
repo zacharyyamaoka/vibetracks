@@ -1,4 +1,4 @@
-"""The Decisions tab's data (docs/peps/0014): ``vibe-decisions`` on a track note, ``vt state``'s ``decisions``, the
+"""The History tab's data (docs/peps/0014): ``vibe-history`` on a track note, ``vt state``'s ``history``, the
 schemas, and ``vt remember --builds-on``.
 
 Every test runs on a throwaway machine (its own HOME, VT_HOME and TMPDIR), as ``tests/test_core_records.py``'s do, and
@@ -39,7 +39,7 @@ class OneMachine(unittest.TestCase):
     """A writer host with one space, ``work``, and one track, ``arm``; ``[repos]`` maps the records' repo."""
 
     def setUp(self) -> None:
-        self.base = Path(tempfile.mkdtemp(prefix="vt-decisions-")).resolve()
+        self.base = Path(tempfile.mkdtemp(prefix="vt-history-")).resolve()
         self.addCleanup(shutil.rmtree, self.base, True)
         self.home = self.base / "m"
         (self.home / "tmp").mkdir(parents=True)
@@ -65,7 +65,7 @@ class OneMachine(unittest.TestCase):
         return done.stdout
 
     def declare(self, value: str) -> None:
-        self.ok("set", "arm", "vibe-decisions", value)
+        self.ok("set", "arm", "vibe-history", value)
 
     def doc(self) -> dict:
         out = self.base / "bundle"
@@ -79,7 +79,7 @@ class VtStateTest(OneMachine):
         self.declare(f"{{repo: {REPO_ID}, path: peps}}")
         doc = self.doc()
         self.assertEqual(schema.validator("vt-state-track-1", "strict").errors(doc), [])
-        rows = {row["id"].split(":", 1)[1]: row for row in doc["decisions"]}
+        rows = {row["id"].split(":", 1)[1]: row for row in doc["history"]}
         self.assertEqual(set(rows), {rid.split(":", 1)[1] for rid in ORACLE})
         for rid, want in ORACLE.items():
             got = rows[rid.split(":", 1)[1]]
@@ -96,10 +96,10 @@ class VtStateTest(OneMachine):
         self.declare(f"{{repo: {REPO_ID}, path: peps}}")
         doc = self.doc()
         key = state.local_key(RECORDS / "peps")
-        row = next(r for r in doc["decisions"] if r["ref"] == "0011")
+        row = next(r for r in doc["history"] if r["ref"] == "0011")
         self.assertEqual(row["source"], f"{REPO_ID}/peps/0011-file-contracts.md")
         self.assertEqual(row["url"], f"f/local/{key}/0011-file-contracts.md")
-        self.assertNotIn(str(RECORDS), json.dumps(doc["decisions"]))
+        self.assertNotIn(str(RECORDS), json.dumps(doc["history"]))
         # vt serve maps f/local/<key>/... only for a root a note declares (contract B): this folder is one, a DIR root
         old = {k: os.environ.get(k) for k in ("HOME", "VT_HOME")}
         os.environ.update(HOME=self.env["HOME"], VT_HOME=self.env["VT_HOME"])
@@ -117,24 +117,24 @@ class VtStateTest(OneMachine):
 
     def test_a_list_of_folders_is_read_in_order(self) -> None:
         self.declare(f"[{{repo: {REPO_ID}, path: peps}}]")
-        self.assertEqual(len(self.doc()["decisions"]), len(ORACLE))
+        self.assertEqual(len(self.doc()["history"]), len(ORACLE))
 
     def test_a_missing_folder_is_a_problem_line_not_a_crash(self) -> None:
         self.declare(f"{{repo: {REPO_ID}, path: nowhere}}")
         doc = self.doc()
-        self.assertEqual(doc["decisions"], [])
+        self.assertEqual(doc["history"], [])
         self.assertEqual([p["what"] for p in doc["problems"]],
-                         [f"vibe-decisions {REPO_ID}/nowhere is not on this host (no folder there)"])
+                         [f"vibe-history {REPO_ID}/nowhere is not on this host (no folder there)"])
 
     def test_a_repo_this_host_lacks_is_a_problem_line(self) -> None:
         self.declare("{repo: local/not-here, path: peps}")
         doc = self.doc()
-        self.assertEqual(doc["decisions"], [])
+        self.assertEqual(doc["history"], [])
         self.assertEqual([p["what"] for p in doc["problems"]],
-                         ["vibe-decisions local/not-here is not checked out on this host ([repos] in config.toml)"])
+                         ["vibe-history local/not-here is not checked out on this host ([repos] in config.toml)"])
 
-    def test_a_track_without_the_key_has_no_decisions_field(self) -> None:
-        self.assertNotIn("decisions", self.doc())
+    def test_a_track_without_the_key_has_no_history_field(self) -> None:
+        self.assertNotIn("history", self.doc())
 
 
 class RememberBuildsOnTest(OneMachine):
@@ -165,21 +165,21 @@ class SchemaTest(unittest.TestCase):
 
     def test_the_key_is_repo_and_path_or_a_list_of_them(self) -> None:
         one = {"repo": REPO_ID, "path": "docs/peps"}
-        self.assertEqual(self.errors("vt-track-1", {**self.NOTE, "vibe-decisions": one}), [])
-        self.assertEqual(self.errors("vt-track-1", {**self.NOTE, "vibe-decisions": [one, one]}), [])
+        self.assertEqual(self.errors("vt-track-1", {**self.NOTE, "vibe-history": one}), [])
+        self.assertEqual(self.errors("vt-track-1", {**self.NOTE, "vibe-history": [one, one]}), [])
         for bad in ("docs/peps", {"local": "/x/peps"}, {"repo": REPO_ID}, [], {**one, "extra": 1}):
-            self.assertNotEqual(self.errors("vt-track-1", {**self.NOTE, "vibe-decisions": bad}), [], bad)
+            self.assertNotEqual(self.errors("vt-track-1", {**self.NOTE, "vibe-history": bad}), [], bad)
 
     def test_a_row_is_the_oracles_shape_and_nothing_invented(self) -> None:
         row = {**next(iter(ORACLE.values())), "superseded_by": [], "relations_text": None,
                "url": "f/local/0123456789abcdef/0001-home.md"}
-        doc = {"schema": "vt-state-track/1", "id": "vibetracks", "summary": {}, "decisions": [row]}
+        doc = {"schema": "vt-state-track/1", "id": "vibetracks", "summary": {}, "history": [row]}
         base = self.errors("vt-state-track-1", doc)
-        self.assertEqual([e for e in base if "decisions" in str(e)], [])
+        self.assertEqual([e for e in base if "history" in str(e)], [])
         for bad in ({**row, "kind": "memory"}, {**row, "weight": 1}, {**row, "date": "Oct 9"},
                     {k: v for k, v in row.items() if k != "depends_on"}, {**row, "url": "/abs/0001.md"}):
-            got = self.errors("vt-state-track-1", {**doc, "decisions": [bad]})
-            self.assertTrue([e for e in got if "decisions" in str(e)], bad)
+            got = self.errors("vt-state-track-1", {**doc, "history": [bad]})
+            self.assertTrue([e for e in got if "history" in str(e)], bad)
 
     def test_a_memory_line_builds_on_ids(self) -> None:
         line = {"schema": "vt-record/1", "id": "rec-0000000001", "ts": "2026-10-27T12:00:00Z",

@@ -151,8 +151,8 @@
         "$ref": "#/$defs/ref_glob"
       }
     },
-    "vibe-decisions": {
-      "description": "Folders of decision records (NNNN-slug.md: PEPs, ADRs) inside a code repo, resolved per host through ~/.vibetracks/config.toml [repos]. vt state reads each record's header into the track file's decisions (docs/peps/0014): an edge only where a header states Builds on, Amends, Supersedes or Superseded by. A repo or folder missing on this host is a problem line.",
+    "vibe-history": {
+      "description": "Folders of decision records (NNNN-slug.md: PEPs, ADRs) inside a code repo, resolved per host through ~/.vibetracks/config.toml [repos]. vt state reads each record's header into the track file's history (docs/peps/0014): an edge only where a header states Builds on, Amends, Supersedes or Superseded by. A repo or folder missing on this host is a problem line.",
       "oneOf": [
         {
           "type": "object",

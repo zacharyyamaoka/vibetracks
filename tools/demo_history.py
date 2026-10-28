@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The Decisions tab on this checkout's own PEPs (docs/peps/0014), in a scratch machine that never touches yours:
+"""The History tab on this checkout's own PEPs (docs/peps/0014), in a scratch machine that never touches yours:
 
-    python3 /home/bam/vibetracks-decisions/tools/demo_decisions.py --port 4391
+    python3 /home/bam/vibetracks-decisions/tools/demo_history.py --port 4391
 
-Rebuilds ``~/.cache/vibetracks/demo-decisions/`` from nothing on every run (idempotent): a scratch HOME (its own
+Rebuilds ``~/.cache/vibetracks/demo-history/`` from nothing on every run (idempotent): a scratch HOME (its own
 ``~/.folder-sync/host.json``) and VT_HOME (its own config.toml, spool and bundle), one space ``demo`` with one track,
-``vibetracks``, whose ``vibe-decisions`` is this checkout's ``docs/peps`` through ``[repos]`` (set with ``vt set`` on
+``vibetracks``, whose ``vibe-history`` is this checkout's ``docs/peps`` through ``[repos]`` (set with ``vt set`` on
 the writer host, as a person would), and two ``vt remember`` lines that build on the records. Then ``vt state --out
 <scratch>/bundle`` and ``vt serve --bundle <scratch>/bundle --no-tick --port N`` in the foreground (Ctrl-C stops it).
 
@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SCRATCH = Path.home() / ".cache" / "vibetracks" / "demo-decisions"
+SCRATCH = Path.home() / ".cache" / "vibetracks" / "demo-history"
 PERSON = "demo@example.com"
 REPO_ID = "local/vibetracks"
 #: What a person or an agent said on the track while building the tab (real-looking, written by this demo).
@@ -68,8 +68,8 @@ def build(scratch: Path) -> tuple[dict[str, str], Path]:
     config = home / ".vibetracks" / "config.toml"
     config.write_text(config.read_text(encoding="utf-8") + f'\n[repos]\n"{REPO_ID}" = {json.dumps(str(REPO))}\n',
                       encoding="utf-8")
-    vt(env, "new", "demo", "vibetracks", "--title", "Vibe Tracks", "--goal", "See every decision and what it builds on")
-    vt(env, "set", "vibetracks", "vibe-decisions", f"{{repo: {REPO_ID}, path: docs/peps}}")
+    vt(env, "new", "demo", "vibetracks", "--title", "Vibe Tracks", "--goal", "See every decision, report and what builds on what")
+    vt(env, "set", "vibetracks", "vibe-history", f"{{repo: {REPO_ID}, path: docs/peps}}")
     first = None
     for kind, text, extra in MEMORY:
         if first and kind == "dead_end":
@@ -90,12 +90,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     env, bundle = build(args.scratch)
     doc = json.loads((bundle / "tracks" / "vibetracks.json").read_text(encoding="utf-8"))
-    print(f"demo: {len(doc.get('decisions', []))} records, {len(doc.get('memory', []))} memory lines -> {bundle}")
+    print(f"demo: {len(doc.get('history', []))} records, {len(doc.get('memory', []))} memory lines -> {bundle}")
     for problem in doc.get("problems", []):
         print(f"demo: problem: {problem}")
     if args.build_only:
         return 0
-    print(f"demo: http://127.0.0.1:{args.port}/#/track/vibetracks?tab=decisions", flush=True)
+    print(f"demo: http://127.0.0.1:{args.port}/#/track/vibetracks?tab=history", flush=True)
     serve = [sys.executable, "-c", "import sys; from vibetracks.cli import vt_main; sys.argv[0] = 'vt'; vt_main()",
              "serve", "--bundle", str(bundle), "--no-tick", "--port", str(args.port)]
     os.execve(sys.executable, serve, env)

@@ -62,7 +62,7 @@ TARGET_KINDS = ("test", "feature", "gate", "kpi", "need")
 PERSON_VERBS = ("answer", "accept", "reject", "ack")
 #: Keys that point at files, or steer the join: edited on the writer host only. WHY (§2.5): a remote edit could
 #: otherwise point an export at any local file.
-WRITER_ONLY_KEYS = ("vibe-kpi", "vibe-readme", "vibe-tabs", "vibe-reports", "vibe-spec", "vibe-sessions", "vibe-decisions")
+WRITER_ONLY_KEYS = ("vibe-kpi", "vibe-readme", "vibe-tabs", "vibe-reports", "vibe-spec", "vibe-sessions", "vibe-history")
 EXIT_ERROR, EXIT_USAGE, EXIT_REFUSED = 1, 2, 3
 SESSION_ENV_TIMEOUT_S = 5
 TRACK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -623,8 +623,8 @@ def parse_value(key: str, words: Sequence[str]) -> Any:
             except yaml.YAMLError as exc:
                 raise VerbError(f"{key}: {words[0]!r} is not a YAML list") from exc
         return list(words)
-    # vibe-decisions is only ever {repo, path} or a list of them (docs/peps/0014), so it is read as YAML too
-    if key in ("vibe-targets", "vibe-decisions"):
+    # vibe-history is only ever {repo, path} or a list of them (docs/peps/0014), so it is read as YAML too
+    if key in ("vibe-targets", "vibe-history"):
         try:
             return yaml.safe_load(text)
         except yaml.YAMLError as exc:
@@ -1075,7 +1075,7 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("--evidence", action="append", help="test:/gate:/kpi:/run:/commit:/pep:/session:/file:/url: …")
         p.add_argument("--supersedes", help="the memory record this one replaces")
         p.add_argument("--builds-on", action="append", help="a memory record or a decision record (<track>:<ref>, "
-                       "e.g. vibetracks:0011) this one builds on; repeatable. The Decisions tab draws it as an edge")
+                       "e.g. vibetracks:0011) this one builds on; repeatable. The History tab draws it as an edge")
         p.add_argument("--top", action="store_true", help="file it on the track's top-level track, so the brief of "
                        "every track under it shows it")
         # deprecated alias of --top, hidden: scripts written before 2026-10-25 keep working (PEP 0011 §14)

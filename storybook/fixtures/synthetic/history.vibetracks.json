@@ -1,7 +1,7 @@
 {
  "schema": "vt-state-track/1",
  "id": "vibetracks",
- "decisions": [
+ "history": [
   {
    "id": "vibetracks:0001",
    "kind": "record",

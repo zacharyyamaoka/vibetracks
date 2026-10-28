@@ -1,10 +1,10 @@
-// Captures for the Decisions tab report (docs/report/build_decisions_report.py builds the page from them).
+// Captures for the History tab report (docs/report/build_history_report.py builds the page from them).
 //
-//   node docs/report/capture_decisions.mjs <vt serve url> <out dir>
+//   node docs/report/capture_history.mjs <vt serve url> <out dir>
 //
-// <vt serve url>: tools/demo_decisions.py's page (this checkout's own PEPs 0001-0014 in a scratch machine). Writes
+// <vt serve url>: tools/demo_history.py's page (this checkout's own PEPs 0001-0014 in a scratch machine). Writes
 // stills of the real page (table, Tree, Map, the peek, dark mode, 390 px) and a hero video of the primary flow: open
-// the track, the Decisions tab, newest first, the React Flow tree, the Mermaid map, a node's click opening its record.
+// the track, the History tab, newest first, the React Flow tree, the Mermaid map, a node's click opening its record.
 import { mkdirSync, readdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -14,13 +14,13 @@ const { chromium } = await import(pathToFileURL(join(REPO, 'storybook/node_modul
 const [base, out] = process.argv.slice(2)
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch()
-const VIEWS = 'data-views.vt-dec-views'
+const VIEWS = 'data-views.vt-hist-views'
 const NODE = { Tree: '.react-flow__node', Map: '.dv-graph-mermaid svg g.node' }
 
 async function open(page) {
   await page.goto(`${base}/#/track/vibetracks`)
-  await page.waitForSelector('.pg-tabs [role="tab"]:has-text("Decisions")', { timeout: 20000 })
-  await page.locator('.pg-tabs [role="tab"]', { hasText: 'Decisions' }).first().click()
+  await page.waitForSelector('.pg-tabs [role="tab"]:has-text("History")', { timeout: 20000 })
+  await page.locator('.pg-tabs [role="tab"]', { hasText: 'History' }).first().click()
   await page.waitForSelector(`${VIEWS} tr.dv-row[data-i="0"]`, { timeout: 20000 })
   await page.waitForTimeout(600)
 }
@@ -66,9 +66,9 @@ for (const scheme of ['light', 'dark']) {
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, recordVideo: { dir: out, size: { width: 1280, height: 800 } } })
 const page = await ctx.newPage()
 await page.goto(`${base}/#/track/vibetracks`)
-await page.waitForSelector('.pg-tabs [role="tab"]:has-text("Decisions")', { timeout: 20000 })
+await page.waitForSelector('.pg-tabs [role="tab"]:has-text("History")', { timeout: 20000 })
 await page.waitForTimeout(1200)
-const tab = page.locator('.pg-tabs [role="tab"]', { hasText: 'Decisions' }).first()
+const tab = page.locator('.pg-tabs [role="tab"]', { hasText: 'History' }).first()
 await tab.hover()
 await page.waitForTimeout(400)
 await tab.click()

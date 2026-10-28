@@ -110,7 +110,7 @@ def legacy_parent(named: Any, track: str | None, titles: dict[str, Any]) -> tupl
     return found, (f"vibe-project {named!r} is deprecated and read as vibe-parent: {found}, so this track is a sub-track "
                    f"of {found} (write vibe-parent: {found})")
 OLD_MARKERS = {"worktrack", "activity"}
-REF_KEYS = ("vibe-kpi", "vibe-readme", "vibe-tabs", "vibe-reports", "vibe-decisions")
+REF_KEYS = ("vibe-kpi", "vibe-readme", "vibe-tabs", "vibe-reports", "vibe-history")
 
 
 # ---------------------------------------------------------------- the report

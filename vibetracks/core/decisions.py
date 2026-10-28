@@ -1,4 +1,6 @@
-"""A folder of decision records (``NNNN-slug.md``: PEPs, ADRs) read as rows, for the Decisions tab (docs/peps/0014).
+"""A folder of decision records (``NNNN-slug.md``: PEPs, ADRs) read as rows, for the History tab (docs/peps/0014).
+
+This module reads only the records folder; the tab also holds a track's memory lines and reports (state.py, history.js).
 
     read_records(folder, track) -> [row, ...]      one row per ``NNNN*.md`` file, in file-name order
 

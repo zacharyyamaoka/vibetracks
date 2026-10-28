@@ -1,8 +1,8 @@
-"""Writes the COMMITTED synthetic fixture for the Decisions tab (docs/peps/0014), Patterns/Decisions:
+"""Writes the COMMITTED synthetic fixture for the History tab (docs/peps/0014), Patterns/History:
 
-    fixtures/synthetic/decisions.vibetracks.json   a track file's decisions, memory and refs, as vt state writes them
+    fixtures/synthetic/history.vibetracks.json     a track file's history, memory and refs, as vt state writes them
 
-    python3 /home/bam/vibetracks/storybook/scripts/make_decisions_fixture.py   (also run by `npm run fixtures`)
+    python3 /home/bam/vibetracks/storybook/scripts/make_history_fixture.py   (also run by `npm run fixtures`)
 
 The records are core.decisions.read_records over the frozen oracle's folder (tests/fixtures/decisions/peps: the headers
 of Vibe Tracks' own PEPs 0001-0013), never a second parse; the memory entries (a decision that builds on two records,
@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-OUT = HERE.parent / "fixtures" / "synthetic" / "decisions.vibetracks.json"
+OUT = HERE.parent / "fixtures" / "synthetic" / "history.vibetracks.json"
 sys.path[:0] = [str(REPO)]
 
 from vibetracks.core.decisions import read_records  # noqa: E402
@@ -46,7 +46,7 @@ def main() -> None:
     for row in rows:
         row["url"] = f"f/local/{KEY}/{Path(row['source']).name}"
     report = "f/local/fedcba9876543210"
-    doc = {"schema": "vt-state-track/1", "id": "vibetracks", "decisions": rows, "memory": MEMORY,
+    doc = {"schema": "vt-state-track/1", "id": "vibetracks", "history": rows, "memory": MEMORY,
            "refs": {"reports": [report], "names": {report: "vibetracks-on-data-ui-2026-10-26.html"}}}
     OUT.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{len(rows)} records, {len(MEMORY)} memory entries, 1 report -> {OUT}")

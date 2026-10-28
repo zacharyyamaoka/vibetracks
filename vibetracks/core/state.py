@@ -966,20 +966,20 @@ class State:
                         return out
         return out
 
-    def decisions_of(self, track: Track) -> list[dict] | None:
-        """The records of the note's ``vibe-decisions`` folders (docs/peps/0014), as ``core.decisions`` reads them; None
+    def history_of(self, track: Track) -> list[dict] | None:
+        """The decision records of the note's ``vibe-history`` folders (docs/peps/0014), as ``core.decisions`` reads them; None
         when the note declares none. Each folder is a ``{repo, path}`` DIR root, registered as servable, so a row's
         ``url`` is its file's ``f/local/<key>/<name>``. A repo or folder missing on this host is a problem line and no
         rows; an id a second folder repeats keeps the first folder's row."""
 
-        raw = track.data.get("vibe-decisions")
+        raw = track.data.get("vibe-history")
         if raw is None:
             return None
         out: list[dict] = []
         for entry in raw if isinstance(raw, list) else [raw]:
             if not (isinstance(entry, dict) and isinstance(entry.get("repo"), str)):
                 continue
-            path = self.local_root(track, entry, "dir", "vibe-decisions")
+            path = self.local_root(track, entry, "dir", "vibe-history")
             if path is None:
                 continue
             # WHY the {repo, path} label as the source, never the realpath: no ref or field of a bundle holds an
@@ -989,7 +989,7 @@ class State:
             seen = {row["id"] for row in out}
             for row in read_records(path, track.id, source_prefix=label):
                 if row["id"] in seen:
-                    track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-decisions {label}: "
+                    track.problems.append({"where": f"tracks/{track.id}.md", "what": f"vibe-history {label}: "
                                            f"{row['ref']} is also in an earlier folder; the first one is shown"})
                     continue
                 out.append({**row, "url": f"f/local/{key}/{Path(row['source']).name}"})
@@ -2209,7 +2209,7 @@ class State:
                 "needs": need_rows, "sessions": session_rows, "worked_daily": worked_daily,
                 "timeline": self.timeline(track, info), "memory": self.memory(track, info), "claims": self.claims(track, info),
                 "spec": self.spec_of(track), **({"ledger": rows} if (rows := self.ledger_of(track)) else {}),
-                **({"decisions": decided} if (decided := self.decisions_of(track)) is not None else {}),
+                **({"history": entries} if (entries := self.history_of(track)) is not None else {}),
                 "refs": self.refs(track), "problems": list(track.problems)}
 
     def memory(self, track: Track, info: dict) -> list[dict]:
@@ -2234,7 +2234,7 @@ class State:
                 entry = {"id": r["id"], "scope": scope, "track": owner, "kind": r["kind"], "text": r["text"],
                          "why": r.get("why"), "by": r["by"], "ts": r["ts"], "evidence": r.get("evidence", []),
                          "status": status}
-                # WHY as the record says it, and only when it says it: the Decisions tab draws an edge from these and
+                # WHY as the record says it, and only when it says it: the History tab draws an edge from these and
                 # nothing else (docs/peps/0014; feedback_do_not_invent_undefined_relationships)
                 for key in ("builds_on", "supersedes"):
                     if r.get(key):
@@ -2733,11 +2733,11 @@ def local_key(path: str | os.PathLike[str]) -> str:
 @dataclass(frozen=True)
 class LocalRoot:
     """A folder or file a note vt state reads declares on this host (vibe-kpi, vibe-readme, vibe-tabs, vibe-reports
-    as ``{local}`` or ``{repo, path}``; vibe-decisions as ``{repo, path}``), which ``vt serve`` may map ``f/local/<key>[/<rest>]`` to."""
+    as ``{local}`` or ``{repo, path}``; vibe-history as ``{repo, path}``), which ``vt serve`` may map ``f/local/<key>[/<rest>]`` to."""
 
     key: str
     path: Path               # its realpath on this host
-    kind: str                # "dir" (a vibe-kpi or vibe-decisions folder) or "file" (a readme, a tab, one report)
+    kind: str                # "dir" (a vibe-kpi or vibe-history folder) or "file" (a readme, a tab, one report)
     tracks: tuple[str, ...]  # the notes that declare it
 
 
@@ -2760,10 +2760,10 @@ def local_roots(ctx: Context) -> dict[str, LocalRoot]:
         for pattern in data.get("vibe-reports") or []:
             if isinstance(pattern, dict):
                 st.report_refs(track, pattern)
-        decisions = data.get("vibe-decisions")
-        for entry in decisions if isinstance(decisions, list) else [decisions] if decisions is not None else []:
+        folders = data.get("vibe-history")
+        for entry in folders if isinstance(folders, list) else [folders] if folders is not None else []:
             if isinstance(entry, dict) and isinstance(entry.get("repo"), str):
-                st.local_root(track, entry, "dir", "vibe-decisions")
+                st.local_root(track, entry, "dir", "vibe-history")
     return {key: LocalRoot(key, held["path"], held["kind"], tuple(sorted(held["tracks"])))
             for key, held in sorted(st.roots.items())}
 
