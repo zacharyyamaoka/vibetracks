@@ -50,7 +50,10 @@ export const Overview = {
   play: async ({ canvasElement }) => {
     await loaded(canvasElement);
     await until(() => canvasElement.querySelector('[data-testid="vt-readme"][data-state="ready"]') && canvasElement.querySelector('[data-testid="vtk-l0"]'), 'the README and the KPI head');
-    const order = ['[data-testid="vt-readme"]', '[data-testid="vt-destination"]', '[data-testid="vt-kpi-grid"]', '[data-testid="vt-gates"]', '[data-testid="vt-memory-rules"]'].map((s) => top(canvasElement, s));
+    // WHY the KPIs above the README (PEP 0014; Zach, Oct 27: "The overview page should really almost feel like a landing
+    // page ... at a glance I kinda want to be able to see like the important KPIs at the top"): Oct 14's order put the
+    // README first; this ruler follows the new pick
+    const order = ['[data-testid="vt-kpi-grid"]', '[data-testid="vt-readme"]', '[data-testid="vt-destination"]', '[data-testid="vt-gates"]', '[data-testid="vt-memory-rules"]'].map((s) => top(canvasElement, s));
     await expect(order.every((y) => y != null)).toBe(true);
     await expect(order).toEqual(order.slice().sort((a, b) => a - b));
     const comp = canvasElement.querySelector('[data-testid="vt-kpi-computed"]').getBoundingClientRect();

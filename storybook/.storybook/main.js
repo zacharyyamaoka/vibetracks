@@ -56,7 +56,10 @@ export default {
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
   features: { sidebarOnboardingChecklist: false, menuOnboardingChecklist: false, changeDetection: false },
   // The brand mark (assets/vibetracks.svg, the dock icon) is served as-is, never copied into this package.
-  staticDirs: [{ from: '../../assets', to: '/brand' }],
+  // PEP 0014: the vendored data-ui kit and the page's .base files, at the paths a landing story points the page at
+  // (window.VT_KIT_BASE, VT_OVERVIEW_BASE): served as files, as vt serve's /vendor mount serves them, never bundled.
+  staticDirs: [{ from: '../../assets', to: '/brand' }, { from: '../../vibetracks/home/static/vendor', to: '/vendor' },
+    { from: '../../vibetracks/home/static', to: '/home-static' }],
   // The manager wears the home's face too: Anthropic Sans from the same /font/ route the preview uses (absent: system-ui).
   managerHead: (head) => `${head}<style>
     @font-face { font-family: "anthropic-sans"; src: url("./font/anthropic-sans.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }

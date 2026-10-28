@@ -4,10 +4,13 @@
    timeline, with filter chips by kind); Agents (every session the join matched); Auditor (the claims of kind audit);
    Reports (only when the note declares vibe-reports). Then the note's own tabs (vibe-tabs): its HTML in a sandboxed
    iframe. The tab is in the URL (?tab=); the tab list is a keyboard tablist (arrows, Home, End).
-   THE OVERVIEW, in the brief's order (PEP 0011 §5): README -> destination (with agents' proposals, Accept / Reject
-   where the bundle grants edit) -> KPIs (the L0 tile and chart, L1, a headline read in a sub-track, and a CLAIMED
-   column styled apart) -> gates as a rung ladder by `order`, the next leg marked -> rules of the road and dead ends
-   (memory, the tracks above first) -> sub-tracks. Define is the empty state: which parts of the contract are missing.
+   THE OVERVIEW, a landing page (PEP 0014, Oct 27; it replaces Oct 14's README-first order): the hero (the README's
+   lead, vt state's word and three answers; overview.js) -> KPIs (one data-ui dashboard arranged by vt state's
+   kpi_layout: the most important large, then the groups as rows; a headline read in a sub-track; a CLAIMED column
+   styled apart; the classic head where the dashboard cannot draw) -> README -> Define -> destination (with agents'
+   proposals, Accept / Reject where the bundle grants edit; a layout proposal shows with the KPIs instead) -> gates as
+   a rung ladder by `order`, the next leg marked -> rules of the road and dead ends (memory, the tracks above first) ->
+   sub-tracks. Define is the empty state: which parts of the contract are missing.
    ONE PAGE FOR EVERY TRACK (Zach, Oct 25: "Let the BAM robotics page looks different from the other tracks. Please get
    rid of that. for me lets just have one concept. that of a track. tracks can have children tracks"; PEP 0011 §14): a
    track with sub-tracks is laid out exactly as a leaf, in the same order, plus its Sub-tracks section.
@@ -167,8 +170,10 @@
   function defineParts(t, d) {
     const f = d.file, refs = f.refs || {}, dst = f.destination || {};
     const kpi = (refs.kpi || []).some((k) => k && k.catalog) || !!(t.headline);
+    // a layout proposal (PEP 0014) arranges the KPIs; it says nothing about where the track is headed
+    const destProps = (dst.proposals || []).filter((p) => !(p && p.key === 'vibe-kpi-layout'));
     return [
-      { key: 'vibe-goal · vibe-done-when', label: 'Destination', have: !!(dst.goal || (dst.conditions || []).length || (dst.proposals || []).length || dst.due),
+      { key: 'vibe-goal · vibe-done-when', label: 'Destination', have: !!(dst.goal || (dst.conditions || []).length || destProps.length || dst.due),
         how: `a person sets it (vt set ${t.id} vibe-goal "…"); an agent's change is a proposal you accept` },
       { key: 'vibe-kpi', label: 'KPIs', have: kpi, how: 'a producer folder writing vt-kpi/1 (kpi_catalog.json, kpi_series.jsonl, runs_table.jsonl), named in the note; a track with sub-tracks may read one of theirs with vibe-headline: <kpi> in <track>' },
       { key: 'vibe-sessions', label: 'Agent sessions', have: !!(t.answer && t.answer.moving && t.answer.moving.word != null) || (f.sessions || []).length > 0,
@@ -265,12 +270,19 @@
         <span class="vtk-tf"><span>${esc((im && im.why) || 'no change known')}</span>${h.t ? `<span>${esc(VT.fmtDate(h.t))}</span>` : ''}</span></a></div>`;
   };
   /** The KPIs section: a headline read in a sub-track (its tile), the track's own KPI head (its producer folders,
-   *  kpi-chart.js), and what was claimed beside them; absent when the track has none of the three. */
+   *  kpi-chart.js), and what was claimed beside them; absent when the track has none of the three.
+   *  PEP 0014: where the page has the landing (overview.js), the track's own KPIs are one data-ui dashboard arranged
+   *  by vt state's kpi_layout (the hero, then the groups); this classic head draws only when it cannot be (no
+   *  producer, or the kit could not load). */
   function kpiSection(t, d, claims) {
     const own = ((d.file.refs || {}).kpi || []).some((k) => k && k.catalog);
     const readIn = t.headline && t.headline.track
       ? VT.ui.readInTile({ headline: t.headline, improving: (t.answer && t.answer.improving) || null, from: VT.findTrack(t.headline.track) }) : '';
     if (!own && !readIn && !claims) return '';
+    const landing = own && VT.overview && VT.overview.section ? VT.overview.section(t, d, claims) : null;
+    if (landing) {
+      return `<h2 class="pg-h2 bar2">KPIs <span class="faint pg-hs">· computed from runs; the most important first, then each area${readIn ? '; a headline read in a sub-track names it' : ''}${claims ? '; what was claimed, apart' : ''}</span></h2>${readIn}${landing}`;
+    }
     const computed = own && VT.kpi && VT.kpi.section ? VT.kpi.section(t, W.vtkmini) : null;
     const head = own ? (computed ? computed.html : '<p class="faint pg-p">Reading the producer\'s KPIs…</p>') : '';
     const kpis = readIn + head || '<p class="pg-p"><span class="unk">not measured: no KPI declared</span></p>';
@@ -286,8 +298,14 @@
    *  get rid of that. for me lets just have one concept. that of a track. tracks can have children tracks. that is all
    *  that is needed to know"; PEP 0011 §14): a track with sub-tracks is laid out exactly as a leaf, plus Sub-tracks,
    *  which carries what the old project page added. */
-  const SECTIONS = ['readme', 'define', 'destination', 'kpis', 'gates', 'memory', 'subtracks'];
+  // WHY this order (Zach, Oct 27: "The overview page should really almost feel like a landing page ... at a glance I
+  // kinda want to be able to see like the important KPIs at the top"; PEP 0014): what the track is and where it
+  // stands, then its KPIs (the most important large), then the README, then the rest in docs/VIEWS.md's order. It
+  // replaces Oct 14's pick (README, then KPIs).
+  const SECTIONS = ['hero', 'kpis', 'readme', 'define', 'destination', 'gates', 'memory', 'subtracks'];
   VT.OVERVIEW_SECTIONS = SECTIONS;
+  /** A layout proposal (vibe-kpi-layout, PEP 0014) is shown with the KPIs it would arrange, not with the destination. */
+  const isLayoutProposal = (p) => p && p.key === 'vibe-kpi-layout';
   function overview(t, d) {
     const f = d.file, refs = f.refs || {};
     const parts = defineParts(t, d);
@@ -295,14 +313,16 @@
     const claims = VT.ui.claimsList({ claims: d.claims });
     const titles = {};
     for (const m of d.memory || []) if (m && m.track) titles[m.track] = (VT.findTrack(m.track) || {}).title || m.track;
+    const readmeInfo = refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null, label: VT.B.refLabel(refs.readme, refs) }
+      : refs.note ? { path: refs.note, href: VT.B.ref(refs.note), mtime: null, note: true } : null;
+    const hero = VT.overview && VT.overview.hero ? VT.overview.hero(t, readmeInfo) : { html: '', lead: false };
+    const dest = Object.assign({}, d.destination || {}, { proposals: ((d.destination || {}).proposals || []).filter((p) => !isLayoutProposal(p)) });
     const build = {
-      readme: () => {
-        const info = refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null, label: VT.B.refLabel(refs.readme, refs) }
-          : refs.note ? { path: refs.note, href: VT.B.ref(refs.note), mtime: null, note: true } : null;
-        return VT.readme ? VT.readme.block(t, info) : '';
-      },
+      hero: () => hero.html,
+      // WHY the lead leaves the README when the hero shows it: one paragraph, never on the page twice
+      readme: () => (VT.readme ? VT.readme.block(t, readmeInfo, hero.lead ? { lead: 'hero' } : undefined) : ''),
       define: () => VT.ui.defineCard({ track: t.id, parts }),
-      destination: () => (has('vibe-goal') ? `<h2 class="pg-h2">Destination <span class="faint pg-hs">· set by a person; an agent's change is a proposal</span></h2>${VT.ui.destination({ destination: d.destination, summary: t.destination, track: t.id, canDecide: VT.B.can('edit') })}` : ''),
+      destination: () => (has('vibe-goal') ? `<h2 class="pg-h2">Destination <span class="faint pg-hs">· set by a person; an agent's change is a proposal</span></h2>${VT.ui.destination({ destination: dest, summary: t.destination, track: t.id, canDecide: VT.B.can('edit') })}` : ''),
       kpis: () => kpiSection(t, d, claims),
       gates: () => ((f.gates || []).length ? `<h2 class="pg-h2">Gates <span class="faint pg-hs">· a rung ladder by order; the next leg is the first that fails</span></h2>${VT.ui.gateLadder({ gates: f.gates, keep: `gates:${t.id}` })}` : ''),
       memory: () => VT.ui.memoryList({ memory: d.memory, titles }),
@@ -994,7 +1014,10 @@
       const tab = tabOf(r, t, d);
       if (t && tab === 'results' && VT.results) VT.results.after(t, d);
       else if (t && VT.results && tab === 'overview') VT.results.prefetch(t, d);
-      // PEP 0013 stage 1: the KPI head's data-ui views into their kept hosts (static/dataui.js)
+      // PEP 0013 stage 1: the KPI head's data-ui views into their kept hosts (static/dataui.js); PEP 0014: the landing's
+      // dashboard into its kept host (static/overview.js)
+      if (t && tab === 'overview' && VT.overview && VT.overview.after) VT.overview.after(main, t, d);
+      else if (VT.overview && VT.overview.switchBox) VT.overview.switchBox();
       if (t && tab === 'overview' && VT.dui && VT.dui.after) VT.dui.after(main, t);
       if (t && CUSTOM.test(tab)) mountCustom(t, d, tab);
       if (t && tab === 'reports') mountReport(t, d, r);

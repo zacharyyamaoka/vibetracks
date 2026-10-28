@@ -124,10 +124,23 @@ export const Drilldown = {
       await expect(s.endLabel.show).toBe(true);
     }
     await expect(series[0].endLabel.formatter).toBe('linux 88.4 %');
-    await expect(JSON.parse(chart.dataset.lines)).toEqual({ parity: 2, build_s: 2 });
-    // the whole KPI's panel keeps its lanes and has no line
-    await expect(lineSeries(chart, 'tests_passed').length).toBe(0);
-    await expect(chart.chart.getOption().series.filter((s) => s.id.startsWith('lane-tests_passed-')).length).toBeGreaterThan(0);
+    // PEP 0014 (Zach, Oct 27: "the drill in should really focus on just that one"): parity's drill-down draws parity
+    // alone; the other KPIs come in one at a time through "Compare with…". WHY this edit of the ruler: the story read
+    // build_s's lines and tests_passed's lanes inside parity's drill-down, which no longer draws them unasked.
+    await expect(JSON.parse(chart.dataset.lines)).toEqual({ parity: 2 });
+    const compare = async (id) => {
+      const sel = el.querySelector('[data-testid="vtk-compare"]');
+      sel.value = id;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return until(() => { const c = el.querySelector('vt-kpi-progress'); return c && c.dataset.state === 'ready' && c.model && c.model.panels.map((p) => p.id).join() === ['parity', id].filter(Boolean).join() ? c : null; }, `parity${id ? ' with ' + id : ''}`);
+    };
+    // a whole KPI compared with it keeps its lanes and has no line
+    const withTests = await compare('tests_passed');
+    await expect(lineSeries(withTests, 'tests_passed').length).toBe(0);
+    await expect(withTests.chart.getOption().series.filter((s) => s.id.startsWith('lane-tests_passed-')).length).toBeGreaterThan(0);
+    // a second lines KPI compared with it draws its own lines
+    await expect(JSON.parse((await compare('build_s')).dataset.lines)).toEqual({ parity: 2, build_s: 2 });
+    await compare('');
     // the gate's bound is one dashed line on the same panel
     const frame = chart.chart.getOption().series.find((s) => s.id === 'frame-parity');
     await expect(frame.markLine.data.some((d) => d.yAxis === 80)).toBe(true);

@@ -1,0 +1,151 @@
+/* The track Overview as a landing page (docs/peps/0014; overview.js). Colours are the page's tokens (tokens.css, Claude
+   Desktop's), so light, dark and a pinned theme follow. data-ui is skinned through its public --data-* tokens and
+   --data-height only (CONTRACT §4); nothing here reaches into the kit's private --dv-* or its class names. */
+
+/* ------------------------------------------------------------------ the hero band */
+.ov-hero { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 18px; }
+.ov-lead { margin: 0; font-size: 17px; line-height: 1.45; color: var(--ink); max-width: 78ch; letter-spacing: -0.005em; }
+.ov-lead code { font-size: 14px; }
+.ov-stand { margin: 0; display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--ink-2); font-size: var(--fs-footnote, 13px); }
+.ov-stand .ov-word { flex: none; }
+.ov-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-answers { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; font-size: 12.5px; color: var(--ink-2); }
+.ov-a { display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; padding: 2px 9px; border-radius: 999px; background: var(--alpha-1); min-width: 0; }
+.ov-a b { font-weight: 600; color: var(--ink); flex: none; }
+.ov-aw { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
+
+/* ------------------------------------------------------------------ the KPI part: the dashboard and what is claimed beside it */
+.ov-kpis { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.ov-kpis.with-claims { grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); }
+@media (max-width: 760px) { .ov-kpis.with-claims { grid-template-columns: minmax(0, 1fr); } }
+.ov-dash { min-width: 0; }
+.ov-slot { min-height: 60px; }
+.ov-state { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-2); padding: 4px 10px; border-radius: 8px; background: var(--alpha-1); }
+.ov-state[data-state="preview"] { box-shadow: inset 3px 0 0 var(--accent); }
+.ov-prop { margin-bottom: 8px; }
+.ov-wrap { position: relative; }
+
+/* data-ui's tokens from the page's own (the same mapping as dataui.css's head) */
+.ov-wrap, .vt-keep:has(> .ov-wrap) {
+  --data-bg: var(--surface); --data-fg: var(--ink); --data-muted: var(--ink-2); --data-subtle: var(--alpha-1);
+  --data-border: var(--line); --data-rule: var(--alpha-1); --data-hover: var(--hover); --data-accent: var(--accent);
+  --data-on-accent: #fff; --data-warn: var(--warn-ink); --data-good: var(--success-ink); --data-bad: var(--danger-ink);
+  --data-font: var(--font, system-ui, sans-serif); --data-mono: var(--mono, ui-monospace, monospace); --data-radius: var(--radius, 6px);
+}
+/* WHY auto: a landing page's panels are as tall as what they hold (a folded group takes no room), never a fixed box
+   that scrolls inside the page. --data-height is the public token <data-views> sizes itself by (CONTRACT §4); the
+   selector names only elements, never the kit's classes. data-ui gap G-18: a panel `h: auto`. */
+data-dashboard.vt-ov-dash section > data-views { --data-height: auto; background: transparent; border: 0; }
+data-dashboard.vt-ov-dash { display: block; }
+
+/* ------------------------------------------------------------------ the hero view: data-ui's kpi card and chart, per hero KPI */
+.vt-kh { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; container-type: inline-size; padding: 2px 0; }
+.vt-kh-b { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 4px 6px 8px; }
+.vt-kh-card { min-width: 0; }
+.vt-kh-chart { min-width: 0; height: 220px; display: flex; flex-direction: column; }
+@container (min-width: 760px) {
+  .vt-kh-b { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); align-items: stretch; }
+  .vt-kh-chart { height: 240px; }
+}
+.vt-kh-none { margin: 6px 2px; font-size: 12.5px; }
+
+/* ------------------------------------------------------------------ the grouped rows (and V2's cards) */
+.vt-kg { position: relative; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--ink); padding: 2px 0 4px; container-type: inline-size; }
+.vt-kg-g { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: visible; }
+.vt-kg-g.other { background: none; border-style: dashed; }
+.vt-kg[data-mode="cards"] .vt-kg-g { border: 0; background: none; }
+.vt-kg-gh { display: flex; align-items: baseline; gap: 8px; padding: 9px 10px 9px 8px; cursor: pointer; border-radius: 12px; min-width: 0; user-select: none; }
+.vt-kg-gh:hover { background: var(--hover); }
+.vt-kg-gh:focus-visible, .vt-kg-r:focus-visible, .vt-kg-menu:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.vt-kg-chev { display: inline-flex; color: var(--ink-3); transform: rotate(90deg); transition: transform .12s ease; align-self: center; }
+.vt-kg-g[data-open="false"] .vt-kg-chev { transform: none; }
+.vt-kg-gt { font-weight: 650; font-size: 14px; letter-spacing: -0.005em; flex: none; }
+.vt-kg-st { font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); flex: none; }
+.vt-kg-gn { color: var(--ink-3); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt-kg-gc { margin-left: auto; color: var(--ink-3); font-size: 12px; white-space: nowrap; flex: none; }
+.vt-kg-body { padding: 0 6px 6px; }
+.vt-kg-body[hidden] { display: none; }
+.vt-kg-sh { display: flex; align-items: baseline; gap: 8px; padding: 10px 6px 4px 30px; min-width: 0; }
+
+/* a row: handle · name · now · change · spark · target · ⋯ (WHY a grid: the columns line up down a group, at a glance).
+   WHY fixed number columns and a name that keeps at least 180 px: the name is what a reader scans; below 760 px of
+   the view's own width (V3's right column, a phone) the row turns into two lines (the container query below). */
+.vt-kg-r { display: grid; grid-template-columns: 14px minmax(180px, 1fr) 118px 118px 124px 96px 26px;
+  align-items: center; gap: 0 10px; min-height: 36px; padding: 3px 4px 3px 8px; border-radius: 8px; cursor: pointer; border-top: 1px solid var(--alpha-1); }
+.vt-kg-r:first-child, .vt-kg-sh + .vt-kg-r { border-top-color: transparent; }
+.vt-kg-r:hover { background: var(--hover); }
+.vt-kg[data-edit="false"] .vt-kg-r { grid-template-columns: 0 minmax(180px, 1fr) 118px 118px 124px 96px 0; padding-left: 4px; }
+.vt-kg-handle { color: var(--ink-3); cursor: grab; display: inline-flex; opacity: .55; }
+.vt-kg-r:hover .vt-kg-handle, .vt-kg-card:hover .vt-kg-handle { opacity: 1; }
+.vt-kg-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.vt-kg-nt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.vt-kg-note { color: var(--ink-3); font-size: 11.5px; flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt-kg-hero { font-size: 10.5px; color: var(--accent-ink, var(--accent)); border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; line-height: 16px; flex: none; }
+.vt-kg-val { font-variant-numeric: tabular-nums; min-width: 0; text-align: right; overflow: hidden; }
+.vt-kg-v { font-weight: 600; }
+.vt-kg-unk { color: var(--ink-3); font-style: italic; font-size: 12.5px; }
+.vt-kg-lines { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 8px; font-size: 12.5px; }
+.vt-kg-c { text-align: right; font-size: 12px; white-space: nowrap; color: var(--ink-2); font-variant-numeric: tabular-nums; overflow: hidden; }
+.vt-kg-chg.good { color: var(--success-ink); }
+.vt-kg-chg.bad { color: var(--danger-ink); }
+.vt-kg-s { line-height: 0; min-width: 0; }
+.vt-kg-s data-sparkline svg { width: 120px; height: 24px; }
+.vt-kg-t { color: var(--ink-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt-kg-r.missing .vt-kg-nt { color: var(--ink-2); }
+.vt-kg-menu { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--ink-3); border-radius: 6px; cursor: pointer; padding: 0; }
+.vt-kg-menu:hover { background: var(--alpha-2); color: var(--ink); }
+.vt-kg-gh .vt-kg-menu, .vt-kg-sh .vt-kg-menu { margin-left: 2px; align-self: center; }
+.vt-kg-empty { margin: 4px 6px; padding: 10px; border: 1px dashed var(--alpha-3); border-radius: 8px; color: var(--ink-3); font-size: 12px; text-align: center; }
+.vt-kg-add { align-self: flex-start; }
+
+/* V2: cards in a grid under each group (data-ui's <data-kpi>) */
+.vt-kg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; padding: 4px 2px 6px; }
+.vt-kg-card { position: relative; min-width: 0; }
+.vt-kg-card .vt-kg-handle { position: absolute; left: 4px; top: 12px; z-index: 1; }
+.vt-kg-card .vt-kg-menu { position: absolute; right: 4px; top: 6px; z-index: 1; }
+.vt-kg-card .vt-kg-hero { position: absolute; right: 30px; top: 9px; z-index: 1; }
+.vt-kg-card.missing data-kpi { opacity: .8; }
+.vt-kg-cardbox { height: 100%; }
+
+/* dragging: where it would land */
+.vt-kg .dragging { opacity: .45; }
+.vt-kg .drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.vt-kg .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.vt-kg .drop-into { outline: 2px dashed var(--accent); outline-offset: -2px; }
+
+/* a row's or header's ⋯ menu (the keyboard and touch path) */
+.vt-kg-pop { position: absolute; z-index: 30; display: flex; flex-direction: column; min-width: 220px; max-width: min(360px, 90vw); padding: 4px; border-radius: 10px;
+  background: var(--surface); box-shadow: var(--shadow); border: 1px solid var(--line); }
+.vt-kg-pop button { text-align: left; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.vt-kg-pop button:hover, .vt-kg-pop button:focus-visible { background: var(--hover); outline: none; }
+input.vt-kg-rename { font: inherit; font-weight: 650; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--accent); border-radius: 6px; padding: 1px 6px; min-width: 160px; }
+
+/* a narrow view (V3's right column, a phone): the name and the number on one line, the change, spark and target under */
+@container (max-width: 760px) {
+  /* WHY a fixed last column: it holds the ⋯ on the first line and the target under it ("target 100 %" fits, never
+     "tar…"), and being the same on every row it keeps the numbers' right edges in one line down the group */
+  .vt-kg-r, .vt-kg[data-edit="false"] .vt-kg-r { grid-template-columns: 14px minmax(0, 1fr) auto 86px; grid-template-areas: "h n v m" ". c s t"; row-gap: 2px; padding-top: 5px; padding-bottom: 5px; }
+  .vt-kg[data-edit="false"] .vt-kg-r { grid-template-columns: 0 minmax(0, 1fr) auto 86px; }
+  .vt-kg-r .vt-kg-handle { grid-area: h; } .vt-kg-r .vt-kg-name { grid-area: n; } .vt-kg-r .vt-kg-val { grid-area: v; } .vt-kg-r > .vt-kg-menu { grid-area: m; justify-self: end; }
+  .vt-kg-c { grid-area: c; text-align: left; } .vt-kg-s { grid-area: s; } .vt-kg-t { grid-area: t; text-align: right; }
+  .vt-kg-s data-sparkline svg { width: 90px; }
+  .vt-kg-gn { display: none; }
+  .vt-kg-sh { padding-left: 8px; }
+}
+
+/* ------------------------------------------------------------------ V3: the dragged boundary between the hero and the rows */
+.ov-split { position: absolute; width: 10px; margin-left: -5px; cursor: col-resize; z-index: 5; border-radius: 4px; touch-action: none; }
+.ov-split::after { content: ""; position: absolute; left: 4px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--alpha-2); }
+.ov-split:hover::after, .ov-split.dragging::after, .ov-split:focus-visible::after { background: var(--accent); }
+.ov-split:focus-visible { outline: none; }
+@media (max-width: 900px) { .ov-split { display: none; } }
+
+/* ------------------------------------------------------------------ the temporary Prototype drop-down (bottom-right) */
+.vt-ovp { position: fixed; right: 12px; bottom: 56px; z-index: 55; display: flex; align-items: center; height: 30px; padding: 0 4px 0 10px;
+  background: var(--surface); color: var(--ink-3); border-radius: 8px; box-shadow: var(--shadow); font: 12px/1 var(--font); }
+.vt-ovp[hidden] { display: none; }
+.vt-ovp label { display: flex; align-items: center; gap: 6px; }
+.vt-ovp-h { white-space: nowrap; }
+.vt-ovp select { font: inherit; color: var(--ink); background: transparent; border: 0; height: 26px; padding: 0 2px; cursor: pointer; max-width: 230px; }
+.vt-ovp select:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
+@media (max-width: 700px) { .vt-ovp { z-index: 30; bottom: 64px; } .vt-ovp-h { display: none; } }

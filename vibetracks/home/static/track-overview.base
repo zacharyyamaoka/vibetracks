@@ -1,0 +1,85 @@
+# Vibe Tracks · a track's Overview as one data-ui dashboard (docs/peps/0014, on PEP 0013's seam).
+#
+# Zach, 2026-10-27: "Well I feel this entire overview page is almost just like 1 dataui dashboard". The KPI part of the
+# Overview is a stock <data-dashboard> over two datasets the page builds from the bundle (static/dataui.js):
+#   kpis  vt-dataui-kpis/1 with `only` (PEP 0013 §2.2): one row per reading of each KPI the layout places, plus its
+#         group, sub-group and hero columns;
+#   rows  vt-dataui-kpi-rows/1 (PEP 0014 §3.2): one row per header and per KPI, in the layout's order.
+# The arrangement is vt state's (the track file's kpi_layout); a track that declares none is arranged as the classic
+# head is. These views are templates: the page places them per variant (dataui.js overviewBase), one "Cards" view per
+# group in V2, and the hero and the rows side by side in V3. Two views are Vibe Tracks' own, registered through
+# data-ui's public registerView (CONTRACT §1), because no data-ui view drags rows between groups or folds a
+# hierarchy of KPIs: vt-kpi-hero draws data-ui's own kpi view (the number) and chart view (the history) per hero KPI,
+# vt-kpi-groups draws the grouped rows (or cards) with data-ui's <data-kpi>, <data-sparkline> and valueHtml.
+# `status: false` / `controls: false` (CONTRACT §18): each view is a part of the page, with the page's words around it.
+properties:
+  label: { displayName: KPI }
+  t: { displayName: When }
+  value: { displayName: Value, digits: 3 }
+  base_7d: { displayName: 7 d ago }
+  trust: { displayName: Machine }
+  lane: { displayName: Lane }
+  sha: { displayName: Commit }
+  event: { displayName: Event }
+datasets:
+  kpis: kpis.json
+  rows: rows.json
+views:
+  # The hero: the first KPI or two of the layout, large. `card` is data-ui's kpi view's own `kpi` keys (the number: vt
+  # state's latest, its 7-day change coloured by the KPI's own direction, 3 significant figures, "computed from N runs");
+  # `chart` is the History view's (PEP 0013 §2.3): every reading in order, hollow by the producer's `mark`.
+  - type: vt-kpi-hero
+    name: Most important
+    from: kpis
+    status: false
+    controls: false
+    filters: 'hero == 1'
+    sort:
+      - { property: t, direction: ASC }
+    card:
+      value: { property: value }
+      compare: { against: base_7d, better: better }
+      format: { digits: 3 }
+    chart:
+      layer:
+        - mark: { type: line, strokeWidth: 1.5 }
+          encoding:
+            x: { field: order, title: null, axis: { format: d, tickMinStep: 1 } }
+            y: { field: v, title: null, scale: { zero: false } }
+        - mark: { type: point, filled: true, size: 46, strokeWidth: 1.5 }
+          encoding:
+            x: { field: order, title: null, axis: { format: d, tickMinStep: 1 } }
+            y: { field: v, title: null, scale: { zero: false } }
+            fillOpacity: { field: mark, scale: { domain: [filled, hollow], range: [0.9, 0] }, legend: null }
+    hover: { title: label, fields: [value, t, trust, lane, sha, event] }
+  # The grouped rows: a header per group and sub-group (each folds), then its KPIs in the layout's order: name, value,
+  # change over 7 d, sparkline, target. A KPI no producer writes yet is a row that says "not measured yet", never 0.
+  - type: vt-kpi-groups
+    name: KPIs by area
+    from: rows
+    status: false
+    mode: rows
+    sort:
+      - { property: rank, direction: ASC }
+  # V2: one panel per group (the panel's title is the group's), its KPIs as data-ui <data-kpi> cards.
+  - type: vt-kpi-groups
+    name: Cards
+    from: rows
+    status: false
+    mode: cards
+    sort:
+      - { property: rank, direction: ASC }
+  # V2: what no group lists, folded, so nothing hides (its fold header inside reads "Other").
+  - type: vt-kpi-groups
+    name: Not in a group
+    from: rows
+    status: false
+    mode: rows
+    filters: 'other == true'
+    sort:
+      - { property: rank, direction: ASC }
+layout:
+  columns: 12
+  panels:
+    - { view: Most important, w: 12 }
+    - { view: KPIs by area, w: 12 }

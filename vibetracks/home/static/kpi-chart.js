@@ -19,9 +19,11 @@
      declared, a crosshair tooltip listing every panel, drag-to-zoom and a slider. It keeps its ECharts instance and
      its zoom across data updates and redraws only when the data, the options, the theme or the width changed.
    - <vt-kpi-drilldown>: the peek's KPI view: Track › KPI › point › run › item, each level one crumb (the hash holds the
-     stack, so Back and refresh work). KPI: the focused panel larger with the other L0/L1 panels under it, presets
-     7 d / 30 d / all, run order ↔ time, slice-by facet (GET ../kpi/slice, a breakdown table), the formula line and a
-     table of every point. Point: value, CI, n, status, commit, champion, event, and exactly its source.run_ids
+     stack, so Back and refresh work). KPI: the focused KPI's panel alone (Oct 27), presets 7 d / 30 d / all, run
+     order ↔ time, slice-by facet (a breakdown table), "Compare with…" (one more KPI's panel under it on the shared x),
+     the formula line, then what helps read that one KPI: its latest distribution (a point's `hist`), the KPIs under it
+     beside it, agent hours per day against it (a per-day KPI), the runs behind its latest reading, and a table of
+     every point drawn. Point: value, CI, n, status, commit, champion, event, and exactly its source.run_ids
      (GET ../kpi/runs). Run: its items (GET ../kpi/items) with media thumbnails (VT.media.thumbs when lane M's viewer
      is loaded, else plain links). Item: its media, fields and the producer's own deep link (catalog links.item).
 
@@ -132,7 +134,10 @@
       // headline_role: the track file's row carries the catalog's (PEP 0011 contract D); an older bundle's row does
       // not, and then the catalog entry's own field stands (the same value, read, never worked out here)
       const role = Object.prototype.hasOwnProperty.call(k, 'headline_role') ? k.headline_role : entry.headline_role;
-      return Object.assign({}, entry, { id: k.id, title: k.title || entry.title || k.id, level: k.level, unit: k.unit != null ? k.unit : entry.unit,
+      // WHY the folder's unit_of_iteration on each KPI (PEP 0014): the doc keeps only the first catalog's top-level
+      // fields, and a per-day KPI read from another folder (ClaudeParty's blocked minutes) must still say it is per day
+      const folderCat = (byFolder[k.folder] || {}).catalog || {};
+      return Object.assign({ unit_of_iteration: typeof folderCat.unit_of_iteration === 'string' ? folderCat.unit_of_iteration : null }, entry, { id: k.id, title: k.title || entry.title || k.id, level: k.level, unit: k.unit != null ? k.unit : entry.unit,
         direction: k.direction || entry.direction, target: k.target != null ? k.target : entry.target, folder: k.folder, headline_role: role == null ? null : role,
         // PEP 0012 §2.2: vt state's group ("Tests": the spec producer's KPIs), drawn as its own head; null for the note's own
         group: typeof k.group === 'string' ? k.group : null });
@@ -1668,19 +1673,83 @@
 
   // ================================================================== <vt-kpi-drilldown>
   const PRESETS = [['7d', '7 d'], ['30d', '30 d'], ['all', 'All']];
+  const FRESH = () => ({ window: 'all', x: 'run', by: '', byValue: '', compare: '' });
+  /** A point's `hist` as a producer writes it (edges: n + 1 numbers, counts: n), or null when it is not one. */
+  const histOf = (p) => {
+    const h = p && p.hist;
+    return h && Array.isArray(h.edges) && Array.isArray(h.counts) && h.counts.length && h.edges.length === h.counts.length + 1
+      && h.edges.every(num) && h.counts.every(num) ? h : null;
+  };
+  /** A local calendar day "2026-10-03" as a Date at local noon (new Date("2026-10-03") is UTC midnight: the day before
+   *  west of Greenwich). */
+  const localDay = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : null; };
+  const utcDay = (t) => { const v = ms(t); return v == null ? null : new Date(v).toISOString().slice(0, 10); };
+  const levelOrder = (k) => (typeof k.level === 'number' ? k.level : 99);
+  /** The breakdown's readings (the last ones the KPIs share) and the latest reading's runs listed at most. */
+  const KIDS_MAX = 12, RUNS_MAX = 10;
+  /** A histogram's heading, its chart host and its caption: the window it covers, how many samples it holds (said as
+   *  the bins' counts plus those under and over its edges) and what the catalog says it is of. */
+  function histBlock(p, kpi, title) {
+    const h = p.hist, n = h.counts.length, spec = kpi.histogram || {};
+    const inBins = h.counts.reduce((a, c) => a + c, 0);
+    const under = num(h.under) ? h.under : null, over = num(h.over) ? h.over : null;
+    const total = inBins + (under || 0) + (over || 0);
+    const edge = (v) => withUnit(v, kpi);
+    // WHY "not recorded" and "at least": an absent under / over is not measured, never 0 (P6)
+    const parts = [`${inBins} in the ${n} bin${n === 1 ? '' : 's'}`, under == null ? `under ${edge(h.edges[0])} not recorded` : `${under} under ${edge(h.edges[0])}`,
+      over == null ? `over ${edge(h.edges[n])} not recorded` : `${over} over ${edge(h.edges[n])}`];
+    const span = h.from && h.to ? `${when(h.from)} – ${when(h.to)}` : h.from ? `from ${when(h.from)}` : h.to ? `to ${when(h.to)}` : 'window not recorded';
+    return `<h3 class="vtk-h3">${esc(title)} <span class="faint">· ${esc(when(p.t))}${whole(p) ? '' : ` · ${esc(sliceName(p.slice))}`}</span></h3>
+      <div class="vtk-ec vtk-ec-hist" data-testid="vtk-hist"></div>
+      <p class="faint vtk-cap" data-testid="vtk-hist-caption">${esc(span)} · ${under == null || over == null ? 'at least ' : ''}${esc(total)} samples (${esc(parts.join(' + '))})${spec.of ? ` · ${esc(spec.of)}` : ''}</p>`;
+  }
+  /** The producer's histogram as ECharts options: one rectangle per bin over its edges, each `marks` entry a labelled
+   *  vertical line at its value, a log x when the catalog says so (histogram.scale, else scale) and every edge is above
+   *  0. WHY markArea rectangles: the vendored common build has no custom series, and a bar's width cannot follow
+   *  uneven or log bins. A hidden scatter at each bin's middle gives the y extent and the tooltip. Nothing is binned
+   *  here: the counts are the producer's (P6). */
+  function histOption(h, kpi, th) {
+    const spec = kpi.histogram || {};
+    const n = h.counts.length;
+    const log = (spec.scale === 'log' || (!spec.scale && kpi.scale === 'log')) && h.edges[0] > 0;
+    const marks = Object.entries(h.marks || {}).filter(([, v]) => num(v) && (!log || v > 0));
+    const vals = h.edges.concat(marks.map(([, v]) => v));
+    const mid = (i) => (log ? Math.sqrt(h.edges[i] * h.edges[i + 1]) : (h.edges[i] + h.edges[i + 1]) / 2);
+    const axisLabel = { color: th.ink3, fontSize: 11, hideOverlap: true };
+    return {
+      animation: false, textStyle: { fontFamily: th.font },
+      grid: { left: 48, right: 18, top: 28, bottom: 28 },
+      tooltip: { trigger: 'item', formatter: (q) => { const i = q.data && q.data.bin; return i == null ? '' : `${esc(withUnit(h.edges[i], kpi))} – ${esc(withUnit(h.edges[i + 1], kpi))}: ${esc(h.counts[i])}`; } },
+      xAxis: { type: log ? 'log' : 'value', logBase: 10, min: Math.min(...vals), max: Math.max(...vals), splitLine: { show: false },
+        axisLine: { lineStyle: { color: th.line } }, axisLabel: Object.assign({ formatter: (v) => fmt(v, kpi) }, axisLabel) },
+      yAxis: { type: 'value', minInterval: 1, name: 'count', nameTextStyle: { color: th.ink3, fontSize: 11 }, splitLine: { lineStyle: { color: th.line } }, axisLabel },
+      series: [{ id: 'hist-bins', type: 'scatter', symbolSize: 12, itemStyle: { opacity: 0 }, data: h.counts.map((c, i) => ({ value: [mid(i), c], bin: i })),
+        markArea: { silent: true, itemStyle: { color: th.accent, opacity: 0.35, borderColor: th.accent, borderWidth: 1 },
+          data: h.counts.map((c, i) => [{ xAxis: h.edges[i], yAxis: 0 }, { xAxis: h.edges[i + 1], yAxis: c }]) },
+        markLine: { silent: true, symbol: 'none', animation: false, lineStyle: { color: th.ink, type: 'dashed', width: 1 },
+          label: { position: 'end', color: th.ink2, fontSize: 11, formatter: (q) => q.name },
+          data: marks.map(([name, v]) => ({ name: `${name} ${withUnit(v, kpi)}`, xAxis: v, mark: name })) } }],
+    };
+  }
   class VtKpiDrilldown extends HTMLElement {
     constructor() {
       super();
-      this.state = { window: 'all', x: 'run', by: '', byValue: '' };
+      this.state = FRESH();
       this.track = null; this.stack = []; this.doc = null;
+      this._ecs = {};
     }
     connectedCallback() {
       if (this._built) return;
       this._built = true;
       this.innerHTML = `<div class="vtk-dd-kpi" data-level="kpi"><div class="vtk-dd-head"></div><div class="vtk-controls"></div><div class="vtk-moving" data-testid="vtk-moving"></div>
-        <vt-kpi-progress data-testid="vtk-progress"></vt-kpi-progress><div class="vtk-legend"></div><div class="vtk-break"></div><div class="vtk-table"></div><div class="vtk-dd-l2" data-testid="vtk-dd-l2"></div></div>
+        <vt-kpi-progress data-testid="vtk-progress"></vt-kpi-progress><div class="vtk-legend"></div><div class="vtk-break"></div>
+        <div class="vtk-dd-hist"></div><div class="vtk-dd-kids"></div><div class="vtk-dd-usage"></div><div class="vtk-dd-runs" data-testid="vtk-latest-runs"></div>
+        <div class="vtk-table"></div><div class="vtk-dd-l2" data-testid="vtk-dd-l2"></div></div>
         <div class="vtk-dd-deep" data-level="deep" hidden></div>`;
       this.progress = this.querySelector('vt-kpi-progress');
+      // the drill-down's own small charts follow its width (the peek is resizable)
+      this._ro = new ResizeObserver(() => { for (const c of Object.values(this._ecs)) if (c && !c.isDisposed()) c.resize(); });
+      this._ro.observe(this);
       this.addEventListener('vtk-point', (ev) => VT.peek.push({ type: 'point', id: ev.detail.id }));
       // the run strip: one run by its id, a brushed range by its first and last time ("from~to", /kpi/runs?from=&to=)
       this.addEventListener('vtk-runs', (ev) => VT.peek.push({ type: 'runs', id: ev.detail.from ? `${ev.detail.from}~${ev.detail.to}` : ev.detail.ids.join(',') }));
@@ -1690,6 +1759,8 @@
       this.addEventListener('change', (ev) => {
         const sel = ev.target.closest('[data-vtk="by"]');
         if (sel) { this.state.by = sel.value; this.state.byValue = ''; this._key = ''; this.show(this.track, this.stack, this.doc); }
+        const cmp = ev.target.closest('[data-vtk="compare"]');
+        if (cmp) { this.state.compare = cmp.value; this._key = ''; this.show(this.track, this.stack, this.doc); }
       });
     }
     /** New data or a new stack: redraw only what changed (the chart decides for itself). */
@@ -1704,7 +1775,7 @@
       this.track = trackId; this.stack = stack; this.doc = doc;
       if (doc) K.shown[trackId] = doc;   // the drill-down's questions are answered from the doc it shows (getJson)
       const kpiId = stack[0] && stack[0].id;
-      if (!sameTrack) this.state = { window: 'all', x: 'run', by: '', byValue: '' };
+      if (!sameTrack) this.state = FRESH();
       const deep = stack.length > 1;
       this.querySelector('.vtk-dd-kpi').hidden = deep;
       this.querySelector('.vtk-dd-deep').hidden = !deep;
@@ -1712,12 +1783,33 @@
       if (!doc) { this.querySelector('.vtk-dd-head').innerHTML = '<p class="faint">Reading the KPIs…</p>'; return; }
       if (!K.byId(doc)[kpiId]) { this.querySelector('.vtk-dd-head').innerHTML = `<div class="banner">No KPI "${esc(kpiId)}" in this track's catalog.</div>`; return; }
       this._head(); this._controls(); this._moving();
-      const h = K.headline(doc);
-      const panels = h.panels.includes(kpiId) ? h.panels : [kpiId].concat(h.panels);
-      this.progress.update(doc, { panels, focus: kpiId, window: this.state.window, x: this.state.x });
+      this.progress.update(doc, { panels: this.panels(), focus: kpiId, window: this.state.window, x: this.state.x });
       this._legend();
-      if (!deep) { this._break(); this._table(); this._level2(); }
+      if (!deep) { this._break(); this._hist(); this._kids(); this._usage(); this._latestRuns(); this._table(); this._level2(); }
       else this._deep();
+    }
+    /** What the chart draws: the focused KPI alone, and the one KPI picked in "Compare with…" under it.
+     *  WHY one panel (Zach, Oct 27): "I feel the drill in should really focus on just that one and help me add more
+     *  information there"; it drew every other L0/L1 KPI of the track under the focused one. */
+    panels() {
+      const id = this.stack[0].id, other = this.state.compare;
+      return other && other !== id && K.byId(this.doc)[other] ? [id, other] : [id];
+    }
+    /** An ECharts chart of the drill-down's own in host (a fresh div each draw), its instance on host.chart for checks;
+     *  the slot's previous instance is disposed first. No host: the slot is only cleared. */
+    _ec(slot, host, option) {
+      const old = this._ecs[slot];
+      if (old && !old.isDisposed()) old.dispose();
+      this._ecs[slot] = null;
+      if (!host) return;
+      host.dataset.state = 'loading';
+      K.echarts().then((echarts) => {
+        if (!host.isConnected) return;
+        const c = echarts.init(host, null, { renderer: 'canvas' });
+        this._ecs[slot] = c; host.chart = c;
+        c.setOption(option, { notMerge: true });
+        host.dataset.state = 'ready';
+      }).catch((err) => { host.dataset.state = 'error'; host.textContent = `The chart library could not load: ${err.message}`; });
     }
     /** The KPI's window cut, as the chart computes it (K.model): 7 / 30 days before its latest point, or none. */
     _cut() { return K.model(this.doc, [this.stack[0].id], { window: this.state.window, focus: this.stack[0].id }).cut; }
@@ -1826,15 +1918,21 @@
       const facets = Object.keys(K.slicesOf(this.doc, kpi.id) || {});
       for (const g of this._sliceSeries()) if (!facets.includes(g.facet)) facets.push(g.facet);
       const zoomed = this.progress.dataset.zoomed === 'true';
+      // "Compare with…": this track's other KPIs, L0, then L1, then L2, by title; none picked by default
+      const others = K.kpisOf(this.doc).filter((k) => k.id !== kpi.id)
+        .sort((a, b) => levelOrder(a) - levelOrder(b) || String(a.title || a.id).localeCompare(String(b.title || b.id)));
+      const cmp = this.panels()[1] || '';
       this.querySelector('.vtk-controls').innerHTML = `<span class="seg" role="group" aria-label="Time window">${PRESETS.map(([k, label]) => `<button class="${this.state.window === k ? 'on' : ''}" data-vtk="window" data-id="${k}" aria-pressed="${this.state.window === k}" data-testid="vtk-window-${k}">${label}</button>`).join('')}</span>
         <span class="seg" role="group" aria-label="x axis"><button class="${this.state.x === 'run' ? 'on' : ''}" data-vtk="x" data-id="run" aria-pressed="${this.state.x === 'run'}" data-testid="vtk-x-run">Run order</button><button class="${this.state.x === 'time' ? 'on' : ''}" data-vtk="x" data-id="time" aria-pressed="${this.state.x === 'time'}" data-testid="vtk-x-time">Time</button></span>
         ${facets.length ? `<label class="vtk-by">Slice by <select data-vtk="by" data-testid="vtk-by"><option value="">none</option>${facets.map((f) => `<option value="${esc(f)}"${this.state.by === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></label>` : ''}
+        ${others.length ? `<label class="vtk-by">Compare with <select data-vtk="compare" data-testid="vtk-compare"><option value="">none</option>${others.map((k) => `<option value="${esc(k.id)}"${cmp === k.id ? ' selected' : ''}>${esc(k.title || k.id)}${typeof k.level === 'number' ? ` (L${esc(k.level)})` : ''}</option>`).join('')}</select></label>` : ''}
         <button class="btn small${zoomed ? '' : ' vtk-hide'}" data-vtk="reset" data-testid="vtk-reset">Reset zoom</button>
         <span class="faint vtk-hint">drag across the chart to zoom</span>`;
     }
     _legend() {
-      const h = K.headline(this.doc), id = this.stack[0].id;
-      const m = K.model(this.doc, [id].concat(h.panels.filter((k) => k !== id)), { window: this.state.window, x: this.state.x, focus: id });
+      const id = this.stack[0].id;
+      // only what is drawn: the focused panel and the compared one
+      const m = K.model(this.doc, this.panels(), { window: this.state.window, x: this.state.x, focus: id });
       const lanes = m.strip ? m.runLanes : m.lanes;
       const leg = (this.doc.catalog.marks || {}).legend || {};
       const sw = (shape, cls) => `<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">${markerSvg(shape, 7, 7.5, cls)}</svg>`;
@@ -1906,9 +2004,128 @@
         <div class="vtk-scroll"><table class="vtk-tbl" data-testid="vtk-breakdown"><thead><tr><th>${esc(by)}</th><th class="r">${esc(kpi.title)}</th>${hasRef ? '<th class="r">oracle</th>' : ''}<th class="r">runs</th></tr></thead>
         <tbody>${rows.map((r) => `<tr data-testid="vtk-breakdown-row" data-value="${esc(r.value)}" data-kpi-value="${esc(r.kpi_value)}"${chosen === String(r.value) ? ' class="vtk-sel" data-selected="true"' : ''}><td>${facetValue(by, r.value)}</td><td class="r num">${esc(withUnit(r.kpi_value, kpi))}</td>${hasRef ? `<td class="r num">${refs[r.value] != null ? esc(withUnit(refs[r.value], kpi)) : '<span class="faint">—</span>'}</td>` : ''}<td class="r num">${esc(r.n_runs)}</td></tr>`).join('')}</tbody></table></div>${series}`;
     }
+    /** Distribution: the histogram on the focused KPI's newest point that carries one (a producer's `hist`; real
+     *  producers write it on each p50 point of a lines_by stat KPI). No point carries one: nothing is drawn. */
+    _hist() {
+      const host = this.querySelector('.vtk-dd-hist');
+      const kpi = this.kpi();
+      const p = (this.doc.series || []).filter((q) => q && q.kpi === kpi.id && !isRef(q) && histOf(q))
+        .reduce((a, q) => (!a || (ms(q.t) || 0) >= (ms(a.t) || 0) ? q : a), null);
+      host.innerHTML = p ? histBlock(p, kpi, 'Distribution of the newest reading that carries one') : '';
+      this._ec('hist', p ? host.querySelector('[data-testid="vtk-hist"]') : null, p ? histOption(p.hist, kpi, theme(this)) : null);
+    }
+    /** Breakdown: the KPIs under the focused one (catalog `parent`) in its unit, beside it at the readings they share
+     *  with it (whole points at the same instant), one group of bars per reading.
+     *  WHY side by side and never stacked: the page cannot know the children are disjoint parts of the parent (P6). */
+    _kids() {
+      const host = this.querySelector('.vtk-dd-kids');
+      const kpi = this.kpi(), cut = this._cut();
+      const unitOf = (k) => (k.unit == null ? '' : String(k.unit));
+      // a KPI's counted whole values by parsed instant (the first one at an instant: one producer run writes one)
+      const at = (k) => {
+        const o = new Map();
+        for (const p of this.doc.series || []) if (p && p.kpi === k.id && whole(p) && !isRef(p) && num(p.value) && countsFor(k, p) && !o.has(ms(p.t))) o.set(ms(p.t), p.value);
+        return o;
+      };
+      const mine = at(kpi);
+      const times = [...mine.keys()].filter((t) => t != null && t >= cut).sort((a, b) => a - b);
+      const kids = K.kpisOf(this.doc).filter((k) => k.parent === kpi.id && k.id !== kpi.id && unitOf(k) === unitOf(kpi))
+        .map((k) => ({ k, at: at(k) })).filter((c) => times.some((t) => c.at.has(t)));
+      const shared = times.filter((t) => kids.some((c) => c.at.has(t))).slice(-KIDS_MAX);
+      if (!kids.length || !shared.length) { host.innerHTML = ''; this._ec('kids', null); return; }
+      const th = theme(this);
+      const all = [{ k: kpi, at: mine }].concat(kids);
+      const unit = unitOf(kpi);
+      host.innerHTML = `<h3 class="vtk-h3">${esc(kpi.title || kpi.id)} beside the KPIs under it <span class="faint">· ${kids.length} KPI${kids.length === 1 ? '' : 's'}${unit ? ` in ${esc(unit)}` : ''}, at the last ${shared.length} reading${shared.length === 1 ? '' : 's'} they share in this window; side by side, never stacked: the page cannot know they add up</span></h3>
+        <div class="vtk-ec vtk-ec-kids" data-testid="vtk-breakdown-chart"></div>`;
+      this._ec('kids', host.querySelector('[data-testid="vtk-breakdown-chart"]'), {
+        animation: false, textStyle: { fontFamily: th.font }, color: th.series,
+        grid: { left: 52, right: 14, top: 34, bottom: 28 },
+        legend: { top: 0, left: 0, itemWidth: 12, itemHeight: 10, textStyle: { color: th.ink2, fontSize: 11 } },
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => (num(v) ? withUnit(v, kpi) : 'not measured') },
+        xAxis: { type: 'category', data: shared.map((t) => when(t)), axisTick: { show: false }, axisLine: { lineStyle: { color: th.line } },
+          axisLabel: { color: th.ink3, fontSize: 11, hideOverlap: true } },
+        yAxis: { type: 'value', splitLine: { lineStyle: { color: th.line } }, axisLabel: { color: th.ink3, fontSize: 11, formatter: (v) => fmt(v, kpi) } },
+        series: all.map((c) => ({ id: `kid-${c.k.id}`, name: c.k.title || c.k.id, type: 'bar', barGap: '8%', barMaxWidth: 26,
+          data: shared.map((t) => (c.at.has(t) ? c.at.get(t) : null)) })),
+      });
+    }
+    /** Agent time vs the KPI: for a KPI read once a day (catalog unit_of_iteration "day"), vt state's worked_daily
+     *  (seconds of agent work per local calendar day, the track file's last 7 days) as bars, the KPI's newest counted
+     *  point of each UTC day as a line on its own axis. A day with no point is a gap, never 0.
+     *  WHY (Zach, Oct 27): "those graphs that showed like agent usage over the week etc... vs times when were blocked". */
+    _usage() {
+      const host = this.querySelector('.vtk-dd-usage');
+      const kpi = this.kpi();
+      // the KPI's own entry, else its catalog's (assemble keeps the first folder's top-level fields on doc.catalog)
+      const per = kpi.unit_of_iteration || (this.doc.catalog || {}).unit_of_iteration;
+      let days = null;
+      try {
+        const d = VT.B && typeof VT.trackDoc === 'function' ? VT.trackDoc(this.track) : null;
+        days = d && Array.isArray(d.worked_daily) ? d.worked_daily.filter((r) => r && localDay(r.date)) : null;
+      } catch (e) { days = null; }
+      if (per !== 'day' || !days || !days.length) { host.innerHTML = ''; this._ec('usage', null); return; }
+      const newest = {};
+      for (const p of this.doc.series || []) {
+        if (!p || p.kpi !== kpi.id || !whole(p) || isRef(p) || !countsFor(kpi, p)) continue;
+        const d = utcDay(p.t);
+        if (d && (!newest[d] || ms(p.t) >= ms(newest[d].t))) newest[d] = p;
+      }
+      const hours = days.map((r) => (num(r.s) ? r.s / 3600 : null));
+      const vals = days.map((r) => (newest[r.date] && num(newest[r.date].value) ? newest[r.date].value : null));
+      const th = theme(this);
+      host.innerHTML = `<h3 class="vtk-h3">Agent time vs ${esc(kpi.title || kpi.id)} <span class="faint">· the last ${days.length} day${days.length === 1 ? '' : 's'}</span></h3>
+        <div class="vtk-ec vtk-ec-usage" data-testid="vtk-usage"></div>
+        <p class="faint vtk-cap" data-testid="vtk-usage-caption">Agent hours are vt state's worked_daily, by local calendar day; ${esc(kpi.title || kpi.id)} is its newest counted point on each UTC day. A day with no point is a gap, never 0.</p>`;
+      this._ec('usage', host.querySelector('[data-testid="vtk-usage"]'), {
+        animation: false, textStyle: { fontFamily: th.font }, color: [th.ink3, th.accent],
+        // the legend on its own line above the axis names (they overprinted at 34 px)
+        grid: { left: 44, right: 52, top: 50, bottom: 28 },
+        legend: { top: 0, left: 0, itemWidth: 12, itemHeight: 10, textStyle: { color: th.ink2, fontSize: 11 } },
+        tooltip: { trigger: 'axis', formatter: (list) => list.map((q) => `${esc(q.seriesName)}: ${num(q.value) ? esc(q.seriesIndex === 0 ? `${fmt(q.value)} h` : withUnit(q.value, kpi)) : 'not measured'}`).join('<br>') },
+        xAxis: { type: 'category', data: days.map((r) => day(localDay(r.date))), axisTick: { show: false }, axisLine: { lineStyle: { color: th.line } },
+          axisLabel: { color: th.ink3, fontSize: 11 } },
+        yAxis: [
+          { type: 'value', name: 'agent h', nameTextStyle: { color: th.ink3, fontSize: 11 }, splitLine: { lineStyle: { color: th.line } }, axisLabel: { color: th.ink3, fontSize: 11 } },
+          { type: 'value', name: kpi.unit || '', scale: true, position: 'right', nameTextStyle: { color: th.ink3, fontSize: 11 }, splitLine: { show: false },
+            axisLabel: { color: th.ink3, fontSize: 11, formatter: (v) => fmt(v, kpi) } },
+        ],
+        series: [
+          { id: 'usage-hours', type: 'bar', name: "agent hours (vt state's, not a KPI)", data: hours, barMaxWidth: 28 },
+          { id: 'usage-kpi', type: 'line', name: kpi.title || kpi.id, yAxisIndex: 1, data: vals, connectNulls: false, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 } },
+        ],
+      });
+    }
+    /** The runs behind the latest reading: vt state's latest point's source.run_ids, as the runs file has them, in the
+     *  clickable run table (a row opens the run, then its items); RUNS_MAX rows, then how many more. */
+    _latestRuns() {
+      const host = this.querySelector('.vtk-dd-runs');
+      const kpi = this.kpi(), last = this._latestPoint();
+      const ids = last && last.source && Array.isArray(last.source.run_ids) ? last.source.run_ids.map(String) : [];
+      // WHY nothing for a Tests KPI: its point is computed over the test history window, not over runs (_pointView)
+      if (kpi.group === 'Tests' || !ids.length || !(this.doc.runs || []).length) { host.innerHTML = ''; return; }
+      const e = getJson(this._q('runs', { ids: ids.join(',') }));
+      const found = e.data ? e.data.runs || [] : [];
+      if (!found.length) { host.innerHTML = ''; return; }
+      const shown = found.slice(0, RUNS_MAX);
+      host.innerHTML = `<h3 class="vtk-h3">Runs behind the latest reading <span class="faint">· ${esc(when(last.t))}: ${found.length} of its ${ids.length} source.run_ids, as the runs file has them</span></h3>
+        ${this._runTable({ data: { runs: shown, total: shown.length } }, '')}${found.length > shown.length ? `<p class="faint" data-testid="vtk-latest-runs-more">${found.length - shown.length} more</p>` : ''}`;
+    }
     /** The track file's level-2 KPIs (contract D 4), listed under the focused chart: one click focuses one. */
     _level2() {
       const host = this.querySelector('.vtk-dd-l2');
+      // WHY only the focused KPI's own when the catalogs say which KPI sits under which (`parent`; Zach, Oct 27: "the
+      // drill in should really focus on just that one"): ClaudeParty's drill-down listed all 92 of the track's level-2
+      // KPIs under its blocked minutes. Without parents (an older catalog) the level-2 list stays as it was (V-04).
+      const kpis = K.kpisOf(this.doc), focus = this.kpi();
+      if (kpis.some((k) => typeof k.parent === 'string' && k.parent)) {
+        // a level-2 KPI that names no parent sits under the track's headline (V-04: it stays one click from there)
+        const t = VT.findTrack ? VT.findTrack(this.track) : null;
+        const head = t && t.headline && !t.headline.track ? t.headline.kpi : (K.headline(this.doc).l0[0] || {}).id;
+        const kids = kpis.filter((k) => k.parent === focus.id || (focus.id === head && !k.parent && typeof k.level === 'number' && k.level >= 2));
+        host.innerHTML = kids.length ? `<h3 class="vtk-h3">Under ${esc(focus.title || focus.id)} <span class="faint">· the ${kids.length} KPI${kids.length === 1 ? '' : 's'} its producer reports below it; click one to chart it</span></h3><div class="vtk-l2list" data-testid="vtk-kids">${kids.map((k) => l2Button(this.doc, k, true)).join('')}</div>` : '';
+        return;
+      }
       const h = K.headline(this.doc);
       host.innerHTML = h.l2.length ? `<h3 class="vtk-h3">Level 2 <span class="faint">· ${h.l2.length} KPI${h.l2.length === 1 ? '' : 's'} the producer reports below the headline; click one to chart it</span></h3><div class="vtk-l2list">${h.l2.map((k) => l2Button(this.doc, k, true)).join('')}</div>` : '';
     }
@@ -1917,8 +2134,7 @@
       // WHY "not measured" for a point that names no run (round 3, kinsim; P6): every rungs_green row read "runs 0"
       // because its points carry no run_ids; absent is not zero. A list's length is shown as the producer gave it.
       const runsCell = (p) => { const ids = (p.source || {}).run_ids; return Array.isArray(ids) && ids.length ? esc(ids.length) : '<span class="unk">not measured</span>'; };
-      const m = this.progress.model;
-      const h = K.headline(this.doc), byId = K.byId(this.doc);
+      const byId = K.byId(this.doc);
       const open = host.querySelector('details') && host.querySelector('details').open;
       const focus = this.kpi();
       const drawnPts = K.pointsOf(this.doc, focus.id);
@@ -1929,13 +2145,13 @@
           ${rows.map((p) => `<tr><td class="num">${esc(when(p.t))}</td><td>${esc(sliceName(p.slice))}</td><td>${esc(p.status || '')}</td><td class="r num">${esc(withUnit(p.value, focus))}</td><td class="r num">${runsCell(p)}</td></tr>`).join('')}</tbody></table></div></details>`;
         return;
       }
-      const ids = [this.stack[0].id].concat(h.panels.filter((id) => id !== this.stack[0].id));
+      // a column per KPI drawn (the focused one, and the compared one): never the track's other KPIs
+      const ids = this.panels();
       const rows = K.tableRows(this.doc, ids);
       const cell = (p, id) => (!p ? '<span class="faint">—</span>' : num(p.value) ? esc(fmt(p.value, byId[id])) : '<span class="unk">not measured</span>');
       host.innerHTML = `<details class="pg-detail"${open ? ' open' : ''}><summary>Table view: every point (${rows.length})</summary><div class="vtk-scroll"><table class="vtk-tbl"><thead><tr><th>when</th><th>lane</th><th>status</th>${ids.map((id) => `<th class="r">${esc((byId[id] || {}).title || id)}</th>`).join('')}<th class="r">runs</th><th>event</th></tr></thead><tbody>
         ${rows.map((row) => { const p = row[ids[0]] || ids.map((id) => row[id]).find(Boolean) || {}; const lab = p.labels || {};
           return `<tr><td class="num">${esc(when(p.t))}</td><td>${esc(lab.lane || '')}</td><td>${esc(p.status || '')}${lab.tier ? ' · ' + esc(lab.tier) : ''}${lab.role ? ' · ' + esc(lab.role) : ''}</td>${ids.map((id) => `<td class="r num">${cell(row[id], id)}</td>`).join('')}<td class="r num">${runsCell(p)}</td><td>${esc(lab.event || '')}</td></tr>`; }).join('')}</tbody></table></div></details>`;
-      void m;
     }
     // ---------------------------------------------------------------- the deeper levels
     _deep() {
@@ -1946,6 +2162,10 @@
       else if (seg.type === 'run') host.innerHTML = this._runView(seg.id);
       else if (seg.type === 'item') host.innerHTML = this._itemView(this.stack[this.stack.length - 2].id, seg.id);
       else host.innerHTML = `<div class="banner">Unknown drill level "${esc(seg.type)}".</div>`;
+      // a point that carries its own histogram (`hist`) draws it under its card
+      const p = seg.type === 'point' ? this._pointOf(seg.id) : null;
+      const hh = p && histOf(p) ? host.querySelector('[data-testid="vtk-hist"]') : null;
+      this._ec('phist', hh, hh ? histOption(p.hist, K.byId(this.doc)[p.kpi] || { id: p.kpi, title: p.kpi }, theme(this)) : null);
       if (seg.type === 'point' && this.state.by) this._break(this._pointOf(seg.id) ? this._pointOf(seg.id).source.run_ids : [], host.querySelector('.vtk-break'));
     }
     _pointOf(id) {
@@ -1973,7 +2193,7 @@
         .concat(countsFor(kpi, p) ? [] : [['counted', `<span class="faint">no: its role is ${esc(lab.role || 'none')}, the headline counts ${esc(kpi.headline_role)} only</span>`]])
         .map(([k, v]) => `<span class="faint">${k}</span><span>${v}</span>`).join('');
       const head = `<div class="vtk-card" data-testid="vtk-point"><div class="vtk-dd-title"><h2>${esc(kpi.title || kpi.id)} · ${esc(when(p.t))}</h2></div>
-        <div class="pg-kvl vtk-kv">${kv}</div><p class="vtk-formula-line">${this._formula(kpi, ids)}</p></div>`;
+        <div class="pg-kvl vtk-kv">${kv}</div><p class="vtk-formula-line">${this._formula(kpi, ids)}</p></div>${histOf(p) ? histBlock(p, kpi, 'Its distribution') : ''}`;
       if (kpi.group === 'Tests') {
         // WHY not runs (round 5): a Tests point is computed over the test history window, not over runs this page lists
         // (the spec runs stay out of the KPI refs, so the Results tab stays clean); it names that window's newest commit

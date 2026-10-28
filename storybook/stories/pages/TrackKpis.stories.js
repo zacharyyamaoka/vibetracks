@@ -15,17 +15,21 @@ import '@home/vendor/echarts/echarts.common.min.js';
 const TRACK = 't-claim';
 const FILE = `tracks/${TRACK}.json`;
 const SERIES = 'f/work/self/producers/syn/kpi_series.jsonl';
+const CATALOG = 'f/work/self/producers/syn/kpi_catalog.json';
+const RUNS = 'f/work/self/producers/syn/runs_table.jsonl';
 const parse = (text) => String(text || '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const dump = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const isRef = (p) => (p.labels || {}).role === 'reference';
 const ms = (t) => Date.parse(t);
 
-/** The synthetic set with t-claim's track file and series changed by fn(file, rows), as vt state would write them. */
+/** The synthetic set with t-claim's track file, series and producer catalog changed by fn(file, rows, catalog), as
+ *  vt state and the producer would write them. */
 function variant(set, note, fn) {
   const file = clone(set.get(FILE));
   const rows = parse(set.get(SERIES));
-  fn(file, rows);
-  return derive(set, { [FILE]: file }, note, { [SERIES]: dump(rows) });
+  const catalog = JSON.parse(set.get(CATALOG));
+  fn(file, rows, catalog);
+  return derive(set, { [FILE]: file }, note, { [SERIES]: dump(rows), [CATALOG]: JSON.stringify(catalog) });
 }
 const kpiRow = (file, id) => file.kpis.find((k) => k.id === id);
 /** The page over a variant; the drill-down cache is dropped so the peek draws this variant, not the last story's. */
@@ -49,6 +53,14 @@ async function peek(stack) {
   const chart = await until(() => { const c = el.querySelector('vt-kpi-progress'); return c && c.dataset.state === 'ready' && c.chart ? c : null; }, 'the chart');
   return { el, chart };
 }
+/** The drill-down at one KPI, once its own chart is drawn (the peek's drill-down is reused across KPIs of a track). */
+async function peekKpi(id, more) {
+  const { el } = await peek([{ type: 'kpi', id }].concat(more || []));
+  const chart = await until(() => { const c = el.querySelector('vt-kpi-progress'); return c && c.dataset.state === 'ready' && c.model && c.model.panels[0].id === id ? c : null; }, `${id}'s chart`);
+  return { el, chart };
+}
+/** A drill-down chart of its own (data-testid), once ECharts drew it. */
+const ecOf = (root, testid) => until(() => { const h = root.querySelector(`[data-testid="${testid}"]`); return h && h.dataset.state === 'ready' && h.chart ? h : null; }, testid);
 function unpeek() {
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ok */ }
   if (window.VT.peek) window.VT.peek.sync();
@@ -185,10 +197,10 @@ export const DistinctTicks = {
   }),
   play: async ({ canvasElement }) => {
     await head(canvasElement);
-    const { chart } = await peek([{ type: 'kpi', id: 'sppm' }]);
-    const order = chart.model.panels.map((p) => p.id);
+    // each KPI's own drill-down: the drill-down draws the focused KPI alone (Oct 27)
     for (const id of ['sppm', 'success_rate']) {
-      const labels = yLabels(chart, order.indexOf(id));
+      const { chart } = await peekKpi(id);
+      const labels = yLabels(chart, 0);
       await expect(labels.length).toBeGreaterThan(1);
       await expect(new Set(labels).size, `${id}: ${labels.join(' | ')}`).toBe(labels.length);
     }
@@ -205,18 +217,24 @@ export const GatesAndTargets = {
   }),
   play: async ({ canvasElement }) => {
     await head(canvasElement);
-    const { chart } = await peek([{ type: 'kpi', id: 'sppm' }]);
-    const edges = JSON.parse(chart.dataset.edges || '{}');
+    const onePerValue = async (chart) => {
+      const byValue = {};
+      for (const s of chart.chart.getOption().series.filter((x) => /^frame-/.test(x.id))) {
+        for (const d of s.markLine.data) if (d.yAxis != null) { const k = `${s.id}@${d.yAxis}`; byValue[k] = (byValue[k] || 0) + 1; }
+      }
+      await expect(Object.values(byValue).every((n) => n === 1)).toBe(true);
+    };
+    const sppm = (await peekKpi('sppm')).chart;
+    const edges = JSON.parse(sppm.dataset.edges || '{}');
     await expect((edges.sppm || []).some((t) => /^↑ target 60/.test(t))).toBe(true);
+    await onePerValue(sppm);
+    // success_rate in its own drill-down (the drill-down draws the focused KPI alone)
+    const { chart } = await peekKpi('success_rate');
     const frame = chart.chart.getOption().series.find((s) => s.id === 'frame-success_rate');
     const at = frame.markLine.data.filter((d) => d.yAxis === 0.55);
     await expect(at.length).toBe(1);
     await expect(at[0].label.formatter).toBe('gate ≥ 55.0 % · target 55.0 %');
-    const byValue = {};
-    for (const s of chart.chart.getOption().series.filter((x) => /^frame-/.test(x.id))) {
-      for (const d of s.markLine.data) if (d.yAxis != null) { const k = `${s.id}@${d.yAxis}`; byValue[k] = (byValue[k] || 0) + 1; }
-    }
-    await expect(Object.values(byValue).every((n) => n === 1)).toBe(true);
+    await onePerValue(chart);
   },
 };
 
@@ -246,8 +264,10 @@ export const EdgeAvoidsLatest = {
   }),
   play: async ({ canvasElement }) => {
     await head(canvasElement);
-    const { chart } = await peek([{ type: 'kpi', id: 'sppm' }]);
+    // success_rate's own drill-down: its panel is the only one (Oct 27)
+    const { chart } = await peekKpi('success_rate');
     const i = chart.model.panels.findIndex((p) => p.id === 'success_rate');
+    await expect(i).toBe(0);
     const edges = JSON.parse(chart.dataset.edges || '{}').success_rate || [];
     await expect(edges.some((t) => /^↑ (ceiling \()?oracle/.test(t)), JSON.stringify(edges)).toBe(true);
     const lane = chart.chart.getOption().series.filter((s) => /^lane-success_rate-/.test(s.id)).flatMap((s) => s.data).filter((d) => d.label && d.label.show);
@@ -309,5 +329,176 @@ export const GatesFold = {
     const again = canvasElement.querySelector('[data-testid="vt-gates-more"]');
     await expect(again.open).toBe(true);
     await expect([...again.querySelectorAll('[data-testid="vt-gate"]')].filter(visible).length).toBe(CHECKS.length);
+  },
+};
+
+// ------------------------------------------------------------------ Oct 27: the drill-down focuses on one KPI
+// Zach: "I feel the drill in should really focus on just that one and help me add more information there". Each story
+// below derives the synthetic bundle with the producer or vt state field a block reads, and measures what ECharts laid
+// out for it.
+const LATEST_T = '2026-10-07T09:33:06-07:00';
+const wholeRows = (rows, id) => rows.filter((p) => p.kpi === id && !p.slice && !isRef(p));
+const HIST = { edges: [0, 5, 10, 15, 20, 30], counts: [2, 6, 11, 8, 3], under: 1, over: 2, from: '2026-10-07T00:00:00Z', to: '2026-10-07T16:33:06Z', marks: { p50: 12.5, p95: 24 } };
+const OLD_HIST = { edges: [0, 10, 20, 30], counts: [4, 4, 4], under: 0, over: 0, marks: { p50: 15 } };
+/** A producer's `hist` on sppm's latest point (and an older, smaller one): the newest is drawn, one bar per count over
+ *  its edges, each mark a line at its value; a point that carries one draws its own; a point without draws none. */
+export const Distribution = {
+  name: 'Drill-down · the latest distribution',
+  render: render('hist on sppm\'s latest point and an older one', (f, rows, cat) => {
+    const mine = wholeRows(rows, 'sppm').sort((a, b) => ms(a.t) - ms(b.t));
+    mine[mine.length - 1].hist = HIST;
+    mine[mine.length - 4].hist = OLD_HIST;
+    cat.kpis.find((k) => k.id === 'sppm').histogram = { of: 'picks per minute of each synthetic run' };
+  }),
+  play: async ({ canvasElement }) => {
+    await head(canvasElement);
+    const { el } = await peekKpi('sppm');
+    const ec = (await ecOf(el, 'vtk-hist')).chart;
+    const bins = ec.getOption().series.find((s) => s.id === 'hist-bins');
+    // one bar per count, spanning its own two edges, as tall as its count
+    await expect(bins.markArea.data.length).toBe(HIST.counts.length);
+    await expect(bins.markArea.data.map(([a, b]) => [a.xAxis, b.xAxis, b.yAxis])).toEqual(HIST.counts.map((c, i) => [HIST.edges[i], HIST.edges[i + 1], c]));
+    const grid = ec.getModel().getComponent('grid', 0).coordinateSystem.getRect();
+    const px = (v) => ec.convertToPixel({ xAxisIndex: 0 }, v);
+    // the bars sit one after another across the plot, in edge order, from its left edge to its right (pixels)
+    for (let i = 0; i < HIST.counts.length; i++) await expect(px(HIST.edges[i + 1])).toBeGreaterThan(px(HIST.edges[i]));
+    await expect(px(HIST.edges[0])).toBeCloseTo(grid.x, 0);
+    await expect(px(HIST.edges[HIST.counts.length])).toBeCloseTo(grid.x + grid.width, 0);
+    // each mark a labelled vertical line at its value, inside the plot
+    const lines = bins.markLine.data;
+    await expect(lines.map((d) => [d.mark, d.xAxis])).toEqual(Object.entries(HIST.marks));
+    for (const d of lines) {
+      await expect(px(d.xAxis)).toBeGreaterThan(grid.x);
+      await expect(px(d.xAxis)).toBeLessThan(grid.x + grid.width);
+      await expect(d.name.startsWith(`${d.mark} `)).toBe(true);
+    }
+    const cap = el.querySelector('[data-testid="vtk-hist-caption"]').textContent;
+    await expect(cap).toContain('33 samples (30 in the 5 bins + 1 under');
+    await expect(cap).toContain('picks per minute of each synthetic run');
+    // a catalog whose unit of iteration is the run: no agent-time chart; sppm's children are in other units: no breakdown
+    await expect(el.querySelector('[data-testid="vtk-usage"]')).toBeNull();
+    await expect(el.querySelector('[data-testid="vtk-breakdown-chart"]')).toBeNull();
+    // the point that carries it draws its own; the point just before it carries none and draws none
+    const pts = window.VT.kpi.load(TRACK).data.series.filter((p) => p.kpi === 'sppm' && !p.slice && !isRef(p)).sort((a, b) => ms(a.t) - ms(b.t));
+    await peek([{ type: 'kpi', id: 'sppm' }, { type: 'point', id: `sppm@${pts[pts.length - 1].t}` }]);
+    const own = await ecOf(el.querySelector('.vtk-dd-deep'), 'vtk-hist');
+    await expect(own.chart.getOption().series[0].markArea.data.length).toBe(HIST.counts.length);
+    const before = pts[pts.length - 2];
+    await peek([{ type: 'kpi', id: 'sppm' }, { type: 'point', id: `sppm@${before.t}` }]);
+    await until(() => el.dataset.level === 'point' && !el.querySelector('.vtk-dd-deep [data-testid="vtk-hist"]'), 'the earlier point, with no histogram');
+    await expect(before.hist).toBeUndefined();
+  },
+};
+
+const P50 = 'compute_p50_s', MS = 'compute_mean_ms';
+/** compute_mean_s's children: compute_p95_s and a p50 in seconds (same unit, same reading times) beside it; one in
+ *  milliseconds is left out. Grouped bars, never stacked: each child's bar beside its parent's, measured. */
+export const Breakdown = {
+  name: 'Drill-down · the KPIs under it, beside it',
+  render: render('compute_mean_s with a p50 child in s and a child in ms', (f, rows, cat) => {
+    for (const p of wholeRows(rows, 'compute_mean_s')) {
+      rows.push(Object.assign(clone(p), { kpi: P50, value: p.value * 0.9 }));
+      rows.push(Object.assign(clone(p), { kpi: MS, value: p.value * 1000 }));
+    }
+    const base = cat.kpis.find((k) => k.id === 'compute_p95_s');
+    cat.kpis.push(Object.assign(clone(base), { id: P50, title: 'Computation time p50', parent: 'compute_mean_s', level: 2 }),
+      Object.assign(clone(base), { id: MS, title: 'Computation time in ms', unit: 'ms', parent: 'compute_mean_s', level: 2 }));
+    const row = kpiRow(f, 'compute_p95_s');
+    f.kpis.push(Object.assign(clone(row), { id: P50, title: 'Computation time p50', level: 2 }), Object.assign(clone(row), { id: MS, title: 'Computation time in ms', unit: 'ms', level: 2 }));
+  }),
+  play: async ({ canvasElement }) => {
+    await head(canvasElement);
+    const { el } = await peekKpi('compute_mean_s');
+    const ec = (await ecOf(el, 'vtk-breakdown-chart')).chart;
+    await expect(el.querySelector('.vtk-dd-kids h3').textContent).toMatch(/^Grasp computation time beside the KPIs under it/);
+    const series = ec.getOption().series;
+    // the parent first, then each child in its unit; the child in ms is not among them
+    await expect(series.map((s) => s.id)).toEqual(['kid-compute_mean_s', 'kid-compute_p95_s', `kid-${P50}`]);
+    for (const s of series) await expect(s.stack).toBeUndefined();
+    // the readings: the last 12 the parent shares with its children, each bar the producer's own value there
+    const doc = window.VT.kpi.load(TRACK).data;
+    const at = (id) => { const o = new Map(); for (const p of doc.series) if (p.kpi === id && !p.slice && !isRef(p) && !o.has(ms(p.t))) o.set(ms(p.t), p.value); return o; };
+    const times = [...at('compute_mean_s').keys()].sort((a, b) => a - b).slice(-12);
+    await expect(ec.getOption().xAxis[0].data.length).toBe(times.length);
+    for (const s of series) await expect(s.data).toEqual(times.map((t) => at(s.id.slice(4)).get(t)));
+    // side by side: within each reading, the bars' pixel spans never overlap and keep the series order
+    for (let j = 0; j < times.length; j++) {
+      const boxes = series.map((s, i) => ec.getModel().getSeriesByIndex(i).getData().getItemLayout(j));
+      for (let i = 1; i < boxes.length; i++) await expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 0.5);
+    }
+  },
+};
+
+const HOURS = [3600, 7200, 0, 5400, 1800, 9000, 3600];
+/** A KPI read once a day: vt state's worked_daily (7 local days) as bars in agent hours, the KPI's newest point of each
+ *  UTC day as a line on its own axis, with a gap (never 0) on a day with no point. */
+export const AgentTime = {
+  name: 'Drill-down · agent time vs a per-day KPI',
+  render: render('unit_of_iteration day; worked_daily of 7 days', (f, rows, cat) => {
+    cat.unit_of_iteration = 'day';
+    // the 7 days ending the day after sppm's latest point (UTC): that last day has no point
+    const end = Date.parse(LATEST_T) + 86400000;
+    f.worked_daily = HOURS.map((s, i) => ({ date: new Date(end - (6 - i) * 86400000).toISOString().slice(0, 10), s }));
+  }),
+  play: async ({ canvasElement }) => {
+    await head(canvasElement);
+    const { el } = await peekKpi('sppm');
+    const ec = (await ecOf(el, 'vtk-usage')).chart;
+    const days = window.VT.B.track(TRACK).data.worked_daily;
+    const [bars, line] = ec.getOption().series;
+    await expect(bars.name).toBe("agent hours (vt state's, not a KPI)");
+    await expect(bars.data).toEqual(HOURS.map((s) => s / 3600));
+    // each bar as tall as its hours on the left axis (pixels)
+    const base = ec.convertToPixel({ yAxisIndex: 0 }, 0);
+    for (let j = 0; j < 7; j++) {
+      const box = ec.getModel().getSeriesByIndex(0).getData().getItemLayout(j);
+      await expect(Math.abs(box.height)).toBeCloseTo(base - ec.convertToPixel({ yAxisIndex: 0 }, bars.data[j]), 0);
+    }
+    // the line: the newest counted point of each UTC day on the right axis, null (a gap, never 0) on a day with none
+    const doc = window.VT.kpi.load(TRACK).data;
+    const newest = {};
+    for (const p of doc.series) if (p.kpi === 'sppm' && !p.slice && !isRef(p)) { const d = new Date(ms(p.t)).toISOString().slice(0, 10); if (!newest[d] || ms(p.t) >= ms(newest[d].t)) newest[d] = p; }
+    await expect(line.data).toEqual(days.map((r) => (newest[r.date] ? newest[r.date].value : null)));
+    await expect(line.yAxisIndex).toBe(1);
+    await expect(line.connectNulls).toBe(false);
+    const gaps = line.data.map((v, j) => (v == null ? j : -1)).filter((j) => j >= 0);
+    await expect(gaps).toContain(6);
+    await expect(line.data.some((v) => typeof v === 'number')).toBe(true);
+    // laid out: the line's points (ECharts' flat [x0, y0, x1, y1, …]) put a measured day inside the plot and leave a
+    // gap day's height NaN (no point, no segment through it)
+    const pts = ec.getModel().getSeriesByIndex(1).getData().getLayout('points');
+    const plot = ec.getModel().getComponent('grid', 0).coordinateSystem.getRect();
+    await expect(pts.length).toBe(14);
+    for (let j = 0; j < 7; j++) {
+      const y = pts[2 * j + 1];
+      await expect(gaps.includes(j) ? Number.isNaN(y) : y >= plot.y && y <= plot.y + plot.height, `day ${j}: y ${y}`).toBe(true);
+    }
+    await expect(el.querySelector('[data-testid="vtk-usage-caption"]').textContent).toMatch(/local calendar day.*UTC day/);
+  },
+};
+
+// the synthetic runs file's last twelve run ids (fixtures/spaces/work/producers/syn/runs_table.jsonl)
+const LATEST_IDS = ['r23-graspnet1b-seen', 'r23-graspnet1b-novel', 'r23-clutter6d-hard', 'r24-graspnet1b-seen', 'r24-graspnet1b-novel', 'r24-clutter6d-hard',
+  'r25-graspnet1b-seen', 'r25-graspnet1b-novel', 'r25-clutter6d-hard', 'r26-graspnet1b-seen', 'r26-graspnet1b-novel', 'r26-clutter6d-hard'];
+const MISSING = 'r-not-in-the-runs-file';
+/** The runs behind the latest reading: exactly its source.run_ids the runs file has (one it lacks is never listed), ten
+ *  rows, then how many more; a row opens that run. */
+export const LatestRuns = {
+  name: 'Drill-down · runs behind the latest reading',
+  render: render('sppm\'s latest point names 12 runs of the file and one it lacks', (f, rows) => {
+    wholeRows(rows, 'sppm').find((p) => ms(p.t) === ms(LATEST_T)).source.run_ids = LATEST_IDS.concat([MISSING]);
+  }),
+  play: async ({ canvasElement }) => {
+    await head(canvasElement);
+    const { el } = await peekKpi('sppm');
+    const rows = await until(() => { const r = el.querySelectorAll('[data-testid="vtk-latest-runs"] [data-testid="vtk-run-row"]'); return r.length ? [...r] : null; }, 'the latest runs');
+    // the runs file's rows those ids name, in its order: the missing id is never listed
+    const found = window.VT.kpi.load(TRACK).data.runs.filter((r) => LATEST_IDS.includes(r.run_id) || r.run_id === MISSING).map((r) => r.run_id);
+    await expect(found.length).toBe(LATEST_IDS.length);
+    await expect(rows.map((r) => r.dataset.runId)).toEqual(found.slice(0, 10));
+    await expect(el.querySelector('[data-testid="vtk-latest-runs-more"]').textContent).toBe(`${found.length - 10} more`);
+    rows[0].querySelector('[data-vtk="run"]').click();
+    const run = await until(() => el.querySelector('.vtk-dd-deep [data-testid="vtk-run"]'), 'the run');
+    await expect(run.querySelector('h2').textContent).toBe(found[0]);
   },
 };
