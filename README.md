@@ -53,7 +53,7 @@ uvx --from <checkout> vibetracks install --from <checkout>
 | Keep a registry of tracks as files: a track is a note, `tracks/<id>.md` (`vt-track/1`) | Sync files across machines: that is folder-sync's job, a separate tool that shares one file with it (`host.json`) |
 | Take in activity through adapters: one per agent, each turning that agent's logs into one neutral event log (`vt-event/1`); the core never names an agent | Run, launch or steer agents |
 | Compute state: `vt state` is a pure function, files in, `state.json` out (`vt-state/1`) | Hold a number typed by hand: producers measure (`vt-kpi/1`) |
-| Show state: the page from `vt serve`, a static export, an Obsidian Base; each reads the bundle only | Act as a ticket tracker |
+| Show state: the page from `vt serve`, a static export, an Obsidian Base; each reads the bundle only | Act as a ticket tracker: issues are filed by producers (`vt-issue/1`) and both their states are computed, never typed or moved ([PEP 0016](docs/peps/0016-issue-tracker.md)) |
 | Re-run a track's declared checks: it launches them, the runner writes the results, the core reads them | Contain any repo's code or data; count tokens itself; store prompts, transcripts or code |
 
 ### Layers
@@ -99,7 +99,7 @@ nothing until a person accepts it.
 
 ## The page
 
-`vt serve` serves the owner bundle on loopback: Home, Review, and each track's Overview, Results, Spec, Activity,
+`vt serve` serves the owner bundle on loopback: Home, Review, Issues (PEP 0016), and each track's Overview, Results, Spec, Activity,
 Agents, Auditor and Reports, with the side peek and the run panel. It is display only: the browser never folds events
 or computes a state word. Controls follow the bundle's capabilities, so an export shows the same page with no
 Stop, re-run, rename or Accept; they are absent, not greyed out. [`docs/VIEWS.md`](docs/VIEWS.md) is the view set, one

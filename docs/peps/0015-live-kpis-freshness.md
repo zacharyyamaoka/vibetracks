@@ -1,6 +1,7 @@
 # 0015 — Live KPIs: today's running value, producer freshness, charts read like a system monitor
 
-- **Status:** proposed 2026-10-28; built on a lane from `claude/vibetracks-contracts` @ 2b4b600, not merged.
+- **Status:** proposed 2026-10-28; built on a lane from `claude/vibetracks-contracts` @ 2b4b600, not merged. §2.2's stale
+  need is replaced by PEP 0016's stale issue (the same rule, an issue's lifecycle; PEP 0016 §4).
 - **Source:** Zach, 2026-10-28, on ClaudeParty's track page (verbatim): "I don't like these chart designs at all the X
   axis etc are not clear I already gave that feedback, but also the data is now stale!!!!. These graphs should feel like
   system monitor in that sense that they are like real time" and "why are the KPIs here not automatically updating?"
@@ -45,7 +46,8 @@ And the hero chart's x was the reading's order (1, 2, 3), with no time on it.
   declares "daily" would read fresh for six days while one that declares nothing is stale at 36 h.
 - The track file gains `producers: [{folder, title, last_write, cadence_s, expect, freshness}]` and each kpis[] row
   `fresh: {last_write, cadence_s, state}` (the KPI's own when it declares cadence_s, else its folder's).
-- **A stale producer is a core need on the track**, so it is visible and queueable like any need: id
+- **Superseded by PEP 0016 §4** (a stale producer is a built-in issue of kind `stale`, id `stale-<folder slug>`). Was:
+  **a stale producer is a core need on the track**, so it is visible and queueable like any need: id
   `stale-<folder slug>[-<kpi>]-<date of last write>` (a new staleness after an ack is a new need), ask in plain words,
   e.g. "ClaudeParty native parity hasn't updated since Oct 23 (expected daily)", no default, counted in waiting.
 - The export allowlist carries `partial`, `as_of`, `fresh` and `producers` (host-local folders stay out, as their KPI

@@ -54,10 +54,11 @@ from .check import DEPRECATED_KEYS, RETIRED_KEYS, front_matter
 
 RECORD = "vt-record/1"
 MEMORY_KINDS = ("decision", "dead_end", "gotcha", "convention")
-CLAIM_KINDS = ("done", "audit", "note")
+#: lease / release (PEP 0016): an agent takes or gives back one issue; the lease lapses unless its activity renews it
+CLAIM_KINDS = ("done", "audit", "note", "lease", "release")
 VERDICTS = ("pass", "fail", "mixed", "blocked")
 CHOICES = ("recommended", "default", "option", "other")
-TARGET_KINDS = ("test", "feature", "gate", "kpi", "need")
+TARGET_KINDS = ("test", "feature", "gate", "kpi", "need", "issue")
 #: The verbs only a person may use (PEP 0011 §2.5's "Who may" column).
 PERSON_VERBS = ("answer", "accept", "reject", "ack")
 #: Keys that point at files, or steer the join: edited on the writer host only. WHY (§2.5): a remote edit could
@@ -660,12 +661,13 @@ def check_value(track: str, key: str, value: Any) -> list[str]:
 
 
 def _target(spec: str) -> dict[str, Any]:
-    """``gate:<id>`` | ``kpi:<id> >= 3`` | ``test:<id>`` | ``feature:<id>`` | ``need:<id>`` → a claim's target."""
+    """``gate:<id>`` | ``kpi:<id> >= 3`` | ``test:<id>`` | ``feature:<id>`` | ``need:<id>`` | ``issue:<id>`` → a claim's
+    target."""
 
     kind, _, rest = spec.partition(":")
     if kind not in TARGET_KINDS or not rest.strip():
         raise VerbError(f"--target {spec!r}: one of gate:<id>, \"kpi:<id> >= <value>\", test:<id>, feature:<id>, "
-                        "need:<id>")
+                        "need:<id>, issue:<id>")
     if kind == "kpi":
         match = re.match(r"^(\S+)\s*(>=|<=|==|>|<)\s*(-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?)$", rest.strip())
         if not match:
@@ -673,8 +675,8 @@ def _target(spec: str) -> dict[str, Any]:
         value = float(match.group(3))
         return {"kind": "kpi", "id": match.group(1), "op": match.group(2),
                 "value": int(value) if value.is_integer() and "." not in match.group(3) else value}
-    if kind == "need":
-        return {"kind": "need", "id": rest.strip()}
+    if kind in ("need", "issue"):
+        return {"kind": kind, "id": rest.strip()}
     return {"kind": kind, "id": rest.strip(), "op": "passes"}
 
 
@@ -738,8 +740,18 @@ def cmd_claim(args: argparse.Namespace, ctx: Ctx) -> int:
             raise VerbError("a done claim names what it says is done: --target gate:<id> (or kpi:, test:, feature:, "
                             "need:), so it can be checked against what was measured")
         line["target"] = _target(args.target)
+    elif args.kind in ("lease", "release"):
+        # PEP 0016: the one state an agent asserts, and it lapses unless its session's activity renews it
+        if not args.target or not args.target.startswith("issue:"):
+            raise VerbError(f"a {args.kind} names the issue it takes or gives back: --target issue:<id>")
+        line["target"] = _target(args.target)
+        if args.epoch is not None:
+            line["epoch"] = args.epoch
+        text = text or f"{'Leased' if args.kind == 'lease' else 'Released'} issue {line['target']['id']}"
     elif args.target:
         raise VerbError(f"--target is for a done claim; an {args.kind} claim carries none")
+    if args.epoch is not None and args.kind != "lease":
+        raise VerbError("--epoch is for a lease: the epoch the agent read, so a lease taken meanwhile wins")
     if args.kind == "audit":
         if not args.verdict:
             raise VerbError("an audit claim carries --verdict pass|fail|mixed|blocked")
@@ -1091,11 +1103,15 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         # deprecated alias of --top, hidden: scripts written before 2026-10-25 keep working (PEP 0011 §14)
         p.add_argument("--project", dest="top", action="store_true", help=argparse.SUPPRESS)
     elif verb == "claim":
-        p.description = "Claim something is done, record an audit round, or leave a one-line note (checked, never trusted)."
+        p.description = ("Claim something is done, record an audit round, leave a one-line note (checked, never trusted), or "
+                         "lease / release an issue (PEP 0016: one agent per issue; the lease lapses unless activity renews it).")
         p.add_argument("track")
         p.add_argument("kind", choices=CLAIM_KINDS)
         p.add_argument("text", nargs="*")
-        p.add_argument("--target", help="done: gate:<id> | \"kpi:<id> >= <v>\" | test:<id> | feature:<id> | need:<id>")
+        p.add_argument("--target", help="done: gate:<id> | \"kpi:<id> >= <v>\" | test:<id> | feature:<id> | need:<id> | "
+                       "issue:<id>; lease / release: issue:<id>")
+        p.add_argument("--epoch", type=int, help="lease: the issue's epoch as the bundle shows it (a lease taken since "
+                       "then wins)")
         p.add_argument("--verdict", choices=VERDICTS, help="audit: the round's verdict")
         p.add_argument("--file", help="a ref (relative to the space root) to the audit file or evidence")
         p.add_argument("--effort", help="audit: the judge's effort (xhigh …)")

@@ -21,12 +21,13 @@
 <link rel="stylesheet" href="static/spec-history.css">
 <link rel="stylesheet" href="static/panel.css">
 <link rel="stylesheet" href="static/views.css">
+<link rel="stylesheet" href="static/issues.css">
 </head>
 <body>
 <!-- The Vibe Tracks page (docs/peps/0011 §6): one static page over a bundle, bundle.json -> state.json ->
      tracks/<id>.json -> refs (bundle.js). The same page runs under vt serve, in an export and online; only the data
      present and the bundle's capabilities differ. It renders what vt state computed and nothing else: no state word,
-     headline or count is computed here. Areas: sidebar.js, views.js (Home), review.js, track.js (every track's
+     headline or count is computed here. Areas: sidebar.js, views.js (Home), review.js, issues.js (PEP 0016), track.js (every track's
      page, with or without sub-tracks: PEP 0011 §14); core.js holds the shared helpers, bundle.js reads the bundle,
      app.js boots. -->
 <div id="vt-home" data-testid="vt-home" data-ready="0" class="vlm"><div class="boot">Reading the bundle…</div></div>
@@ -38,6 +39,7 @@
 <script src="static/sync.js"></script>
 <script src="static/views.js"></script>
 <script src="static/review.js"></script>
+<script src="static/issues.js"></script>
 <script src="static/track.js"></script>
 <script src="static/vt-peek.js"></script>
 <script src="static/evidence.js"></script>

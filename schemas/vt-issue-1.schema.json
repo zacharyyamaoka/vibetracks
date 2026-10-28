@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-issue-1.schema.json",
+  "title": "vt-issue/1 — one line of <producer>/issues.jsonl (optional, written only by the producer)",
+  "description": "An issue: feedback from reality that a producer filed without a person (a bug, a failure, a regression, a stale producer, a customer's report, feedback). Append-only; the latest line per id wins. It is vt-bug/1's fields plus kind; vt state still reads <producer>/bugs.jsonl's vt-bug/1 lines as kind bug. WHY (Zach, 2026-10-28): 'Issue Tracker is maybe the more general term: a bug, a failure, a customer etc. Issues are like feedback from reality.' and 'Bugs are actually like little presents! I want to make them first class.' Both states are computed by vt state, never stored here (PEP 0016): the proof state (unguarded > red > green, watching > closed, and regressed) from the counted main runs of the test it names, and the work state (ready > claimed > in progress > in review > done) from the agents' lease records (vt-record/1 claims of kind lease, renewed only by observed activity), never from this file.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "t",
+    "kind",
+    "title",
+    "reported",
+    "source"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {
+      "const": "vt-issue/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._:-]{0,119}$",
+      "description": "Stable across runs: the same failure mode is the same id (e.g. 'blocked:auto-move-off'), so occurrences group, not multiply."
+    },
+    "t": {
+      "type": "string",
+      "description": "When this version of the line was written (ISO 8601)."
+    },
+    "kind": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+      "examples": [
+        "bug",
+        "failure",
+        "regression",
+        "stale",
+        "customer",
+        "feedback"
+      ],
+      "description": "What reality fed back. Extensible: vt state knows bug, failure, regression, stale, customer and feedback, and keeps any other word as written. stale is also what vt state files by itself for a producer that stopped keeping its declared pace (PEP 0015's rule)."
+    },
+    "kpi": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The KPI id in this producer's kpi_catalog.json that caught it, when a KPI did (a customer's report has none)."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Plain words: what went wrong, as a person would say it."
+    },
+    "reported": {
+      "type": "string",
+      "description": "First occurrence (ISO 8601)."
+    },
+    "source": {
+      "type": "string",
+      "description": "Where the evidence is: a file path, incident id or URL."
+    },
+    "feature": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The spec feature id it belongs to (e.g. 'CP-012'), when known."
+    },
+    "severity": {
+      "enum": [
+        "blocking",
+        "degraded",
+        "cosmetic"
+      ],
+      "default": "degraded"
+    },
+    "occurrences": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Count so far."
+    },
+    "last_seen": {
+      "type": "string",
+      "description": "Latest occurrence (ISO 8601)."
+    },
+    "impact": {
+      "type": "object",
+      "description": "KPI-unit cost so far, e.g. {\"value\": 344.9, \"unit\": \"min\"}; the triage queue orders by it."
+    },
+    "repro": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "Steps or the condition that reproduces it."
+    },
+    "test": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The regression check that asserts the correct behaviour, as the spec producer names it (its item id). null = no test yet; the queue shows it as 'needs a failing test first'."
+    },
+    "clean_days": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 3,
+      "description": "Days with no new occurrence, after the test is green on main, before it closes."
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

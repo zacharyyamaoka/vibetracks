@@ -62,6 +62,8 @@ ROLL_BYTES = 4 * 1024 * 1024
 REL_MAX = 150
 PRODUCER_FILES = {"kpi_catalog.json": "vt-kpi-catalog-1", "kpi_series.jsonl": "vt-kpi-point-1",
                   "runs_table.jsonl": "vt-run-1", "needs.jsonl": "vt-need-1",
+                  # the issue tracker (docs/peps/0016); bugs.jsonl (vt-bug/1, superseded) is read but not checked
+                  "issues.jsonl": "vt-issue-1",
                   # the spec producer's test history (docs/peps/0012 §2.1)
                   "history_grid.json": "vt-spec-history-grid-1"}
 BUNDLE_FILES = {"bundle.json": "vt-bundle-1", "state.json": "vt-state-1"}
