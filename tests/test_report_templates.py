@@ -21,6 +21,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "report_templates"))
 import build as kit  # noqa: E402
+import inject  # noqa: E402
+import review_layer  # noqa: E402
 
 EXAMPLES = sorted((REPO / "report_templates" / "examples").glob("*.json"))
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
@@ -163,6 +165,79 @@ class ReportTemplatesTest(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
         self.assertIn("meta.title is missing", run.stderr)
         self.assertFalse((self.tmp / "bad.html").exists())
+
+
+class ReviewLayerTest(unittest.TestCase):
+    """The review layer (zoom, comments, Copy feedback for AI) rides on every kit page and inject.py adds it to any
+    other report exactly once, changing nothing else. Its behaviour in a browser is tests/browser/review_layer.mjs."""
+
+    PLAIN = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Old</title></head>\n<body>\n<p>Old report.</p>\n</body>\n</html>\n"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_every_kit_page_carries_one_layer_before_body_end(self):
+        out = kit.write(_fixture(self.tmp), self.tmp / "fixture.html", self.tmp)
+        text = out.read_text(encoding="utf-8")
+        self.assertEqual(text.count(review_layer.BEGIN), 1)
+        self.assertLess(text.index("</main>"), text.index(review_layer.BEGIN))
+        self.assertLess(text.index(review_layer.END), text.rindex("</body>"))
+        self.assertEqual(review_layer.inject(text), text, "re-injecting a kit page changes nothing")
+
+    def test_inject_is_idempotent_and_touches_nothing_else(self):
+        once = review_layer.inject(self.PLAIN)
+        self.assertEqual(once.count(review_layer.BEGIN), 1)
+        self.assertEqual(review_layer.inject(once), once, "a second run leaves one layer, byte for byte")
+        self.assertEqual(review_layer.strip(once), self.PLAIN, "outside the block the report is unchanged")
+        self.assertLess(once.index(review_layer.END), once.rindex("</body>"))
+
+    def test_inject_goes_before_the_last_body_end(self):
+        page = "<html><body><script>var t = '</body>'</script><p>x</p></body></html>"
+        out = review_layer.inject(page)
+        self.assertGreater(out.index(review_layer.BEGIN), page.index("<p>x</p>"), "a </body> inside a script is not the end")
+        self.assertEqual(review_layer.inject("<p>fragment</p>"), "<p>fragment</p>" + review_layer.snippet(), "no </body>: appended")
+
+    def test_inject_replaces_an_older_layer_and_drops_strays(self):
+        stale = "<!-- report-review-layer:begin v0 -->\nold\n<!-- report-review-layer:end -->\n"
+        page = self.PLAIN.replace("</body>", stale + stale + "</body>")
+        out = review_layer.inject(page)
+        self.assertEqual(out.count("report-review-layer:begin"), 1)
+        self.assertNotIn("\nold\n", out)
+        self.assertEqual(review_layer.strip(out), self.PLAIN)
+
+    def test_command_line_twice_keeps_bom_and_one_layer(self):
+        source = self.tmp / "old.html"
+        source.write_bytes(b"\xef\xbb\xbf" + self.PLAIN.encode("utf-8"))
+        import subprocess
+        for args in (["-o", str(self.tmp / "out.html")], []):
+            target = self.tmp / "out.html"
+            run = subprocess.run([sys.executable, str(REPO / "report_templates" / "inject.py"), str(target if not args else source), *args],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+        raw = (self.tmp / "out.html").read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf<!doctype html>"), "the BOM stays first")
+        self.assertEqual(raw.decode("utf-8").count(review_layer.BEGIN), 1)
+        self.assertEqual(source.read_bytes()[3:].decode("utf-8"), self.PLAIN, "-o never touches the original")
+
+    def test_vendored_parts_are_pinned_licensed_and_inline_safe(self):
+        vendor = REPO / "report_templates" / "vendor"
+        for name in ("viewerjs-1.15.2.min.js", "viewerjs-1.15.2.min.css", "dom-anchor-text-quote-4.0.2.min.js"):
+            self.assertTrue((vendor / name).is_file(), name)
+        for package in ("viewerjs-1.15.2", "dom-anchor-text-quote-4.0.2", "dom-anchor-text-position-4.0.0", "diff-match-patch-1.0.5",
+                        "dom-seek-4.0.3", "dom-node-iterator-3.5.3", "index-of-0.2.0"):
+            self.assertTrue((vendor / "licenses" / f"{package}.LICENSE").is_file(), f"{package} licence")
+        self.assertIn("Viewer.js v1.15.2", (vendor / "viewerjs-1.15.2.min.js").read_text(encoding="utf-8")[:200])
+        block = review_layer.snippet()
+        script = block[block.index('<script id="report-review-layer">'):]
+        self.assertEqual(len(re.findall(r"</script", script, re.I)), 1, "only the closing tag closes the layer's script")
+        self.assertNotIn("<!--", script[:script.rindex("</script>")], "no HTML comment opener inside the script")
+        self.assertNotRegex(block, r'\b(?:src|href)="https?:', "the layer loads nothing from the network")
+        with self.assertRaises(ValueError):
+            review_layer._script_safe("x = '</script>'", "probe")
 
 
 if __name__ == "__main__":

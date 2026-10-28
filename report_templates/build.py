@@ -5,7 +5,8 @@ The payload is ``{"meta": <report-meta/1 minus "schema">, "sections": [...]}`` (
 part and block; SPEC-report-meta.md the header). ``meta.type`` picks the skeleton: ``handoff``, ``memo`` or
 ``ledger``. Media named by path (relative to the payload file, or absolute) are inlined as base64; a hero video is
 mp4, and its GIF fallback is written beside the page as ``<out stem>-hero.gif``. kit.css and kit.js are inlined.
-A payload that is missing something fails with a ``PayloadError`` naming the field. Stdlib only.
+Every page also carries the review layer (review_layer.py: image zoom, inline comments, Copy feedback for AI)
+just before </body>. A payload that is missing something fails with a ``PayloadError`` naming the field. Stdlib only.
 """
 from __future__ import annotations
 
@@ -21,6 +22,9 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import review_layer  # noqa: E402
+
 SCHEMA = "report-meta/1"
 
 # Skeletons: the parts each type takes, in the order the page shows them. "req" parts must be present (for the
@@ -716,7 +720,7 @@ class Renderer:
                 f'<meta name="viewport" content="width=device-width,initial-scale=1">\n'
                 f'<title>{esc(meta["title"])}</title>\n<style>\n{css}</style>\n</head>\n'
                 f'<body data-report-type="{kind}" data-subtype="{subtype}"><main>\n' + "\n".join(top) + "\n" + "\n".join(body) + "\n"
-                + self.links() + f"\n</main>\n<script>\n{js}</script>\n</body>\n</html>\n")
+                + self.links() + f"\n</main>\n<script>\n{js}</script>\n{review_layer.snippet()}</body>\n</html>\n")
         self.check(page)
         return page
 
