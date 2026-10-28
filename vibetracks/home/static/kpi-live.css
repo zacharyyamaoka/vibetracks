@@ -1,0 +1,25 @@
+/* <vt-kpi-live> (kpi-live.js): a KPI on a real time axis that ends at now. Calm: no colour beyond the series and the
+   ink tokens; amber (--warn-ink) only when vt state says late or stale. */
+.vt-live { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.vt-live-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 26px; }
+.vt-live-ranges button { font-variant-numeric: tabular-nums; }
+.vt-live-legend { display: inline-flex; gap: 12px; color: var(--ink-3); font-size: var(--fs-caption); }
+.vt-live-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.vt-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); display: inline-block; }
+.vt-live-dot.hollow { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent); }
+.vt-live-dash { width: 14px; border-top: 2px dashed var(--accent); display: inline-block; }
+.vt-live-fresh { margin-left: auto; }
+.vt-live-plot { position: relative; min-width: 0; }
+.vt-live-canvas { width: 100%; min-width: 0; }
+.vt-live-empty { position: absolute; inset: 40% 12px auto; text-align: center; font-size: var(--fs-footnote); margin: 0; pointer-events: none; }
+.vt-live-cap { margin: 0; font-size: var(--fs-caption); }
+.vt-live-tip { display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+.vt-live-tip-r { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.vt-live-key { width: 12px; height: 2px; display: inline-block; border-radius: 1px; }
+/* "updated N ago": muted text; amber words only when late or stale */
+.vt-ago { color: var(--ink-3); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vt-ago[data-tone="late"], .vt-ago[data-tone="stale"] { color: var(--warn-ink, #734500); }
+/* the Overview: the hero's live chart sizes to its content; a row's age sits under its name */
+.vt-kh-chart.vt-kh-live { height: auto; display: flex; padding: 4px 4px 0; }
+.vt-kg-ago { display: block; line-height: 1.3; }
+.vt-kg-partial { display: block; color: var(--ink-3); font-size: var(--fs-caption); white-space: nowrap; }

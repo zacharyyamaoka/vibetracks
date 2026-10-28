@@ -158,7 +158,11 @@
       // with N its number of checks, all from one run. A bundle with no latest.runs shows no run count at all (null),
       // never n in its place.
       summary[k.id] = { latest: k.latest ? { t: k.latest.t, value: k.latest.value, status: k.latest.status, n: k.latest.n == null ? null : k.latest.n,
-        runs: typeof k.latest.runs === 'number' ? k.latest.runs : null } : null,
+        runs: typeof k.latest.runs === 'number' ? k.latest.runs : null,
+        // PEP 0015: today's running value, as vt state flagged it (partial, as of when the producer last updated it)
+        ...(k.latest.partial === true ? { partial: true, as_of: typeof k.latest.as_of === 'string' ? k.latest.as_of : null } : {}) } : null,
+        // PEP 0015: vt state's freshness of the KPI (its producer's last write against its cadence), as written
+        ...(k.fresh && typeof k.fresh === 'object' ? { fresh: k.fresh } : {}),
         best: k.best == null ? null : { value: k.best }, change: k.change, trend: k.trend, slices: k.slices || null, omitted: k.omitted || 0,
         // the moving slices vt state ranked (K-08: kpis[].moving), shown as written; absent means none are shown
         moving: k.moving && Array.isArray(k.moving.slices) ? k.moving : null,
@@ -166,7 +170,10 @@
         lines_by: typeof k.lines_by === 'string' && Array.isArray(k.lines) ? k.lines_by : null,
         lines: typeof k.lines_by === 'string' && Array.isArray(k.lines) ? k.lines : null, lines_omitted: k.lines_omitted || 0 };
     }
-    const series = read.flatMap((x) => x.series.filter((p) => p && p.kpi));
+    // PEP 0015: a running value's newer line replaces the older at its kpi, t, slice and role (vt state's rules.settle),
+    // per folder as vt state reads each folder, so the chart draws exactly the points vt state counted
+    const settle = (lines) => (VT.live && VT.live.settle ? VT.live.settle(lines) : lines);
+    const series = read.flatMap((x) => settle(x.series.filter((p) => p && p.kpi)));
     // A run's media and the facet catalogs name files relative to their producer folder: joined onto its refs here.
     const runs = read.flatMap((x) => x.runs.filter((r) => r && r.run_id).map((r) => Object.assign({}, r, { folder: x.ref.folder, runsRef: x.ref.runs || x.ref.catalog,
       // `available`: the drill-down offers a run's items only when its row names an items file
@@ -1745,7 +1752,11 @@
     connectedCallback() {
       if (this._built) return;
       this._built = true;
-      this.innerHTML = `<div class="vtk-dd-kpi" data-level="kpi"><div class="vtk-dd-head"></div><div class="vtk-controls"></div><div class="vtk-moving" data-testid="vtk-moving"></div>
+      // WHY the live chart first (Zach, 2026-10-28: "These graphs should feel like system monitor ... real time"): the
+      // KPI on a real time axis to now, with its running value and freshness (kpi-live.js); every reading in run order,
+      // with gates and lanes, follows under its own heading
+      this.innerHTML = `<div class="vtk-dd-kpi" data-level="kpi"><div class="vtk-dd-head"></div><vt-kpi-live class="vtk-live" data-testid="vtk-live"></vt-kpi-live>
+        <h3 class="vtk-h3 vtk-every">Every reading <span class="faint">· run order or time, gates, targets and lanes</span></h3><div class="vtk-controls"></div><div class="vtk-moving" data-testid="vtk-moving"></div>
         <vt-kpi-progress data-testid="vtk-progress"></vt-kpi-progress><div class="vtk-legend"></div><div class="vtk-break"></div>
         <div class="vtk-dd-hist"></div><div class="vtk-dd-kids"></div><div class="vtk-dd-usage"></div><div class="vtk-dd-runs" data-testid="vtk-latest-runs"></div>
         <div class="vtk-table"></div><div class="vtk-dd-l2" data-testid="vtk-dd-l2"></div></div>
@@ -1771,7 +1782,10 @@
     show(trackId, stack, doc) {
       // Keep-alive: the peek calls this after every page render (10 s); nothing changed means nothing is redrawn, so
       // an open <select>, a scrolled table or a hovered row survives the poll.
-      const docKey = doc ? `${doc.series.length}|${(doc.series[doc.series.length - 1] || {}).t}|${Object.keys(doc.summary || {}).length}|${(doc.activity || []).length}` : 'none';
+      // PEP 0015: the focused KPI's latest and freshness too: a running value's newer line replaces the older at the same
+      // t (settled), so the series' length and last t stay put while the value, its as_of and the last write move
+      const focusSum = doc && stack[0] ? (doc.summary || {})[stack[0].id] || {} : {};
+      const docKey = doc ? `${doc.series.length}|${(doc.series[doc.series.length - 1] || {}).t}|${Object.keys(doc.summary || {}).length}|${(doc.activity || []).length}|${JSON.stringify([focusSum.latest, focusSum.fresh])}` : 'none';
       const key = JSON.stringify([trackId, stack, this.state, docKey]);
       if (key === this._key) return;
       this._key = key;
@@ -1787,6 +1801,8 @@
       if (!doc) { this.querySelector('.vtk-dd-head').innerHTML = '<p class="faint">Reading the KPIs…</p>'; return; }
       if (!K.byId(doc)[kpiId]) { this.querySelector('.vtk-dd-head').innerHTML = `<div class="banner">No KPI "${esc(kpiId)}" in this track's catalog.</div>`; return; }
       this._head(); this._controls(); this._moving();
+      const live = this.querySelector('vt-kpi-live');
+      if (live && typeof live.show === 'function') live.show(doc, kpiId, { height: 260 });
       this.progress.update(doc, { panels: this.panels(), focus: kpiId, window: this.state.window, x: this.state.x });
       this._legend();
       if (!deep) { this._break(); this._hist(); this._kids(); this._usage(); this._latestRuns(); this._table(); this._level2(); }
@@ -1908,7 +1924,7 @@
       const value = !lt && lines ? `<span class="faint vtk-dd-lines">one line per ${esc(s.lines_by)}: ${lines.length} line${lines.length === 1 ? '' : 's'}, ${lines.filter((l) => l.latest).length} measured</span>`
         : !lt && sliced ? `<span class="unk-big">not measured as a whole</span> <span class="faint">· drawn by ${esc(by.length ? by.join(', ') : 'slice')}, one lane per value</span>` : `${tileValue(s, kpi)} ${deltaHtml(s, kpi)}`;
       this.querySelector('.vtk-dd-head').innerHTML = `<div class="vtk-dd-title"><h2>${esc(kpi.title || kpi.id)}</h2><span class="pg-tag">L${esc(kpi.level)}</span><span class="faint">${esc(better(kpi))} is better</span></div>
-        <div class="vtk-dd-value"><span class="vtk-tv">${value}</span><span class="faint">${s.best ? 'best ' + esc(withUnit(s.best.value, kpi)) : ''}${ref ? ` · ${refWord} ` + esc(withUnit(ref.value, kpi)) : ''}${lt ? ' · latest ' + esc(when(lt.t)) : ''}</span></div>
+        <div class="vtk-dd-value"><span class="vtk-tv">${value}</span><span class="faint">${s.best ? 'best ' + esc(withUnit(s.best.value, kpi)) : ''}${ref ? ` · ${refWord} ` + esc(withUnit(ref.value, kpi)) : ''}${lt ? ' · latest ' + esc(kpi.unit_of_iteration === 'day' && VT.live ? VT.live.when(ms(lt.t), true) : when(lt.t)) + (lt.partial ? ' · today so far (its 7-day change is over finished days)' : '') : ''}</span></div>
         ${lines ? K.linesTable(this.doc, kpi) : ''}
         <p class="vtk-formula-line" data-testid="vtk-formula">${this._formula(kpi, last && last.source ? last.source.run_ids : null, lt)}</p>
         ${kpi.description ? `<p class="faint vtk-desc">${esc(kpi.description)}</p>` : ''}`;

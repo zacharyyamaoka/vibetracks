@@ -96,6 +96,11 @@
    "trend": null,
    "target": 95,
    "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-09T12:00:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   },
    "slices": {
     "platform": [
      {
@@ -213,6 +218,11 @@
    "trend": null,
    "target": null,
    "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-09T12:00:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   },
    "slices": {
     "platform": [
      {
@@ -306,7 +316,12 @@
    "change": 10,
    "trend": "improving",
    "target": null,
-   "headline_role": null
+   "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-09T12:00:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   }
   }
  ],
  "gates": [
@@ -411,6 +426,16 @@
  "memory": [],
  "claims": [],
  "spec": null,
+ "producers": [
+  {
+   "folder": "producers/parity",
+   "title": "Look-alike bench (fixture)",
+   "last_write": "2026-10-09T12:00:00Z",
+   "cadence_s": null,
+   "expect": null,
+   "freshness": "unknown"
+  }
+ ],
  "refs": {
   "note": "f/demo/self/tracks/t-parity.md",
   "readme": null,

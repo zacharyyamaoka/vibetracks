@@ -533,6 +533,14 @@
                     "null"
                   ],
                   "description": "The catalog KPI's format (e.g. percent), so every view prints the value the same way."
+                },
+                "partial": {
+                  "type": "boolean",
+                  "description": "Present (true) when this is today's running value: the newest counted point is a labels.partial estimate, still being updated by its producer. A running day is not comparable with finished days, so best, change, trend and improving are computed without it."
+                },
+                "as_of": {
+                  "$ref": "#/$defs/ts",
+                  "description": "With partial: when the producer last updated the running value (the point's labels.as_of, as written). Absent when the point names none."
                 }
               }
             }

@@ -281,7 +281,8 @@ def _summary_spec(share: Share) -> dict:
                    "improving": {"word": LEAF, "kpi": LEAF, "from": LEAF, "to": LEAF, "window_d": LEAF, "why": LEAF},
                    "waiting": {"count": LEAF, "blocking": LEAF, "live": LEAF, "oldest": LEAF, "why": LEAF}},
         "headline": {"kpi": LEAF, "track": LEAF, "title": LEAF, "value": LEAF, "unit": LEAF, "status": LEAF, "t": LEAF,
-                     "delta_7d": LEAF, "direction": LEAF, "target": LEAF, "format": LEAF},
+                     "delta_7d": LEAF, "direction": LEAF, "target": LEAF, "format": LEAF, "partial": LEAF,
+                     "as_of": LEAF},
         "destination": {"status": LEAF, "goal": LEAF, "due": LEAF, "met": LEAF, "of": LEAF},
         "last_producer_write": LEAF, "as_of": LEAF, "detail": LEAF,
     }
@@ -300,8 +301,11 @@ def _track_spec(share: Share) -> dict:
         "schema": LEAF, "id": LEAF, "summary": _summary_spec(share),
         "destination": {"goal": LEAF, "due": LEAF, "conditions": [{"cond": LEAF, "met": LEAF, "why": LEAF}]},
         "kpis": [{"id": LEAF, "title": LEAF, "level": LEAF, "unit": LEAF, "direction": LEAF, "folder": LEAF,
-                  "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF, "runs": LEAF}, "best": LEAF,
+                  "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF, "runs": LEAF, "partial": LEAF,
+                             "as_of": LEAF}, "best": LEAF,
                   "change": LEAF, "trend": LEAF, "target": LEAF, "headline_role": LEAF,
+                  # how current its producer is (a time and a verdict, no machine or path)
+                  "fresh": {"last_write": LEAF, "cadence_s": LEAF, "state": LEAF},
                   "slices": {"*": [{"value": ANY, "kpi_value": LEAF, "n_runs": LEAF}]}, "omitted": LEAF,
                   # VT-076: a lines KPI's lines travel at every evidence level, as its slices do (the chart is them)
                   "lines_by": LEAF, "lines_omitted": LEAF, "group": LEAF,
@@ -309,12 +313,15 @@ def _track_spec(share: Share) -> dict:
                   "moving": {"window_d": LEAF, "omitted": LEAF,
                              "slices": [{"slice": ANY, "facet": LEAF, "value": ANY, "from": LEAF, "to": LEAF,
                                          "change": LEAF, "from_t": LEAF, "to_t": LEAF, "points": LEAF, "model": LEAF}]},
-                  "lines": [{"value": LEAF, "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF, "runs": LEAF},
+                  "lines": [{"value": LEAF, "latest": {"t": LEAF, "value": LEAF, "status": LEAF, "n": LEAF, "runs": LEAF,
+                                                       "partial": LEAF, "as_of": LEAF},
                              "best": LEAF, "change": LEAF, "trend": LEAF, "why": LEAF, "points_omitted": LEAF,
                              "points": [{"t": LEAF, "value": LEAF, "status": LEAF}]}]}],
         "gates": [{"id": LEAF, "title": LEAF, "pass": LEAF, "t": LEAF, "order": LEAF, "due": LEAF, "milestone": LEAF,
                    "lines": [{"value": LEAF, "pass": LEAF, "t": LEAF}], "folder": LEAF,
                    "slices": {"of": LEAF, "fail": [ANY], "fail_omitted": LEAF}}],
+        "producers": [{"folder": LEAF, "title": LEAF, "last_write": LEAF, "cadence_s": LEAF, "expect": LEAF,
+                       "freshness": LEAF}],
         "timeline": [{"ts": LEAF, "kind": LEAF, "text": LEAF, "ref": LEAF}],
         "spec": {"pass": LEAF, "fail": LEAF, "notrun": LEAF, "notests": LEAF, "sha": LEAF, "branch": LEAF,
                  "t": LEAF, "lane_runs": LEAF,
@@ -561,17 +568,22 @@ class Projector:
         for kpi in doc.get("kpis") or []:
             row = {k: copy.deepcopy(kpi[k]) for k in ("id", "title", "level", "unit", "direction", "folder", "latest",
                                                        "best", "change", "trend", "target", "headline_role", "slices",
-                                                       "omitted", "moving", "lines_by", "lines", "lines_omitted", "group")
+                                                       "omitted", "moving", "lines_by", "lines", "lines_omitted", "group", "fresh")
                    if k in kpi}
             if row.get("folder") in local:
                 row.pop("folder")       # a {local} or {repo} folder's label is this host's path
             if isinstance(row.get("latest"), dict):
-                row["latest"] = {k: row["latest"][k] for k in ("t", "value", "status", "n", "runs")
+                row["latest"] = {k: row["latest"][k] for k in ("t", "value", "status", "n", "runs", "partial", "as_of")
                                  if k in row["latest"]}
             if isinstance(row.get("lines"), list):
                 row["lines"] = [self.line(line) for line in row["lines"] if isinstance(line, dict)]
             kpis.append(row)
         out["kpis"] = kpis
+        # WHY not a {local} or {repo} folder: its label is this host's path, as on the KPI rows above
+        producers = [{k: p[k] for k in ("folder", "title", "last_write", "cadence_s", "expect", "freshness") if k in p}
+                     for p in doc.get("producers") or [] if p.get("folder") not in local]
+        if producers:
+            out["producers"] = producers
         out["gates"] = [{k: copy.deepcopy(g[k]) for k in ("id", "title", "pass", "t", "order", "due", "milestone", "lines",
                                                            "folder", "slices")
                          if k in g and not (k == "folder" and g[k] in local)} for g in doc.get("gates") or []]
@@ -633,7 +645,8 @@ class Projector:
         out = {k: copy.deepcopy(line[k]) for k in ("value", "latest", "best", "change", "trend", "why", "points",
                                                    "points_omitted") if k in line}
         if isinstance(out.get("latest"), dict):
-            out["latest"] = {k: out["latest"][k] for k in ("t", "value", "status", "n", "runs") if k in out["latest"]}
+            out["latest"] = {k: out["latest"][k] for k in ("t", "value", "status", "n", "runs", "partial", "as_of")
+                             if k in out["latest"]}
         if isinstance(out.get("points"), list):
             out["points"] = [{k: p[k] for k in ("t", "value", "status") if k in p} for p in out["points"]
                              if isinstance(p, dict)]

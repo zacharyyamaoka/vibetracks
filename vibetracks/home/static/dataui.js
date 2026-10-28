@@ -288,9 +288,11 @@
       let value;
       if (latest && num(latest.value)) {
         value = { value: scale(latest.value), unit: unit || undefined, basis: BASIS[latest.status] || undefined, asOf: latest.t, source: kpi.folder || undefined };
+        // PEP 0015: a running value says so beside its number, never passes for a finished day
+        if (latest.partial) value.note = `today so far${latest.as_of && VT.live ? ` · as of ${VT.live.clock(latest.as_of)}` : ''}`;
         // WHY runs in the note and never as n (V-01): a row's hover writes a cell's n as "n = N", which reads as the
         // sample size; "computed from N runs" is latest.runs, said as such
-        if (num(latest.runs)) value.note = `computed from ${latest.runs} run${latest.runs === 1 ? '' : 's'}`;
+        if (num(latest.runs) && !latest.partial) value.note = `computed from ${latest.runs} run${latest.runs === 1 ? '' : 's'}`;
       } else {
         const lines = s.lines_by && Array.isArray(s.lines) ? s.lines : null;
         value = { value: null, why: lines ? `one line per ${s.lines_by}` : 'not measured: no reading yet' };
@@ -304,7 +306,9 @@
         .map((p) => ({ y: num(p.value) ? scale(p.value) : null, basis: BASIS[p.status] || undefined }));
       rows.push(Object.assign(base, { label: kpi.title || kpi.id, missing: false, why: null, level: kpi.level == null ? null : kpi.level,
         value, change: num(s.change) ? clean(pct(kpi) ? s.change * 100 : s.change) : null, better: betterOf(kpi), unit,
-        target: num(kpi.target) ? scale(kpi.target) : null, spark: spark.length ? spark : null, lines, folder: kpi.folder || null }));
+        target: num(kpi.target) ? scale(kpi.target) : null, spark: spark.length ? spark : null, lines, folder: kpi.folder || null,
+        // PEP 0015: vt state's freshness and running value, for the row's "updated N ago" and "today so far"
+        fresh: s.fresh || null, partial: !!(latest && latest.partial), as_of: latest && latest.partial ? latest.as_of || null : null }));
     };
     for (const g of (layout && layout.groups) || []) {
       groupLabels[g.key] = g.title;

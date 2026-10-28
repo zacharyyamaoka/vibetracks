@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vibetracks.dev/schemas/vt-kpi-point-1.schema.json",
   "title": "vt-kpi-point/1 — one line of <producer>/kpi_series.jsonl (append-only)",
-  "description": "Unchanged from PEP 0005. A gate evaluation is a line whose kpi is the gate id, with pass. Missing is null, never 0. A headline point has no slice, a labels.role other than 'reference', and the KPI's headline_role when the catalog declares one.",
+  "description": "Unchanged from PEP 0005. A gate evaluation is a line whose kpi is the gate id, with pass. Missing is null, never 0. A headline point has no slice, a labels.role other than 'reference', and the KPI's headline_role when the catalog declares one. A point with labels.partial true (status estimate) and labels.as_of (RFC 3339) is the running value of a period not yet finished, such as today: the producer appends a new line at each update and the last line for a kpi+t wins (a partial line is replaced by the next line at its kpi, t, slice and role). vt state shows the running point as the latest, marked partial, and leaves it out of best, change and trend.",
   "type": "object",
   "required": [
     "schema",

@@ -9,6 +9,8 @@ import '@home/vendor/echarts/echarts.common.min.js';
 import '@home/vt-peek.js';
 import '@home/evidence.js';
 import '@home/kpi-chart.js';
+import '@home/kpi-live.css';
+import '@home/kpi-live.js';
 import docSyn from '../../fixtures/synthetic/kpi-doc.syn.json';
 import docRuck from '../../fixtures/synthetic/kpi-doc.ruck.json';
 import api from '../../fixtures/synthetic/kpi-api.syn.json';
