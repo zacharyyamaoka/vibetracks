@@ -35,6 +35,8 @@
   let timer = null;
 
   const waiting = () => !!(signin && signin.user_code && (!doc || doc.state === 'signed_out'));
+  /** Who the sidebar's account button names: sync.json's user while signed in, else null. */
+  const who = (d) => (d && d.state !== 'signed_out' && typeof d.user === 'string' && d.user.includes('@') ? d.user : null);
   // WHY an answer re-renders only while the Sync section is on screen: the fetch outlives the menu that asked for it, and
   // a late answer's whole-page render would replace the New track dialog's name input under the cursor (the
   // "New track" story lost "rist-camera" of "Wrist camera" to it, 1 full run in 4). doc / failed are kept either way,
@@ -48,10 +50,13 @@
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((next) => {
         const same = JSON.stringify(next) === JSON.stringify(doc) && !failed;
+        // the account button changes only on a sign-in or a sign-out: a rare event, so it may re-render a closed menu,
+        // never while the New track dialog has the cursor (the WHY above)
+        const named = who(next) !== who(doc) || !doc;
         doc = next;
         failed = null;
         if (doc.state !== 'signed_out') signin = null;
-        if (!same && wanted()) VT.render();
+        if (!same && (wanted() || (named && VT.pop !== 'newtrack'))) VT.render();
       })
       .catch((err) => { const same = failed === err.message; failed = err.message; if (!same && wanted()) VT.render(); })
       .finally(() => { inflight = false; });
@@ -64,6 +69,20 @@
     }, EVERY_MS);
   }
 
+  /** Forget the last sync.json, so the next read is immediate (a story mounts a new page in the same window). */
+  VT.ui.syncForget = () => { doc = null; failed = null; at = 0; signin = null; };
+
+  /** Who is signed in on this machine, for the sidebar's account button: {email} once sync.json names a signed-in user,
+   *  null otherwise (signed out, not read yet, or not on a machine). Reads sync.json at most every 10 s.
+   *  WHY (Zach, 2026-10-28): before sign-in the button showed "Zach", an account name nobody had signed in as; signed
+   *  out it must be generic and say what signing in gives you. */
+  VT.ui.syncAccount = () => {
+    if (!VT.B || !VT.B.onMachine()) return null;
+    load(false);
+    const email = who(doc);
+    return email ? { email } : null;
+  };
+
   /** The settings menu's Sync section: the owner bundle on its own machine only; '' otherwise (a share, and the owner's
    *  view online, which is no machine: vibetracks.dev has its own account pill). */
   VT.ui.syncSection = () => {
@@ -75,6 +94,7 @@
     if (doc) out.push(VT.ui.syncLine(doc));
     else out.push(`<div class="mi faint" data-testid="vt-sync-line">${LEAD}<span>${esc(failed ? `Sync status unavailable: ${failed}` : 'Reading sync status…')}</span></div>`);
     if (doc && doc.state === 'signed_out') {
+      out.push(`<div class="mi faint" data-testid="vt-sync-pitch">${LEAD}<span>Sync your tracks across your computers and see them online at vibetracks.dev.</span></div>`);
       if (login && /^https?:\/\//.test(login.url || '')) {
         out.push(`<a class="mi" data-testid="vt-sync-approve" href="${esc(login.url)}" target="_blank" rel="noopener"><span class="sd">${VT.ui.icon({ name: 'open' })}</span><span class="ell">Approve ${esc(login.user_code)} at ${esc(login.url)}</span></a>`);
       } else {

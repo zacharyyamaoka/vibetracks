@@ -4,24 +4,106 @@
   "title": "vt-bug/1 — one line of <producer>/bugs.jsonl (optional, written only by the producer)",
   "description": "A bug a monitored KPI caught: a regression or an incident the producer detected, filed without a person. Append-only; the latest line per id wins. It is the machine-filed twin of PEP 0007's 🐞 callout: it says what went wrong and which check must prove the fix. WHY (Zach, 2026-10-28): 'everytime there is like a regression or like an error is caught. that a bug is submitted ... for each of these bugs than we tests should be made so that you can no assert the correct behaviour at any time'. Lifecycle, computed by vt state, never stored: open (no test named, or the named test is not green on main) > fixed_watching (test green on main, KPI clean for fewer than clean_days) > closed (test green on main and no new occurrence for clean_days, default 3). A new occurrence after closed reopens it (same id).",
   "type": "object",
-  "required": ["schema", "id", "t", "kpi", "title", "reported", "source"],
+  "required": [
+    "schema",
+    "id",
+    "t",
+    "kpi",
+    "title",
+    "reported",
+    "source"
+  ],
   "additionalProperties": true,
   "properties": {
-    "schema": {"const": "vt-bug/1"},
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._:-]{0,119}$", "description": "Stable across runs: the same failure mode is the same id (e.g. 'blocked:auto-move-off'), so occurrences group, not multiply."},
-    "t": {"type": "string", "description": "When this version of the line was written (ISO 8601)."},
-    "kpi": {"type": "string", "description": "The KPI id in this producer's kpi_catalog.json that caught it."},
-    "title": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Plain words: what went wrong, as a person would say it."},
-    "reported": {"type": "string", "description": "First occurrence (ISO 8601)."},
-    "source": {"type": "string", "description": "Where the evidence is: a file path, incident id or URL."},
-    "feature": {"type": ["string", "null"], "description": "The spec feature id it belongs to (e.g. 'CP-012'), when known."},
-    "severity": {"enum": ["blocking", "degraded", "cosmetic"], "default": "degraded"},
-    "occurrences": {"type": "integer", "minimum": 1, "description": "Count so far."},
-    "last_seen": {"type": "string", "description": "Latest occurrence (ISO 8601)."},
-    "impact": {"type": "object", "description": "KPI-unit cost so far, e.g. {\"value\": 344.9, \"unit\": \"min\"}; the triage queue orders by it."},
-    "repro": {"type": "string", "maxLength": 2000, "description": "Steps or the condition that reproduces it."},
-    "test": {"type": ["string", "null"], "description": "The regression check that asserts the correct behaviour, as the spec producer names it (its item id). null = no test yet; the queue shows it as 'needs a failing test first'."},
-    "clean_days": {"type": "integer", "minimum": 1, "default": 3, "description": "Days with no new occurrence, after the test is green on main, before it closes."},
-    "links": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "url": {"type": "string"}}}}
+    "schema": {
+      "const": "vt-bug/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._:-]{0,119}$",
+      "description": "Stable across runs: the same failure mode is the same id (e.g. 'blocked:auto-move-off'), so occurrences group, not multiply."
+    },
+    "t": {
+      "type": "string",
+      "description": "When this version of the line was written (ISO 8601)."
+    },
+    "kpi": {
+      "type": "string",
+      "description": "The KPI id in this producer's kpi_catalog.json that caught it."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Plain words: what went wrong, as a person would say it."
+    },
+    "reported": {
+      "type": "string",
+      "description": "First occurrence (ISO 8601)."
+    },
+    "source": {
+      "type": "string",
+      "description": "Where the evidence is: a file path, incident id or URL."
+    },
+    "feature": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The spec feature id it belongs to (e.g. 'CP-012'), when known."
+    },
+    "severity": {
+      "enum": [
+        "blocking",
+        "degraded",
+        "cosmetic"
+      ],
+      "default": "degraded"
+    },
+    "occurrences": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Count so far."
+    },
+    "last_seen": {
+      "type": "string",
+      "description": "Latest occurrence (ISO 8601)."
+    },
+    "impact": {
+      "type": "object",
+      "description": "KPI-unit cost so far, e.g. {\"value\": 344.9, \"unit\": \"min\"}; the triage queue orders by it."
+    },
+    "repro": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "Steps or the condition that reproduces it."
+    },
+    "test": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The regression check that asserts the correct behaviour, as the spec producer names it (its item id). null = no test yet; the queue shows it as 'needs a failing test first'."
+    },
+    "clean_days": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 3,
+      "description": "Days with no new occurrence, after the test is green on main, before it closes."
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 }

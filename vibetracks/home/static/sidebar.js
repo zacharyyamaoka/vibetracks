@@ -271,7 +271,13 @@
       }
     }
     h += '</div>';
-    h += `<div class="side-foot"><button class="acct" data-act="pop" data-id="acct" data-testid="vt-home-account" aria-haspopup="menu"><span class="av">${esc(VT.B.personLabel('Zach').slice(0, 1).toUpperCase())}</span><span class="who">${esc(VT.B.personLabel('Zach'))}</span>${VT.ui.icon({ name: 'chev', cls: 'chev' })}</button>`
+    // WHY no fallback name (Zach, 2026-10-28): the button names only someone who signed in (online, the account; on a
+    // machine, sync.json's user). Signed out it is a generic person and "Sign in", never the repo owner's name.
+    const local = VT.ui.syncAccount ? VT.ui.syncAccount() : null;
+    const name = VT.B.personLabel(local ? local.email.split('@')[0] : null);
+    const face = name ? `<span class="av">${esc(name.slice(0, 1).toUpperCase())}</span><span class="who">${esc(name)}</span>`
+      : `<span class="av anon">${VT.ui.icon({ name: 'user' })}</span><span class="who" data-signed-out>Sign in</span>`;
+    h += `<div class="side-foot"><button class="acct" data-act="pop" data-id="acct" data-testid="vt-home-account" aria-haspopup="menu">${face}${VT.ui.icon({ name: 'chev', cls: 'chev' })}</button>`
       + `<button class="gear" data-act="pop" data-id="acct" title="Settings" aria-label="Settings">${VT.ui.icon({ name: 'gear' })}</button></div></aside>`;
     return h;
   };

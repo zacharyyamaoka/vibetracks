@@ -134,6 +134,8 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .acct { display: flex; align-items: center; gap: var(--row-gap); height: var(--foot-btn-h); max-width: 100%; padding: 0 8px 0 var(--row-px); border-radius: var(--radius); color: var(--ink-2); font-size: var(--row-font); white-space: nowrap; }
 .acct:hover, .gear:hover { background: var(--hover); }
 .acct .plan { color: var(--ink-3); }
+.av.anon { background: transparent; color: var(--ink-3); border: 1px solid var(--line, currentColor); }
+.av.anon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
 .acct svg.chev { width: 12px; height: 12px; color: var(--ink-3); margin-left: 4px; }
 .av { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; color: #fff; flex: none; background: #b66c86; margin-right: 2px; }
 .gear { margin-left: auto; width: var(--foot-btn-h); height: var(--foot-btn-h); display: inline-grid; place-items: center; border-radius: var(--radius); color: var(--ink-3); }
