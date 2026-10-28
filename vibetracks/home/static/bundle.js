@@ -122,11 +122,13 @@
 
   // ------------------------------------------------------------------ the bundle and its state
   /** Read bundle.json; when it is new, read state.json (a 304 when unchanged) and mark the track files to revalidate.
+   *  `force` (vt serve pushed a change, push.js): do both even when bundle.json's pass looks the same. WHY: the push can
+   *  come between two of a pass's file writes, and the second event names the same bundle.json.
    *  Resolves true when something the page shows changed. */
-  B.refresh = async () => {
+  B.refresh = async (force) => {
     const bundle = checkSchema(await readJson('bundle.json'), MAJOR.bundle, 'bundle.json');
     if (bundle.state !== 'state.json') throw new Error('bundle.json names no state.json');
-    const fresh = !B.bundle || B.bundle.generated_at !== bundle.generated_at;
+    const fresh = !B.bundle || B.bundle.generated_at !== bundle.generated_at || force === true;
     if (!B.state || fresh) {
       const state = checkSchema(await readJson('state.json'), MAJOR.state, 'state.json');
       // WHY keep the old object when nothing changed: the views are cached per state object

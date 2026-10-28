@@ -1,0 +1,289 @@
+"""Live push (PEP 0017): ``vt serve`` notices a new file as it lands and tells the open page, instead of a timer.
+
+Two parts, each one daemon thread:
+
+- :class:`Watcher` (only while vt serve ticks) looks at the files ``vt state`` reads: each space folder (notes,
+  producer folders, peers' synced copies), the host-local producer folders the notes declare (``{local}``,
+  ``{repo, path}``), the spools a click lands in, and ``config.toml``. Every ``WATCH_S`` it compares each file's size,
+  modification time and inode with the last look; on a change it waits for the writer to finish (``SETTLE_S`` of quiet,
+  at most ``SETTLE_MAX_S``), then sets the tick's ``wake``, so the next pass runs at once and recomputes state (the
+  same pass under the same lock, only sooner: core/service.loop). WHY a scan and not inotify: the standard library has
+  no file-change API, and vt runs on Linux, macOS and Windows; a look at the ~2k files of a real machine costs ~13 ms.
+  WHY a file's modification time is fine here although vt state never reads one (PEP 0011 §1, "Time"): it is only
+  the trigger to look again, never a value that reaches the bundle.
+- :class:`Hub` looks at the bundle this launch serves (``state.json`` and ``tracks/*.json``; not ``bundle.json``, which
+  every pass rewrites with its compute time) after each tick pass and every ``BUNDLE_S``, and on a change raises its
+  version and wakes every ``GET /api/events`` stream. WHY watch the served bundle and not the tick: a lane serving
+  with ``--no-tick`` shows a bundle someone else's ``vt state`` writes, and its page goes live the same way.
+
+Never watched: a space's ``exports/`` (what an export writes), this host's own ``events/<host>/`` and
+``records/<host>/`` (what the tick's own ingest writes), names starting with a dot (a writer's temp file before its
+rename), ``<vt home>`` apart from its spool (the bundle, cursors, live.json and pending.jsonl are the tick's own
+output: watching them would wake the tick with its own writes, pass after pass).
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+WATCH_S = 1.0
+SETTLE_S = 0.15
+SETTLE_MAX_S = 1.0
+ROOTS_EVERY_S = 10.0
+BUNDLE_S = 1.0
+#: The longest a stream stays silent: a comment line, so the page (and a proxy) can tell a quiet stream from a dead one
+HEARTBEAT_S = 15.0
+#: Past this many files a look stops descending (a note that declares a whole checkout as its producer folder)
+MAX_FILES = 20000
+
+
+def _now() -> str:
+    from ..core import rules  # noqa: PLC0415
+
+    return rules.fmt_ts(datetime.now(timezone.utc))
+
+
+class Root:
+    """A folder looked at recursively, or one file; ``skip`` are paths under it never looked at."""
+
+    def __init__(self, path: Path, skip: Iterable[Path] = ()) -> None:
+        self.path = Path(path)
+        self.skip = frozenset(str(p) for p in skip)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Root) and (self.path, self.skip) == (other.path, other.skip)
+
+    def __hash__(self) -> int:
+        return hash((self.path, self.skip))
+
+
+def inputs() -> list[Root]:
+    """What ``vt state`` reads on this machine, as the tick finds it: config.toml's spaces, the host-local producer
+    folders the notes declare, the spools ingest drains, and config.toml itself."""
+
+    from ..core import config as cfg  # noqa: PLC0415
+    from ..core import ingest, state  # noqa: PLC0415
+
+    try:
+        config = cfg.read_config()
+    except cfg.ConfigError:
+        return []
+    me = cfg.this_host_or_none()
+    roots = [Root(config.path)]
+    for space in config.spaces.values():
+        skip = [space.path / "exports"]
+        if me:
+            skip += [space.path / "events" / me, space.path / "records" / me]
+        roots.append(Root(space.path, skip))
+    roots += [Root(folder) for folder in ingest.spool_dirs(config)]
+    try:
+        local = state.local_roots(state.context_of(config, datetime.now(timezone.utc)))
+    except Exception:  # noqa: BLE001 - no machine id yet, or a note vt state reports itself: the spaces still count
+        local = {}
+    roots += [Root(held.path) for held in local.values() if held.kind == "dir"]
+    return list(dict.fromkeys(roots))
+
+
+def look(roots: Iterable[Root], limit: int = MAX_FILES) -> dict[str, tuple[int, int, int]]:
+    """path -> (size, mtime_ns, inode) of every file under the roots, dot names and ``skip`` left out."""
+
+    out: dict[str, tuple[int, int, int]] = {}
+    stack: list[tuple[str, frozenset[str]]] = []
+    for root in roots:
+        try:
+            info = os.stat(root.path)
+        except OSError:
+            continue
+        if os.path.isdir(root.path):
+            stack.append((str(root.path), root.skip))
+        else:
+            out[str(root.path)] = (info.st_size, info.st_mtime_ns, info.st_ino)
+    while stack and len(out) < limit:
+        folder, skip = stack.pop()
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name.startswith(".") or entry.path in skip:
+                continue
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append((entry.path, skip))
+                elif entry.is_file():
+                    info = entry.stat()
+                    out[entry.path] = (info.st_size, info.st_mtime_ns, info.st_ino)
+            except OSError:
+                continue
+    return out
+
+
+class Watcher:
+    """The thread that wakes the tick when a file vt state reads changes (see the module's docstring)."""
+
+    def __init__(self, wake: threading.Event, roots: Callable[[], list[Root]] = inputs, interval: float = WATCH_S,
+                 settle: float = SETTLE_S, settle_max: float = SETTLE_MAX_S) -> None:
+        self.wake = wake
+        self.roots_of = roots
+        self.interval = interval
+        self.settle = settle
+        self.settle_max = settle_max
+        self.stop = threading.Event()
+        self.roots: list[Root] = []
+        self.files = 0
+        self.changes = 0
+        self.last_change: str | None = None
+        self.last_path: str | None = None
+        self.thread = threading.Thread(target=self._run, name="vt-serve-watch", daemon=True)
+
+    def start(self) -> "Watcher":
+        self.thread.start()
+        return self
+
+    def close(self) -> None:
+        self.stop.set()
+
+    def _look(self) -> dict[str, tuple[int, int, int]]:
+        seen = look(self.roots)
+        self.files = len(seen)
+        return seen
+
+    def _run(self) -> None:
+        self.roots = self.roots_of()
+        roots_at = time.monotonic()
+        seen = self._look()
+        while not self.stop.wait(self.interval):
+            if time.monotonic() - roots_at >= ROOTS_EVERY_S:
+                # WHY again and again: a note that starts declaring a producer folder, or a space joined, is watched
+                # from its next look without a restart
+                fresh = self.roots_of()
+                roots_at = time.monotonic()
+                if fresh != self.roots:
+                    self.roots = fresh
+                    seen = self._look()
+                    continue
+            now = self._look()
+            if now == seen:
+                continue
+            # the writer may be mid-way (a series line, then its catalog): wait for a quiet look, briefly
+            deadline = time.monotonic() + self.settle_max
+            while time.monotonic() < deadline and not self.stop.wait(self.settle):
+                after = self._look()
+                if after == now:
+                    break
+                now = after
+            moved = [path for path in set(now) | set(seen) if now.get(path) != seen.get(path)]
+            seen = now
+            self.changes += 1
+            self.last_change = _now()
+            self.last_path = sorted(moved)[0] if moved else None
+            self.wake.set()
+
+    def health(self) -> dict[str, Any]:
+        return {"files": self.files, "roots": len(self.roots), "changes": self.changes,
+                "last_change": self.last_change, "capped": self.files >= MAX_FILES}
+
+
+class Hub:
+    """The served bundle's version, raised when ``state.json`` or a track file changes; ``GET /api/events`` waits on
+    it. One per launch."""
+
+    def __init__(self, bundle: Path, interval: float = BUNDLE_S) -> None:
+        self.bundle = Path(bundle)
+        self.interval = interval
+        self.version = 0
+        self.at: str | None = None
+        self.changed: list[str] = []
+        self.clients = 0
+        self.closed = False
+        self._cond = threading.Condition()
+        self._check_lock = threading.Lock()
+        self._seen = self._look()
+        self.thread = threading.Thread(target=self._run, name="vt-serve-push", daemon=True)
+
+    def start(self) -> "Hub":
+        self.thread.start()
+        return self
+
+    def _look(self) -> dict[str, tuple[int, int, int]]:
+        files = [self.bundle / "state.json"]
+        tracks = self.bundle / "tracks"
+        try:
+            files += sorted(p for p in tracks.iterdir() if p.suffix == ".json")
+        except OSError:
+            pass
+        out = {}
+        for path in files:
+            try:
+                info = os.stat(path)
+            except OSError:
+                continue
+            out[path.relative_to(self.bundle).as_posix()] = (info.st_size, info.st_mtime_ns, info.st_ino)
+        return out
+
+    def check(self) -> bool:
+        """Look at the bundle now (after a tick pass, and every ``interval``); True when it changed."""
+
+        with self._check_lock:
+            now = self._look()
+            if now == self._seen:
+                return False
+            changed = sorted(name for name in set(now) | set(self._seen) if now.get(name) != self._seen.get(name))
+            self._seen = now
+        with self._cond:
+            self.version += 1
+            self.changed = changed
+            self.at = _now()
+            self._cond.notify_all()
+        return True
+
+    def _run(self) -> None:
+        while True:
+            with self._cond:
+                if self.closed:
+                    return
+                self._cond.wait(self.interval)
+                if self.closed:
+                    return
+            try:
+                self.check()
+            except Exception:  # noqa: BLE001 - a bundle mid-rename is looked at again next time
+                pass
+
+    def event(self, seen: int | None = None) -> dict[str, Any]:
+        """What a stream sends: the version, when it was raised, and the files it changed (null when the reader missed
+        a version in between: then everything is re-read)."""
+
+        with self._cond:
+            changed = self.changed if seen is None or seen == self.version - 1 else None
+            return {"version": self.version, "at": self.at, "changed": changed}
+
+    def wait(self, seen: int, timeout: float) -> bool:
+        """Wait until the version is past ``seen`` (True) or ``timeout`` passes or the hub closes (False)."""
+
+        with self._cond:
+            if self.version == seen and not self.closed:
+                self._cond.wait(timeout)
+            return self.version != seen and not self.closed
+
+    def join(self) -> None:
+        with self._cond:
+            self.clients += 1
+
+    def leave(self) -> None:
+        with self._cond:
+            self.clients -= 1
+
+    def close(self) -> None:
+        with self._cond:
+            self.closed = True
+            self._cond.notify_all()
+
+    def health(self) -> dict[str, Any]:
+        with self._cond:
+            return {"version": self.version, "at": self.at, "clients": self.clients}

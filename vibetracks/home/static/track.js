@@ -1010,7 +1010,7 @@
       // data-entity-track: the hover cards on this page read this track's facet catalogs (cards.js)
       const note = d && d.refs && d.refs.note ? VT.B.ref(d.refs.note) : null;
       return `<div class="page pg" data-testid="vt-track-page" data-track-id="${esc(t.id)}" data-tab="${tab}" data-entity-track="${esc(t.id)}">${header(t, d, tab)}<div class="pg-body" role="tabpanel" id="vt-tabpanel" aria-labelledby="vt-tab-${tab}">${body}</div>
-        <div class="foot">Computed by vt state from the track note, its producers' files and the agents' events${t.as_of ? ` · data as of ${esc(t.as_of)}` : ''}${note ? ` · <a href="${esc(note)}" target="_blank" rel="noopener" data-testid="vt-track-note">the note</a>` : ''}.</div></div>`;
+        <div class="foot">Computed by vt state from the track note, its producers' files and the agents' events${t.as_of ? ` · data as of ${esc(t.as_of)}` : ''}${VT.push && VT.push.html() ? ` · ${VT.push.html()}` : ''}${note ? ` · <a href="${esc(note)}" target="_blank" rel="noopener" data-testid="vt-track-note">the note</a>` : ''}.</div></div>`;
     },
     after(main, r) {
       const d = trackDoc(r.id).d;
