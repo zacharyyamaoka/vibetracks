@@ -177,7 +177,7 @@ export const DragReorder = {
       { title: 'Speed', groups: [{ title: 'Compute' }] }] });
     // a second change before the bundle carries the first: drawn, never sent behind it
     VT.overview.move(TRACK, h.querySelector('[data-kpi="sppm"]').dataset.row, { into: h.querySelector('[data-testid="vt-kg-subhead"]').dataset.row });
-    await until(() => { const x = host(); return x && x.querySelector('[data-testid="vt-kg-subhead"] ~ [data-kpi="sppm"]'); }, 'the second order drawn');
+    await until(() => { const x = host(); return x && x.querySelector('[data-testid="vt-kg-subgroup"] [data-kpi="sppm"]'); }, 'the second order drawn');
     await expect(acts.filter((a) => a.verb === 'set').length).toBe(1);
     // fold: the group's rows lose their box; a re-render keeps it folded
     h = host();
@@ -186,6 +186,105 @@ export const DragReorder = {
     VT.render();
     await expect(visible(host().querySelector('[data-kpi="success_rate"]'))).toBe(false);
     await expect(host().querySelector('[data-testid="vt-kg-group"][data-group="throughput"]').dataset.open).toBe('false');
+  },
+};
+
+/** The note's layout with two sub-groups under Speed: Compute (compute_mean_s) and Quality (sppm, taken out of Throughput). */
+const twoSubGroups = () => {
+  const layout = clone(FIX.kpi_layout);
+  const sppm = layout.groups[0].kpis.splice(layout.groups[0].kpis.findIndex((k) => k.id === 'sppm'), 1);
+  layout.groups[1].groups.push({ key: 'speed/quality', title: 'Quality', note: null, kpis: sppm });
+  return layout;
+};
+const subhead = (h, key) => h.querySelector(`[data-testid="vt-kg-subhead"][data-sub="${key}"]`);
+
+/** Zach (2026-10-29): "nested under the sub headers such that I can expand and collapse the different KPIs". A
+ *  sub-group header folds on its own, as a group's does: chevron, button, aria-expanded, its KPIs in a body that hides
+ *  while its sibling sub-group and its group stay open; click, Enter and Space toggle; the choice is the viewer's
+ *  (P.folds under track:sub-group key) and survives a re-render, which is what a live push does. */
+export const SubGroupFold = {
+  name: 'Fold · a sub-group header folds its own KPIs, kept across a re-render',
+  render: render({ kpi_layout: twoSubGroups() }),
+  play: async () => {
+    const VT = window.VT;
+    let h = await landing();
+    await expect(rowsIn(h).map(label)).toEqual(['Throughput', 'success_rate', 'picks_per_hour', 'Speed', 'Compute', 'compute_mean_s', 'Quality', 'sppm', 'Other']);
+    const compute = subhead(h, 'speed/compute'), quality = subhead(h, 'speed/quality');
+    for (const head of [compute, quality]) {
+      await expect(head.getAttribute('role')).toBe('button');
+      await expect(head.getAttribute('tabindex')).toBe('0');
+      await expect(head.getAttribute('aria-expanded')).toBe('true');
+      await expect(visible(head.querySelector('.vt-kg-chev'))).toBe(true);
+    }
+    await expect(compute.querySelector('.vt-kg-gc').textContent).toBe('1');
+    // nested: the sub-group's header sits to the right of its group's
+    await expect(box(compute).left).toBeGreaterThan(box(h.querySelector('[data-testid="vt-kg-group"][data-group="speed"] [data-testid="vt-kg-head"]')).left);
+    // a click folds Compute alone: its KPI loses its box, Quality's and the group's stay
+    await userEvent.click(compute);
+    await expect(compute.getAttribute('aria-expanded')).toBe('false');
+    await expect(visible(h.querySelector('[data-kpi="compute_mean_s"]'))).toBe(false);
+    await expect(visible(h.querySelector('[data-kpi="sppm"]'))).toBe(true);
+    await expect(quality.getAttribute('aria-expanded')).toBe('true');
+    await expect(h.querySelector('[data-testid="vt-kg-group"][data-group="speed"] [data-testid="vt-kg-head"]').getAttribute('aria-expanded')).toBe('true');
+    await expect(compute.querySelector('.vt-kg-gc').textContent).toBe('1');           // still counted
+    await expect(VT.overview.prefs.folds[`${TRACK}:speed/compute`]).toBe(true);
+    // a re-render (a live push) keeps it
+    VT.render();
+    h = await landing();
+    await expect(subhead(h, 'speed/compute').getAttribute('aria-expanded')).toBe('false');
+    await expect(visible(h.querySelector('[data-kpi="compute_mean_s"]'))).toBe(false);
+    await expect(visible(h.querySelector('[data-kpi="sppm"]'))).toBe(true);
+    // the keyboard: Enter folds Quality, Space opens it again
+    const q = subhead(h, 'speed/quality');
+    q.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(visible(h.querySelector('[data-kpi="sppm"]'))).toBe(false);
+    await userEvent.keyboard(' ');
+    await expect(visible(h.querySelector('[data-kpi="sppm"]'))).toBe(true);
+    // a second click opens Compute
+    await userEvent.click(subhead(h, 'speed/compute'));
+    await expect(visible(h.querySelector('[data-kpi="compute_mean_s"]'))).toBe(true);
+    // Other stays the folded one
+    await expect(h.querySelector('[data-testid="vt-kg-group"][data-group="other"]').dataset.open).toBe('false');
+    await expect(acts.length).toBe(0);                    // folding is a viewer's choice, not an edit of the layout
+  },
+};
+
+/** Editing still works around a folded sub-group: a KPI dragged onto its header lands in it (hidden), nothing throws. */
+export const SubGroupFoldDrag = {
+  name: 'Fold · dragging onto a folded sub-group header still moves the row',
+  render: render({ kpi_layout: twoSubGroups() }),
+  play: async () => {
+    const VT = window.VT;
+    let h = await landing();
+    await userEvent.click(subhead(h, 'speed/compute'));
+    await expect(visible(h.querySelector('[data-kpi="compute_mean_s"]'))).toBe(false);
+    drag(h.querySelector('[data-kpi="success_rate"]'), subhead(h, 'speed/compute'), 'into');
+    h = await until(() => { const x = host(); return x && x.querySelector('[data-testid="vt-kg-subgroup"][data-subgroup="speed/compute"] [data-kpi="success_rate"]'); }, 'the row in the sub-group') && host();
+    await expect(visible(h.querySelector('[data-kpi="success_rate"]'))).toBe(false);          // folded: not drawn
+    await expect(subhead(h, 'speed/compute').getAttribute('aria-expanded')).toBe('false');
+    await expect(subhead(h, 'speed/compute').querySelector('.vt-kg-gc').textContent).toBe('2');
+    await until(() => acts.find((a) => a.verb === 'set'), 'the act/set');
+    await expect(VT.overview.prefs.folds[`${TRACK}:speed/compute`]).toBe(true);
+  },
+};
+
+/** V2: a sub-group's cards fold under its header too. */
+export const SubGroupFoldCards = {
+  name: 'Fold · V2 cards: a sub-group header folds its cards',
+  render: render({ kpi_layout: twoSubGroups() }, { variant: 'cards' }),
+  play: async () => {
+    const h = await landing('the cards');
+    await until(() => h.querySelectorAll('data-kpi').length >= 4, 'the cards');
+    const compute = subhead(h, 'speed/compute');
+    await expect(compute.getAttribute('aria-expanded')).toBe('true');
+    await userEvent.click(compute);
+    await expect(visible(h.querySelector('[data-kpi="compute_mean_s"]'))).toBe(false);
+    await expect(visible(h.querySelector('[data-kpi="sppm"]'))).toBe(true);
+    window.VT.render();
+    const again = await landing('the cards again');
+    await expect(visible(again.querySelector('[data-kpi="compute_mean_s"]'))).toBe(false);
+    await expect(subhead(again, 'speed/compute').getAttribute('aria-expanded')).toBe('false');
   },
 };
 

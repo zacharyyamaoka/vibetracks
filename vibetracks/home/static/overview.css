@@ -58,21 +58,26 @@ data-dashboard.vt-ov-dash { display: block; }
 .vt-kg-gh:hover { background: var(--hover); }
 .vt-kg-gh:focus-visible, .vt-kg-r:focus-visible, .vt-kg-menu:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .vt-kg-chev { display: inline-flex; color: var(--ink-3); transform: rotate(90deg); transition: transform .12s ease; align-self: center; }
-.vt-kg-g[data-open="false"] .vt-kg-chev { transform: none; }
+.vt-kg-g[data-open="false"] > .vt-kg-gh .vt-kg-chev, .vt-kg-sg[data-open="false"] > .vt-kg-sh .vt-kg-chev { transform: none; }
 .vt-kg-gt { font-weight: 650; font-size: 14px; letter-spacing: -0.005em; flex: none; }
 .vt-kg-st { font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); flex: none; }
 .vt-kg-gn { color: var(--ink-3); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vt-kg-gc { margin-left: auto; color: var(--ink-3); font-size: 12px; white-space: nowrap; flex: none; }
 .vt-kg-body { padding: 0 6px 6px; }
 .vt-kg-body[hidden] { display: none; }
-.vt-kg-sh { display: flex; align-items: baseline; gap: 8px; padding: 10px 6px 4px 30px; min-width: 0; }
+/* a sub-group nests under its group: indented, its header a smaller echo of the group's (chevron, title, count), its KPIs in a body that folds */
+.vt-kg-sg { margin: 4px 0 0 14px; }
+.vt-kg-sh { display: flex; align-items: baseline; gap: 8px; padding: 6px 6px 6px 8px; min-width: 0; border-radius: 8px; cursor: pointer; user-select: none; }
+.vt-kg-sh:hover { background: var(--hover); }
+.vt-kg-sh:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.vt-kg-sbody[hidden] { display: none; }
 
 /* a row: handle · name · now · change · spark · target · ⋯ (WHY a grid: the columns line up down a group, at a glance).
    WHY fixed number columns and a name that keeps at least 180 px: the name is what a reader scans; below 760 px of
    the view's own width (V3's right column, a phone) the row turns into two lines (the container query below). */
 .vt-kg-r { display: grid; grid-template-columns: 14px minmax(180px, 1fr) 118px 118px 124px 96px 26px;
   align-items: center; gap: 0 10px; min-height: 36px; padding: 3px 4px 3px 8px; border-radius: 8px; cursor: pointer; border-top: 1px solid var(--alpha-1); }
-.vt-kg-r:first-child, .vt-kg-sh + .vt-kg-r { border-top-color: transparent; }
+.vt-kg-r:first-child { border-top-color: transparent; }
 .vt-kg-r:hover { background: var(--hover); }
 .vt-kg[data-edit="false"] .vt-kg-r { grid-template-columns: 0 minmax(180px, 1fr) 118px 118px 124px 96px 0; padding-left: 4px; }
 .vt-kg-handle { color: var(--ink-3); cursor: grab; display: inline-flex; opacity: .55; }
@@ -130,7 +135,7 @@ input.vt-kg-rename { font: inherit; font-weight: 650; font-size: 14px; color: va
   .vt-kg-c { grid-area: c; text-align: left; } .vt-kg-s { grid-area: s; } .vt-kg-t { grid-area: t; text-align: right; }
   .vt-kg-s data-sparkline svg { width: 90px; }
   .vt-kg-gn { display: none; }
-  .vt-kg-sh { padding-left: 8px; }
+  .vt-kg-sg { margin-left: 8px; }
 }
 
 /* ------------------------------------------------------------------ V3: the dragged boundary between the hero and the rows */

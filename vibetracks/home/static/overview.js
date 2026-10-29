@@ -55,7 +55,8 @@
   if (!variants()[P.variant]) P.variant = 'rows';
   O.prefs = P;
   O.setVariant = (v) => { if (variants()[v]) { P.variant = v; savePrefs(); if (VT.render) VT.render(); } };
-  /** Whether a group folds: the viewer's choice, else open, except Other (folded: it is the rest). */
+  /** Whether a group or sub-group folds: the viewer's choice, else open, except Other (folded: it is the rest). A
+   *  sub-group's key (`speed/compute`, `other/<slug>`) is unique among the track's keys, so both share P.folds. */
   const folded = (track, key) => { const k = `${track}:${key}`; return Object.prototype.hasOwnProperty.call(P.folds, k) ? !!P.folds[k] : key === 'other'; };
 
   // ------------------------------------------------------------------ the kit
@@ -444,8 +445,10 @@
       const groupKeys = [...new Set(rows.map((r) => r.group))];
       const one = cardsPanel && groupKeys.length === 1;   // a V2 panel: its title is the group's, so no header row
       const out = [];
-      let open = null;
-      const close = () => { if (open) { out.push(open.end); open = null; } };
+      let open = null, inSub = false;
+      // WHY a sub-group's wrapper closes before the next header: its KPIs (rows, or a cards grid) sit in a body of their own, which folds
+      const closeSub = () => { if (inSub) { out.push(`${cardsPanel ? '</div>' : ''}</div></div>`); inSub = false; } else if (cardsPanel && open) out.push('</div>'); };
+      const close = () => { if (open) { closeSub(); out.push(open.end); open = null; } };
       const kpiCount = (key, sub) => rows.filter((r) => r.kind === 'kpi' && r.group === key && (!sub || r.subgroup === sub));
       for (const r of rows) {
         if (r.kind === 'group') {
@@ -459,13 +462,19 @@
             + (one ? '' : `<div class="vt-kg-gh" data-row="${esc(r.id)}" data-kind="group" role="button" tabindex="0" aria-expanded="${!isFolded}" data-testid="vt-kg-head"${edit && !r.other ? ' draggable="true"' : ''}>`
               + `<span class="vt-kg-chev">${ICON.chev}</span><span class="vt-kg-gt">${esc(r.label)}</span>${r.note ? `<span class="vt-kg-gn" title="${esc(r.note)}">${esc(r.note)}</span>` : ''}<span class="vt-kg-gc">${esc(count)}</span>${menu}</div>`)
             + `<div class="vt-kg-body"${isFolded && !one ? ' hidden' : ''}>${cardsPanel ? '<div class="vt-kg-cards">' : ''}`);
-          open = { end: `${cardsPanel ? '</div>' : ''}${list.length || r.other || !edit ? '' : '<div class="vt-kg-empty" data-row="' + esc(r.id) + '" data-kind="empty">Drop a KPI here</div>'}</div></section>` };
+          open = { end: `${list.length || r.other || !edit ? '' : '<div class="vt-kg-empty" data-row="' + esc(r.id) + '" data-kind="empty">Drop a KPI here</div>'}</div></section>` };
           continue;
         }
         if (r.kind === 'subgroup') {
           const list = kpiCount(r.group, r.subgroup);
           const menu = edit && !r.other ? `<button class="vt-kg-menu" data-kg="smenu" data-row="${esc(r.id)}" aria-label="${esc(`${r.label}: sub-group actions`)}">${ICON.dots}</button>` : '';
-          out.push(`${cardsPanel ? '</div>' : ''}<div class="vt-kg-sh" data-row="${esc(r.id)}" data-kind="subgroup" data-sub="${esc(r.subgroup)}" data-testid="vt-kg-subhead"${edit && !r.other ? ' draggable="true"' : ''}><span class="vt-kg-st">${esc(r.label)}</span>${r.note ? `<span class="vt-kg-gn">${esc(r.note)}</span>` : ''}<span class="vt-kg-gc">${esc(list.length)}</span>${menu}</div>${cardsPanel ? '<div class="vt-kg-cards">' : ''}`);
+          const subFolded = folded(track, r.subgroup);
+          closeSub();
+          out.push(`<div class="vt-kg-sg" data-testid="vt-kg-subgroup" data-subgroup="${esc(r.subgroup)}" data-open="${!subFolded}">`
+            + `<div class="vt-kg-sh" data-row="${esc(r.id)}" data-kind="subgroup" data-sub="${esc(r.subgroup)}" role="button" tabindex="0" aria-expanded="${!subFolded}" data-testid="vt-kg-subhead"${edit && !r.other ? ' draggable="true"' : ''}>`
+            + `<span class="vt-kg-chev">${ICON.chev}</span><span class="vt-kg-st">${esc(r.label)}</span>${r.note ? `<span class="vt-kg-gn">${esc(r.note)}</span>` : ''}<span class="vt-kg-gc">${esc(list.length)}</span>${menu}</div>`
+            + `<div class="vt-kg-sbody"${subFolded ? ' hidden' : ''}>${cardsPanel ? '<div class="vt-kg-cards">' : ''}`);
+          inSub = true;
           continue;
         }
         out.push(cardsPanel ? this.card(r, edit) : this.row(core, r, col, edit));
@@ -534,19 +543,27 @@
     }
     // -------------------------------------------------------------- clicks and keys
     rowOf(id) { return O.rowsOf(this.track).find((r) => r.id === id) || null; }
-    toggle(key) {
+    /** Fold or open one group (by its key) or one sub-group (`sub`, by its key): the viewer's choice, remembered. */
+    toggle(key, sub) {
       const k = `${this.track}:${key}`;
       P.folds[k] = !folded(this.track, key);
       savePrefs();
-      const sec = this.el.querySelector(`.vt-kg-g[data-group="${CSS.escape(key)}"]`);
+      const sec = this.el.querySelector(sub ? `.vt-kg-sg[data-subgroup="${CSS.escape(key)}"]` : `.vt-kg-g[data-group="${CSS.escape(key)}"]`);
       if (sec) {
         const isOpen = !P.folds[k];
         sec.dataset.open = String(isOpen);
-        const head = sec.querySelector('.vt-kg-gh');
+        const head = sec.querySelector(sub ? '.vt-kg-sh' : '.vt-kg-gh');
         if (head) head.setAttribute('aria-expanded', String(isOpen));
-        const body = sec.querySelector('.vt-kg-body');
+        const body = sec.querySelector(sub ? '.vt-kg-sbody' : '.vt-kg-body');
         if (body) body.hidden = !isOpen;
       }
+    }
+    /** The header a click or key landed on and the fold it toggles: a group's, or a sub-group's. */
+    foldOf(node) {
+      const head = node.closest && node.closest('.vt-kg-gh, .vt-kg-sh');
+      if (!head || !this.el.contains(head)) return null;
+      const r = this.rowOf(head.dataset.row) || {};
+      return head.classList.contains('vt-kg-sh') ? { key: r.subgroup || head.dataset.sub, sub: true } : { key: r.group || head.closest('.vt-kg-g').dataset.group, sub: false };
     }
     click(ev) {
       const btn = ev.target.closest('[data-kg]');
@@ -554,8 +571,8 @@
       const item = ev.target.closest('.vt-kg-pop [data-move]');
       if (item) { ev.stopPropagation(); return this.menuPick(item); }
       if (!ev.target.closest('.vt-kg-pop')) this.closeMenu();
-      const head = ev.target.closest('.vt-kg-gh');
-      if (head && this.el.contains(head)) { const r = this.rowOf(head.dataset.row) || {}; this.toggle(r.group || head.closest('.vt-kg-g').dataset.group); return; }
+      const fold = this.foldOf(ev.target);
+      if (fold) { this.toggle(fold.key, fold.sub); return; }
       const row = ev.target.closest('[data-kind="kpi"]');
       if (row && this.el.contains(row) && !ev.target.closest('.vt-kg-handle')) {
         const r = this.rowOf(row.dataset.row);
@@ -565,8 +582,8 @@
     }
     key(ev) {
       if (ev.target.matches && ev.target.matches('input.vt-kg-rename')) return;
-      const head = ev.target.closest && ev.target.closest('.vt-kg-gh');
-      if (head && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); const r = this.rowOf(head.dataset.row) || {}; this.toggle(r.group); return; }
+      const fold = ev.key === 'Enter' || ev.key === ' ' ? this.foldOf(ev.target) : null;
+      if (fold) { ev.preventDefault(); this.toggle(fold.key, fold.sub); return; }
       const row = ev.target.closest && ev.target.closest('[data-kind="kpi"]');
       if (!row) return;
       if (ev.key === 'Enter') { ev.preventDefault(); const r = this.rowOf(row.dataset.row); if (r && !r.missing && VT.peek) VT.peek.open([{ type: 'kpi', id: r.kpi }], false); return; }
