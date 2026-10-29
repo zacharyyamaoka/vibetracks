@@ -2,6 +2,11 @@
 
 - **Status:** proposed 2026-10-27; built on lane `claude/vibetracks-overview-landing`, not merged. Three landing
   variants behind the temporary Prototype drop-down for Zach's pick (§6).
+- **Amended 2026-10-29 (PEP 0011 §16):** no agent edit is a proposal any more, so wherever this text says an agent's
+  layout is a proposal (§2.1, §2.2 `kpi_layout_proposals`, the Proposals banner and its Preview, Accept and Reject),
+  read: an agent's `vt set <track> vibe-kpi-layout` is applied to the note like a person's and arrives as `kpi_layout`.
+  vt state writes no `kpi_layout_proposals`; the banner code in `overview.js` stays and shows nothing until a proposal
+  exists. Not yet removed from the page or the stories.
 - **Source:** Zach, 2026-10-27, on ClaudeParty's Overview (verbatim): "these README's are like really really dense text
   that I cannot read anything at a glance. They should instead be like media rich, using headers, etc. so I can at a
   glance quickly get a sense for what is going on... The overview page should really almost feel like a landing page.
