@@ -231,6 +231,8 @@ class WriteTest(ServeCase):
                  ("answer", {"track": "t-needs", "need": "n-blocking", "choice": "loudly"}, 400),
                  ("answer", {"track": "t-needs", "need": "n-blocking", "choice": "recommended", "cmd": "rm"}, 400),
                  ("accept", {"track": "t-needs", "record": "rec-not-a-proposal"}, 404),
+                 # an agent's edit is applied as a person's (PEP 0011 §16): there is nothing on the page to accept
+                 ("accept", {"track": "t-needs", "record": "rec-fixture-0009"}, 404),
                  ("set", {"track": "t-busy", "key": "vibe-kpi", "value": ["producers/x"]}, 400),
                  ("set", {"track": "t-busy", "key": "vibe-title", "value": "two\nlines"}, 400),
                  ("set", {"track": "t-busy", "key": "vibe-title", "value": "   "}, 400)]
@@ -239,18 +241,14 @@ class WriteTest(ServeCase):
             self.assertEqual(status, want, (verb, payload, body))
         self.assertEqual(self.server.spooled(), [])
 
-    def test_accepting_a_proposal_and_renaming_spool_their_records(self) -> None:
-        status, body = self.server.act("accept", {"track": "t-needs", "record": "rec-fixture-0009"})
-        self.assertEqual(status, 202, body)
+    def test_renaming_spools_its_record(self) -> None:
         note = FIXTURES / "spaces" / "work" / "tracks" / "t-busy.md"
         status, body = self.server.act("set", {"track": "t-busy", "key": "vibe-title", "value": "  Busy, renamed  "})
         self.assertEqual(status, 202, body)
-        accept, edit = sorted(self.server.spooled(), key=lambda r: r["type"])
-        self.assertEqual(accept["of"], {"kind": "record", "id": "rec-fixture-0009"})
+        [edit] = self.server.spooled()
         self.assertEqual(edit["value"], "  Busy, renamed  ", "stored exactly as typed, never trimmed")
         self.assertEqual(edit["base"], hashlib.sha256(note.read_bytes()).hexdigest())
-        for record in (accept, edit):
-            self.assertEqual(schema.validator("vt-record-1").errors(record), [])
+        self.assertEqual(schema.validator("vt-record-1").errors(edit), [])
 
     def test_ack_takes_its_target_as_an_object(self) -> None:
         sid = "claude-code:11111111-0000-4000-8000-000000000005"

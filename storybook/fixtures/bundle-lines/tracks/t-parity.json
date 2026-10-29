@@ -79,8 +79,7 @@
     "met": false,
     "why": "gate.parity_floor last evaluated fail on macos (2026-10-08T15:00:00Z)"
    }
-  ],
-  "proposals": []
+  ]
  },
  "kpis": [
   {

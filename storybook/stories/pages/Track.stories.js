@@ -1,5 +1,5 @@
 // track.js: the track page (docs/VIEWS.md, "Track · Overview" and the tabs after it). The Overview reads in the brief's
-// order: README -> destination (with proposals) -> KPIs with a claimed column styled apart -> gates as a rung ladder,
+// order: README -> destination -> KPIs with a claimed column styled apart -> gates as a rung ladder,
 // the next leg marked -> rules of the road and dead ends -> sub-tracks; Define is the empty state. Then Activity (vt
 // state's timeline with filter chips), Agents (live yes / no / unknown), Auditor (the audit claims) and Reports. The
 // plays measure the drawn layout (getBoundingClientRect) against the track file the page was given.
@@ -20,27 +20,32 @@ const GATES = [
   { id: 'gate.success_floor', title: 'Success rate ≥ 55 %', pass: false, t: '2026-10-07T16:33:06Z', order: 2, due: '2026-10-22', milestone: 'M2' },
   { id: 'gate.real_pick', title: 'One real pick', pass: null, t: null, order: 3, due: null, milestone: 'M3' },
 ];
-const render = ({ track, tab, kind, gates }, ctx) => page(ctx, (set) => {
+/** What vt state writes for a track an agent added (PEP 0011 §15, §16): its create record and who made it. */
+const ADDED_BY = { record: 'rec-story-create-1', ts: '2026-10-09T18:30:00Z', decision: null,
+  by: { person: 'owner@example.com', agent: 'claude-code', model: 'claude-opus-5-5', sid: 'claude-code:11111111-0000-4000-8000-000000000009', via: 'cli' } };
+const render = ({ track, tab, kind, gates, addedBy }, ctx) => page(ctx, (set) => {
   const query = { tab };
   if (kind) query.kind = kind;
-  if (!gates) return { route: { name: 'track', id: track, query }, prefs: { trackTab: tab } };
+  if (!gates && !addedBy) return { route: { name: 'track', id: track, query }, prefs: { trackTab: tab } };
   const file = clone(set.get(`tracks/${track}.json`));
-  file.gates = GATES;
-  return { set: derive(set, { [`tracks/${track}.json`]: file }, 'three ordered gates'), route: { name: 'track', id: track, query }, prefs: { trackTab: tab } };
+  if (gates) file.gates = GATES;
+  if (addedBy) file.added_by = ADDED_BY;
+  return { set: derive(set, { [`tracks/${track}.json`]: file }, [gates && 'three ordered gates', addedBy && 'added by an agent'].filter(Boolean).join(', ')), route: { name: 'track', id: track, query }, prefs: { trackTab: tab } };
 });
 
 export default {
   title: 'Pages/Track',
   tags: ['autodocs'],
-  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'One track. Overview, in the brief\'s order: the README, the destination (an agent\'s change is a proposal you accept), the KPIs beside what was claimed, the gates as a rung ladder by order with the next leg marked, the rules of the road and dead ends, the sub-tracks; '
+  parameters: { ...PAGE.parameters, ...HOME, docs: { ...HOME.docs, description: { component: 'One track. Overview, in the brief\'s order: the README, "added by agent" when an agent added the track, the destination, the KPIs beside what was claimed, the gates as a rung ladder by order with the next leg marked, the rules of the road and dead ends, the sub-tracks; '
     + 'a track missing parts of its contract shows Define. Activity: vt state\'s timeline with filter chips. Agents: who works it, live yes / no / unknown. Auditor: the audit claims. Reports: what vibe-reports matched.' } } },
   argTypes: {
     track: { control: 'select', options: ['t-claim', 't-needs', 't-busy', 't-openask', 't-ratelimit', 'side-project'], description: 'The fixture track' },
     tab: { control: 'inline-radio', options: TABS, description: 'The tab (`?tab=`)' },
     kind: { control: 'select', options: ['', 'session', 'kpi', 'gate', 'need', 'claim', 'memory', 'decision'], description: 'Activity: the filter chip (`?kind=`)' },
     gates: { control: 'boolean', description: 'Story only: give the track three ordered gates (pass, fail, never evaluated)' },
+    addedBy: { control: 'boolean', description: 'Story only: an agent added the track (the track file\'s added_by)' },
   },
-  args: { track: 't-claim', tab: 'overview', kind: '', gates: false },
+  args: { track: 't-claim', tab: 'overview', kind: '', gates: false, addedBy: false },
   beforeEach: cleanup,
   render,
 };
@@ -99,16 +104,20 @@ export const Define = {
     await expect(top(canvasElement, '[data-testid="vt-define"]')).toBeLessThan(top(canvasElement, '[data-testid="vt-subtracks"]'));
   },
 };
-/** An agent's proposal: styled apart from the note (an accent rule), Accept and Reject where the bundle grants edit. */
-export const Proposal = {
-  args: { track: 't-needs' },
+/** A track an agent added (PEP 0011 §15, §16: no accept needed): the Overview opens by saying so, who and which model,
+ *  styled apart as what was said (an accent rule), with Reject where the bundle grants edit. No proposals remain. */
+export const AddedByAgent = {
+  args: { track: 't-needs', addedBy: true },
   play: async ({ canvasElement }) => {
     await loaded(canvasElement);
-    const p = canvasElement.querySelector('[data-testid="vt-proposal"]');
-    await expect(visible(p)).toBe(true);
-    await expect(getComputedStyle(p).boxShadow).toMatch(/inset/);
-    await expect([...p.querySelectorAll('[data-testid="vt-proposal-accept"], [data-testid="vt-proposal-reject"]')].filter(visible).length).toBe(2);
-    await expect(canvasElement.querySelector('[data-testid="vt-dest-status"]').textContent).toBe('proposed only');
+    const a = await until(() => canvasElement.querySelector('[data-testid="vt-added-by"]'), 'the added-by callout');
+    await expect(visible(a)).toBe(true);
+    await expect(getComputedStyle(a).boxShadow).toMatch(/inset/);
+    await expect(a.textContent).toMatch(/added by agent/);
+    await expect(a.textContent).toMatch(/claude-code · claude-opus-5-5/);
+    await expect([...a.querySelectorAll('[data-testid="vt-added-reject"]')].filter(visible).length).toBe(1);
+    await expect(canvasElement.querySelector('[data-testid="vt-proposal"]')).toBeNull();
+    await expect(top(canvasElement, '[data-testid="vt-added-by"]')).toBeLessThan(top(canvasElement, '[data-section="readme"]'));
   },
 };
 /** Activity: vt state's timeline; a chip shows only its kinds, and its number is the list's own length. */

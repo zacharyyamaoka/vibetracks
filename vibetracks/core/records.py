@@ -5,11 +5,11 @@
     vt claim <track> done "<text>" --target gate:<id> | "kpi:<id> >= 3" | test:<id> | feature:<id> | need:<id>
     vt claim <track> audit ["<text>"] --verdict pass|fail|mixed|blocked [--file <ref>] [--effort xhigh]
     vt claim <track> note "<text>"
-    vt answer <track> <need> recommended | default | option <name> | other "<text>"      a person's verb
+    vt answer <track> <need> recommended | default | option <name> | other "<text>"
     vt answers <track> [--json]                                                           what a loop reads
-    vt set <track> <key> <value…> | --unset                                               an agent's is a proposal
-    vt accept <record> | vt reject <record> [--why …]                                     a person's verbs
-    vt ack need <track> <need> | ask <sid> <ask> --track <t> | record <id>                a person's verb
+    vt set <track> <key> <value…> | --unset
+    vt accept <record> | vt reject <record> [--why …]                     rejecting a new track archives it
+    vt ack need <track> <need> | ask <sid> <ask> --track <t> | record <id>
     vt new <space> <id> --title … [--parent …] [--goal …] [--done-when …] [--target …] [--priority N]
     vt bind <track> | --clear [--sid <sid>]
 
@@ -21,13 +21,12 @@ minted here, and ``vt ingest`` on this host appends it to ``records/<host>/<UTC 
 **vt stamps ``by``, never the caller** (§2.5): ``person`` from config.toml; ``agent``, ``model`` and ``sid`` when the
 command runs inside an agent session, detected by the env var the adapter names (``vt-adapter-<agent> session-env``,
 or ``session_env`` in ``~/.vibetracks/adapters.json``, which ``vt ingest`` writes). The core never names an agent.
-A person's verb (answer, accept, reject, ack) that finds itself inside an agent session refuses (exit 3) and says to
-use the page or your own terminal. **This is honest-actor, not authentication**: an agent running as the same OS user
-can clear its env var. The protections are that every agent edit is a proposal, the brief tells agents never to use
-person verbs, and every accept shows when, where and how it was made.
+**Every verb works the same for an agent as for a person** (PEP 0011 §16, amended 2026-10-26: "Agents should be able
+to do everything a human can do"): the stamp is provenance, never a permission. An agent's edit is applied as a
+person's is, its answer and its accept count, and the record and the page say it was an agent's.
 
-Exit status: 0 done, 1 an error (the message says what to run), 2 a usage error, 3 refused (a person's verb inside an
-agent session, or a key only the writer host edits).
+Exit status: 0 done, 1 an error (the message says what to run), 2 a usage error, 3 refused (a key that points at
+files, from a machine that is not the space's writer host).
 """
 
 from __future__ import annotations
@@ -59,8 +58,6 @@ CLAIM_KINDS = ("done", "audit", "note", "lease", "release")
 VERDICTS = ("pass", "fail", "mixed", "blocked")
 CHOICES = ("recommended", "default", "option", "other")
 TARGET_KINDS = ("test", "feature", "gate", "kpi", "need", "issue")
-#: The verbs only a person may use (PEP 0011 §2.5's "Who may" column).
-PERSON_VERBS = ("answer", "accept", "reject", "ack")
 #: Keys that point at files, or steer the join: edited on the writer host only. WHY (§2.5): a remote edit could
 #: otherwise point an export at any local file.
 WRITER_ONLY_KEYS = ("vibe-kpi", "vibe-readme", "vibe-tabs", "vibe-reports", "vibe-spec", "vibe-sessions")
@@ -81,7 +78,7 @@ class VerbError(Exception):
 
 
 class Refused(VerbError):
-    """A person's verb inside an agent session, or a key only the writer host edits."""
+    """A key only the writer host edits, from another machine."""
 
     code = EXIT_REFUSED
 
@@ -190,8 +187,9 @@ def person_of(config: cfg.Config) -> str:
 
 
 def stamp(config: cfg.Config, session: AgentSession | None, via: str = "cli") -> dict[str, Any]:
-    """``by`` for a record this host writes. WHY vt stamps it, never the caller: an agent must not be able to say a
-    line is the person's by passing a flag (PEP 0011 §2.5)."""
+    """``by`` for a record this host writes. WHY vt stamps it, never the caller: the record and the page say who did
+    it, an agent or the person, whatever the caller passes (PEP 0011 §2.5, §16). Provenance only: no verb reads it to
+    refuse."""
 
     by: dict[str, Any] = {"person": person_of(config)}
     if session is not None:
@@ -203,15 +201,6 @@ def stamp(config: cfg.Config, session: AgentSession | None, via: str = "cli") ->
             by["account"] = session.account
     by["via"] = via
     return by
-
-
-def refuse_inside_agent(verb: str, session: AgentSession | None) -> None:
-    """A person's verb refuses inside an agent session (CLI only; ``vt serve`` clears the env vars for the page)."""
-
-    if session is not None:
-        raise Refused(f"vt {verb} is a person's verb, and this shell is inside an agent session ({session.sid}): "
-                      "use the page (vt serve) or your own terminal. An agent records what it found with vt claim "
-                      "or vt remember, and proposes note changes with vt set.")
 
 
 # ------------------------------------------------------------------------------------------------ notes
@@ -448,28 +437,34 @@ def is_agent(line: dict) -> bool:
     return "agent" in (line.get("by") or {})
 
 
+def added_by(said: SaidRead, track: str, space: str) -> Said | None:
+    """The ``create`` record that added ``track`` to ``space``: the first one said (records are read in time order).
+    A later create of the same id finds the note there and never writes it (``vt apply``: exists)."""
+
+    return next((s for s in said.of_type("create") if s.line.get("track") == track and s.space == space), None)
+
+
 # ------------------------------------------------------------------------------------------------ the answers a loop reads
 
 
 def answers_for(track: str, said: SaidRead) -> dict[str, Any]:
-    """``vt answers <track> --json``: the person's latest answer per need, the needs a person dismissed, and what was
-    ignored (an agent's answer). A loop reads this; nothing ever writes into a producer folder but its producer."""
+    """``vt answers <track> --json``: the latest answer per need, by a person or an agent (``by`` says which), and the
+    needs dismissed. A loop reads this; nothing ever writes into a producer folder but its producer.
+
+    WHY an agent's answer counts (PEP 0011 §16; Zach, 2026-10-26: "agents have no limitations with Vibe Tracks"):
+    ``ignored`` stays in the output, always empty, so a loop that reads it still parses."""
 
     latest: dict[str, Said] = {}
-    ignored = []
+    ignored: list[dict] = []
     for s in said.of_type("answer"):
         of = s.line.get("of") or {}
         if s.line.get("track") != track or of.get("kind") != "need" or of.get("track") != track:
-            continue
-        if is_agent(s.line):
-            ignored.append({"record": s.line["id"], "need": of.get("id"), "ts": s.line["ts"],
-                            "why": "an agent's answer: answers are a person's (PEP 0011 §2.5)"})
             continue
         latest[of["id"]] = s
     dismissed = []
     for s in said.of_type("ack"):
         of = s.line.get("of") or {}
-        if of.get("kind") == "need" and of.get("track") == track and not is_agent(s.line):
+        if of.get("kind") == "need" and of.get("track") == track:
             dismissed.append({"need": of.get("id"), "record": s.line["id"], "ts": s.line["ts"],
                               "why": s.line.get("why"), "pending": s.pending})
     rows = []
@@ -776,7 +771,6 @@ def cmd_claim(args: argparse.Namespace, ctx: Ctx) -> int:
 
 
 def cmd_answer(args: argparse.Namespace, ctx: Ctx) -> int:
-    refuse_inside_agent("answer", ctx.session)
     note = require_note(args.track, ctx.config)
     words = list(args.value)
     line: dict[str, Any] = {"type": "answer", "track": note.track, "by": ctx.by(),
@@ -863,16 +857,18 @@ def cmd_set(args: argparse.Namespace, ctx: Ctx) -> int:
         raise VerbError(f"vt set {note.track} {key} <value>, or --unset")
     writer = _writer_is_me(note.space, ctx.host)
     if key in WRITER_ONLY_KEYS:
-        if not writer or ctx.session is not None:
-            raise Refused(f"{key} points at files (or steers the join), so it is edited on the writer host only, by "
-                          "a person, in the note itself. WHY: a remote edit could otherwise point an export at any "
-                          "local file (PEP 0011 §2.5).")
+        # WHY the writer host only, and no longer "by a person": agents do everything a person does (PEP 0011 §16)
+        if not writer:
+            raise Refused(f"{key} points at files (or steers the join), so it is edited on the writer host only, in "
+                          "the note itself. WHY: a remote edit could otherwise point an export at any local file "
+                          "(PEP 0011 §2.5).")
         problems = check_value(note.track, key, value)
         if problems:
             raise VerbError(f"{key}: {problems[0]}")
         changed = apply_mod.write_value(note.path, note.sha, key, value)
+        by = f", by {ctx.who}" if ctx.session is not None else ""
         print(f"{note.track}: {key} {'set' if changed else 'already had that value'} in {note.path.name} (the writer "
-              "host's own edit of a key that points at files)")
+              f"host's own edit of a key that points at files{by})")
         return 0
     if key not in edit_keys():
         raise VerbError(f"{key} is not a key a note edit may set: {', '.join(edit_keys())}")
@@ -880,14 +876,9 @@ def cmd_set(args: argparse.Namespace, ctx: Ctx) -> int:
     if problems:
         raise VerbError(f"{key}: {problems[0]}")
     said = read_records(ctx.config)
-    base = note.sha if ctx.session is not None else apply_mod.expected_base(note, said, ctx.host)
+    base = apply_mod.expected_base(note, said, ctx.host)
     line = {"type": "edit", "track": note.track, "by": ctx.by(), "key": key, "value": value, "base": base}
     full, _ = say(line, now=ctx.now)
-    if ctx.session is not None:
-        _emit(full, args, f"proposed {full['id']}: {note.track} {key} → {json.dumps(value, ensure_ascii=False)}. An "
-                          "agent's edit is a proposal: it changes nothing until a person accepts it (the page, or "
-                          f"`vt accept {full['id']}` in their own terminal).")
-        return 0
     name = writer_name(note.space, ctx.host)
     outcome = _say_outcome(_try_apply_now(ctx, note.track), full["id"], f"pending on {name}") if writer \
         else f"pending on {name}: the writer host applies it when its base still matches the note"
@@ -896,7 +887,6 @@ def cmd_set(args: argparse.Namespace, ctx: Ctx) -> int:
 
 
 def _decide(verb: str, args: argparse.Namespace, ctx: Ctx) -> int:
-    refuse_inside_agent(verb, ctx.session)
     if not RECORD_ID.match(args.record):
         raise VerbError(f"{args.record!r} is not a record id")
     said = read_records(ctx.config)
@@ -905,11 +895,8 @@ def _decide(verb: str, args: argparse.Namespace, ctx: Ctx) -> int:
     if target is not None:
         line = target.line
         if line.get("type") not in ("edit", "create"):
-            raise VerbError(f"{args.record} is a {line.get('type')} record: only proposals (an agent's edit or new "
-                            "note) are accepted or rejected")
-        if not is_agent(line):
-            raise VerbError(f"{args.record} is a person's own {line['type']}, not a proposal: the writer host applies "
-                            "it without an accept")
+            raise VerbError(f"{args.record} is a {line.get('type')} record: only an edit or a new track is accepted "
+                            "or rejected")
         track = track or line["track"]
     elif not track:
         raise VerbError(f"no record {args.record} on this host yet (not synced?): pass --track <track> to decide it "
@@ -920,7 +907,8 @@ def _decide(verb: str, args: argparse.Namespace, ctx: Ctx) -> int:
     full, _ = say(line, now=ctx.now)
     note = find_note(track, ctx.config)
     tail = ""
-    if verb == "accept" and note is not None and _writer_is_me(note.space, ctx.host):
+    # WHY a reject is applied at once too: rejecting an agent's new track archives it (PEP 0011 §15)
+    if note is not None and _writer_is_me(note.space, ctx.host):
         tail = "; " + _say_outcome(_try_apply_now(ctx, track), args.record, "pending on this machine")
     elif verb == "accept":
         tail = f"; pending on {writer_name(note.space, ctx.host) if note else 'the writer host'}"
@@ -929,7 +917,6 @@ def _decide(verb: str, args: argparse.Namespace, ctx: Ctx) -> int:
 
 
 def cmd_ack(args: argparse.Namespace, ctx: Ctx) -> int:
-    refuse_inside_agent("ack", ctx.session)
     if args.what == "need":
         if len(args.ids) != 2:
             raise VerbError("vt ack need <track> <need id>")
@@ -1052,9 +1039,15 @@ def cmd_new(args: argparse.Namespace, ctx: Ctx) -> int:
         return 0
     line = {"type": "create", "track": args.id, "by": ctx.by(), "note": text}
     full, _ = say(line, space=space.name, now=ctx.now)
-    who = "an agent's new note is a proposal: a person accepts it, then " if ctx.session else ""
-    _emit(full, args, f"proposed {args.id} in {space.name} as {full['id']}: pending on "
-                      f"{writer_name(space, ctx.host)}; {who}the writer host checks it and writes tracks/{args.id}.md")
+    if ctx.session is not None and writer:
+        # WHY an agent's new track goes through a create record even on the writer host: the record is its provenance
+        # (agent, model, session), which the track's page shows and a `vt reject` of it undoes (PEP 0011 §15, §16)
+        outcome = _say_outcome(_try_apply_now(ctx, args.id), full["id"], "pending on this machine")
+        _emit(full, args, f"added {args.id} in {space.name} as {full['id']} (by {ctx.who}: its page says so, and "
+                          f"`vt reject {full['id']}` archives it); {outcome}")
+        return 0
+    _emit(full, args, f"new track {args.id} in {space.name} as {full['id']}: pending on "
+                      f"{writer_name(space, ctx.host)}; the writer host checks it and writes tracks/{args.id}.md")
     return 0
 
 
@@ -1117,7 +1110,7 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("--effort", help="audit: the judge's effort (xhigh …)")
         p.add_argument("--evidence", action="append")
     elif verb == "answer":
-        p.description = "Answer a need (a person's verb)."
+        p.description = "Answer a need."
         p.add_argument("track")
         p.add_argument("need")
         p.add_argument("choice", choices=CHOICES)
@@ -1126,25 +1119,25 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.description = "The person's answers to a track's needs, as a loop reads them."
         p.add_argument("track")
     elif verb == "set":
-        p.description = "Change one key of a track's note (an agent's change is a proposal)."
+        p.description = "Change one key of a track's note (a key that points at files: on the writer host)."
         p.add_argument("track")
         p.add_argument("key", help=f"one of {', '.join(k.removeprefix('vibe-') for k in edit_keys())}")
         p.add_argument("value", nargs="*")
         p.add_argument("--unset", action="store_true", help="remove the key")
     elif verb in ("accept", "reject"):
-        p.description = f"{verb.title()} a proposal (a person's verb)."
+        p.description = f"{verb.title()} an edit or a new track (rejecting a new track archives it)."
         p.add_argument("record")
-        p.add_argument("--track", help="the proposal's track, when its record is not on this host yet")
+        p.add_argument("--track", help="the record's track, when it is not on this host yet")
         p.add_argument("--why")
     elif verb == "ack":
-        p.description = "Dismiss a need or an ask, or retire a memory entry (a person's verb)."
+        p.description = "Dismiss a need or an ask, or retire a memory entry."
         p.add_argument("what", choices=("need", "ask", "record"))
         p.add_argument("ids", nargs="+")
         p.add_argument("--track")
         p.add_argument("--why")
     elif verb == "new":
         p.description = ("A new track, top-level or a sub-track of --parent: written here on the writer host by a "
-                         "person, else a create record.")
+                         "person, else a create record the writer host applies (an agent's carries its provenance).")
         p.add_argument("space")
         p.add_argument("id")
         p.add_argument("--title", required=True)
@@ -1197,8 +1190,8 @@ new_main = main_for("new")
 bind_main = main_for("bind")
 
 
-__all__ = ["AgentSession", "CHOICES", "CLAIM_KINDS", "EXIT_REFUSED", "MEMORY_KINDS", "Note", "PERSON_VERBS",
-           "Refused", "Said", "SaidRead", "VerbError", "WRITER_ONLY_KEYS", "agent_session", "all_notes",
+__all__ = ["AgentSession", "CHOICES", "CLAIM_KINDS", "EXIT_REFUSED", "MEMORY_KINDS", "Note",
+           "Refused", "Said", "SaidRead", "VerbError", "WRITER_ONLY_KEYS", "added_by", "agent_session", "all_notes",
            "answers_for", "check_note", "check_value", "edit_keys", "find_note", "full_key", "is_agent", "note_text",
-           "parse_value", "person_of", "read_records", "refuse_inside_agent", "require_note", "run", "say",
+           "parse_value", "person_of", "read_records", "require_note", "run", "say",
            "say_event", "sha256", "stamp", "top_of", "write_new"]

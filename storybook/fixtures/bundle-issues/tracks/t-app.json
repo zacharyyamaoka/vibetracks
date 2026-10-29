@@ -73,8 +73,7 @@
  "destination": {
   "goal": "Every checkout completes",
   "due": null,
-  "conditions": [],
-  "proposals": []
+  "conditions": []
  },
  "kpis": [
   {

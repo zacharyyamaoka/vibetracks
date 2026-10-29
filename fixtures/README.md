@@ -35,7 +35,7 @@ them. Everything here is synthetic, so this public repo can hold it.
 | `spaces/work/producers/spec-t-history/history_grid.json` | `t-history`'s spec folder: the test history grid, byte for byte the frozen view fixture (12 first-parent commits, the suite broken from the 9th, the 8th never run); no runs, so its spec counts read not measured | `tests/fixtures/history/history_grid.json` |
 | `spaces/work/producers/spec-t-history/kpi_catalog.json`, `kpi_series.jsonl` | the five health KPIs for that scenario (main_green 0.5, red_broken 0.4, red_flaky_only 0.1, time_to_signal_min 19.0, flaky_tests 1), one release point each at `2026-10-08T12:00:00Z`: the track's implicit "Tests" group (PEP 0012 §2.2), held by `HAND_TESTS` | written here |
 | `spaces/work/producers/needs-loop/needs.jsonl` | a needs-only producer: one need in each of the six groups, and a superseded line | written here |
-| `spaces/work/records/<ws>/` | memory (one superseded), a done claim that the gate contradicts, two audit claims, a note claim, a person's answer, an agent's proposal | written here |
+| `spaces/work/records/<ws>/` | memory (one superseded), a done claim that the gate contradicts, two audit claims, a note claim, a person's answer, an agent's edit | written here |
 | `spaces/work/shares/public.yaml` | a public share of one leaf track | written here |
 | `expected/bundle/` | `bundle.json`, `state.json` and one `tracks/<id>.json` per track | computed, see below |
 
@@ -112,8 +112,7 @@ Lane A may challenge any of these. Changing one is a reviewed diff to this golde
 15. **Destination** status, first match wins:
     - `reached` when every condition is met;
     - `set` when there is a goal or a condition;
-    - `proposed` when there is only an agent's proposal;
-    - otherwise `unset`.
+    - otherwise `unset` (there is no `proposed` since PEP 0011 §16: an agent's edit waits for no accept).
 16. **Ask text.** This host opted in to `--ask-text`, so the open question's why quotes the question as today's does.
     The laptop didn't.
 17. **Gates** (polish round K-02 … K-04). A gate reads its KPI's counted points: not `reference`, and the

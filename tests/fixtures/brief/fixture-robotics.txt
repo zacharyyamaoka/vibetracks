@@ -2,12 +2,11 @@ vt brief · fixture-robotics · Fixture Robotics (work)
 state computed on ws at 2026-10-09T19:00:00Z (read from --bundle) · track data as of 2026-10-09T18:46:00Z
 You are the engine, Vibe Tracks is the driver, and the person sets the destination.
 
-## 1. Destination (the person's; an agent changes it only with `vt set`, which proposes)
+## 1. Destination (change it with `vt set`; vt stamps who changed it)
 goal: Every rule case reads as designed
 done when (0 of 1 met):
   [ ] gate:gate.success_floor in t-claim — gate.success_floor in t-claim last evaluated fail (2026-10-07T09:33:06-07:00)
 due: not set
-open proposals: none
 
 ## 2. Position (computed from what was observed and measured)
 state: Working — last activity at 2026-10-09 18:45Z (agent time), inside the 15-min gap (vibe-stall-hours 24)
@@ -35,6 +34,6 @@ gate:gate.success_floor in t-claim: unmet (gate.success_floor in t-claim last ev
   vt claim fixture-robotics done "<what>" --target gate:<id>    checked against the measurement, never trusted
   vt claim fixture-robotics note "<one line>"  ·  vt claim fixture-robotics audit --verdict <v> --file <ref> (an audit you ran)
   vt remember fixture-robotics <convention|gotcha|decision|dead_end> "<one line>"    --top: on the top-level track, so every brief under it shows it
-  vt set fixture-robotics <key> <value>    a proposal: it changes nothing until owner@example.com accepts it
+  vt set fixture-robotics <key> <value>    applied on the writer host, as the person's is, stamped as yours
   Work on a branch matching vt/fixture-robotics-* so your session joins this track (or run vt bind fixture-robotics).
-  Never: vt answer · accept · reject · ack — they are the person's, and refuse inside an agent session. vibe-status done is the person's verdict.
+  vt answer · accept · reject · ack · new work for you as for the person; each record says it was yours.

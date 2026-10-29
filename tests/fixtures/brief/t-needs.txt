@@ -3,11 +3,9 @@ state computed on ws at 2026-10-09T19:00:00Z (read from --bundle) · track data 
 You are the engine, Vibe Tracks is the driver, and the person sets the destination.
 a sub-track of fixture-robotics; the memory of the tracks above it comes first below
 
-## 1. Destination (the person's; an agent changes it only with `vt set`, which proposes)
-unset — ask owner@example.com (an agent's proposal is open below)
+## 1. Destination (change it with `vt set`; vt stamps who changed it)
+unset — ask owner@example.com, or set it with vt set t-needs goal "<words>"
 due: not set
-open proposals (1; a person accepts or rejects them):
-  rec-fixture-0009: vibe-goal → "Every need group shows once" by claude-code (2026-10-09T17:30:00Z)
 
 ## 2. Position (computed from what was observed and measured)
 state: Needs you — 3 needs waiting on you (1 blocking) in producers/needs-loop
@@ -23,7 +21,7 @@ waiting on the person (3; they answer, you never do):
   [waiting] Retire the old ruler after wave 4? (10 h ago)
 
 ## 3. Next leg
-no failing gate, failing test or unmet condition: there is no leg to drive. Ask the person where this track goes (vt set proposes a goal; it changes nothing until accepted). Meanwhile 3 wait on the person (1 blocking): they answer on the page; a loop reads the answers with vt answers t-needs --json.
+no failing gate, failing test or unmet condition: there is no leg to drive. Ask the person where this track goes, or set a goal with vt set (applied as the person's is). Meanwhile 3 wait on the person (1 blocking): they answer on the page; a loop reads the answers with vt answers t-needs --json.
 
 ## 4. Rules of the road (the tracks above this one first, top-level first, then its own; newest first)
   [from fixture-robotics · convention] Fixture tracks never point at real loop data — the repo is public
@@ -39,6 +37,6 @@ no failing gate, failing test or unmet condition: there is no leg to drive. Ask 
   vt claim t-needs done "<what>" --target gate:<id>    checked against the measurement, never trusted
   vt claim t-needs note "<one line>"  ·  vt claim t-needs audit --verdict <v> --file <ref> (an audit you ran)
   vt remember t-needs <convention|gotcha|decision|dead_end> "<one line>"    --top: on the top-level track, so every brief under it shows it
-  vt set t-needs <key> <value>    a proposal: it changes nothing until owner@example.com accepts it
+  vt set t-needs <key> <value>    applied on the writer host, as the person's is, stamped as yours
   Work on a branch matching vt/t-needs-* so your session joins this track (or run vt bind t-needs).
-  Never: vt answer · accept · reject · ack — they are the person's, and refuse inside an agent session. vibe-status done is the person's verdict.
+  vt answer · accept · reject · ack · new work for you as for the person; each record says it was yours.

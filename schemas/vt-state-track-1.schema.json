@@ -66,6 +66,8 @@
           }
         },
         "proposals": {
+          "deprecated": true,
+          "description": "Not written since PEP 0011 §16 (amended 2026-10-26: \"Agents should be able to do everything a human can do\"): an agent's edit is applied as a person's is, so no edit waits for an accept. A bundle written before still reads.",
           "type": "array",
           "items": {
             "type": "object",
@@ -1174,31 +1176,55 @@
     "kpi_layout": {
       "$ref": "#/$defs/kpi_layout"
     },
-    "kpi_layout_proposals": {
-      "type": "array",
-      "description": "Agents' open proposals of vibe-kpi-layout (records in destination.proposals), each resolved like kpi_layout, so the page can preview one before a person accepts it.",
-      "items": {
-        "type": "object",
-        "required": [
-          "record",
-          "by",
-          "ts",
-          "layout"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "record": {
-            "type": "string"
-          },
-          "by": {
-            "$ref": "#/$defs/by"
-          },
-          "ts": {
-            "$ref": "#/$defs/ts"
-          },
-          "layout": {
-            "$ref": "#/$defs/kpi_layout"
-          }
+    "added_by": {
+      "type": "object",
+      "description": "Present only on a track an agent added (PEP 0011 §15, amended 2026-10-26: an agent's new track needs no accept). The first create record of the track's id, who made it, and the latest accept or reject of it, a person's or an agent's (null: none). A reject archives the note; the page shows who added it.",
+      "required": [
+        "record",
+        "by",
+        "ts",
+        "decision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record": {
+          "type": "string"
+        },
+        "by": {
+          "$ref": "#/$defs/by"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "verb",
+                "by",
+                "ts"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "verb": {
+                  "enum": [
+                    "accept",
+                    "reject"
+                  ]
+                },
+                "by": {
+                  "$ref": "#/$defs/by"
+                },
+                "ts": {
+                  "$ref": "#/$defs/ts"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },

@@ -77,8 +77,7 @@
  "destination": {
   "goal": null,
   "due": null,
-  "conditions": [],
-  "proposals": []
+  "conditions": []
  },
  "kpis": [],
  "gates": [],

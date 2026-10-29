@@ -12,7 +12,7 @@ important ... I also need to add like grouping and headers and sub headers to or
 - the schemas: the note key is strict (vt check refuses a bad shape), the record key is an edit key, the track file's
   ``kpi_layout`` validates;
 - ``vt state`` writes ``kpi_layout`` only for a note that declares one (every other track file is byte for byte the
-  golden's: tests/test_state.py), and resolves an agent's open proposal into ``kpi_layout_proposals``;
+  golden's: tests/test_state.py), and carries no proposal of one (an agent's edit applies, PEP 0011 §16);
 - ``vt set`` reads a layout as YAML (or ``@file``), ``vt apply`` writes it back as YAML that reads the same, act/set
   takes it as a person's edit, ``vt check`` warns on a KPI listed twice.
 """
@@ -162,7 +162,9 @@ class StateTest(Scratch):
                 self.assertNotIn("kpi_layout", other, tid)
         self.assertFalse([p for p in doc["problems"] if "unknown keys" in p["what"]], doc["problems"])
 
-    def test_an_agents_proposal_is_resolved_for_a_preview(self) -> None:
+    def test_an_agents_layout_edit_is_no_proposal(self) -> None:
+        # WHY (PEP 0011 §16, Zach 2026-10-26): an agent's edit waits for no accept, so state carries no proposal of a
+        # layout; the layout reaches the track file when `vt apply` writes the note, like a person's
         note = (self.work / "tracks" / "t-claim.md").read_bytes()
         agent = {"person": CONTEXT["person"], "agent": "claude-code", "sid": "claude-code:abc", "model": "claude-opus-5-5"}
         self.append(self.work / "records" / H1 / "2026-10-09.jsonl", self.record(
@@ -171,11 +173,8 @@ class StateTest(Scratch):
             base=records.sha256(note)))
         doc = self.compute()["tracks"]["t-claim"]
         self.assertNotIn("kpi_layout", doc)
-        self.assertEqual([p["record"] for p in doc["destination"]["proposals"]], ["rec-layout-0001"])
-        (proposal,) = doc["kpi_layout_proposals"]
-        self.assertEqual(proposal["record"], "rec-layout-0001")
-        self.assertEqual(proposal["layout"]["source"], "proposal")
-        self.assertEqual(proposal["layout"]["hero"], ["compute_p95_s"])
+        self.assertNotIn("kpi_layout_proposals", doc)
+        self.assertNotIn("proposals", doc["destination"])
         self.assertEqual(schema.validator("vt-state-track-1").errors(doc), [])
 
 

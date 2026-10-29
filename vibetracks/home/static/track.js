@@ -4,11 +4,12 @@
    timeline, with filter chips by kind); Agents (every session the join matched); Auditor (the claims of kind audit);
    Reports (only when the note declares vibe-reports). Then the note's own tabs (vibe-tabs): its HTML in a sandboxed
    iframe. The tab is in the URL (?tab=); the tab list is a keyboard tablist (arrows, Home, End).
-   THE OVERVIEW, a landing page (PEP 0014, Oct 27; it replaces Oct 14's README-first order): the hero (the README's
+   THE OVERVIEW, a landing page (PEP 0014, Oct 27; it replaces Oct 14's README-first order): "added by agent" when an agent
+   added the track (Reject where the bundle grants edit; PEP 0011 §15) -> the hero (the README's
    lead, vt state's word and three answers; overview.js) -> KPIs (one data-ui dashboard arranged by vt state's
    kpi_layout: the most important large, then the groups as rows; a headline read in a sub-track; a CLAIMED column
-   styled apart; the classic head where the dashboard cannot draw) -> README -> Define -> destination (with agents'
-   proposals, Accept / Reject where the bundle grants edit; a layout proposal shows with the KPIs instead) -> gates as
+   styled apart; the classic head where the dashboard cannot draw) -> README -> Define -> destination (no proposals: an
+   agent's edit applies as a person's does, PEP 0011 §16) -> gates as
    a rung ladder by `order`, the next leg marked -> rules of the road and dead ends (memory, the tracks above first) ->
    sub-tracks. Define is the empty state: which parts of the contract are missing.
    ONE PAGE FOR EVERY TRACK (Zach, Oct 25: "Let the BAM robotics page looks different from the other tracks. Please get
@@ -150,7 +151,7 @@
    * @property {string} key    the note key or contract that declares it (vibe-goal, vibe-kpi, …)
    * @property {string} label  what it gives the page
    * @property {boolean} have  whether the track file shows it declared
-   * @property {string} how    how to declare it (a person: the note or `vt set`; an agent's change is a proposal)
+   * @property {string} how    how to declare it (the note, or `vt set` by a person or an agent)
    */
   /**
    * @typedef {Object} DefineProps
@@ -170,11 +171,9 @@
   function defineParts(t, d) {
     const f = d.file, refs = f.refs || {}, dst = f.destination || {};
     const kpi = (refs.kpi || []).some((k) => k && k.catalog) || !!(t.headline);
-    // a layout proposal (PEP 0014) arranges the KPIs; it says nothing about where the track is headed
-    const destProps = (dst.proposals || []).filter((p) => !(p && p.key === 'vibe-kpi-layout'));
     return [
-      { key: 'vibe-goal · vibe-done-when', label: 'Destination', have: !!(dst.goal || (dst.conditions || []).length || destProps.length || dst.due),
-        how: `a person sets it (vt set ${t.id} vibe-goal "…"); an agent's change is a proposal you accept` },
+      { key: 'vibe-goal · vibe-done-when', label: 'Destination', have: !!(dst.goal || (dst.conditions || []).length || dst.due),
+        how: `vt set ${t.id} vibe-goal "…" (a person or an agent: vt stamps who)` },
       { key: 'vibe-kpi', label: 'KPIs', have: kpi, how: 'a producer folder writing vt-kpi/1 (kpi_catalog.json, kpi_series.jsonl, runs_table.jsonl), named in the note; a track with sub-tracks may read one of theirs with vibe-headline: <kpi> in <track>' },
       { key: 'vibe-sessions', label: 'Agent sessions', have: !!(t.answer && t.answer.moving && t.answer.moving.word != null) || (f.sessions || []).length > 0,
         how: 'branches, cwds, titles or repos rules that join agent sessions to this track (lane branches are vt/<track>-*)' },
@@ -306,10 +305,8 @@
   // kinda want to be able to see like the important KPIs at the top"; PEP 0014): what the track is and where it
   // stands, then its KPIs (the most important large), then the README, then the rest in docs/VIEWS.md's order. It
   // replaces Oct 14's pick (README, then KPIs).
-  const SECTIONS = ['hero', 'kpis', 'readme', 'define', 'destination', 'gates', 'memory', 'subtracks'];
+  const SECTIONS = ['added', 'hero', 'kpis', 'readme', 'define', 'destination', 'gates', 'memory', 'subtracks'];
   VT.OVERVIEW_SECTIONS = SECTIONS;
-  /** A layout proposal (vibe-kpi-layout, PEP 0014) is shown with the KPIs it would arrange, not with the destination. */
-  const isLayoutProposal = (p) => p && p.key === 'vibe-kpi-layout';
   function overview(t, d) {
     const f = d.file, refs = f.refs || {};
     const parts = defineParts(t, d);
@@ -320,13 +317,13 @@
     const readmeInfo = refs.readme ? { path: refs.readme, href: VT.B.ref(refs.readme), mtime: null, label: VT.B.refLabel(refs.readme, refs) }
       : refs.note ? { path: refs.note, href: VT.B.ref(refs.note), mtime: null, note: true } : null;
     const hero = VT.overview && VT.overview.hero ? VT.overview.hero(t, readmeInfo) : { html: '', lead: false };
-    const dest = Object.assign({}, d.destination || {}, { proposals: ((d.destination || {}).proposals || []).filter((p) => !isLayoutProposal(p)) });
     const build = {
+      added: () => VT.ui.addedBy({ addedBy: f.added_by, track: t.id, canDecide: VT.B.can('edit') }),
       hero: () => hero.html,
       // WHY the lead leaves the README when the hero shows it: one paragraph, never on the page twice
       readme: () => (VT.readme ? VT.readme.block(t, readmeInfo, hero.lead ? { lead: 'hero' } : undefined) : ''),
       define: () => VT.ui.defineCard({ track: t.id, parts }),
-      destination: () => (has('vibe-goal') ? `<h2 class="pg-h2">Destination <span class="faint pg-hs">· set by a person; an agent's change is a proposal</span></h2>${VT.ui.destination({ destination: dest, summary: t.destination, track: t.id, canDecide: VT.B.can('edit') })}` : ''),
+      destination: () => (has('vibe-goal') ? `<h2 class="pg-h2">Destination <span class="faint pg-hs">· where this track is headed, and when it is done</span></h2>${VT.ui.destination({ destination: d.destination, summary: t.destination })}` : ''),
       kpis: () => kpiSection(t, d, claims),
       gates: () => ((f.gates || []).length ? `<h2 class="pg-h2">Gates <span class="faint pg-hs">· a rung ladder by order; the next leg is the first that fails</span></h2>${VT.ui.gateLadder({ gates: f.gates, keep: `gates:${t.id}` })}` : ''),
       memory: () => VT.ui.memoryList({ memory: d.memory, titles }),
@@ -432,7 +429,8 @@
         day = key;
         h += `<div class="pg-tld">${isNaN(dt) ? 'unknown date' : esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }))}</div>`;
       }
-      // WHY claims and proposals wear their own style: what was said is never shown as what was measured (PEP 0011 §2.5)
+      // WHY claims (and an older bundle's proposals) wear their own style: what was said is never shown as what was
+      // measured (PEP 0011 §2.5)
       const said = ev.kind === 'claim' || ev.kind === 'audit' ? ' said claimed' : ev.kind === 'proposal' ? ' said proposed' : '';
       h += `<div class="pg-ev k-${esc(ev.kind)}${said}" data-testid="vt-timeline-event" data-kind="${esc(ev.kind)}" title="${esc(ev.source || 'no source recorded')}">
         <span class="pg-et num">${ev.date_only ? '<span class="faint" title="the source records a date only">day</span>' : esc(VT.fmtTime(ev.ts))}</span>
@@ -457,7 +455,7 @@
     const all = d.timeline || [];
     const pick = FILTERS.find(([k]) => k === (r.query.kind || 'all')) || FILTERS[0];
     const shown = pick[2] ? all.filter((e) => pick[2].includes(e.kind)) : all;
-    return `<p class="pg-p faint">Read-only: what vt state saw happen, from the agents' events, the producers' files and the records. What was said (claims, proposals) is styled apart from what was observed.</p>
+    return `<p class="pg-p faint">Read-only: what vt state saw happen, from the agents' events, the producers' files and the records. What was said (claims, edits) is styled apart from what was observed.</p>
       <h2 class="pg-h2">Agent hours per day <span class="faint pg-hs">· last 7 days, not a KPI</span></h2>${VT.ui.agentHours({ days: d.worked_daily })}
       <h2 class="pg-h2">Timeline <span class="faint pg-hs">· newest first · at most 200 entries</span></h2>
       <div class="bar act-chips" data-testid="vt-activity-chips">${VT.ui.activityFilters({ events: all, selected: pick[0] })}</div>${VT.ui.timeline({ events: shown })}`;
@@ -821,35 +819,47 @@
 
   // ------------------------------------------------------------------ destination and memory (PEP 0011 §2.6, §5)
   const COND = { true: ['met', 'p-true', '✓'], false: ['unmet', 'p-false', '✗'], null: ['unknown', 'p-unknown', '○'] };
-  const DEST_WORD = { reached: 'reached', set: 'set', proposed: 'proposed only', unset: 'not set' };
+  const DEST_WORD = { reached: 'reached', set: 'set', unset: 'not set' };
   /**
    * @typedef {Object} DestinationProps
-   * @property {{goal: string|null, due: string|null, conditions: {cond: string, met: boolean|null, why: string}[],
-   *   proposals: {record: string, key: string, value: *, by: Object, ts: string}[]}|null} destination the track file's
+   * @property {{goal: string|null, due: string|null, conditions: {cond: string, met: boolean|null, why: string}[]}|null}
+   *   destination the track file's
    * @property {{status: string, met: number, of: number, due: string|null}|null} [summary] state.json's destination
    *   summary (vt state's status and its met-of count)
-   * @property {string} [track]      the track id (an Accept or Reject names it)
-   * @property {boolean} [canDecide] the bundle grants `edit`: Accept and Reject are shown; otherwise they are absent
    */
-  /** Where the track is headed (the person's: vibe-goal, -done-when, -target): the goal, each condition met, unmet or
-   *  unknown, the due date; an agent's change is a PROPOSAL, styled apart (an accent rule), that changes nothing until a
-   *  person accepts it. @param {DestinationProps} props */
-  VT.ui.destination = ({ destination: dst = null, summary = null, track = '', canDecide = false } = {}) => {
+  /** Where the track is headed (vibe-goal, -done-when, -target): the goal, each condition met, unmet or unknown, the due
+   *  date. WHY no proposals (PEP 0011 §16; Zach, Oct 26: "Agents should be able to do everything a human can do"): an
+   *  agent's vt set is applied as a person's is, so nothing waits here for an Accept. @param {DestinationProps} props */
+  VT.ui.destination = ({ destination: dst = null, summary = null } = {}) => {
     const x = dst || {}, sm = summary || {};
     const conds = (x.conditions || []).map((c) => {
       const [word, cls, mark] = COND[c.met === true ? 'true' : c.met === false ? 'false' : 'null'];
       return `<div class="pg-gate" data-testid="vt-dest-cond" data-met="${word}"><span class="pg-gp ${cls}">${mark} ${word}</span><span class="pg-gl"><span class="t"><code>${esc(c.cond)}</code></span></span><span class="pg-gw"><span class="pg-wrap">${esc(c.why || '')}</span></span></div>`;
     }).join('');
-    const props = (x.proposals || []).map((p) => {
-      const who = [(p.by || {}).agent, (p.by || {}).model].filter(Boolean).join(' · ') || (p.by || {}).person || 'unknown';
-      const buttons = canDecide ? `<span class="pg-propact"><button class="btn small" data-act="propdecide" data-verb="accept" data-track="${esc(track)}" data-record="${esc(p.record)}" data-testid="vt-proposal-accept">Accept</button><button class="btn small" data-act="propdecide" data-verb="reject" data-track="${esc(track)}" data-record="${esc(p.record)}" data-testid="vt-proposal-reject">Reject</button></span>` : '';
-      return `<div class="pg-callout pg-proposal" data-testid="vt-proposal" data-record="${esc(p.record)}"><span class="pg-cb"><span class="pg-tag prop-tag">proposed</span> <code>${esc(p.key)}</code>: ${esc(typeof p.value === 'string' ? p.value : JSON.stringify(p.value))} <small class="faint">by ${esc(who)} · ${esc(VT.ago(p.ts))} · changes nothing until a person accepts it</small></span>${buttons}</div>`;
-    }).join('');
     const status = sm.status ? `<span class="pg-tag dst-${esc(sm.status)}" data-testid="vt-dest-status" title="vt state's word for this destination">${esc(DEST_WORD[sm.status] || sm.status)}${sm.of ? ` · ${esc(sm.met)} of ${esc(sm.of)} met` : ''}</span>` : '';
     const due = x.due ? ` <span class="faint">· due ${esc(VT.fmtDate(x.due))}</span>` : '';
     const head = x.goal ? `<p class="pg-p dst-goal"><b>${esc(x.goal)}</b>${due} ${status}</p>`
       : `<p class="pg-p dst-goal"><span class="unk">No destination set</span>${due} ${status}</p>`;
-    return `<section data-testid="vt-destination">${head}${conds ? `<div class="pg-card pg-gates">${conds}</div>` : ''}${props}</section>`;
+    return `<section data-testid="vt-destination">${head}${conds ? `<div class="pg-card pg-gates">${conds}</div>` : ''}</section>`;
+  };
+  /** "Added by an agent": an agent adds a track without an accept (PEP 0011 §15, §16; Zach, Oct 26: "in the future no
+   *  need to ask my permission of course to add new vibe tracks"), so the page names who added it, and Reject archives
+   *  it (the writer host sets vibe-status: archived), Keep accepts it again. Provenance, never a gate: styled as what
+   *  was said, apart from what was measured.
+   *  @param {{addedBy: {record: string, by: Object, ts: string, decision: {verb: string, by: Object, ts: string}|null}|null,
+   *    track?: string, canDecide?: boolean}} props addedBy: the track file's added_by (absent: a person added it) */
+  VT.ui.addedBy = ({ addedBy = null, track = '', canDecide = false } = {}) => {
+    if (!addedBy) return '';
+    const by = addedBy.by || {};
+    const who = [by.agent, by.model].filter(Boolean).join(' · ') || by.person || 'an agent';
+    const sid = by.sid ? ` · <code>${esc(by.sid)}</code>` : '';
+    const dec = addedBy.decision;
+    const rejected = dec && dec.verb === 'reject';
+    const decider = dec ? ([(dec.by || {}).agent, (dec.by || {}).model].filter(Boolean).join(' · ') || (dec.by || {}).person || 'someone') : '';
+    const said = dec ? ` · ${rejected ? 'rejected, so archived' : 'kept'} by ${esc(decider)} ${esc(VT.ago(dec.ts))}` : ' · no accept needed; Reject archives it';
+    const button = (verb, label) => `<button class="btn small" data-act="propdecide" data-verb="${verb}" data-track="${esc(track)}" data-record="${esc(addedBy.record)}" data-testid="vt-added-${verb}">${label}</button>`;
+    const buttons = canDecide ? `<span class="pg-propact">${rejected ? button('accept', 'Keep') : button('reject', 'Reject')}</span>` : '';
+    return `<div class="pg-callout pg-proposal" data-testid="vt-added-by" data-record="${esc(addedBy.record)}" data-decision="${esc(dec ? dec.verb : '')}"><span class="pg-cb"><span class="pg-tag prop-tag">added by agent</span> ${esc(who)} <small class="faint">${esc(VT.ago(addedBy.ts))}${sid}${said}</small></span>${buttons}</div>`;
   };
   const MEMORY_KIND = { decision: 'Decision', dead_end: 'Dead end', gotcha: 'Gotcha', convention: 'Convention' };
   /** The track's memory as the file orders it (every track above it first, top-level first, then its own; PEP 0011
@@ -1073,8 +1083,8 @@
       r.query.report = el.dataset.id;
       try { history.replaceState(null, '', `#/track/${encodeURIComponent(r.id)}?tab=reports&report=${encodeURIComponent(el.dataset.id)}`); } catch (e) { /* file:// */ }
     },
-    /** Accept or Reject an agent's proposal: one record (act/accept, act/reject); the note changes only when the writer
-     *  host applies it, so the page says so and shows the proposal until the next bundle drops it. */
+    /** Reject (or Keep) a track an agent added: one record (act/reject, act/accept); the writer host archives the note on
+     *  its next pass, so the page says so and shows the new state with the next bundle. */
     propdecide(el) {
       const verb = el.dataset.verb === 'reject' ? 'reject' : 'accept';
       el.disabled = true;

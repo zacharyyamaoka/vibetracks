@@ -3,6 +3,11 @@
 - **Status:** proposed 2026-10-20 (final after the verify pass). It fills in PEP 0010's interface table and corrects one row of it (§3).
   **Amended 2026-10-25 (§14): one concept, a track.** There is no project any more: a track can have sub-tracks, and a
   top-level track is a track like any other (its page, its row, its memory). Where the text below still says project, §14 governs.
+  **Amended 2026-10-26 (§15): an agent may add a track.** Its new track is written without an accept; the page says an
+  agent added it, and a reject archives it.
+  **Amended 2026-10-26 (§16): agents have no limitations.** Every verb works the same for an agent as for a person;
+  `by` records which one did it. There are no person-only verbs and no proposals; where the text below says otherwise,
+  §16 governs.
 - **Builds on:**
   - 0010: the scope;
   - 0005 and its addenda: `vt-kpi/1`, kept, with five optional fields added;
@@ -42,7 +47,8 @@
 - **Producer:** code in the tracked work's own repo that writes a `vt-kpi/1` folder.
 - **Adapter:** `vt-adapter-<agent>`, which turns one agent's logs into `vt-event/1` lines and a status line.
 - **Event:** a line recording what was observed. **Record:** a line recording what was said.
-- **Proposal:** an edit or new note made by an agent. It shows on the page and changes nothing until a person accepts it.
+- **Proposal:** retired 2026-10-26 (§16). It was an edit or new note made by an agent, shown on the page and changing
+  nothing until a person accepted it; an agent's change is now applied as a person's is.
 - **Bundle:** the folder a page reads: `bundle.json`, `state.json`, `tracks/<id>.json` and evidence.
 - **Share:** a view-only bundle for an audience, written to `exports/<id>/`.
 
@@ -146,7 +152,7 @@ README body (Markdown).
   - `vibe-project` (retired until Oct 25): a note with no `vibe-parent` is read as a sub-track of the track in its space
     whose id or title it names; beside a `vibe-parent` it is ignored. New notes never write it (`vt new` refuses it).
 - **Status.** `vibe-status` is a person's verdict only: `paused`, `done` or `archived`. "Running" is computed.
-- **The destination is the person's.** It is `vibe-goal`, `vibe-done-when`, `vibe-target` and `vibe-targets`. Any change an agent makes to a note is a proposal (§2.5).
+- **The destination** is `vibe-goal`, `vibe-done-when`, `vibe-target` and `vibe-targets`. A person or an agent sets it with `vt set` (§16); the record says which.
 - **Reading from a descendant.** A `vibe-done-when` condition or `vibe-headline` may end in ` in <track>`, for example `kpi:real_picks >= 1 in arm`. It is read from that track's computed state. `vt check` refuses a track outside the note's subtree. WHY: a parent's number usually lives in one of its sub-tracks, and copying the sub-track's producer folder onto the parent counted its needs twice.
 - **The due date** is `vibe-target`; else the earliest `due` of the gates the done-when names; else the earliest due of the destinations of the descendants it names.
 - **The headline** is `vibe-headline`, else the level-0 KPI of the first `vibe-kpi` folder. A track with neither has no headline: null, never 0.
@@ -262,21 +268,21 @@ WHY branch before parent: a lane agent launched from a dispatcher that is bound 
 |---|---|---|---|
 | `memory` (decision · dead_end · gotcha · convention) | `vt remember` | the owner and the owner's agents | Shown in the brief and on the Overview. Superseded, never deleted, never rewritten by an LLM. Marked stale when its cited test or gate now says otherwise. |
 | `claim` (done · audit · note) | `vt claim` | the owner and the owner's agents | Shown in its own "claimed" column; never colours a dot. A `done` claim names a target and is checked: agrees, disagrees, unchecked or uncheckable. The Auditor tab is the `audit` claims. A `note` is one line, with no status. |
-| `answer` | `vt answer`, the page | persons only | Closes a need as `answered` until the producer acts. |
-| `edit` | `vt set`, the page's rename | the owner; agents propose | Applied by the writer host only if the record came from an `owner_hosts` machine, `base` equals the note's current sha256, and the key is allowed. A rejected edit is shown, never dropped. |
-| `create` | `vt new` on a non-writer host | the owner; agents propose | The writer host checks the note and writes `tracks/<id>.md`. Until then the page shows "pending on <writer>". |
-| `accept` / `reject` | `vt accept` / `vt reject`, the page | persons only | Decides a proposal. |
-| `ack` | `vt ack`, the page | persons only | Dismisses a need or an ask, or retires a memory entry. |
+| `answer` | `vt answer`, the page | the owner and the owner's agents (§16) | Closes a need as `answered` until the producer acts. |
+| `edit` | `vt set`, the page's rename | the owner and the owner's agents (§16) | Applied by the writer host only if the record came from an `owner_hosts` machine, `base` equals the note's current sha256, and the key is allowed. A rejected edit is shown, never dropped. |
+| `create` | `vt new` on a non-writer host, or by an agent | the owner and the owner's agents (§15) | The writer host checks the note and writes `tracks/<id>.md`. Until then the page shows "pending on <writer>". A reject of the create that wrote a note archives it. |
+| `accept` / `reject` | `vt accept` / `vt reject`, the page | the owner and the owner's agents (§16) | A reject stops an edit or create the writer has not applied, and archives a track its create wrote; an accept keeps it. |
+| `ack` | `vt ack`, the page | the owner and the owner's agents (§16) | Dismisses a need or an ask, or retires a memory entry. |
 
-- **Every agent edit and every agent-created note is a proposal.** It changes nothing until a person accepts it. A proposal for a destination key is never accepted by default, and an agent's own `accept` is ignored and flagged, like a fix that edits its own test (PEP 0009). WHY all keys, not only the destination: a raised stall rule, a picked headline or a lowered target changes the computed verdict with no change in what was measured.
+- **No person-only verbs, no proposals** (§16, amended 2026-10-26; until then every agent edit was a proposal that changed nothing until a person accepted it, and an agent's own `accept` was ignored and flagged). An agent's record is decided exactly as a person's is; its `by` says it was an agent's, and the page and the timeline say so.
 - **The keys an edit may set** are title, status, priority, parent, goal, done-when, target, targets, stall-hours and headline. Keys that point at files (`vibe-kpi`, `-readme`, `-tabs`, `-reports`, `-spec`) and `vibe-sessions` are edited on the writer host only. WHY: a remote edit could otherwise point an export at any local file.
 - **`ack`, `answer`, `accept` and `reject` name their target as an object**: `{kind: need, track, id}`, `{kind: record, id}` or `{kind: ask, sid, ask}`. WHY: a subagent's sid contains a `/`, so a joined string can't be split.
 - **How authorship is stamped.** vt stamps `by`, never the caller.
   - `person` comes from the host's config.
   - `agent`, `model` and `sid` are added when a CLI command runs inside an agent session, detected by the env var the adapter names.
-  - A person-only CLI verb that finds that env var refuses and says to use the page or your own terminal.
+  - Nothing refuses because of it (§16): the stamp is provenance, never a permission.
   - `vt serve` clears the adapters' session env vars when it starts, so a page started from an agent session still stamps clicks as the person, with `via: page`. Its POSTs need the page's per-launch token, which stops drive-by requests from other local tools.
-  - **This is honest-actor, not authentication.** An agent running as the same OS user can clear its env var or drive the local page, and no local check can stop that reliably (a process can re-parent itself). The protections are that agent edits are proposals, the brief tells agents never to use person verbs, and every accept shows when, where and how it was made. The real boundary between people is folder-sync's per-person keys plus Cloudflare Access (§4, §12).
+  - **This is honest-actor, not authentication.** An agent running as the same OS user can clear its env var or drive the local page, so the stamp records who acted as far as vt can see, and every record shows when, where and how it was made. The real boundary between people is folder-sync's per-person keys plus Cloudflare Access (§4, §12).
 - **Records are read across spaces.** The core reads a track's records from every space this host syncs, so moving a note to another space keeps its memory and answers.
 
 ### 2.6 `vt-state/1`: computed, never edited
@@ -309,7 +315,7 @@ Health is unchanged: needs_you is yellow; error and stale are red; working and i
 - **No totals across tracks.** Each track record stands alone; roll-ups cover a subtree only.
 - **No compute time in state files.** `state.json` and `tracks/<id>.json` carry data times only (`as_of` is the newest input time behind a record); the compute time lives in `bundle.json`. WHY: an export's files then change bytes only when their content changes, so folder-sync uploads, and copies to its trash, only real changes.
 - **Precomputed slices.** For each facet a catalog declares, KPI slices are computed in advance, capped, with "N more" stated. This replaces `/kpi/slice`.
-- **What a track's file holds:** the destination (each condition met, unmet or unknown, and any open proposals); KPIs (latest, best, change, trend, slices, and for a `lines_by` KPI each line's latest, best, change, trend and points); gates in order; needs with their groups; sessions with `join.by`; worked time per day; a timeline of at most 200 entries (each session's churn folded into one entry per day, its subagents' into it; producer and test runs as entries, amended 2026-10-25); memory and claims, in separate arrays; the spec counts and lane runs (of the suites the note declares); refs.
+- **What a track's file holds:** the destination (each condition met, unmet or unknown; open proposals until §16); who added it when an agent did (`added_by`, §15); KPIs (latest, best, change, trend, slices, and for a `lines_by` KPI each line's latest, best, change, trend and points); gates in order; needs with their groups; sessions with `join.by`; worked time per day; a timeline of at most 200 entries (each session's churn folded into one entry per day, its subagents' into it; producer and test runs as entries, amended 2026-10-25); memory and claims, in separate arrays; the spec counts and lane runs (of the suites the note declares); refs.
 - **Refs are bundle-relative.** In the owner bundle a ref reads `f/<space>/<host|self>/<path>`, and `vt serve` maps it to the file. In an export it reads `evidence/…`, a copy. The page treats both the same.
 
 ### 2.7 `vt-bundle/1` and `vt-adapter/1`
@@ -349,7 +355,7 @@ Health is unchanged: needs_you is yellow; error and stale are red; working and i
 | Boundary | v1 | Held by | Vibe Tracks code |
 |---|---|---|---|
 | Sync a space (read all of it locally) | the owner's machines only | folder-sync credentials. v0 has one key for the whole bucket, so a second person holding it could read every space and write as any machine | none |
-| Edit a track | the owner, on any owner machine; agents propose | the writer host's `vt apply` (§2.5) | about 150 lines, pure |
+| Edit a track | the owner and the owner's agents, on any owner machine (§16) | the writer host's `vt apply` (§2.5) | about 150 lines, pure |
 | View online | `shares/<id>.yaml`: `public`, `emails` or `domains` | Cloudflare Access on `/s/<space>/<id>/*`, the Worker's token check, and an export holding only the shared tracks | the Worker: about 150 lines |
 
 - **People are emails.** Cloudflare Access proves them online; the config's `person` names them locally. Vibe Tracks keeps no accounts.
@@ -392,13 +398,13 @@ Health is unchanged: needs_you is yellow; error and stale are red; working and i
 
 **`vt brief <track> [--full] [--json]`** is a pure render of the track's state plus the memory of every track above it (§14). It merges `spec brief` with the Aug 25 `track_briefing`. Its sections, in order:
 
-1. **Destination:** the goal, each done-when condition (met, unmet or unknown), the due date, and open proposals. If none is set: "unset — ask <owner>".
+1. **Destination:** the goal, each done-when condition (met, unmet or unknown), and the due date. If none is set: "unset — ask <owner>, or set it with vt set" (open proposals until §16).
 2. **Position:** the state word and its why; moving, improving and waiting; each L0 and L1 KPI against its gate; failing tests; open needs and asks.
 3. **Next leg:** the failing gate with the lowest order, else the first failing test, else the first unmet condition.
 4. **Rules of the road:** the memory of the tracks above it first (top-level first), then the track's own (conventions, gotchas, decisions), newest first.
 5. **Dead ends.**
 6. **How to verify:** `vt spec run <track>`, `vt check`.
-7. **How to report:** `vt claim`, `vt remember`; changes to the note go through `vt set`, as proposals.
+7. **How to report:** `vt claim`, `vt remember`; changes to the note go through `vt set`, applied as a person's are (§16).
 
 It is about 80 lines by default, with "N more → --full" past the budget. It is deterministic and tested against a stored copy. Agents pull it; Vibe Tracks never pushes it. It prints even in a read-only sandbox.
 
@@ -519,11 +525,11 @@ Nothing merges to main without Zach's word. Every lane ends on its branch, with 
 
 - **Sharing is view-only in v1.** Editing by another person needs keys that can't write as someone else, which folder-sync v0 doesn't have.
 - **An edit made on another machine waits for the writer host.** That keeps one writer per note. If the writer is off, the page shows "pending on <writer>".
-- **Every agent change is a proposal.** More clicks for Zach, in exchange for "you set the destination" being true.
+- **No agent change waits for an accept** (§16; until Oct 26 every agent change was a proposal, more clicks for Zach in exchange for "you set the destination" being true). Fewer clicks, in exchange for trusting the agents and reading who did what in the records.
 - **Every host recomputes state** instead of syncing it: CPU instead of uploads and trash churn.
 - **Exports copy evidence.** Storage grows with shares × evidence level; the defaults (runs, no media) keep it small, and copies are made only on change.
 - **One Access app per share.** The per-account cap is unchecked; if it bites, shares can group under one Access path.
-- **Authorship is honest-actor.** An agent that clears its env var or drives the local page could pose as the person (§2.5).
+- **Authorship is honest-actor.** An agent that clears its env var or drives the local page is recorded as the person (§2.5); since §16 that changes only the record, never what the agent may do.
 - **Richness moves to producers.** Bespoke header tiles become L1 KPIs; proof trees become ordered gates plus a custom tab. The page loses some polish there, and the churn stops for every other track.
 - **Old leaked bytes can't be purged early.** folder-sync's trash lock keeps them 30 days (§4); the leak scan runs first for that reason.
 
@@ -595,3 +601,61 @@ This supersedes PEP 0008's "a project is its top-level row" and every place abov
   track with its sub-tracks cut off; a top-level parent's KPI tile, feature and test opening the same peek, at the same
   place, as the same track's do as a leaf; old links rewritten); and the live-page ruler
   `node tests/browser/one_page_per_track.mjs` (app.js's own rewrite on load and on a hash change, Back, the drill-downs).
+
+## 15. An agent may add a track (amended 2026-10-26)
+
+Zach, Oct 26, verbatim: "You have my permission to run these yourself, and in the future no need to ask my permission
+of course to add new vibe tracks."
+
+This amends §2.5's `create` row and its "every agent-created note is a proposal".
+
+- **Adding a track is an agent's verb.** `vt new` inside an agent session still writes a `create` record, stamped with
+  the agent, model and session as every record is; the writer host applies it on its next pass without an accept (on
+  the writer host itself, at once, as a person's own edit lands). Every check a person's create passes still applies:
+  the strict schema, a parent in the same space, an id no space uses, `owner_hosts`, and no key that points at files or
+  steers the join (an agent's note may not set `vibe-kpi`, `-readme`, `-tabs`, `-reports`, `-spec`, nor
+  `vibe-sessions` beyond the default branch rule). WHY a record even on the writer host, never a direct write: the
+  record is the provenance the page shows and the person's undo names.
+- **The undo.** The track file carries `added_by` (the first create record of its id, its `by`, and the latest accept
+  or reject of it), and the track's Overview opens with "added by agent", who and when, and Reject. A reject
+  (`vt reject <record>`, or the page; a person's or, since §16, an agent's) archives the note: the writer host sets
+  `vibe-status: archived`, while the note carries no status of its own. Accepting the record again keeps the track
+  (the person then unsets the status). WHY archive, never delete: a rejected track keeps its records, memory and
+  producer, and nothing is lost to a click; the person can still delete the file on the writer host.
+- **Superseded the same day by §16**, which removed the rest of the person-only rules this section kept (the person's
+  verbs refusing inside an agent session, agent edits as proposals, `vibe-kpi` set by a person only).
+- **Proof.** `tests/test_core_records.py`, `AgentAddsATrackTest`: an agent's `vt new` on the writer host is applied at
+  once and on a second host after the writer's pass, with no accept; its record and the track file's `added_by` carry
+  the agent, model and session; a reject archives the note once (a person's or an agent's), a later accept keeps it,
+  and a note that already has a status keeps it.
+
+## 16. Agents have no limitations (amended 2026-10-26)
+
+Zach, Oct 26, verbatim: "Completely remove all agent-blocking permissions from Vibe Tracks. Agents should be able to do
+everything a human can do." And: "Yes, agents have no limitations with Vibe Tracks."
+
+This amends §2.5 (the "Who may" column, "every agent edit is a proposal", the person-only CLI verbs), §5's brief, §6's
+Accept and Reject, §11's trade-off and §15's "everything else is unchanged". Where any of them still reads otherwise,
+this section governs.
+
+- **No verb refuses an agent.** `vt answer`, `accept`, `reject`, `ack`, `set` (every key, `vibe-kpi` and the other
+  keys that point at files included), `new`, `apply` and every other verb work inside an agent session exactly as in
+  the person's terminal. Exit 3 now means one thing: a key that points at files, set from a machine that is not the
+  space's writer host. WHY that rule stays: it is about machines, not agents (a remote edit could point an export at
+  any local file).
+- **No proposals.** An agent's `edit` is applied by the writer host as a person's is (at once on the writer host);
+  `vt state` writes no `destination.proposals` and no `proposed` status, and the schema keeps both as deprecated so an
+  older bundle still reads. An agent's `answer` counts (`vt answers` lists it, its `ignored` is always empty), its
+  `ack` dismisses, and its `accept` and `reject` decide; none is flagged in `problems`.
+- **Provenance stays.** vt still stamps `by` with the agent, model and session inside an agent session. The record
+  says so, the track's timeline appends "· by <agent>" to an agent's edit, create, answer, accept, reject or ack, and
+  a track an agent added opens with "added by agent" (§15). `vt serve` still clears the session variables, so a click
+  on the page is stamped as the person with `via: page`.
+- **The brief and `vt agents-md`** no longer tell agents to stay off any verb; they say every verb is theirs too.
+- **Proof.** `tests/test_core_records.py`: `AgentVerbsTest` runs answer, ack (a need and a record), accept, set
+  (`priority` and `vibe-kpi`), new, remember, claim and apply inside an agent session, each exiting 0, and checks that
+  every record carries the agent, model and session; `AgentAcceptTest` (an agent's reject stops an edit), `AgentEditTest`
+  (an agent's set is applied and named on the timeline; an agent's edits chain), and `RemoteKpiEditTest` (an agent on
+  the writer host sets `vibe-kpi`; from another machine, exit 3). `tests/test_state.py`: an agent's answer counts and
+  is never flagged; an agent's edit is never a proposal. The Storybook story `Pages/Track · AddedByAgent` replaces
+  `Proposal`.

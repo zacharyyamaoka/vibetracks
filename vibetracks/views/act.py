@@ -295,7 +295,7 @@ def _find(track_doc: Mapping[str, Any] | None, test) -> bool:
 
 def build_record(config: ServeConfig, verb: str, payload: Mapping[str, Any], state: Mapping[str, Any],
                  track_doc: Mapping[str, Any] | None, by: dict[str, Any]) -> dict[str, Any]:
-    """The record a record verb spools, checked against what the bundle shows (an unknown need or proposal is 404)."""
+    """The record a record verb spools, checked against what the bundle shows (an unknown need or record is 404)."""
 
     summary = _track_of(payload, state)
     track = summary["id"]
@@ -317,10 +317,12 @@ def build_record(config: ServeConfig, verb: str, payload: Mapping[str, Any], sta
         _only(payload, {"track", "record"})
         rid = payload.get("record")
         if not isinstance(rid, str) or not RECORD_ID.match(rid):
-            raise ActError(400, "record is required: the proposal's record id")
-        proposals = ((doc.get("destination") or {}).get("proposals")) or []
-        if not _find(proposals, lambda p: isinstance(p, dict) and p.get("record") == rid):
-            raise ActError(404, f"no open proposal {rid!r} on {track!r} in this bundle")
+            raise ActError(400, "record is required: the record id of the track's create")
+        # WHY only the track's added_by: no edit waits for an accept since PEP 0011 §16, so the page decides one thing,
+        # a track an agent added (a reject archives it, an accept keeps it; §15)
+        added = (doc.get("added_by") or {}).get("record")
+        if rid != added:
+            raise ActError(404, f"no record {rid!r} to decide on {track!r} in this bundle")
         return _record(config, verb, track, by, of={"kind": "record", "id": rid})
     if verb == "ack":
         _only(payload, {"track", "of"})

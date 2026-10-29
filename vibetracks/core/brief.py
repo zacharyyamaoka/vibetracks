@@ -5,8 +5,8 @@ The agent reads one command and writes small, attributed lines; Vibe Tracks comp
 the destination. The brief is a **pure render of the track's computed state** (``tracks/<id>.json``, PEP 0011 §2.6),
 which already carries the memory of every track above it first, in seven sections, in this order:
 
-1. **Destination**: the goal, each done-when condition (met, unmet or unknown), the due date, open proposals; when
-   none is set, "unset — ask <owner>".
+1. **Destination**: the goal, each done-when condition (met, unmet or unknown), the due date; when none is set,
+   "unset — ask <owner>, or set it with vt set".
 2. **Position**: the state word and its why; moving, improving and waiting; each L0 and L1 KPI against its target;
    gates in order; tests; open needs and asks; what was claimed (checked, never trusted).
 3. **Next leg**: the failing gate with the lowest order, else the first failing test, else the first unmet condition.
@@ -14,7 +14,7 @@ which already carries the memory of every track above it first, in seven section
    gotchas, decisions), newest first.
 5. **Dead ends.**
 6. **How to verify**: ``vt spec run <track>`` when the note declares ``vibe-spec``, and ``vt check``.
-7. **How to report**: ``vt claim``, ``vt remember``; note changes go through ``vt set``, as proposals.
+7. **How to report**: ``vt claim``, ``vt remember``; note changes go through ``vt set``, applied as a person's are.
 
 About 80 lines by default, with "N more → --full" past the budget. Deterministic (ages are measured from the state's
 compute time, never the wall clock), so it is tested against a stored copy. Agents pull it; Vibe Tracks never pushes
@@ -72,8 +72,9 @@ the track stands (destination, position, next leg), its rules of the road and de
 report. `vt brief` with no track finds the one this branch, cwd or repo joins, and binds this session to it.
 A dispatcher gives each lane its own vt/<track>-<topic> branch, so every lane's session joins its track by branch.
 
-Report with vt claim and vt remember; propose note changes with vt set. Never vt answer, accept, reject or ack:
-they are the person's, and refuse inside an agent session. (This replaces AGENT.md and `vibetracks track <area>`.)"""
+Report with vt claim and vt remember; change the note with vt set. Every vt verb (answer, accept, reject, ack,
+new, set, apply) works for an agent as for the person, stamped with who ran it (PEP 0011 §16). (This replaces
+AGENT.md and `vibetracks track <area>`.)"""
 MEMORY_RULES = ("convention", "gotcha", "decision")
 WAITING = ("blocking", "no_default", "waiting")
 
@@ -176,7 +177,7 @@ def next_leg(doc: dict, failing_tests: list[dict]) -> dict[str, Any]:
             else "")
     return {"kind": "none", "id": None, "title": None,
             "text": "no failing gate, failing test or unmet condition: there is no leg to drive. Ask the person "
-                    "where this track goes (vt set proposes a goal; it changes nothing until accepted)." + held}
+                    "where this track goes, or set a goal with vt set (applied as the person's is)." + held}
 
 
 def failing_tests_of(spec: Any) -> list[dict]:
@@ -222,10 +223,11 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
     # 1. destination
     dest_doc = doc.get("destination") or {}
     dest_sum = summary.get("destination") or {}
-    s1 = Section("1. Destination (the person's; an agent changes it only with `vt set`, which proposes)")
+    # WHY no proposals: since PEP 0011 §16 (Zach, 2026-10-26: "Agents should be able to do everything a human can
+    # do") an agent's vt set is applied as the person's is, stamped as the agent's, so nothing waits for an accept
+    s1 = Section("1. Destination (change it with `vt set`; vt stamps who changed it)")
     if dest_sum.get("status") in (None, "unset", "proposed") and not dest_doc.get("goal") and not dest_doc.get("conditions"):
-        s1.add(f"unset — ask {owner}" + (" (an agent's proposal is open below)" if dest_sum.get("status") == "proposed"
-                                          else ""))
+        s1.add(f"unset — ask {owner}, or set it with vt set {track} goal \"<words>\"")
     else:
         s1.add(f"goal: {dest_doc.get('goal') or 'none in words'}")
         conds = [f"  {_met(c)} {c['cond']} — {c.get('why') or 'no reading'}" for c in dest_doc.get("conditions") or []]
@@ -237,14 +239,6 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
         if dest_sum.get("status") == "reached":
             s1.add("reached: every condition is met; the person raises the destination or retires it")
     s1.add(f"due: {dest_doc.get('due') or dest_sum.get('due') or 'not set'}")
-    proposals = [f"  {p['record']}: {p['key']} → {json.dumps(p.get('value'), ensure_ascii=False)} by "
-                 f"{(p.get('by') or {}).get('agent') or (p.get('by') or {}).get('person')} ({p['ts']})"
-                 for p in dest_doc.get("proposals") or []]
-    if proposals:
-        s1.add(f"open proposals ({len(proposals)}; a person accepts or rejects them):")
-        s1.cap(proposals, keep or 4, "proposals", full)
-    else:
-        s1.add("open proposals: none")
 
     # 2. position
     s2 = Section("2. Position (computed from what was observed and measured)")
@@ -406,15 +400,14 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
     s7.add(f"  vt claim {track} note \"<one line>\"  ·  vt claim {track} audit --verdict <v> --file <ref> (an audit you ran)")
     s7.add(f"  vt remember {track} <convention|gotcha|decision|dead_end> \"<one line>\"    --top: on the top-level "
            "track, so every brief under it shows it")
-    s7.add(f"  vt set {track} <key> <value>    a proposal: it changes nothing until {owner} accepts it")
+    s7.add(f"  vt set {track} <key> <value>    applied on the writer host, as the person's is, stamped as yours")
     branches = ((note.get("vibe-sessions") or {}).get("branches") if isinstance(note.get("vibe-sessions"), dict)
                 else None) or []
     pattern = next((b for b in branches if isinstance(b, str) and b.startswith("vt/")), f"vt/{track}-*")
     s7.add(f"  Work on a branch matching {pattern} so your session joins this track (or run vt bind {track}).")
     if note.get("vibe-reports"):
         s7.add(f"  Reports go where vibe-reports points: {', '.join(map(str, note['vibe-reports']))}.")
-    s7.add("  Never: vt answer · accept · reject · ack — they are the person's, and refuse inside an agent session. "
-           "vibe-status done is the person's verdict.")
+    s7.add("  vt answer · accept · reject · ack · new work for you as for the person; each record says it was yours.")
 
     head = [f"vt brief · {track} · {summary.get('title') or track}" + (f" ({summary['space']})" if summary.get("space")
                                                                        else ""),
@@ -437,8 +430,7 @@ def render(doc: dict, *, computed: dict[str, Any], note: dict | None = None, own
     data = {"track": track, "title": summary.get("title"), "space": summary.get("space"),
             "parent": summary.get("parent"), "computed": computed, "owner": owner,
             "destination": {"status": dest_sum.get("status"), "goal": dest_doc.get("goal"),
-                            "conditions": dest_doc.get("conditions") or [], "due": dest_doc.get("due"),
-                            "proposals": dest_doc.get("proposals") or []},
+                            "conditions": dest_doc.get("conditions") or [], "due": dest_doc.get("due")},
             "position": {"state": state, "answer": answer, "sessions": sessions, "kpis": doc.get("kpis") or [],
                          "gates": doc.get("gates") or [], "spec": spec, "needs": open_needs,
                          "claims": doc.get("claims") or []},
@@ -697,8 +689,8 @@ def agents_block(track: str | None) -> str:
     return "\n".join([
         MARK_START,
         f"Before you start, run `{target}`: where the track stands, its next leg, and its rules of the road.",
-        "Report with `vt claim` and `vt remember`; propose note changes with `vt set`. Never `vt answer`/`accept`/"
-        "`reject`/`ack`: they are the person's.",
+        "Report with `vt claim` and `vt remember`; change the note with `vt set`. Every `vt` verb is yours too "
+        "(PEP 0011 §16).",
         MARK_END,
     ]) + "\n"
 

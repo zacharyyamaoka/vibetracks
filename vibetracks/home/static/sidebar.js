@@ -454,7 +454,7 @@
       ${where}
       <div class="fl">Command <span class="faint">· run it on the space's writer machine</span></div>
       <pre class="desc" data-testid="vt-newtrack-command">${esc(commandText())}</pre>
-      <p class="dnote"><span class="warnword" data-testid="vt-newtrack-noname"${ok ? ' hidden' : ''}>Give it a name. </span>Nothing is written from here: the writer host writes notes. Copy the command, or ask an agent to run it (an agent's note is a proposal you accept).</p>
+      <p class="dnote"><span class="warnword" data-testid="vt-newtrack-noname"${ok ? ' hidden' : ''}>Give it a name. </span>Nothing is written from here: the writer host writes notes. Copy the command, or ask an agent to run it (its track is written at once, marked as added by an agent).</p>
       <div class="dfoot"><button class="btn" data-act="pop" data-id="newtrack">Cancel</button><button class="btn primary" data-act="copy" data-what="the vt new command" data-text="${esc(commandText())}" data-testid="vt-newtrack-copy" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy command</button></div>
     </div></div>`;
   }

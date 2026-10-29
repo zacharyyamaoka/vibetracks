@@ -1,7 +1,7 @@
 """``vt apply [--space NAME] [--track ID] [--dry-run] [--json]``: the writer host applies note edits and new notes.
 
 PEP 0011 §2.5, §4: every machine says what it wants changed as a record (``vt set`` → ``edit``, ``vt new`` on a
-non-writer host or by an agent → ``create``); only the space's **writer host** writes ``tracks/<id>.md``. On each space
+non-writer host or by an agent → ``create``); a person's record and an agent's are decided alike (§16); only the space's **writer host** writes ``tracks/<id>.md``. On each space
 this machine is the writer of, every ``edit`` and ``create`` record (from every space this host reads, in record order)
 is decided, first match wins:
 
@@ -10,19 +10,21 @@ is decided, first match wins:
      (``vibe-kpi``, ``-readme``, ``-tabs``, ``-reports``, ``-spec``, ``vibe-sessions``: they point at files or steer the
      join, so they are edited on the writer host only. WHY: a remote edit could otherwise point an export at any local
      file), or its value is not a valid value of its key;
-  2. **proposed** when an agent made it and no person has decided it; **rejected** when a person rejected it. An
-     agent's own ``accept`` is **ignored and flagged**, like a fix that edits its own test (PEP 0009). WHY every key is
-     a proposal, not only the destination: a raised stall rule, a picked headline or a lowered target changes the
-     computed verdict with no change in what was measured;
+  2. **rejected** when a person or an agent rejected it (``vt reject``, from an ``owner_hosts`` machine). No edit
+     waits for an accept: since PEP 0011 §16 (Zach, 2026-10-26: "Agents should be able to do everything a human can
+     do") an agent's edit is applied as a person's is, and its ``by`` says it was an agent's;
   3. **already** when the note's value is the edit's value; **stale** when ``base`` is not the note's current sha256:
      the note changed after the edit was made, so it is shown as not applied, never merged over (make it again);
   4. otherwise **applied**: only that key's span of the front matter changes (``edits.replace_frontmatter_entry``),
      written atomically.
 
 ``create``
-  refused (unlisted machine; a key that points at files or steers the join from another machine or an agent; a note
-  that fails the strict schema, a parent outside the space, an id already used) · proposed / rejected (an agent's) ·
-  **exists** (``tracks/<id>.md`` is there: vt never overwrites a note) · **applied** (written, never over a file).
+  refused (unlisted machine; a key that points at files or steers the join from another machine; a note that fails
+  the strict schema, a parent outside the space, an id already used) · rejected (before it was written) · **exists**
+  (``tracks/<id>.md`` is there: vt never overwrites a note) · **applied** (written, never over a file). An agent's new
+  track needs no accept (PEP 0011 §15, §16), and the track file says an agent added it. **The undo:** rejecting the
+  create record that wrote a note archives that note (``vibe-status: archived``, while the note carries no status of
+  its own); accepting it again keeps the track.
 
 Nothing here is stored: every outcome is recomputed from the records and the notes on each pass, so ``vt apply`` is
 idempotent (an applied edit's base no longer matches) and two passes give the same notes. ``tick(*, config, now)`` is
@@ -55,7 +57,7 @@ from .schema import json_equal
 from ..edits import _lines_keepends, _span_end, replace_frontmatter_entry
 from ..notes import FRONTMATTER
 
-OUTCOMES = ("applied", "already", "exists", "proposed", "rejected", "stale", "refused", "waiting")
+OUTCOMES = ("applied", "already", "exists", "rejected", "stale", "refused", "waiting")
 
 
 @dataclass
@@ -164,12 +166,12 @@ def expected_base(note: rec.Note, said: rec.SaidRead, host: str) -> str:
     WHY: ``vt set a title X`` then ``vt set a priority 2`` on a laptop are both made before the writer has applied
     either; with the note's current sha as both bases the second would always arrive stale. The writer applies the
     first, and the bytes it writes are exactly what this simulation computed, so the second's base matches. An agent's
-    edit never chains: a proposal may be rejected."""
+    edits chain the same way (PEP 0011 §16: no edit waits for an accept)."""
 
     text, sha = note.text, note.sha
     for s in said.of_type("edit"):
         line = s.line
-        if line.get("track") != note.track or line.get("host") != host or rec.is_agent(line) or s.bad_key:
+        if line.get("track") != note.track or line.get("host") != host or s.bad_key:
             continue
         if line.get("base") != sha:
             continue
@@ -192,20 +194,16 @@ def _space_yaml(root: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _decisions_of(said: rec.SaidRead) -> tuple[dict[str, rec.Said], list[rec.Said]]:
-    """``({proposal id: the latest person accept or reject}, [agents' accepts and rejects])``."""
+def _decisions_of(said: rec.SaidRead) -> dict[str, rec.Said]:
+    """``{record id: its latest accept or reject}``, a person's or an agent's alike. WHY an agent's counts (PEP 0011
+    §16; Zach, 2026-10-26: "agents have no limitations with Vibe Tracks"): it used to be ignored and flagged."""
 
     latest: dict[str, rec.Said] = {}
-    agents: list[rec.Said] = []
     for s in said.of_type("accept", "reject"):
         of = s.line.get("of") or {}
-        if of.get("kind") != "record":
-            continue
-        if rec.is_agent(s.line):
-            agents.append(s)
-            continue
-        latest[of["id"]] = s
-    return latest, agents
+        if of.get("kind") == "record":
+            latest[of["id"]] = s
+    return latest
 
 
 def _who(line: dict) -> str:
@@ -227,22 +225,14 @@ class Applier:
                        if (s.writer is None or s.writer == self.host)
                        and (only_spaces is None or s.name in set(only_spaces))]
         self.said = rec.read_records(config, spool=False)    # what was said is what ingest drained into a space
-        self.person_decisions, self.agent_decisions = _decisions_of(self.said)
+        self.decisions = _decisions_of(self.said)
         self.problems: list[str] = []
 
     def run(self) -> list[Decision]:
         out: list[Decision] = []
-        flagged = {s.line["of"]["id"]: s for s in self.agent_decisions}
-
-        # WHY an accepted proposal takes its accept's time: the person decided it then, so a person's own edit made
-        # before that accept lands first, and the proposal (made against the older note) is the one that goes stale.
-        def effective(s: rec.Said) -> datetime:
-            decided = self.person_decisions.get(s.line["id"]) if rec.is_agent(s.line) else None
-            when = rules.parse_ts(s.line["ts"])
-            return max(when, rules.parse_ts(decided.line["ts"])) if decided is not None else when
-
-        # a stable sort: within one second, the order said (one host's edits chain in that order, expected_base)
-        ordered = sorted(self.said.records, key=effective)
+        # a stable sort: within one second, the order said (one host's edits chain in that order, expected_base). WHY
+        # no accept time any more: no record waits for one (PEP 0011 §16)
+        ordered = sorted(self.said.records, key=lambda s: rules.parse_ts(s.line["ts"]))
         for space in self.spaces:
             meta = _space_yaml(space.root)
             owners = set(meta.get("owner_hosts") or []) if isinstance(meta, dict) else set()
@@ -261,11 +251,6 @@ class Applier:
                     if s.space != space.name:
                         continue                       # a create belongs to the space whose records hold it
                     decision = self.create(space, owners, meta, s)
-                agent_decision = flagged.get(line["id"])
-                if agent_decision is not None:
-                    decision.flags.append(f"{agent_decision.line['type']} {agent_decision.line['id']} by "
-                                          f"{_who(agent_decision.line)} was ignored: accepting and rejecting are a "
-                                          "person's (PEP 0011 §2.5)")
                 out.append(decision)
         return out
 
@@ -281,21 +266,14 @@ class Applier:
                                                  "owner_hosts (space.yaml): records from other machines are shown, "
                                                  "never applied")
             return base
-        if rec.is_agent(line):
-            decided = self.person_decisions.get(line["id"])
-            if decided is None:
-                base.outcome, base.why = "proposed", (f"an agent's {line['type']} ({_who(line)}): it changes nothing "
-                                                      "until a person accepts it")
-                return base
-            if decided.line["type"] == "reject":
-                base.outcome = "rejected"
-                base.why = f"rejected by {_who(decided.line)} at {decided.line['ts']}" + (
-                    f": {decided.line['why']}" if decided.line.get("why") else "")
-                return base
-            if decided.line.get("host") not in owners:
-                base.outcome, base.why = "refused", (f"accepted on {decided.line.get('host')}, which is not one of "
-                                                     f"{space.name}'s owner_hosts")
-                return base
+        # WHY no "proposed" outcome: an agent's record is applied as a person's is, with no accept (Zach, 2026-10-26:
+        # "Completely remove all agent-blocking permissions from Vibe Tracks"; PEP 0011 §16). A reject still stops it.
+        decided = self.decisions.get(line["id"])
+        if decided is not None and decided.line["type"] == "reject" and decided.line.get("host") in owners:
+            base.outcome = "rejected"
+            base.why = f"rejected by {_who(decided.line)} at {decided.line['ts']}" + (
+                f": {decided.line['why']}" if decided.line.get("why") else "")
+            return base
         return None
 
     def edit(self, space: spaces_mod.Space, owners: set[str], meta: dict | None, s: rec.Said, path: Path) -> Decision:
@@ -359,11 +337,48 @@ class Applier:
             cursor = notes[cursor].data.get("vibe-parent") if cursor in notes else None
         return []
 
+    def _undo(self, space: spaces_mod.Space, owners: set[str], s: rec.Said, d: Decision,
+              path: Path) -> Decision | None:
+        """The create that wrote this note was rejected: archive it. None when this record is not the one that added the
+        note (the first create of that id in the space), or it stands.
+
+        WHY archive, never delete: a rejected track keeps its records and producer (PEP 0011 §15); a later accept keeps
+        it, and a status already on the note is never overwritten."""
+
+        line = s.line
+        adder = rec.added_by(self.said, line["track"], space.name)
+        if adder is None or adder.line["id"] != line["id"]:
+            return None
+        decided = self.decisions.get(line["id"])
+        if decided is None or decided.line["type"] != "reject" or decided.line.get("host") not in owners:
+            return None
+        d.outcome = "rejected"
+        why = f"rejected by {_who(decided.line)} at {decided.line['ts']}" + (
+            f" ({decided.line['why']})" if decided.line.get("why") else "")
+        raw = path.read_bytes()
+        status = (front_matter(raw.decode("utf-8", errors="replace"))[0] or {}).get("vibe-status")
+        if status is not None:
+            d.why = f"{why}: tracks/{line['track']}.md already carries vibe-status: {status}, kept"
+            return d
+        if self.dry_run:
+            d.why = f"{why}: would archive tracks/{line['track']}.md (dry run)"
+            return d
+        try:
+            write_value(path, rec.sha256(raw), "vibe-status", "archived")
+        except rec.VerbError as exc:
+            d.why = f"{why}: not archived yet ({exc})"
+            return d
+        d.why = f"{why}: archived tracks/{line['track']}.md (vibe-status: archived)"
+        return d
+
     def create(self, space: spaces_mod.Space, owners: set[str], meta: dict | None, s: rec.Said) -> Decision:
         line = s.line
         d = Decision(line["id"], "create", line["track"], space.name, "", "", line.get("by") or {})
         path = space.root / "tracks" / f"{line['track']}.md"
         if path.exists():
+            undone = self._undo(space, owners, s, d, path)
+            if undone is not None:
+                return undone
             d.outcome, d.why = "exists", (f"tracks/{line['track']}.md is there (this note, or an earlier one with that "
                                           "id): vt never overwrites a note")
             return d
@@ -371,14 +386,14 @@ class Applier:
         if gated is not None:
             return gated
         data, why = front_matter(line.get("note") or "")
-        remote = line.get("host") != self.host or rec.is_agent(line)
+        remote = line.get("host") != self.host     # WHY not "or an agent": agents have no limits here (PEP 0011 §16)
         if data is not None and remote:
             default_sessions = {"branches": [f"vt/{line['track']}-*"]}
             for key in rec.WRITER_ONLY_KEYS:
                 if key in data and not (key == "vibe-sessions" and data[key] == default_sessions):
                     d.outcome, d.why = "refused", (f"{key} points at files or steers the join: a new note from "
-                                                   "another machine or an agent may not set it; add it on the writer "
-                                                   "host once the note exists")
+                                                   "another machine may not set it; add it on the writer host once "
+                                                   "the note exists")
                     return d
         problems = rec.check_note(line.get("note") or "", line["track"], space,
                                   rec.all_notes(self.config, self.host), self.host)

@@ -221,8 +221,9 @@ CORE_VERBS = {
     "service": ("vibetracks.core.service", "service_main"),
     "space": ("vibetracks.core.space", "main"),
     "doctor": ("vibetracks.core.init", "doctor_main"),
-    # PEP 0011 §5, §7: the agent's and the person's verbs (core lane F). WHY vt brief is the one way in: "the agent is
-    # the engine, Vibe Tracks is the driver, and the human sets the destination" (Zach, Oct 20).
+    # PEP 0011 §5, §7: the record verbs (core lane F), the same for an agent and a person since §16. WHY vt brief is
+    # the one way in: "the agent is the engine, Vibe Tracks is the driver, and the human sets the destination" (Zach,
+    # Oct 20).
     "brief": ("vibetracks.core.brief", "main"),
     "agents-md": ("vibetracks.core.brief", "agents_md_main"),
     "apply": ("vibetracks.core.apply", "main"),

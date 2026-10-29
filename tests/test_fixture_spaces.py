@@ -197,7 +197,7 @@ class HandTableTest(unittest.TestCase):
         claim = tracks()["t-claim"]
         self.assertEqual(claim["state"]["word"], "stale", "a catalog generated_at after the cut never reads as activity")
         self.assertLess(claim["last_producer_write"], load(SPACES / "work" / "producers" / "syn" / "kpi_catalog.json")["generated_at"])
-        self.assertEqual(tracks()["t-needs"]["destination"]["status"], "proposed")
+        self.assertEqual(tracks()["t-needs"]["destination"]["status"], "unset", "an agent's edit is no proposal (§16)")
         self.assertEqual(tracks()["fixture-robotics"]["headline"]["track"], "t-claim")
 
 

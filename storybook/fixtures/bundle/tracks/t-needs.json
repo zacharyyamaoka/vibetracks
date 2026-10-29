@@ -43,7 +43,7 @@
   },
   "headline": null,
   "destination": {
-   "status": "proposed",
+   "status": "unset",
    "goal": null,
    "due": null,
    "met": 0,
@@ -61,22 +61,7 @@
  "destination": {
   "goal": null,
   "due": null,
-  "conditions": [],
-  "proposals": [
-   {
-    "record": "rec-fixture-0009",
-    "key": "vibe-goal",
-    "value": "Every need group shows once",
-    "by": {
-     "person": "owner@example.com",
-     "agent": "claude-code",
-     "model": "claude-opus-5-5",
-     "sid": "claude-code:11111111-0000-4000-8000-000000000006",
-     "via": "cli"
-    },
-    "ts": "2026-10-09T17:30:00Z"
-   }
-  ]
+  "conditions": []
  },
  "kpis": [],
  "gates": [],
@@ -189,8 +174,8 @@
  "timeline": [
   {
    "ts": "2026-10-09T17:30:00Z",
-   "kind": "proposal",
-   "text": "vibe-goal → \"Every need group shows once\""
+   "kind": "edit",
+   "text": "vibe-goal → \"Every need group shows once\" · by claude-code"
   },
   {
    "ts": "2026-10-09T17:00:00Z",
