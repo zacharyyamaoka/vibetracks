@@ -29,6 +29,10 @@ const AUD_ME = "aud-home-me-0123456789abcdef";
 const VERSION = "0.4.0";
 const SERIES = "0123456789abcdefghijklmnopqrstuvwxyz\n";
 const WORKER = new URL("..", import.meta.url);
+/** The landing page as build_app.py lays it out: the repo's own file, so the test reads what ships. */
+const LANDING = readFileSync(new URL("../site/landing/index.html", WORKER), "utf-8");
+/** The one session cookie the fixture account service knows; any other cookie is signed out. */
+const SESSION = "fs_session=signed-in-owner";
 
 type Handle = typeof handle;
 let signer: CryptoKey;
@@ -59,6 +63,9 @@ function assets() {
 			const path = new URL(request.url).pathname;
 			if (path === `/app/${VERSION}/index.html`) {
 				return new Response('<link rel="stylesheet" href="static/home.css">\n<script src="static/app.js"></script>\n', { headers: { "Content-Type": "text/html" } });
+			}
+			if (path === `/app/${VERSION}/landing/index.html`) {
+				return new Response(LANDING, { headers: { "Content-Type": "text/html" } });
 			}
 			if (path === `/app/${VERSION}/static/app.js`) return new Response("// the page\n", { headers: { "Content-Type": "text/javascript" } });
 			if (path === "/dl/install.sh") return new Response("#!/bin/sh\n", { headers: { "Content-Type": "text/x-sh" } });
@@ -269,7 +276,12 @@ function accountService() {
 		async fetch(request: Request): Promise<Response> {
 			seen.push({ method: request.method, url: request.url, headers: Object.fromEntries(request.headers), body: request.method === "GET" || request.method === "HEAD" ? "" : await request.text() });
 			const path = new URL(request.url).pathname;
-			if (path === "/fs/v1/me") return Response.json({ error: "signed_out", why: "not signed in" }, { status: 401 });
+			if (path === "/fs/v1/me") {
+				if ((request.headers.get("Cookie") || "").split(/;\s*/).includes(SESSION)) {
+					return Response.json({ user: { id: "ownerABC123", email: "owner@example.com", name: "Owner" }, root: "users/ownerABC123/", app: null });
+				}
+				return Response.json({ error: "signed_out", why: "not signed in" }, { status: 401 });
+			}
 			return new Response("from the account service", { status: 200, headers: { "Set-Cookie": "fs_session=abc; HttpOnly; Path=/; SameSite=Lax", "X-From": "folder-sync-accounts" } });
 		},
 	};
@@ -364,7 +376,8 @@ test("this Worker holds no sign-in, session or key: no such source, no auth libr
 
 test("the page: the same page with site/account.js before app.js, a strict policy, never framed", async () => {
 	const env = pageEnv();
-	const page = await call(env, "/");
+	env.FOLDER_SYNC = accountService().service;
+	const page = await call(env, "/", { headers: { Cookie: SESSION } });
 	assert.equal(page.status, 200);
 	const html = await page.text();
 	assert.ok(html.includes(`/app/${VERSION}/site/account.js`) && html.indexOf("site/account.js") < html.indexOf("static/app.js"), html);
@@ -378,6 +391,60 @@ test("the page: the same page with site/account.js before app.js, a strict polic
 	assert.match(site, /'X-Folder-Sync': '1'[\s\S]*'X-Folder-Sync-User'/, "its requests name the user the page shows (PEP 0003 §3.3)");
 	assert.match(site, /\/fs\/signin\?return=/, "signing in is the account service's page");
 	assert.doesNotMatch(site, /\/api\/|\/me\//, "no route this Worker retired");
+});
+
+test("/ signed out is the landing page with a Sign in link; signed in it is your own view, never the landing page", async () => {
+	const env = pageEnv();
+	const { service, seen } = accountService();
+	env.FOLDER_SYNC = service;
+	const landing = (html: string) => /data-testid="vt-landing-signin"/.test(html) && !html.includes("site/account.js");
+	// signed out: no cookie at all (never asks the account service), and a cookie the service answers 401 for
+	for (const headers of [{}, { Cookie: "fs_session=expired; theme=dark" }] as Record<string, string>[]) {
+		const before = seen.length;
+		const answer = await call(env, "/", { headers });
+		assert.equal(answer.status, 200);
+		const html = await answer.text();
+		assert.ok(landing(html), `signed out (${JSON.stringify(headers)}) gets the landing page`);
+		assert.equal(html, LANDING, "the landing page as it ships, unchanged");
+		assert.match(html, /<a class="signin" href="\/fs\/signin\?return=%2F"[^>]*>Sign in<\/a>/, "its Sign in goes to the account service's sign-in, back to /");
+		assert.doesNotMatch(html, /<script/i, "self-contained: no script, so the strict policy holds it as it is");
+		assert.equal(answer.headers.get("Content-Security-Policy"), PAGE_POLICY);
+		assert.equal(answer.headers.get("Cache-Control"), "no-store");
+		assert.equal(answer.headers.get("Vary"), "Cookie", "a cache must never hand the landing page to someone signed in, or the reverse");
+		assert.equal(seen.length - before, headers.Cookie ? 1 : 0, "the account service is asked only when there is a cookie");
+	}
+	const head = await call(env, "/", { method: "HEAD" });
+	assert.equal(head.status, 200);
+	assert.equal(await head.text(), "");
+	// signed in: your own view, exactly as before
+	const mine = await call(env, "/", { headers: { Cookie: `theme=dark; ${SESSION}` } });
+	assert.equal(mine.status, 200);
+	const html = await mine.text();
+	assert.ok(!landing(html), "signed in never gets the landing page");
+	assert.ok(html.includes(`/app/${VERSION}/site/account.js`), "signed in gets the page with account.js");
+	assert.equal(mine.headers.get("Vary"), "Cookie");
+	const asked = seen[seen.length - 1];
+	assert.equal(asked.url, "https://vibetracks.dev/fs/v1/me", "who is signed in comes from the account service, on this site's own URL");
+	assert.equal(asked.headers.cookie, `theme=dark; ${SESSION}`);
+	// it can't say (not bound, or down): / stays what it was, your own view, whose card says what is wrong
+	for (const broken of [undefined, { fetch: async () => new Response("down", { status: 503 }) }, { fetch: async () => { throw new Error("unreachable"); } }]) {
+		const answer = await call({ ...env, FOLDER_SYNC: broken }, "/", { headers: { Cookie: SESSION } });
+		assert.ok((await answer.text()).includes("site/account.js"));
+	}
+	// the landing page is laid out with the build, and the routes beside / are unchanged
+	assert.equal((await call({ ...env, ASSETS: { fetch: async () => new Response("no", { status: 404 }) } }, "/")).status, 503);
+	assert.equal((await call(env, "/api/me")).status, 410);
+	assert.equal((await call(env, "/fs/v1/me")).status, 401);
+});
+
+test("mutation: serving / as before (no landing page) turns the signed-out test red", async () => {
+	await withMutant([{ marker: "=== false) return landingPage(env, head); // vt-mutation: signed out gets the landing page", replacement: "=== 'never') return landingPage(env, head);" }], async (m) => {
+		const env = pageEnv();
+		env.FOLDER_SYNC = accountService().service;
+		const html = await (await m.handle(new Request("https://vibetracks.dev/"), env)).text();
+		assert.ok(!html.includes('data-testid="vt-landing-signin"'), "the mutant still served the landing page");
+		assert.ok(html.includes("site/account.js"));
+	});
 });
 
 test("/privacy and /terms: the shared account's pages, in the account pages' style and policy, before any secret", async () => {

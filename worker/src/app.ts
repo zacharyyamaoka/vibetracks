@@ -2,8 +2,9 @@
 // and the one account across Zach's apps mounted at /fs/ (folder-sync PEP 0003; Vibe Tracks PEP 0011b, amended
 // 2026-10-27).
 //
-//   GET  /                                   the page (the same one vt serve shows) plus site/account.js: your own view
-//                                            online, read through /fs/ with your session (worker/site/account.js)
+//   GET  /                                   signed in: the page (the same one vt serve shows) plus site/account.js, your
+//                                            own view online, read through /fs/ with your session (worker/site/account.js);
+//                                            signed out: the landing page (site/landing/index.html), with a Sign in link
 //   GET  /privacy  /terms                    the shared account's privacy policy and terms (legal.ts)
 //   *    /fs/*                               folder-sync-accounts through the FOLDER_SYNC service binding, unchanged
 //                                            (method, URL, body, cookies, Origin): its sign-in (/fs/signin, Google), the
@@ -313,6 +314,47 @@ async function accountPage(env: Env, head: boolean): Promise<Response> {
 	return new Response(head ? null : page.html.replace(boot, account + boot), { status: 200, headers: pageHeaders() });
 }
 
+/** Is this request signed in? Asked of the account service itself (GET /fs/v1/me with the request's own cookie), so
+ *  this Worker still reads no session: true (200 with a user), false (no cookie at all, or 401), null (it can't say:
+ *  not bound, down, any other answer). WHY no cookie means signed out without asking: the session is a cookie on this
+ *  site, so a request without one carries no session, and a first-time visitor costs no call. */
+export async function signedIn(request: Request, env: Env): Promise<boolean | null> {
+	const cookie = request.headers.get("Cookie");
+	if (!cookie) return false;
+	if (!env.FOLDER_SYNC) return null;
+	try {
+		// WHY the request's own origin: the account service decides which app a request is for from its URL (apps.json)
+		const answer = await env.FOLDER_SYNC.fetch(new Request(new URL("/fs/v1/me", request.url), { headers: { Cookie: cookie, Accept: "application/json" } }));
+		if (answer.status === 401) return false;
+		if (answer.status !== 200) return null;
+		const body = (await answer.json().catch(() => null)) as { user?: { id?: unknown } } | null;
+		return !!(body && body.user && body.user.id) || null;
+	} catch {
+		return null;
+	}
+}
+
+/** The landing page (site/landing/index.html, laid out by build_app.py): what a signed-out visitor gets at /. It is
+ *  self-contained (no script, no file of its own), so the account pages' strict policy holds it as it is. */
+async function landingPage(env: Env, head: boolean): Promise<Response> {
+	const version = env.APP_VERSION ?? "";
+	if (!env.ASSETS || !VERSION.test(version)) return text(503, "the page is not deployed with this Worker (APP_VERSION and its assets)");
+	const answer = await env.ASSETS.fetch(new Request(new URL(`/app/${version}/landing/index.html`, "https://assets.invalid/")));
+	if (!answer.ok) return text(503, `the landing page /app/${version}/landing/index.html is not in the Worker's assets`);
+	const out = pageHeaders();
+	out.set("Vary", "Cookie");
+	return new Response(head ? null : await answer.text(), { status: 200, headers: out });
+}
+
+/** /: signed out, the landing page; signed in, your own view (accountPage). WHY your own view when the account service
+ *  can't say: that is what / was before the landing page, and its own card says what is wrong (account.js). */
+async function frontPage(request: Request, env: Env, head: boolean): Promise<Response> {
+	if ((await signedIn(request, env)) === false) return landingPage(env, head); // vt-mutation: signed out gets the landing page
+	const page = await accountPage(env, head);
+	page.headers.set("Vary", "Cookie");
+	return page;
+}
+
 /** /privacy and /terms: static text in the sign-in card's style (legal.ts). WHY served even before APP_VERSION is
  *  set: Google's review reads them, and they hold no data; without a version they are drawn unstyled. */
 function legalPage(env: Env, which: "privacy" | "terms", head: boolean): Response {
@@ -368,7 +410,7 @@ export async function handle(request: Request, env: Env): Promise<Response> {
 	const read = method === "GET" || head;
 	if (parts[0] === "api" || parts[0] === "me" || (parts[0] === "dev" && parts[1] === "mailbox")) return moved();
 	if (!read) return text(405, "GET and HEAD only here", { Allow: "GET, HEAD" });
-	if (parts.length === 1 && parts[0] === "") return accountPage(env, head);
+	if (parts.length === 1 && parts[0] === "") return frontPage(request, env, head);
 	if (parts.length === 1 && (parts[0] === "privacy" || parts[0] === "terms")) return legalPage(env, parts[0], head);
 	if (parts.length === 1 && parts[0] === "device") {
 		// an old `vt login` link: the page that approves a machine is the account service's now

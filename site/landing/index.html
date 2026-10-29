@@ -76,6 +76,10 @@ p:last-child { margin-bottom: 0; }
 .top nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; color: var(--ink-2); }
 .top nav a { text-decoration: none; }
 .top nav a:hover { color: var(--ink); }
+/* WHY a plain link into the account's own page: vibetracks.dev shows this page signed out and your own view signed in
+   (worker/src/app.ts); /fs/signin is folder-sync-accounts' sign-in, which returns to / */
+.top .signin { flex: none; font-size: 14px; font-weight: 600; text-decoration: none; padding: 5px 12px; border: 1px solid var(--line-2); border-radius: 7px; }
+.top .signin:hover { border-color: var(--ink); }
 
 /* ---- hero ---- */
 .hero { padding: 64px 0 56px; }
@@ -271,6 +275,7 @@ footer .end svg { width: 18px; height: 18px; }
 @media (max-width: 560px) {
   .wrap { padding: 0 16px; }
   .top nav { display: none; }
+  .top .signin { margin-left: auto; }
   .hero { padding: 40px 0 40px; }
   .hero h1 { font-size: 34px; }
   .lead { font-size: 19px; }
@@ -300,6 +305,7 @@ footer .end svg { width: 18px; height: 18px; }
       <a href="#issues">Issues</a>
       <a href="#status">Status</a>
     </nav>
+    <a class="signin" href="/fs/signin?return=%2F" data-testid="vt-landing-signin">Sign in</a>
   </div>
 </header>
 
@@ -317,6 +323,7 @@ footer .end svg { width: 18px; height: 18px; }
         <cite>Zach Yamaoka, Oct 20 2026<sup class="c"><a href="#s3">3</a></sup></cite>
       </blockquote>
       <p class="meta">Version 0.4.0. Not published yet: the one-line install is <span class="coming">coming</span>, and until then it installs from a checkout.<sup class="c"><a href="#s1">1</a></sup></p>
+      <p class="meta">Already use it? <a href="/fs/signin?return=%2F">Sign in</a> to see your own tracks, from every machine you use.</p>
     </div>
 
     <figure class="glance" aria-label="Illustration: one track and its three computed answers">

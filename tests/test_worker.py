@@ -89,6 +89,9 @@ class WorkerTest(unittest.TestCase):
             app = out / "app" / "0.0.0-test"
             self.assertIn('src="static/app.js"', (app / "index.html").read_text(encoding="utf-8"))
             self.assertTrue((app / "static" / "bundle.js").is_file())
+            # the landing page a signed-out visitor gets at / (worker/src/app.ts landingPage), as it is in site/landing/
+            self.assertEqual((app / "landing" / "index.html").read_bytes(),
+                             (REPO / "site" / "landing" / "index.html").read_bytes())
             self.assertTrue((app / "static" / "vendor" / "echarts").is_dir())
             # the account script and its style, which the Worker adds to the page (sign-in and the device page are the
             # account service's own, at /fs/signin and /fs/device)
