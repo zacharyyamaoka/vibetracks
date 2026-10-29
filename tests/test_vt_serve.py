@@ -419,7 +419,9 @@ class SessionEnvTest(unittest.TestCase):
         self.addCleanup(process.wait, 10)
         self.addCleanup(process.terminate)
         line = process.stdout.readline()
-        self.assertIn("cleared FAKE_AGENT_SESSION", line)
+        # WHY a pattern, not the whole phrase: the child inherits this shell's variables, and with the real adapters on
+        # PATH (vt installed) a run inside an agent session clears that agent's own variables too, listed before this one
+        self.assertRegex(line, r"cleared [^\n]*\bFAKE_AGENT_SESSION\b")
         port = int(line.split("http://127.0.0.1:")[1].split("/")[0])
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
         conn.request("GET", "/", headers={"Host": f"127.0.0.1:{port}"})
