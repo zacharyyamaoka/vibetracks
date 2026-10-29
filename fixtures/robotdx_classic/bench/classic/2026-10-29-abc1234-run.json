@@ -1,0 +1,15 @@
+{
+ "sha": "abc1234",
+ "label": "run",
+ "viewport": {"width": 1440, "height": 900},
+ "load": {"boards_per_adapter": 300, "extra_measurements": 200, "watch_hz": 100},
+ "ruler": "SYNTHETIC fixture for tests/test_robotdx_classic.py, in the shape of tools/bench_classic.js's draft output; not a measurement.",
+ "results": [
+  {"mode": "idle", "seconds": 60, "lag_ms": {"p50": 40, "p95": 95, "max": 130}, "long_tasks_per_min": 0, "blocked_ms": 0,
+   "frame_ms": {"p50": 16.7, "p95": 17.0, "max": 20}, "heard": {"ticks": 9, "jitter_ms": {"p50": 3, "p95": 12, "max": 20}},
+   "sse_bytes_per_min": 12000, "heap": {"start": 20000000, "end": 20500000, "growth": 500000}},
+  {"mode": "loaded", "seconds": 60, "lag_ms": {"p50": 310, "p95": 820, "max": 1900}, "long_tasks_per_min": 7.5, "blocked_ms": 900,
+   "frame_ms": {"p50": 20, "p95": 48.5, "max": 120}, "heard": {"ticks": 9, "jitter_ms": {"p50": 30, "p95": 210, "max": 400}},
+   "sse_bytes_per_min": 4800000, "heap": {"start": 30000000, "end": 42500000, "growth": 12500000}}
+ ]
+}

@@ -1,0 +1,10 @@
+{
+ "sha": "0f0f0f0",
+ "label": "run",
+ "ruler": "SYNTHETIC fixture for tests/test_robotdx_classic.py; not a measurement.",
+ "results": [
+  {"mode": "idle", "lag_ms": {"p50": 40, "p95": 90, "max": 120}},
+  {"mode": "loaded", "lag_ms": {"p50": 150, "p95": 430, "max": 900}, "long_tasks_per_min": 0, "frame_ms": {"p95": 30},
+   "heard": {"jitter_ms": {"p95": 100}}}
+ ]
+}
