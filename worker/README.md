@@ -10,7 +10,7 @@ with a key it scopes to that person's own folder.
 
 | Path | Answer |
 |---|---|
-| `/` | The same page `vt serve` shows, plus `site/account.js`. Signed in, it shows your own view: the owner bundle the machine that writes your home space put online (`users/<id>/vibetracks/hosts/<machine>/bundle/`), read through `/fs/v1/folders/…` with your session. Signed out, it shows a Sign in card. |
+| `/` | The same page `vt serve` shows, plus `site/account.js`. Signed in, it shows your own view: the owner bundle the machine that writes your home space put online (`users/<id>/vibetracks/hosts/<machine>/bundle/`), read through `/fs/v1/folders/…` with your session. Signed out, it is the landing page (`site/landing/index.html`), with a Sign in link to `/fs/signin`: who is signed in is asked of the account service (`/fs/v1/me` with the request's cookie; no cookie at all is signed out without asking), and when it can't say, `/` is the page as above. |
 | `/fs/*` | folder-sync-accounts through the `FOLDER_SYNC` service binding, unchanged (method, URL, body, cookies, Origin). It covers sign-in (`/fs/signin`, Google), approving a `vt login` (`/fs/device`), `/fs/v1/me`, `/fs/v1/folders/…` and a machine's keys (`/fs/v1/credentials`). |
 | `/privacy`, `/terms` | The shared account's privacy policy and terms (`src/legal.ts`), operated by BAM Robotics. |
 | `/app/<version>/…`, `/dl/…`, `/install.sh`, `/install.cmd` | The page's code, the installers and the pinned sync engine. No data. |

@@ -60,7 +60,8 @@ real state: they change what Zach uses. A change to the channels is proved in a 
   `vt state --out <dir>` and `vt serve --bundle <dir> --no-tick` there.
 - **`PYTHONUNBUFFERED`** on both channels: the process logs (`<state>/run/*/*.log`) get each line as it is printed.
   Both channels name it because the runtime removes every key a config names from what it passes down.
-- **`snapshot.exclude`**: `tests/`, `reports/`, `docs/`, `features/`, `storybook/` and the root `README.md`,
+- **`snapshot.exclude`**: `tests/`, `reports/`, `docs/`, `features/`, `storybook/`, the root `site/` (vibetracks.dev's
+  landing page, which only `worker/build_app.py` reads) and the root `README.md`,
   `CLAUDE.md` and `Project.vibetrack`. The release never reads them (the spec runner reads features from the repo's
   own checkout), so a commit that touches only them does not make the chip say "Stable is behind".
 - **`chip`**: bottom-right, Zach's pick. `avoid` names the run panel's bottom dock, which the page no longer has (the

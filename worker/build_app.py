@@ -9,6 +9,8 @@ Writes, from ``vibetracks/home/static`` and ``worker/site``:
     public/app/<version>/static/<file>     its CSS and JS, and static/vendor/<lib>/** (what vt serve's /static/ serves)
     public/app/<version>/site/<file>       worker/site/: the sign-in card, the account script and the /device page
                                             (PEP 0011b), which the Worker adds to its own pages only
+    public/app/<version>/landing/index.html site/landing/index.html: the landing page, the front page a signed-out
+                                            visitor gets (self-contained: no script, no file of its own)
     public/app/vendor/**                    the vendored engines laid out as shipped, where the pivot's
                                             ``../../vendor/`` resolves from /app/<version>/static/pivot.js
     public/dl/install.sh, install.cmd       the one-line installers, served at /install.sh and /install.cmd; with no
@@ -35,6 +37,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 STATIC = REPO / "vibetracks" / "home" / "static"
 SITE = Path(__file__).resolve().parent / "site"
+LANDING = REPO / "site" / "landing" / "index.html"
 INSTALL = REPO / "install"
 PINS = REPO / "vibetracks" / "sync_engine.json"
 PAGE_TYPES = {".html", ".css", ".js", ".svg", ".json"}
@@ -61,6 +64,8 @@ def build(version: str, out: Path, wheel: Path | None = None, engine: Path | Non
     (app / "static").mkdir(parents=True)
     counts = {"page": 0, "vendor": 0, "site": 0, "dl": 0}
     shutil.copyfile(STATIC / "index.html", app / "index.html")
+    (app / "landing").mkdir()
+    shutil.copyfile(LANDING, app / "landing" / "index.html")
     for path in sorted(STATIC.iterdir()):
         if path.is_file() and path.suffix in PAGE_TYPES and path.name != "index.html":
             shutil.copyfile(path, app / "static" / path.name)
