@@ -1,0 +1,74 @@
+# Vibe Tracks · the Feedback tab (docs/peps/0021). A plain file: edit it by hand or drag on the page, and each shows up in the other.
+#
+# The page hands data-ui one dataset (static/feedback.js, dataset()) and this file; nothing else decides how the sheet looks.
+# Rows are {type, track, ...}, so one dataset shape can later hold spec, iterations and references; these views are the ones of
+# type feedback, on the track being looked at. Every view leaves out a withdrawn row (it is off the list, and Withdrawn is the way back).
+# sharedColumns: a width or a column moved in one view moves in all of them. defaultView (the page writes it): the view picked last.
+filters: type == "feedback"
+sharedColumns: true
+open: { mode: side, splitAt: 1000 }
+properties:
+  polarity: { displayName: ± }
+  observed: { displayName: Observed }
+  desired: { displayName: Desired }
+  became: { displayName: Became }
+  status: { displayName: Status }
+  marks: { displayName: Marks }
+  source: { displayName: Source }
+  filed: { displayName: Filed }
+views:
+  - type: table
+    name: Table
+    filters: withdrawn != true
+    order: [polarity, observed, desired, became, status, marks, source, filed]
+    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
+    sort: [{ property: filed, direction: DESC }]
+    addRow: true
+  - type: table
+    name: Negative
+    filters: { and: [withdrawn != true, polarity == "−"] }
+    order: [polarity, observed, desired, became, status, marks, source, filed]
+    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
+    sort: [{ property: filed, direction: DESC }]
+    addRow: true
+  - type: table
+    name: Positive
+    filters: { and: [withdrawn != true, polarity == "+"] }
+    order: [polarity, observed, desired, became, status, marks, source, filed]
+    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
+    sort: [{ property: filed, direction: DESC }]
+    addRow: true
+  - type: table
+    name: Open
+    filters: { and: [withdrawn != true, open == true] }
+    order: [polarity, observed, desired, became, status, marks, source, filed]
+    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
+    sort: [{ property: filed, direction: DESC }]
+    addRow: true
+  - type: table
+    name: Repeated
+    filters: { and: [withdrawn != true, repeated == true] }
+    order: [polarity, observed, desired, became, status, marks, source, filed]
+    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
+    sort: [{ property: filed, direction: DESC }]
+  - type: table
+    name: Unlinked
+    filters: { and: [withdrawn != true, became.isEmpty()] }
+    order: [polarity, observed, desired, became, status, marks, source, filed]
+    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
+    sort: [{ property: filed, direction: DESC }]
+    addRow: true
+  - type: table
+    name: By spec item
+    # its status line holds Unfold all and Fold all; the other views' counts are on their tabs
+    status: on
+    filters: withdrawn != true
+    groupBy: { property: became, direction: ASC }
+    order: [polarity, observed, desired, became, status, marks, source, filed]
+    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
+    sort: [{ property: filed, direction: DESC }]
+  - type: table
+    name: Withdrawn
+    filters: withdrawn == true
+    order: [polarity, observed, desired, became, status, marks, source, filed]
+    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }

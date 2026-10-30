@@ -917,6 +917,29 @@
           }
         }
       }
+    },
+    "views": {
+      "type": "object",
+      "description": "PEP 0021: the view files of each space on this machine, by space then name; absent when there is none.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "required": [
+            "path",
+            "text"
+          ],
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
     }
   },
   "$defs": {

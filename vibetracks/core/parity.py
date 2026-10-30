@@ -15,8 +15,8 @@ from __future__ import annotations
 
 #: (table, CLI action, act route, page control). None in a column would be a gap: the test refuses it.
 WRITES = (
-    ("feedback", "add", "feedback", "fbadd"),
-    ("feedback", "edit", "feedback", "fbedit"),
+    ("feedback", "add", "feedback", "acceptAdd"),
+    ("feedback", "edit", "feedback", "acceptEdit"),
     ("feedback", "withdraw", "feedback", "fbwithdraw"),
     ("feedback", "restore", "feedback", "fbrestore"),
     ("feedback", "move", "feedback", "fbmove"),
@@ -43,12 +43,16 @@ EXCEPTIONS = {
                           "on purpose. What it files is ordinary rows, with every page action.",
 }
 
+#: PEP 0021: ``act/base``, the page's write of a space's view file (a column dragged, a view picked). No CLI verb, on purpose: the file
+#: IS the agent's half (``<space>/views/feedback.base``, plain text, read back on the next tick), and a verb would be a second way
+#: to say what a text edit says.
+VIEW_FILES = {"feedback": "views/feedback.base"}
+
 #: The ``data-act`` names in the three tabs that are not a verb of their own: what changes only this viewer's page (filters,
 #: folds, forms opening), and the controls of a field of a verb in :data:`WRITES` (a row's ±, link and became are `edit`).
 #: A new ``data-act`` must be added here or to :data:`WRITES`: that is the check.
 PAGE_ONLY = frozenset(("""
-    fbfilter fbaddpol fbpick fbbecame fbfile fbunattach fbmarkopen fbjump fbbecamesave fbpol fbadd fbnewspec fbmark copy
-    fblink fbunbecame
+    fbbecame fbjump fbbecamesave fbnewspec fbmark copy fblink fbunbecame
     specview specpart specfold specopen specrun rqorder rqfeedback rqjump rqnew rqedit rqcancel rqmarkopen rqmark
     itopen itmetric itfilter itnew itcancel itedit
 """).split())
@@ -79,5 +83,5 @@ RAW_FILE = {"feedback": {"withdraw": "delete the line", "add": "a line with no i
             "spec": {"add": "a line with no id", "edit": "a cell", "defer": "status", "activate": "status", "withdraw": "delete the line",
                      "repeat": "repeat_of", "conflict": "conflicts"}}
 
-__all__ = ["EXCEPTIONS", "FEEDBACK_CLI_ONLY", "FEEDBACK_FIELDS", "ITERATION_CLI_ONLY", "ITERATION_FIELDS", "PAGE_ONLY", "RAW_FILE",
+__all__ = ["VIEW_FILES", "EXCEPTIONS", "FEEDBACK_CLI_ONLY", "FEEDBACK_FIELDS", "ITERATION_CLI_ONLY", "ITERATION_FIELDS", "PAGE_ONLY", "RAW_FILE",
            "READS", "SPEC_CLI_ONLY", "SPEC_FIELDS", "WRITES"]

@@ -34,12 +34,14 @@ def page_acts() -> set[str]:
 
     text = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in FILES)
     drawn = set(re.findall(r'data-act="([a-z]+)"', text))
-    return drawn
+    # PEP 0021: an edit and a new row are data-ui's cells and add row, reaching the page through its hooks
+    return drawn | set(re.findall(r"\bel\.(accept(?:Edit|Add)) = ", text))
 
 
 def handlers() -> set[str]:
     text = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in FILES)
-    return set(re.findall(r"^    ([a-z]+)\(", text, re.M)) | set(re.findall(r"^    /\*\*.*\n    ([a-z]+)\(", text, re.M))
+    return set(re.findall(r"^    ([a-z]+)\(", text, re.M)) | set(re.findall(r"^    /\*\*.*\n    ([a-z]+)\(", text, re.M)) \
+        | set(re.findall(r"\bel\.(accept(?:Edit|Add)) = ", text))
 
 
 def flags_of(verb: str) -> set[str]:

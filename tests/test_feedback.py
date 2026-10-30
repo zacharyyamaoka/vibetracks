@@ -452,7 +452,7 @@ class PageSeamTest(unittest.TestCase):
                          ("The cart total drops the cents", True), "a producer's line with no observed shows its title")
         self.assertEqual(by["fb-0000a005"]["source"], "claude-code · claude-opus-5-5")
         self.assertEqual(by["stale-producers-nightly"]["source"], "vt state")
-        self.assertEqual(node("m.filter(m.rowsOf(doc, 't-shop'), 'positive').map((r) => r.id)", self.state, "feedback.js"),
+        self.assertEqual(node("m.rowsOf(doc, 't-shop').filter((r) => r.polarity === 'positive').map((r) => r.id)", self.state, "feedback.js"),
                          ["fb-0000a002", "checkout:one-click-pay"])
         self.assertEqual(node("m.rowsOf(doc, 'nope')", self.state, "feedback.js"), [])
         self.assertEqual(node("m.rowsOf(doc, 't-shop')", {"tracks": []}, "feedback.js"), [])

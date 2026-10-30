@@ -17,6 +17,8 @@
     act/rerun   {track, suite?, mode?, target?}             -> starts suites the note declares (rerun)
     act/stop    {track, process?}                           -> stops the run this server started (stop)
 
+    act/base {track, name, text}                               -> the space's view file, plain text (PEP 0021; no record)
+
 Each record verb writes ONE spool file and nothing else (a spec item made from a feedback row, and a row moved, write
 two: one write, two facts): ``vt ingest`` (core lane D) appends it to
 ``records/<host>/<date>.jsonl`` in the track's space, and the writer host's ``vt apply`` (lane F) decides an edit. A
@@ -49,10 +51,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
-from ..core import schema
+from ..core import schema, viewfiles
 from .config import ServeConfig
 
-VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback", "relation", "spec", "iteration")
+VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback", "relation", "spec", "base", "iteration")
 RECORD_VERBS = {"set": "edit", "answer": "answer", "accept": "accept", "reject": "reject", "ack": "ack",
                 "feedback": "feedback", "relation": "relation", "spec": "spec", "iteration": "iteration"}
 #: What act/feedback takes, and what the CLI's flags must match (tests/test_parity.py holds the two together).
@@ -91,7 +93,7 @@ def capability_for(verb: str, payload: Mapping[str, Any]) -> str:
 
     if verb == "set":
         return "rename" if payload.get("key") == "vibe-title" else "edit"
-    if verb in ("accept", "reject", "feedback", "relation", "spec", "iteration"):
+    if verb in ("accept", "reject", "feedback", "relation", "spec", "iteration", "base"):
         return "edit"
     if verb == "ack":
         of = payload.get("of")
@@ -321,6 +323,19 @@ def attachment_root(config: ServeConfig, payload: Mapping[str, Any], state: Mapp
     if entry is None:
         raise ActError(404, "the track's space is not configured on this machine")
     return entry.path
+
+
+def write_base(config: ServeConfig, payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
+    """``act/base`` (PEP 0021): the page's change to a view file: a column dragged, a view picked. WHY no record: the file is not a
+    log of anyone's words, it is how this desk looks at them; a person edits the same text by hand, and the file is the truth."""
+
+    _only(payload, {"track", "name", "text"})
+    root = attachment_root(config, payload, state)
+    try:
+        path = viewfiles.write(root, str(payload.get("name")), payload.get("text"))
+    except viewfiles.Refused as error:
+        raise ActError(400, str(error)) from error
+    return {"ok": True, "path": str(path)}
 
 
 def _find(track_doc: Mapping[str, Any] | None, test) -> bool:

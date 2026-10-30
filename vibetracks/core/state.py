@@ -52,7 +52,7 @@ from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, match, parse_rules
-from . import attachments, blackbox, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items
+from . import attachments, blackbox, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items, viewfiles
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 
 UTC = timezone.utc
@@ -2332,6 +2332,10 @@ class State:
                                          "in_progress_per_account": issues.IN_PROGRESS_PER_ACCOUNT}}
             # PEP 0020: only when a track has one, so a bundle with no feedback stays byte for byte what it was
             state["issues"].update({k: v for k, v in marked.items() if v})
+        # PEP 0021: the text of each space's view files; only when there is one, so such a bundle stays what it was
+        views = viewfiles.report({t.space: self.space_root(t) for t in self.tracks.values()})
+        if views:
+            state["views"] = views
         bundle = {"schema": "vt-bundle/1", "generated_at": ts(self.now), "vt": ctx.vt, "audience": {"kind": "owner"},
                   "capabilities": dict(CAPABILITIES), "state": "state.json", "as_of": self.as_of()}
         newest = self.newest_input()

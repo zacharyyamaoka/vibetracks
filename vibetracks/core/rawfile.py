@@ -48,6 +48,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from . import viewfiles
+
 BOM = "﻿"
 REV = "rev"
 #: Several rows gone at once from a current file is held as a mistake past this many, or past half of the rows.
@@ -895,7 +897,8 @@ def project(config: Any, now: datetime | None = None) -> dict[str, Any]:
     if state is None:
         return {"written": 0}
     roots = _spaces(config)
-    written = 0
+    # PEP 0021: a space's view files start here, beside its raw files; after that they are the person's
+    written = sum(viewfiles.seed(space_root) for space_root in roots.values())
     for summary in state.get("tracks") or []:
         space_root = roots.get(summary.get("space"))
         if space_root is None:

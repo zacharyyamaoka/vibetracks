@@ -428,6 +428,10 @@ class Checker:
             # PEP 0020: images and video, stored once, named by their content
             if not re.match(r"^[0-9a-f]{32}\.(png|jpg|gif|webp|mp4|webm)$", path.name):
                 self.report.add("warning", where, "attachments/ holds only files vt stored, named by their content")
+        elif head == "views":
+            # PEP 0021: each machine's view files
+            if path.suffix != ".base":
+                self.report.add("warning", where, "views/ holds only the space's view files, views/<name>.base")
         elif head in ("feedback", "spec"):
             # PEP 0020: each machine's raw file, written by vt and by hand; vt state reports what is wrong with one
             if path.suffix != ".csv":

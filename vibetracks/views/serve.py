@@ -51,7 +51,7 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /__sps/*                     the Stable / Preview chip and its API, only while the release-channels runtime runs
                                  this server as Preview or a lane (release_channels.py; a 404 otherwise)
 
-POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack, feedback, spec, iteration, relation (act.py). Each needs ALL of: a loopback Host (a DNS
+POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack, feedback, spec, iteration, relation, base (act.py). Each needs ALL of: a loopback Host (a DNS
 rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
 bundle's capability for that verb. Each writes one spool file or starts or stops a declared suite, nothing else.
 POST /act/signin is the one more: the same four checks, the owner bundle only (a share's page signs nobody in), 409
@@ -652,6 +652,8 @@ def make_handler(served: Served):
                     return self._json(202, act.rerun(config, payload, state))
                 if verb == "stop":
                     return self._json(202, act.stop(payload, state))
+                if verb == "base":
+                    return self._json(202, act.write_base(config, payload, state))
                 track = payload.get("track") if isinstance(payload.get("track"), str) else ""
                 track_doc = served.read_json(f"tracks/{track}.json") if act.TRACK_ID.match(track or "") else None
                 by = act.stamp(config, served.session_names, via="page")

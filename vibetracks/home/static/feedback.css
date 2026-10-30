@@ -1,41 +1,25 @@
-/* A track's Feedback tab (feedback.js, docs/peps/0018): one calm table. Tokens only (tokens.css), so light, dark and a
-   pinned theme follow the page. WHY wrap and never clip: the rows are a person's words, rendered as typed (truthful
-   rendering); a long one makes its row taller. Colour only on the ± glyph and a conflict's mark (PEP 0020). */
-.fb-wrap { min-width: 0; }
-.fb-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-body); }
-.fb-t th { text-align: left; font-weight: 500; font-size: var(--fs-footnote); color: var(--ink-3); padding: 6px 8px; border-bottom: 1px solid var(--line); }
-.fb-t td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; min-width: 0; }
-.fb-t th.fb-pc, .fb-t td.fb-pc { width: 34px; padding-left: 4px; padding-right: 0; }
-.fb-t th:nth-child(4) { width: 132px; } .fb-t th:nth-child(5) { width: 140px; } .fb-t th:nth-child(6) { width: 120px; } .fb-t th:nth-child(7) { width: 100px; }
-.fb-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
-.fb-title { color: var(--ink-2); }
-.fb-status, .fb-source, .fb-filed { color: var(--ink-2); font-size: var(--fs-footnote); overflow-wrap: anywhere; }
-/* WHY a div inside the cell: a flex <td> stops being a table cell, and its row's rule no longer lines up */
-.fb-fw { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.fb-r.saving { opacity: .72; }
-.fb-r.saving .fb-status { font-style: italic; }
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* A track's Feedback tab (feedback.js, docs/peps/0021): one <data-views> sheet, then the quiet line under it. The sheet is data-ui's;
+   this file styles only the slot, the line and the row's own controls at the foot of its page. Tokens only (tokens.css). */
+.vt-feedback-views, .vt-keep:has(> .vt-feedback-views) {
+  --data-bg: var(--surface); --data-fg: var(--ink); --data-muted: var(--ink-2); --data-subtle: var(--alpha-1);
+  --data-border: var(--line); --data-rule: var(--alpha-1); --data-hover: var(--hover); --data-accent: var(--accent);
+  --data-on-accent: #fff; --data-warn: var(--warn-ink); --data-good: var(--success-ink); --data-bad: var(--danger-ink);
+  --data-font: var(--font, system-ui, sans-serif); --data-mono: var(--mono, ui-monospace, monospace); --data-radius: var(--radius, 6px);
+}
+.fb-slot { height: calc(100vh - 236px); min-height: 360px; }
+.vt-feedback-views { display: block; height: 100%; --data-height: 100%; background: transparent; }
+.fb-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 6px 0 0; font-size: var(--fs-caption); color: var(--ink-3); }
+.fb-path { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-family: var(--mono); cursor: pointer; }
+.fb-path:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.fb-problems { margin: 0 0 10px; padding: 8px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn-ink) 9%, transparent); font-size: var(--fs-footnote); overflow-wrap: anywhere; }
+.fb-problems ul { margin: 4px 0 0; padding-left: 16px; }
 
-/* the ± toggle: a small green + or red − */
-.fb-pol { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; font-weight: 600; font-size: 15px; line-height: 1; border: 1px solid transparent; background: none; }
-.fb-pol.pos { color: var(--success-ink); background: color-mix(in srgb, var(--success-ink) 12%, transparent); }
-.fb-pol.neg { color: var(--danger-ink); background: color-mix(in srgb, var(--danger-ink) 10%, transparent); }
-button.fb-pol { cursor: pointer; }
-button.fb-pol:hover { border-color: var(--alpha-3); }
-.fb-pol:focus-visible, .fb-txt:focus-visible, .fb-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-/* a cell that edits in place: its text is a button, so a click or Enter opens the editor */
-.fb-txt { display: block; width: 100%; text-align: left; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; color: inherit; font: inherit; background: none; border: 0; cursor: text; min-height: 22px; }
-.fb-txt:hover { background: var(--hover); }
-.fb-in { display: block; width: 100%; box-sizing: border-box; min-height: 44px; resize: vertical; padding: 5px 7px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; line-height: 1.45; }
-.fb-in:focus { border-color: var(--accent); }
-.fb-keys { display: block; margin-top: 3px; font-size: var(--fs-caption); }
-.fb-add td { background: var(--alpha-1); }
-.fb-addgo { vertical-align: top; }
-.fb-x { margin-left: -8px; color: var(--ink-3); }
-.fb-x:hover { color: var(--ink); }
-
-/* Became (PEP 0019): the spec item a row became and its result, a link to it on the Spec tab; "→ spec?" quiet */
+/* the foot of a row's page: what it became, its marks, where it came from */
+.fb-page { font-size: var(--fs-footnote); color: var(--ink-2); }
+.fb-page h3 { margin: 14px 0 4px; font-size: var(--fs-footnote); font-weight: 600; color: var(--ink-3); }
+.fb-line { margin: 4px 0; }
+.fb-gone { margin-top: 14px; }
+.fb-in { display: block; width: 100%; box-sizing: border-box; min-height: 36px; resize: vertical; padding: 5px 7px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .fb-became { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding: 1px 4px; margin: -1px -4px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .fb-became:hover { background: var(--hover); }
 .fb-bid { font-family: var(--mono); font-size: var(--fs-footnote); color: var(--accent-ink); overflow-wrap: anywhere; }
@@ -43,44 +27,13 @@ button.fb-pol:hover { border-color: var(--alpha-3); }
 .fb-res.pass { color: var(--success-ink); background: color-mix(in srgb, var(--success-ink) 11%, transparent); }
 .fb-res.fail { color: var(--danger-ink); background: color-mix(in srgb, var(--danger) 13%, transparent); }
 .fb-res.missing { color: var(--warn-ink); }
-.fb-tospec { padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: var(--fs-footnote); cursor: pointer; }
-.fb-tospec:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
-.fb-became:focus-visible, .fb-tospec:focus-visible, .fb-pick:focus-visible, .fb-r.hit:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-.fb-r.hit td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.fb-tospec.open { color: var(--ink); }
-.fb-pickrow td { padding: 6px 8px 10px 42px; border-bottom: 1px solid var(--line); background: var(--alpha-1); }
-.fb-picker { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; min-width: 0; font-size: var(--fs-footnote); }
-.fb-pick-l { flex: 1 1 320px; min-width: 0; }
+.fb-picker { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; }
+.fb-pick-l { display: block; min-width: 0; }
 .fb-pick { width: 100%; max-width: 100%; box-sizing: border-box; padding: 3px 5px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .fb-pick-go { display: flex; gap: 4px; }
-.fb-new { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
-
-/* two plain boxes (PEP 0020): words and any number of pictures; a whole box takes a paste or a drop */
-.fb-box { display: flex; flex-direction: column; gap: 5px; min-width: 0; border-radius: var(--radius); }
-.fb-box.over { outline: 2px dashed var(--accent); outline-offset: 2px; }
-.fb-tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.fb-attach { padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: var(--fs-footnote); cursor: pointer; }
-.fb-attach:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
-.fb-media { margin-top: 5px; }
-.fb-media .vt-media-grid { margin: 0; }
-.fb-media .vt-media-cap { display: none; }
-.fb-drafts { display: flex; flex-wrap: wrap; gap: 6px; }
-.fb-draft { position: relative; display: block; width: 72px; height: 54px; border-radius: 4px; overflow: hidden; background: var(--alpha-1); border: 1px solid var(--line); }
-.fb-draft img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.fb-draft-v { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: var(--fs-caption); color: var(--ink-3); }
-.fb-unattach { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; line-height: 16px; border: 0; border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 13px; cursor: pointer; box-shadow: 0 0 0 1px var(--line); }
-.fb-attach:focus-visible, .fb-unattach:focus-visible, .fb-jump:focus-visible, .fb-yes:focus-visible, .fb-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-/* the head: the repeat rate (its objective is zero) and the plain file this table is */
-.fb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 2px 0 8px; font-size: var(--fs-footnote); color: var(--ink-2); }
-.fb-rate b { font-weight: 600; color: var(--ink); }
-.fb-raw { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
-.fb-raw code { font: 11px/1.4 var(--mono); overflow-wrap: anywhere; }
-.fb-problems { margin: 0 0 10px; padding: 8px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn-ink) 9%, transparent); font-size: var(--fs-footnote); overflow-wrap: anywhere; }
-.fb-problems ul { margin: 4px 0 0; padding-left: 16px; }
-
-/* repeats and conflicts, under the status; a suggestion quieter still */
-.fb-marks { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 4px; }
+.fb-new { display: flex; flex-direction: column; align-items: stretch; gap: 3px; margin-top: 6px; }
+.fb-small { width: auto; }
+.fb-marks { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .fb-mark { color: var(--ink-2); }
 .fb-mark.conflict { color: var(--warn-ink); }
 .fb-maybe { color: var(--ink-3); }
@@ -89,21 +42,5 @@ button.fb-pol:hover { border-color: var(--alpha-3); }
 .fb-yes { font-family: inherit; margin-left: 4px; }
 .fb-link { color: var(--accent-ink); }
 .fb-link.off { color: var(--ink-3); }
-.fb-small { width: auto; }
-.fb-r.withdrawn { color: var(--ink-3); }
-.fb-pickrow .fb-in { min-height: 36px; }
-.fb-new { flex: 1 1 320px; min-width: 0; }
-
-/* a phone: each row a block, its cells labelled, nothing scrolls sideways */
-@media (max-width: 720px) {
-  .fb-t, .fb-t tbody, .fb-t tr, .fb-t td { display: block; width: auto; }
-  .fb-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .fb-t tr { position: relative; padding: 8px 0 8px 36px; border-bottom: 1px solid var(--line); }
-  .fb-t td { border: 0; padding: 2px 0; }
-  .fb-t td.fb-pc { position: absolute; left: 4px; top: 8px; width: auto; }
-  .fb-t td[data-label]:not(.fb-pc)::before { content: attr(data-label); display: block; font-size: var(--fs-caption); color: var(--ink-3); }
-  .fb-t td.fb-status, .fb-t td.fb-source, .fb-t td.fb-filed { display: inline-flex; flex-direction: row; gap: 6px; margin-right: 12px; }
-  .fb-t td.fb-status::before, .fb-t td.fb-source::before, .fb-t td.fb-filed::before { display: inline !important; }
-  .fb-fw { flex-direction: row; align-items: baseline; gap: 6px; }
-  .fb-x { margin-left: 0; }
-}
+:is(.fb-became, .fb-jump, .fb-yes, .fb-link, .fb-pick, .fb-in, .fb-path):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

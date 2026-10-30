@@ -22,6 +22,8 @@ import '@home/iterations.js';
 
 // the kit from Storybook's static dirs (.storybook/main.js), as vt serve's /vendor serves it
 window.VT_KIT_BASE = new URL('/vendor/data-ui/', location.href).href;
+window.VT_FEEDBACK_BASE = new URL('/home-static/feedback.base', location.href).href;
+const sheetDrawn = () => until(() => { const el = window.VT.feedback.element(TRACK); return el && el.model && el.querySelector('tbody tr[data-id]') ? el : null; }, 'the sheet drawn', 20000);
 const PEEK_KEY = 'data-ui/panel-width/peek:vt-iterations-views';
 const TRACK = 't-chart';
 
@@ -428,46 +430,43 @@ export const Sources = {
     await expect(req.querySelector('[data-id="BB-010.2"] [data-kind="feedback"]').textContent).toContain("The score chart's y axis says nothing");
     await userEvent.click(row.querySelector('[data-testid="vt-req-src"][data-kind="feedback"]'));
     await until(() => pageTab(canvasElement) === 'feedback', 'the Feedback tab');
-    const hit = await until(() => canvasElement.querySelector('[data-testid="vt-fb-row"].hit'), 'the row marked');
-    await expect(hit.dataset.id).toBe('fb-0000b002');
-    await until(() => document.activeElement === canvasElement.querySelector('[data-testid="vt-fb-row"].hit'), 'focus on the row');
+    // the row opens as its page
+    const el = await sheetDrawn();
+    await until(() => el.peeked && el.peeked.id === `${TRACK}/fb-0000b002`, 'the row\'s page');
   },
 };
 
-/** Feedback's Became: each row's spec item and its result, a link to it on the Spec tab; a row without one offers
- *  "→ spec?": a person's row picks an existing item (one act/feedback with `became`), and any row shows the command
- *  that makes a new one (the page has no write for spec items, PEP 0019 G-4). */
+/** Feedback's Became: each row's spec item and its result in the sheet; on a row's page, a link to it on the Spec tab, and a row
+ *  without one picks an existing item (one act/feedback with `became`). */
 export const Became = {
-  name: 'Feedback · Became column, the picker and the command',
+  name: 'Feedback · Became column and the row\'s page',
   render: render('feedback'),
-  play: async ({ canvasElement }) => {
-    await settled(canvasElement, '[data-testid="vt-fb-table"]', 'the feedback table');
-    const rowOf = (id) => canvasElement.querySelector(`[data-testid="vt-fb-row"][data-id="${CSS.escape(id)}"]`);
-    const heads = [...canvasElement.querySelectorAll('[data-testid="vt-fb-table"] th')].map((h) => h.textContent);
-    await expect(heads.slice(1)).toEqual(['Observed', 'Desired', 'Became', 'Status', 'Source', 'Filed']);
+  play: async () => {
+    const el = await sheetDrawn();
+    const cellOf = (id, col) => el.querySelector(`tbody tr[data-id="${CSS.escape(`${TRACK}/${id}`)}"] td[data-col="${col}"]`);
+    const heads = [...el.querySelectorAll('thead tr.dv-hleaf th[data-col]')].map((h) => h.dataset.col);
+    await expect(heads).toEqual(['polarity', 'observed', 'desired', 'became', 'status', 'marks', 'source', 'filed']);
     for (const x of window.VT.doc.issues.items.filter((i) => i.track === TRACK)) {
-      const b = rowOf(x.id).querySelector('[data-testid="vt-fb-became"]');
-      if (!x.became) { await expect(b).toBeNull(); await expect(rowOf(x.id).querySelector('[data-testid="vt-fb-tospec"]')).not.toBeNull(); continue; }
-      await expect(b.querySelector('.fb-bid').textContent).toBe(x.became.id);
-      await expect(b.dataset.result).toBe(x.became.missing ? 'missing' : x.became.result);
+      const cell = el.row(`${TRACK}/${x.id}`).became;
+      if (!x.became) { await expect(cell).toBeNull(); continue; }
+      await expect(cell.value).toBe(x.became.id);
+      await expect(cell.text).toContain(x.became.missing ? 'missing' : x.became.result === 'deferred' ? 'future' : x.became.result);
     }
-    // the picker: a person's row with none
     window.VT.B.actHook = (verb, body) => { fetchLog.push({ url: `act/${verb}`, method: 'POST', body }); return Promise.resolve({ ok: true, status: 202, body: { ok: true } }); };
-    await userEvent.click(rowOf('fb-0000b004').querySelector('[data-testid="vt-fb-tospec"]'));
-    const select = await until(() => canvasElement.querySelector('[data-testid="vt-fb-became-select"]'), 'the picker');
+    await userEvent.click(cellOf('fb-0000b004', 'status'));
+    const select = await until(() => el.querySelector('[data-testid="vt-fb-became-select"]'), 'the picker');
     await expect([...select.options].slice(1).map((o) => o.value)).toEqual(file().spec_items.filter((x) => x.status !== 'deferred').map((x) => x.id).concat(['BB-040.1']));
-    await expect(canvasElement.querySelector('[data-testid="vt-fb-newspec-statement"]').value).toBe(rowOf('fb-0000b004').querySelector('[data-testid="vt-fb-cell-desired"]').textContent);
+    await expect(el.querySelector('[data-testid="vt-fb-newspec-statement"]').value).toBe(el.row(`${TRACK}/fb-0000b004`).desired.value);
     await userEvent.selectOptions(select, 'BB-030.2');
-    await userEvent.click(canvasElement.querySelector('[data-testid="vt-fb-became-save"]'));
+    await userEvent.click(el.querySelector('[data-testid="vt-fb-became-save"]'));
     const sent = await until(() => writes()[0], 'the act/feedback write');
     await expect(sent).toEqual({ url: 'act/feedback', method: 'POST', body: { track: TRACK, id: 'fb-0000b004', became: 'BB-030.2' } });
-    // shown at once, marked saving, in place
-    const b = await until(() => rowOf('fb-0000b004').querySelector('[data-testid="vt-fb-became"]'), 'the row\'s became');
-    await expect(b.dataset.result).toBe('saving');
-    // a click on a Became opens the item on the Spec tab, marked and focused
-    await userEvent.click(rowOf('fb-0000b001').querySelector('[data-testid="vt-fb-became"]'));
-    await until(() => pageTab(canvasElement) === 'spec', 'the Spec tab');
-    const hit = await until(() => canvasElement.querySelector('[data-testid="vt-req-row"].hit'), 'the item marked');
+    await until(() => (el.row(`${TRACK}/fb-0000b004`).became || {}).text === 'BB-030.2 · saving', 'shown at once, marked saving');
+    el.closePeek();
+    await userEvent.click(cellOf('fb-0000b001', 'status'));
+    await userEvent.click(await until(() => el.querySelector('[data-testid="vt-fb-became"]'), 'the row\'s became'));
+    await until(() => pageTab(document.body) === 'spec', 'the Spec tab');
+    const hit = await until(() => document.querySelector('[data-testid="vt-req-row"].hit'), 'the item marked');
     await expect(hit.dataset.id).toBe('BB-010.2');
     await until(() => document.activeElement === hit, 'focus on the item');
   },
@@ -481,15 +480,14 @@ const acceptAll = (extra = {}) => {
 export const NewSpecFromRow = {
   name: 'Feedback · a new spec item from this row',
   render: render('feedback'),
-  play: async ({ canvasElement }) => {
-    await settled(canvasElement, '[data-testid="vt-fb-table"]', 'the table');
+  play: async () => {
+    const el = await sheetDrawn();
     acceptAll();
-    const row = canvasElement.querySelector('[data-testid="vt-fb-row"][data-id="fb-0000b004"]');
-    await userEvent.click(row.querySelector('[data-testid="vt-fb-tospec"]'));
-    const statement = await until(() => canvasElement.querySelector('[data-testid="vt-fb-newspec-statement"]'), 'the form');
+    await userEvent.click(el.querySelector(`tbody tr[data-id="${CSS.escape(`${TRACK}/fb-0000b004`)}"] td[data-col="status"]`));
+    const statement = await until(() => el.querySelector('[data-testid="vt-fb-newspec-statement"]'), 'the form');
     await userEvent.clear(statement);
     await userEvent.type(statement, 'The chart shall draw within a second.');
-    await userEvent.click(canvasElement.querySelector('[data-testid="vt-fb-newspec-save"]'));
+    await userEvent.click(el.querySelector('[data-testid="vt-fb-newspec-save"]'));
     const sent = await until(() => writes()[0], 'the act/spec write');
     await expect(sent).toEqual({ url: 'act/spec', method: 'POST', body: { track: TRACK, action: 'add', verb: 'shall', statement: 'The chart shall draw within a second.', verify: 'test', from_feedback: 'fb-0000b004' } });
   },

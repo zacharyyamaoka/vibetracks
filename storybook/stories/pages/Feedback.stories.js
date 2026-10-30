@@ -1,9 +1,8 @@
-// PEP 0018, 0020: a track's Feedback tab. Zach, 2026-10-29: "lets please add a tab for Feedback. In there is like a table:
-// Positive/Negative, Observed, Desired." and "just saying something is bad is not enough. you need to say how it should
-// be different". The data is storybook/fixtures/bundle-feedback, vt state over fixtures/feedback (the issues space with
-// a person's and an agent's rows, an edit, a withdrawn row and an override; make_feedback.py's table). Each play
-// MEASURES what was drawn against that state.json (rows, their order, the counts, the ± colours, the place a new row
-// lands) and reads the act/feedback body the page sent; a story never sends a write (lib/home.js). Synthetic data only.
+// PEP 0018, 0020, 0021: a track's Feedback tab, one <data-views> sheet over a dataset and feedback.base. Zach, 2026-10-30: "lets make
+// this the last time I design a data UI". The data is storybook/fixtures/bundle-feedback, vt state over fixtures/feedback (the issues
+// space with a person's and an agent's rows, an edit, a withdrawn row and an override; make_feedback.py's table). Each play MEASURES
+// what data-ui drew against that state.json and reads the act/* body the page sent; a story never sends a write (lib/home.js).
+// Synthetic data only.
 import { expect, userEvent } from 'storybook/test';
 import { page, until, HOME } from '../_shared/page.js';
 import { fetchLog } from '../../lib/home.js';
@@ -15,17 +14,34 @@ import '@home/media.css';
 import '@home/media.js';
 import '@home/feedback.js';
 
+window.VT_KIT_BASE = new URL('/vendor/data-ui/', location.href).href;
+window.VT_FEEDBACK_BASE = new URL('/home-static/feedback.base', location.href).href;
+
 const TRACK = 't-shop';
-const box = (el) => el.getBoundingClientRect();
 const items = () => window.VT.doc.issues.items.filter((x) => x.track === TRACK);
 const negative = (x) => x.polarity !== 'positive';
-const rows = (root) => [...root.querySelectorAll('[data-testid="vt-fb-row"]')];
-const rowOf = (root, id) => root.querySelector(`[data-testid="vt-fb-row"][data-id="${CSS.escape(id)}"]`);
 const writes = () => fetchLog.filter((c) => c.method === 'POST');
-/** The track page on its Feedback tab, this viewer's typing and sent rows forgotten. */
+const sheet = () => window.VT.feedback.element(TRACK);
+const rowOf = (id) => sheet().querySelector(`tbody tr[data-id="${CSS.escape(`${TRACK}/${id}`)}"]`);
+const cell = (id, col) => rowOf(id).querySelector(`td[data-col="${col}"]`);
+const add = (name) => sheet().querySelector(`tr.dv-addrow [name="${name}"]`);
+const editor = () => sheet().querySelector('.dv-celledit');
+const drawnIds = () => [...sheet().querySelectorAll('tbody tr[data-id]')].map((r) => r.dataset.id.split('/')[1]);
 const render = (args, ctx) => {
   window.VT.feedback.reset();
   return page(ctx, () => ({ route: { name: 'track', id: TRACK, query: { tab: 'feedback' } } }));
+};
+/** The sheet once data-ui drew this track's rows. */
+const drawn = () => until(() => { const el = sheet(); return el && el.model && el.querySelector('tbody tr[data-id]') ? el : null; }, 'the sheet drawn', 20000);
+const open = async (id) => {
+  await userEvent.hover(cell(id, 'observed'));
+  await userEvent.click(cell(id, 'observed').querySelector('[data-row-open]'));
+  return until(() => sheet().querySelector('.dv-peek:not([hidden]) [data-testid="vt-fb-page"]'), 'the row\'s page');
+};
+const tab = async (name) => {
+  const t = await until(() => [...sheet().querySelectorAll('.dv-tab')].find((b) => b.dataset.name === name), `the ${name} tab`);
+  await userEvent.click(t);
+  await until(() => sheet().origin.name === name, `${name} open`);
 };
 /** A write the page sends is accepted here, as vt serve would (202, the row's id), and logged. */
 function accept(issue = 'fb-1234abcd') {
@@ -56,193 +72,155 @@ function paste(el, file) {
   el.dispatchEvent(event);
   return event;
 }
-/** The table once the page has settled: the track file's late render and track.js's resize redraw replace the page's
- *  nodes, so a play acts only on a table that stayed the same node for 400 ms. */
-function table(root) {
-  let last = null, since = 0;
-  return until(() => {
-    const t = root.querySelector('[data-testid="vt-fb-table"]');
-    if (t !== last) { last = t; since = performance.now(); return null; }
-    return t && performance.now() - since > 400 ? t : null;
-  }, 'the feedback table, settled', 15000);
-}
 
 export default {
   title: 'Pages/Feedback',
   tags: ['autodocs'],
-  parameters: { ...PAGE.parameters, ...HOME, data: 'feedback', docs: { ...HOME.docs, description: { component: 'PEP 0018, a track\'s Feedback tab: one table of Positive/Negative, Observed and Desired, newest first, with vt state\'s proof · work words, where each row came from and when. A person adds a row at the top and edits any cell in place (Enter saves, Escape cancels); a negative row with no desired state asks for it. Producers\' issues are rows too.' } } },
-  beforeEach: () => { const undo = cleanup(); return () => { undo(); window.VT.feedback.reset(); delete window.VT.B.attachHook; }; },
+  parameters: { ...PAGE.parameters, ...HOME, data: 'feedback', docs: { ...HOME.docs, description: { component: 'PEP 0021, a track\'s Feedback tab: one data-ui sheet over a dataset and feedback.base: cells edit in place, media cells, the add row, drag to resize and reorder, the view tabs, a row as a page. Every write goes through the page\'s store to act/feedback, act/attach, act/relation, act/spec and act/base.' } } },
+  beforeEach: () => { const undo = cleanup(); return () => { undo(); window.VT.feedback.reset(); delete window.VT.B.attachHook; delete window.VT.B.actHook; }; },
 };
 
-/** The tab: on the track's tab bar with its muted count (the open negatives), every row of the track newest first,
- *  each with vt state's words; a withdrawn row is gone, an edit shows its latest words. */
+/** The tab: on the track's tab bar with its muted count (the open negatives), the rows newest first, each with vt state's words; a
+ *  withdrawn row is off the Table, an edit shows its latest words. */
 export const Tab = {
-  name: 'Tab · every row newest first, the open negatives counted',
+  name: 'Tab · one sheet, newest first, the open negatives counted',
   render,
   play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
-    const tab = canvasElement.querySelector('.pg-tabs [data-id="feedback"]');
-    await expect(tab.getAttribute('aria-selected')).toBe('true');
-    const open = items().filter((x) => negative(x) && x.proof.state !== 'closed').length;
-    await expect(open).toBe(12);   // 15 rows: 2 positive, 1 closed (fixtures/feedback/make_feedback.py with the issues table)
-    await expect(tab.querySelector('.faint').textContent).toBe(String(open));
+    const el = await drawn();
+    const t = canvasElement.querySelector('.pg-tabs [data-id="feedback"]');
+    await expect(t.getAttribute('aria-selected')).toBe('true');
+    const openN = items().filter((x) => negative(x) && x.proof.state !== 'closed').length;
+    await expect(openN).toBe(12);
+    await expect(t.querySelector('.faint').textContent).toBe(String(openN));
+    // the Table's rows, by the row model: vt state's words, never ones the page made
     const want = items().slice().sort((a, b) => Date.parse(b.reported) - Date.parse(a.reported) || (a.id < b.id ? -1 : 1)).map((x) => x.id);
-    await expect(rows(t).map((r) => r.dataset.id)).toEqual(want);
-    // each row's status is vt state's two words, never one the page made
-    for (const x of items()) {
-      const status = rowOf(t, x.id).querySelector('[data-testid="vt-fb-status"]').textContent;
-      await expect(status).toBe(`${window.VT.feedback.rowsOf(window.VT.doc, TRACK).find((r) => r.id === x.id).status}`);
-      await expect(status.split(' · ').length).toBe(2);
-    }
-    await expect(rowOf(t, 'fb-0000a004')).toBeNull();
-    await expect(rowOf(t, 'fb-0000a003').querySelector('[data-testid="vt-fb-cell-desired"]').textContent).toBe('Name what failed, and the one thing to try next.');
-    // the person's override of a producer's row shows its desired, and the row stays the producer's
-    const over = rowOf(t, 'onboarding:too-many-steps');
-    await expect(over.dataset.person).toBe('0');
-    await expect(over.querySelector('[data-testid="vt-fb-cell-desired"]').textContent).toBe('Three steps at most: email, password, done.');
-    // long text wraps inside its cell: the table never scrolls the page sideways
+    await expect(el.model.rows.map((r) => r.row).slice().sort()).toEqual(want.slice().sort());
+    await expect(el.model.rows.map((r) => r.filed.value)).toEqual(el.model.rows.map((r) => r.filed.value).slice().sort().reverse());
+    for (const r of el.model.rows) await expect(r.status.value).toBe(window.VT.feedback.rowsOf(window.VT.doc, TRACK).find((x) => x.id === r.row).status);
+    await expect(el.model.rows.some((r) => r.row === 'fb-0000a004')).toBe(false);
+    await expect(el.row(`${TRACK}/fb-0000a003`).desired.value).toBe('Name what failed, and the one thing to try next.');
+    await expect(el.row(`${TRACK}/onboarding:too-many-steps`).desired.value).toBe('Three steps at most: email, password, done.');
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 };
 
-/** Adding a negative with its desired state: Enter in Desired sends one act/feedback, and the row shows at once at the
- *  top of the list, marked saving, while the Add row stays exactly where it was. */
+/** Add: Enter walks the boxes and files from the last; one act/feedback; the row shows at once at the top, the add row in place. */
 export const AddNegative = {
   name: 'Add · a negative with its desired state, no page jump',
   render,
-  play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
+  play: async () => {
+    const el = await drawn();
     accept();
-    const add = t.querySelector('[data-testid="vt-fb-add"]');
-    const top = box(add).top;
-    await userEvent.click(t.querySelector('[data-testid="vt-fb-add-observed"]'));
-    await userEvent.type(t.querySelector('[data-testid="vt-fb-add-observed"]'), 'The total flickers while the cart loads.');
-    await userEvent.keyboard('{Enter}');            // Enter in Observed moves to Desired
-    await expect(document.activeElement.dataset.testid).toBe('vt-fb-add-desired');
-    await userEvent.type(document.activeElement, 'Show the total once, when it is final.');
+    const top = add('observed').getBoundingClientRect().top;
+    await userEvent.click(add('observed'));
+    await userEvent.type(add('observed'), 'The total flickers while the cart loads.');
+    await userEvent.keyboard('{Enter}');
+    await expect(document.activeElement).toBe(add('desired'));
+    await userEvent.type(add('desired'), 'Show the total once, when it is final.');
     await userEvent.keyboard('{Enter}');
     const sent = await until(() => writes()[0], 'the act/feedback write');
     await expect(sent.url).toBe('act/feedback');
     await expect(sent.body).toEqual({ track: TRACK, polarity: 'negative', observed: 'The total flickers while the cart loads.', desired: 'Show the total once, when it is final.' });
-    const row = await until(() => rowOf(canvasElement, 'fb-1234abcd'), 'the new row');
-    await expect(rows(canvasElement)[0]).toBe(row);
-    await expect(row.querySelector('[data-testid="vt-fb-saving"]')).not.toBeNull();
-    await expect(row.dataset.polarity).toBe('negative');
-    await expect(Math.abs(box(canvasElement.querySelector('[data-testid="vt-fb-add"]')).top - top)).toBeLessThanOrEqual(0.5);
-    // the Add row is empty again and ready for the next one
-    await expect(canvasElement.querySelector('[data-testid="vt-fb-add-observed"]').value).toBe('');
+    await until(() => el.row(`${TRACK}/fb-1234abcd`), 'the new row');
+    await until(() => el.model.rows[0].row === 'fb-1234abcd', 'the new row on top');
+    await expect(el.row(`${TRACK}/fb-1234abcd`).status.value).toBe('saving…');
+    await expect(Math.abs(add('observed').getBoundingClientRect().top - top)).toBeLessThanOrEqual(0.5);
+    await expect(add('observed').value).toBe('');
   },
 };
 
-/** Editing in place: a click opens the cell with its words, Enter sends only what changed; Escape cancels and sends
- *  nothing. */
+/** Editing in place: a click opens the cell with its words, Enter sends only what changed; Escape cancels and sends nothing. */
 export const EditInPlace = {
   name: 'Edit in place · Enter saves, Escape cancels',
   render,
-  play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
+  play: async () => {
+    const el = await drawn();
     accept();
-    // Escape: nothing sent, the words as they were
-    const observed = rowOf(t, 'fb-0000a002').querySelector('[data-testid="vt-fb-cell-observed"]');
-    const before = observed.textContent;
-    await userEvent.click(observed);
-    const input = await until(() => canvasElement.querySelector('[data-testid="vt-fb-edit"]'), 'the cell editor');
+    const before = el.row(`${TRACK}/fb-0000a002`).observed.value;
+    await userEvent.click(cell('fb-0000a002', 'observed'));
+    const input = await until(() => editor() && editor().querySelector('textarea'), 'the cell editor');
     await expect(input.value).toBe(before);
     await userEvent.type(input, ' Typo');
     await userEvent.keyboard('{Escape}');
-    await until(() => !canvasElement.querySelector('[data-testid="vt-fb-edit"]'), 'the editor closed');
+    await until(() => !editor(), 'the editor closed');
     await expect(writes().length).toBe(0);
-    await expect(rowOf(canvasElement, 'fb-0000a002').querySelector('[data-testid="vt-fb-cell-observed"]').textContent).toBe(before);
-    // Enter: the desired of the row that had none
-    await userEvent.click(rowOf(canvasElement, 'fb-0000a001').querySelector('[data-testid="vt-fb-cell-desired"]'));
-    const desired = await until(() => canvasElement.querySelector('[data-testid="vt-fb-edit"]'), 'the desired editor');
+    await expect(cell('fb-0000a002', 'observed').querySelector('.dv-mc-text').textContent).toBe(before);
+    await userEvent.click(cell('fb-0000a001', 'desired'));
+    const desired = await until(() => editor() && editor().querySelector('textarea'), 'the desired editor');
     await expect(desired.value).toBe('');
     await userEvent.type(desired, 'Keep the button in view on a 390 px screen.');
     await userEvent.keyboard('{Enter}');
     const sent = await until(() => writes()[0], 'the edit write');
     await expect(sent.body).toEqual({ track: TRACK, id: 'fb-0000a001', desired: 'Keep the button in view on a 390 px screen.' });
-    const cell = rowOf(canvasElement, 'fb-0000a001').querySelector('[data-testid="vt-fb-cell-desired"]');
-    await expect(cell.textContent).toBe('Keep the button in view on a 390 px screen.');
-    // a producer's row: its words and its ± are editable too (an override, as `vt feedback edit` does), never its withdrawal
-    const producer = rowOf(canvasElement, 'checkout:one-click-pay');
-    await expect(producer.querySelector('[data-testid="vt-fb-pol"]').tagName).toBe('BUTTON');
-    await expect(producer.querySelector('[data-testid="vt-fb-cell-desired"]').tagName).toBe('BUTTON');
-    await expect(producer.querySelector('[data-testid="vt-fb-withdraw"]')).toBeNull();
+    await until(() => cell('fb-0000a001', 'desired').textContent.includes('Keep the button'), 'the edit shown');
+    // a producer's row: its words and its ± are editable too (an override), never its withdrawal
+    await expect(cell('checkout:one-click-pay', 'observed').classList.contains('dv-ed')).toBe(true);
+    await expect(cell('fb-0000a003', 'status').classList.contains('dv-ed')).toBe(false);
+    await open('checkout:one-click-pay');
+    await expect(sheet().querySelector('.dv-peek [data-testid="vt-fb-withdraw"]')).toBeNull();
   },
 };
 
-/** A positive row: a green +, a person's own, its ± a toggle; a negative's red − beside it. */
+/** ±: a green + and a red −, a click on either sends the other. */
 export const PositiveRow = {
-  name: 'Positive · a green +, a negative a red −',
+  name: 'Positive · a green +, a negative a red −, a click flips it',
   render,
-  play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
-    const pos = rowOf(t, 'fb-0000a002'), neg = rowOf(t, 'fb-0000a003');
-    await expect(pos.dataset.polarity).toBe('positive');
-    const plus = pos.querySelector('[data-testid="vt-fb-pol"]'), minus = neg.querySelector('[data-testid="vt-fb-pol"]');
+  play: async () => {
+    await drawn();
+    const plus = cell('fb-0000a002', 'polarity').querySelector('.dv-badge'), minus = cell('fb-0000a003', 'polarity').querySelector('.dv-badge');
     await expect([plus.textContent, minus.textContent]).toEqual(['+', '−']);
-    const ink = (name) => { const probe = document.createElement('span'); probe.style.color = `var(${name})`; t.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; };
-    await expect(getComputedStyle(plus).color).toBe(ink('--success-ink'));
-    await expect(getComputedStyle(minus).color).toBe(ink('--danger-ink'));
-    await expect(plus.getAttribute('aria-label')).toContain('Positive');
-    // the toggle sends the other polarity
+    await expect([plus.classList.contains('dv-h3'), minus.classList.contains('dv-h8')]).toEqual([true, true]);
     accept();
-    await userEvent.click(plus);
+    await userEvent.click(cell('fb-0000a002', 'polarity'));
     const sent = await until(() => writes()[0], 'the polarity write');
     await expect(sent.body).toEqual({ track: TRACK, id: 'fb-0000a002', polarity: 'negative' });
   },
 };
 
-/** Two plain boxes: no hint anywhere (PEP 0020), and a row of pictures alone is a row. */
+/** Two plain boxes: no hint, a row of pictures alone is a row, one file on two rows draws one url, a thumbnail opens full size. */
 export const TwoBoxes = {
   name: 'Two boxes · no hint, words or pictures or both',
   render,
   play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
-    await expect(t.querySelector('[data-testid="vt-fb-desired-hint"]')).toBeNull();
+    await drawn();
     await expect(canvasElement.textContent).not.toContain('desired?');
-    await expect(t.querySelector('[data-testid="vt-fb-add-desired"]').placeholder).toBe('Desired');
-    const pictures = rowOf(t, 'fb-0000a007');
-    await expect(pictures.querySelector('[data-testid="vt-fb-cell-observed"]').textContent).toBe('—');
-    await expect(pictures.querySelectorAll('.fb-observed .vt-media-tile').length).toBe(1);
-    // one file, two rows: both draw the same url, the space holds one copy
-    const url = (r, box) => rowOf(t, r).querySelector(`.fb-${box} img`).getAttribute('src');
+    await expect(add('desired').placeholder).toBe('Desired');
+    const pictures = cell('fb-0000a007', 'observed');
+    await expect(pictures.querySelectorAll('.dv-mc-thumb').length).toBe(1);
+    await expect(pictures.querySelector('.dv-mc-text')).toBeNull();
+    const url = (id, box) => cell(id, box).querySelector('img').getAttribute('src');
     await expect(url('fb-0000a002', 'desired')).toBe(url('fb-0000a005', 'observed'));
-    // a thumbnail opens full size, and a click on it never opens the cell's editor
-    await userEvent.click(pictures.querySelector('.vt-media-tile'));
-    const big = await until(() => document.querySelector('dialog.vt-media-lightbox img, dialog img'), 'the full-size image');
-    await expect(big.getAttribute('src')).toBe(url('fb-0000a007', 'observed'));
-    await expect(canvasElement.querySelector('[data-testid="vt-fb-edit"]')).toBeNull();
+    await userEvent.click(pictures.querySelector('.dv-mc-thumb'));
+    const big = await until(() => document.querySelector('dialog.vt-lightbox img'), 'the full-size image');
+    await expect(big.src).toBe(url('fb-0000a007', 'observed'));
+    await expect(editor()).toBeNull();
     await userEvent.keyboard('{Escape}');
   },
 };
 
-/** A real paste: a ClipboardEvent holding a File, into the Observed box. The file goes to act/attach, the thumbnail shows
- *  in that box, the words stay, and Add sends the name beside the words. */
+/** A real paste into the add row's Observed: the file goes to act/attach, the thumbnail shows in that box, the words stay. */
 export const PasteAnImage = {
   name: 'Paste · an image into a box, the row names the stored file',
   render,
-  play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
+  play: async () => {
+    const el = await drawn();
     accept();
     const files = acceptFiles();
-    const box = t.querySelector('[data-testid="vt-fb-add-observed"]');
-    await userEvent.type(box, 'The total flickers');
-    const event = paste(box, screenshot());
+    await userEvent.type(add('observed'), 'The total flickers');
+    const event = paste(add('observed'), screenshot());
     await expect(event.defaultPrevented).toBe(true);
     await until(() => files.length === 1, 'the file sent to act/attach');
     await expect(files[0]).toEqual({ track: TRACK, name: 'Screenshot.png', type: 'image/png', size: PNG.length });
-    const draft = await until(() => canvasElement.querySelector('[data-fb-box="add"][data-box="observed"] .fb-draft img'), 'the thumbnail in the box');
+    const draft = await until(() => sheet().querySelector('tr.dv-addrow [data-add-col="observed"] .dv-ed-thumb img'), 'the thumbnail in the box');
     await expect(draft.getAttribute('src')).toContain(NAME);
-    await expect(canvasElement.querySelector('[data-testid="vt-fb-add-observed"]').value).toBe('The total flickers');
-    await expect(canvasElement.querySelector('[data-fb-box="add"][data-box="desired"] .fb-draft')).toBeNull();
-    await userEvent.click(canvasElement.querySelector('[data-testid="vt-fb-add-save"]'));
+    await expect(add('observed').value).toBe('The total flickers');
+    await expect(sheet().querySelector('tr.dv-addrow [data-add-col="desired"] .dv-ed-thumb')).toBeNull();
+    await userEvent.click(sheet().querySelector('[data-add-go]'));
     const sent = await until(() => writes()[0], 'the act/feedback write');
     await expect(sent.body).toEqual({ track: TRACK, polarity: 'negative', observed: 'The total flickers', desired: '', observed_media: [NAME] });
-    const row = await until(() => rowOf(canvasElement, 'fb-1234abcd'), 'the new row');
-    await expect(row.querySelectorAll('.fb-observed .vt-media-tile').length).toBe(1);
-    // the box is empty again, the draft's picture gone with it
-    await expect(canvasElement.querySelector('[data-fb-box="add"] .fb-draft')).toBeNull();
+    await until(() => el.row(`${TRACK}/fb-1234abcd`), 'the new row');
+    await until(() => rowOf('fb-1234abcd') && cell('fb-1234abcd', 'observed').querySelectorAll('.dv-mc-thumb').length === 1, 'its thumbnail');
+    await expect(sheet().querySelector('tr.dv-addrow .dv-ed-thumb')).toBeNull();
   },
 };
 
@@ -250,134 +228,176 @@ export const PasteAnImage = {
 export const PictureAlone = {
   name: 'Paste · a picture alone, no words, in Desired',
   render,
-  play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
+  play: async () => {
+    await drawn();
     accept();
     acceptFiles();
-    await userEvent.click(t.querySelector('[data-testid="vt-fb-add-save"]'));
-    await expect(writes().length).toBe(0);          // nothing in either box: nothing sent
-    paste(await until(() => canvasElement.querySelector('[data-testid="vt-fb-add-desired"]'), 'the box'), screenshot());
-    await until(() => canvasElement.querySelector('[data-fb-box="add"][data-box="desired"] .fb-draft'), 'the thumbnail');
-    await userEvent.click(canvasElement.querySelector('[data-testid="vt-fb-add-save"]'));
+    await userEvent.click(sheet().querySelector('[data-add-go]'));
+    await expect(writes().length).toBe(0);
+    paste(add('desired'), screenshot());
+    await until(() => sheet().querySelector('tr.dv-addrow [data-add-col="desired"] .dv-ed-thumb'), 'the thumbnail');
+    await userEvent.click(sheet().querySelector('[data-add-go]'));
     const sent = await until(() => writes()[0], 'the write');
     await expect(sent.body).toEqual({ track: TRACK, polarity: 'negative', observed: '', desired: '', desired_media: [NAME] });
   },
 };
 
-/** Editing a box's pictures: a paste into an open cell adds one, × takes one away, and leaving sends the box's list. */
+/** A box's pictures: × in an open cell takes one away, and Enter sends the box's list. */
 export const EditMedia = {
-  name: 'Edit · add and remove a picture in an open cell',
+  name: 'Edit · remove a picture in an open cell',
   render,
-  play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
+  play: async () => {
+    await drawn();
     accept();
     const files = acceptFiles();
-    await userEvent.click(rowOf(t, 'fb-0000a005').querySelector('[data-testid="vt-fb-cell-observed"]'));
-    const input = await until(() => canvasElement.querySelector('[data-testid="vt-fb-edit"]'), 'the editor');
-    await expect(canvasElement.querySelectorAll('[data-fb-box="edit"] .fb-draft').length).toBe(1);
-    await userEvent.click(canvasElement.querySelector('[data-fb-box="edit"] .fb-unattach'));
-    await until(() => canvasElement.querySelectorAll('[data-fb-box="edit"] .fb-draft').length === 0, 'the picture removed');
-    await expect(canvasElement.querySelector('[data-testid="vt-fb-edit"]')).not.toBeNull();  // × kept the cell open
+    await userEvent.click(cell('fb-0000a005', 'desired'));
+    await until(() => editor(), 'an editor');
+    await userEvent.keyboard('{Escape}');
+    await until(() => !editor(), 'closed');
+    await userEvent.click(cell('fb-0000a005', 'observed'), { coords: { x: 2, y: 2 } });
+    await until(() => editor() && editor().querySelectorAll('.dv-ed-thumb').length === 1, 'the editor with its picture');
+    await userEvent.click(editor().querySelector('[data-unattach]'));
+    await until(() => editor().querySelectorAll('.dv-ed-thumb').length === 0, 'the picture removed');
     await expect(files.length).toBe(0);
     await userEvent.keyboard('{Enter}');
     const sent = await until(() => writes()[0], 'the edit');
-    await expect(sent.body).toEqual({ track: TRACK, id: 'fb-0000a005', observed_media: [] });
-    await expect(input).toBeDefined();
+    await expect(sent.body).toEqual({ track: TRACK, id: 'fb-0000a005', observed: window.VT.feedback.rowsOf(window.VT.doc, TRACK).find((r) => r.id === 'fb-0000a005').observed, observed_media: [] });
   },
 };
 
-/** Repeats and conflicts, vt state's words on both sides: the anchor says how many times, the later row names it, a conflict
- *  shows on both rows, and the head says the repeat rate. */
+/** Repeats and conflicts, vt state's words on both sides, in the Marks column and on the row's page; the repeat rate under the sheet. */
 export const Marks = {
   name: 'Marks · said twice, a repeat of, conflicts with, the repeat rate',
   render,
   play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
-    const anchor = rowOf(t, 'fb-0000a001');
-    await expect(anchor.querySelector('[data-testid="vt-fb-repeats"]').textContent).toBe('said 2 times');
-    await expect(anchor.querySelector('[data-testid="vt-fb-repeats"]').title).toContain('2026-10-09');
-    const later = rowOf(t, 'fb-0000a006');
-    await expect(later.querySelector('[data-testid="vt-fb-repeat-of"]').textContent).toBe('repeat of fb-0000a001');
-    for (const [id, other] of [['fb-0000a007', 'fb-0000a002'], ['fb-0000a002', 'fb-0000a007']]) {
-      await expect(rowOf(t, id).querySelector('[data-testid="vt-fb-conflict"]').textContent).toBe(`conflicts with ${other}`);
-    }
+    const el = await drawn();
+    await expect(el.row(`${TRACK}/fb-0000a001`).marks).toContain('said 2 times');
+    await expect(el.row(`${TRACK}/fb-0000a006`).marks).toContain('repeat of fb-0000a001');
+    await expect(el.row(`${TRACK}/fb-0000a007`).marks).toContain('conflicts with fb-0000a002');
+    await expect(el.row(`${TRACK}/fb-0000a002`).marks).toContain('conflicts with fb-0000a007');
+    const page_ = await open('fb-0000a001');
+    await expect(page_.querySelector('[data-testid="vt-fb-repeats"]').textContent).toBe('said 2 times');
+    await expect(page_.querySelector('[data-testid="vt-fb-repeats"]').title).toContain('2026-10-09');
     const rate = window.VT.doc.issues.repeat_rate[TRACK];
-    const head = canvasElement.querySelector('[data-testid="vt-fb-rate"]');
-    await expect(head.textContent).toContain(`${rate.pct} %`);
-    await expect(head.textContent).toContain(`${rate.repeats} of ${rate.rows}`);
-    await expect(rate.repeats).toBe(1);
+    await expect(canvasElement.querySelector('[data-testid="vt-fb-rate"]').textContent).toContain(`${rate.pct} %`);
   },
 };
 
-/** Marking by hand: Mark opens a row under the row; a repeat and a conflict are one act/relation each. */
+/** Marking by hand on the row's page: a repeat is one act/relation; a redraw between the pick and the click keeps the pick. */
 export const MarkByHand = {
-  name: 'Marks · by hand, a repeat and a conflict with a spec item',
+  name: 'Marks · by hand, on the row\'s page',
   render,
-  play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
+  play: async () => {
+    await drawn();
     accept();
-    await userEvent.click(rowOf(t, 'fb-0000a003').querySelector('[data-testid="vt-fb-mark"]'));
-    const marker = await until(() => canvasElement.querySelector('[data-testid="vt-fb-marker"]'), 'the marker');
-    await userEvent.selectOptions(marker.querySelector('[data-testid="vt-fb-mark-repeat"]'), 'fb-0000a001');
-    // WHY a redraw here: a push redraws the table between a pick and its click (found on the live page, where it lost the pick)
+    const page_ = await open('fb-0000a003');
+    await userEvent.selectOptions(page_.querySelector('[data-testid="vt-fb-mark-repeat"]'), 'fb-0000a001');
     document.activeElement.blur();
-    window.VT.render();
-    await userEvent.click(await until(() => canvasElement.querySelector('[data-testid="vt-fb-mark-repeat-save"]'), 'the save'));
+    sheet().refreshPeek();
+    await userEvent.click(await until(() => sheet().querySelector('[data-testid="vt-fb-mark-repeat-save"]'), 'the save'));
     const sent = await until(() => writes()[0], 'the relation');
     await expect(sent.url).toBe('act/relation');
     await expect(sent.body).toEqual({ track: TRACK, kind: 'repeat', a: 'fb-0000a003', b: 'fb-0000a001' });
   },
 };
 
-/** A row found in a transcript: its source says so, and its link opens that point; only a scheme a record may hold. */
+/** A row found in a transcript: its page says so, and its link opens that point; only a scheme a record may hold. */
 export const TranscriptLink = {
   name: 'Link · a mined row opens that point in the transcript',
   render,
-  play: async ({ canvasElement }) => {
-    const t = await table(canvasElement);
-    const link = rowOf(t, 'fb-0000a006').querySelector('[data-testid="vt-fb-link"]');
+  play: async () => {
+    await drawn();
+    const page_ = await open('fb-0000a006');
+    const link = page_.querySelector('[data-testid="vt-fb-link"]');
     await expect(link.tagName).toBe('A');
     await expect(link.textContent).toBe('transcript');
     await expect(link.getAttribute('href')).toMatch(/^obsidian:\/\/open\?/);
     await expect(link.title).toContain('^vt-0a1b2c3d');
     await expect(link.title).toContain('branch:vt/shop-*');
-    await expect(rowOf(t, 'fb-0000a001').querySelector('[data-testid="vt-fb-link"]')).toBeNull();
   },
 };
 
-/** The way back: a withdrawn row is one chip away, and Put back sends withdrawn: false. */
+/** The way back: the Withdrawn view, its row's page, and Put back sends withdrawn: false. */
 export const Restore = {
   name: 'Withdrawn · a row put back',
   render,
-  play: async ({ canvasElement }) => {
-    await table(canvasElement);
+  play: async () => {
+    const el = await drawn();
     accept();
-    const chip = [...canvasElement.querySelectorAll('[data-testid="vt-fb-filter"]')].find((b) => b.textContent.trim().startsWith('Withdrawn'));
-    await expect(chip.querySelector('.faint').textContent).toBe('1');
-    await userEvent.click(chip);
-    const button = await until(() => canvasElement.querySelector('[data-testid="vt-fb-restore"]'), 'Put back');
-    await expect(canvasElement.querySelector('[data-testid="vt-fb-withdrawn-row"]').dataset.id).toBe('fb-0000a004');
-    await userEvent.click(button);
+    await tab('Withdrawn');
+    await until(() => el.model.rows.length === 1, 'the one withdrawn row');
+    await expect(el.model.rows[0].row).toBe('fb-0000a004');
+    await userEvent.click(cell('fb-0000a004', 'status'));
+    await userEvent.click(await until(() => sheet().querySelector('[data-testid="vt-fb-restore"]'), 'Put back'));
     const sent = await until(() => writes()[0], 'the write');
     await expect(sent.body).toEqual({ track: TRACK, id: 'fb-0000a004', withdrawn: false });
   },
 };
 
-/** The filters: All · Negative · Positive · Open, each with its count, each showing exactly its rows. */
-export const Filters = {
-  name: 'Filters · All, Negative, Positive, Open',
+/** The views: each tab says its count and shows exactly its rows; the file's eight are one click each. */
+export const Views = {
+  name: 'Views · Table, Negative, Positive, Open, Repeated, Unlinked, By spec item, Withdrawn',
   render,
-  play: async ({ canvasElement }) => {
-    await table(canvasElement);
-    const chip = (name) => [...canvasElement.querySelectorAll('[data-testid="vt-fb-filter"]')].find((b) => b.textContent.trim().startsWith(name));
-    const cases = [['Negative', (x) => negative(x)], ['Positive', (x) => !negative(x)], ['Open', (x) => x.proof.state !== 'closed'], ['All', () => true]];
+  play: async () => {
+    const el = await drawn();
+    await expect([...el.querySelectorAll('.dv-tab')].map((b) => b.dataset.name)).toEqual(['Table', 'Negative', 'Positive', 'Open', 'Repeated', 'Unlinked', 'By spec item', 'Withdrawn']);
+    const cases = [['Negative', negative], ['Positive', (x) => !negative(x)], ['Open', (x) => x.proof.state !== 'closed'], ['Unlinked', (x) => !x.became], ['Table', () => true]];
     for (const [name, test] of cases) {
-      await userEvent.click(chip(name));
-      await until(() => chip(name).getAttribute('aria-pressed') === 'true', `${name} pressed`);
+      await tab(name);
       const want = items().filter(test).map((x) => x.id).sort();
-      await expect(rows(canvasElement).map((r) => r.dataset.id).sort()).toEqual(want);
-      await expect(chip(name).querySelector('.faint').textContent).toBe(String(want.length));
+      await until(() => el.model.rows.length === want.length, `${name} has ${want.length}`);
+      await expect(el.model.rows.map((r) => r.row).sort()).toEqual(want);
+      await expect(el.querySelector(`.dv-tab[data-name="${name}"] .dv-tabn`).textContent).toBe(String(want.length));
     }
-    await expect(items().filter((x) => !negative(x)).length).toBe(2);
+  },
+};
+
+/** A row as a page (data-ui CONTRACT §38): the short properties on top, Observed and Desired under their headings, written in there. */
+export const RowPage = {
+  name: 'Page · a row opened: short rows, then Observed and Desired',
+  render,
+  play: async () => {
+    await drawn();
+    accept();
+    await open('fb-0000a003');
+    const peek = sheet().querySelector('.dv-peek');
+    const heads = [...peek.querySelectorAll('h2.dv-page-h')].map((h) => h.textContent);
+    await expect(heads).toEqual(['Observed', 'Desired']);
+    await expect(peek.querySelector('table.dv-fields [data-p="observed"]')).toBeNull();
+    const area = peek.querySelector('[data-page-sec="desired"] textarea');
+    await userEvent.click(area);
+    await userEvent.type(area, ' Now.');
+    await userEvent.click(peek.querySelector('header'));
+    const sent = await until(() => writes()[0], 'the edit');
+    await expect(sent.body).toEqual({ track: TRACK, id: 'fb-0000a003', desired: 'Name what failed, and the one thing to try next. Now.' });
+  },
+};
+
+/** The file is the sheet: a drag goes out as act/base, and a changed file in the bundle shows without a reload. */
+export const TheFile = {
+  name: 'The file · a drag writes it, a hand edit shows',
+  render,
+  play: async () => {
+    const el = await drawn();
+    accept();
+    await expect(el.baseText).toContain('sharedColumns: true');
+    el.setView({ columnSize: { ...el.view.columnSize, observed: 400 } });
+    const sent = await until(() => writes().find((w) => w.url === 'act/base'), 'the write of the file');
+    await expect(sent.body.track).toBe(TRACK);
+    await expect(sent.body.name).toBe('feedback');
+    await expect((sent.body.text.match(/observed: 400/g) || []).length).toBe(8);
+    await expect(sent.body.text).toContain('# Vibe Tracks · the Feedback tab');
+    const hand = sent.body.text.replace(/observed: 400/g, 'observed: 280').replace('filters: type == "feedback"', 'defaultView: Open\nfilters: type == "feedback"');
+    const t = window.VT.doc.tracks.find((x) => x.id === TRACK);
+    window.VT.doc.views = { [t.space]: { feedback: { path: '/space/views/feedback.base', text: hand } } };
+    window.VT.render();
+    await until(() => el.origin.name === 'Open', 'the view the file names');
+    await until(() => Math.abs(el.querySelector('thead th[data-col="observed"]').getBoundingClientRect().width - 280) <= 1, 'the width the file names');
+    await expect(document.querySelector('[data-testid="vt-fb-base"]').textContent).toContain('views/feedback.base');
+    window.VT.doc.views = { [t.space]: { feedback: { path: '/space/views/feedback.base', text: 'views: [' } } };
+    window.VT.render();
+    await until(() => document.querySelector('[data-testid="vt-fb-base-problem"]'), 'the problem said');
+    await expect(el.origin.name).toBe('Open');
+    delete window.VT.doc.views;
   },
 };
