@@ -5,6 +5,8 @@
     act/accept  {track, record}                             -> an ``accept`` record        (edit)
     act/reject  {track, record}                             -> a ``reject`` record         (edit)
     act/set     {track, key, value, base?}                  -> an ``edit`` record          (rename for vibe-title, else edit)
+    act/feedback {track, id?, polarity?, observed?, desired?, withdrawn?}
+                                                            -> a ``feedback`` record       (edit; PEP 0018)
     act/rerun   {track, suite?, mode?, target?}             -> starts suites the note declares (rerun)
     act/stop    {track, process?}                           -> stops the run this server started (stop)
 
@@ -42,8 +44,9 @@ from typing import Any, Mapping
 from ..core import schema
 from .config import ServeConfig
 
-VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack")
-RECORD_VERBS = {"set": "edit", "answer": "answer", "accept": "accept", "reject": "reject", "ack": "ack"}
+VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback")
+RECORD_VERBS = {"set": "edit", "answer": "answer", "accept": "accept", "reject": "reject", "ack": "ack",
+                "feedback": "feedback"}
 TRACK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 NEED_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 RECORD_ID = re.compile(r"^[A-Za-z0-9_-]{8,80}$")
@@ -51,6 +54,8 @@ ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,60}$")
 ADAPTER_PREFIX = "vt-adapter-"
 #: A title is one line, stored exactly as typed (never trimmed: truthful rendering), and this long at most.
 TITLE_MAX = 200
+#: Observed and desired, each stored exactly as typed (the record schema's own bound).
+FEEDBACK_TEXT_MAX = 2000
 
 
 class ActError(Exception):
@@ -71,7 +76,7 @@ def capability_for(verb: str, payload: Mapping[str, Any]) -> str:
 
     if verb == "set":
         return "rename" if payload.get("key") == "vibe-title" else "edit"
-    if verb in ("accept", "reject"):
+    if verb in ("accept", "reject", "feedback"):
         return "edit"
     if verb == "ack":
         of = payload.get("of")
@@ -278,10 +283,11 @@ def _note_bytes(config: ServeConfig, summary: Mapping[str, Any]) -> bytes:
         raise ActError(404, f"the writer's note for {summary.get('id')!r} is not on this machine") from None
 
 
-def _record(config: ServeConfig, kind: str, track: str, by: dict[str, Any], **fields: Any) -> dict[str, Any]:
+def _record(config: ServeConfig, record_type: str, track: str, by: dict[str, Any], **fields: Any) -> dict[str, Any]:
+    # WHY record_type, not kind: a claim's and a feedback record's own ``kind`` field comes in through ``fields``
     if not config.host:
         raise ActError(409, "this machine has no host id (~/.folder-sync/host.json; vt init writes it)")
-    record = {"schema": "vt-record/1", "id": mint_id(), "ts": now_iso(), "host": config.host, "type": kind,
+    record = {"schema": "vt-record/1", "id": mint_id(), "ts": now_iso(), "host": config.host, "type": record_type,
               "track": track, "by": by, **fields}
     problems = schema.validator("vt-record-1").errors(record)
     if problems:
@@ -348,7 +354,63 @@ def build_record(config: ServeConfig, verb: str, payload: Mapping[str, Any], sta
         elif not isinstance(base, str) or not re.fullmatch(r"[0-9a-f]{64}", base):
             raise ActError(400, "base must be the sha256 (hex) of the note bytes the edit was made against")
         return _record(config, "edit", track, by, key=key, value=value, base=base)
+    if verb == "feedback":
+        return _record(config, "feedback", track, by, **feedback_fields(payload, state, track))
     raise ActError(404, f"no verb {verb!r}")
+
+
+def feedback_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track: str) -> dict[str, Any]:
+    """A feedback record's fields (PEP 0018): a new row of the person's own (no ``id``: one is minted, ``fb-<8 hex>``),
+    an edit of one (its ``id``), or an override of a producer's row (that row's id: polarity, observed, desired only).
+
+    Refused: a new row with no polarity, a row whose observed AND desired would both be empty ("just saying something
+    is bad is not enough", Zach; an empty desired alone is allowed, the page asks for it), an id the bundle does not
+    show on this track, and a withdraw of a producer's row (the producer owns it). Text is stored as typed."""
+
+    from ..core import issues  # noqa: PLC0415
+
+    _only(payload, {"track", "id", "polarity", "observed", "desired", "withdrawn"})
+    fields: dict[str, Any] = {}
+    if "polarity" in payload:
+        if payload["polarity"] not in issues.POLARITIES:
+            raise ActError(400, "polarity must be 'positive' or 'negative'")
+        fields["polarity"] = payload["polarity"]
+    for name in ("observed", "desired"):
+        if name in payload:
+            if not isinstance(payload[name], str) or len(payload[name]) > FEEDBACK_TEXT_MAX:
+                raise ActError(400, f"{name} must be text of at most {FEEDBACK_TEXT_MAX} characters")
+            fields[name] = payload[name]
+    if "withdrawn" in payload and not isinstance(payload["withdrawn"], bool):
+        raise ActError(400, "withdrawn must be true or false")
+    rid = payload.get("id")
+    if rid is None:
+        if "polarity" not in fields:
+            raise ActError(400, "a new feedback row says which way it cuts: polarity 'positive' or 'negative'")
+        if "withdrawn" in payload:
+            raise ActError(400, "withdrawn is for a row that exists: send its id")
+        current: dict[str, Any] = {}
+        kind, rid = "filed", issues.mint_feedback_id()
+    else:
+        if not isinstance(rid, str) or not issues.ID.match(rid):
+            raise ActError(400, "id must be the row's issue id")
+        items = ((state.get("issues") or {}).get("items") or []) if isinstance(state, Mapping) else []
+        row = next((x for x in items if isinstance(x, dict) and x.get("track") == track and x.get("id") == rid), None)
+        if row is None:
+            raise ActError(404, f"no feedback or issue {rid!r} on {track!r} in this bundle")
+        kind = "filed" if row.get("filed_as") == "person" else "override"
+        if kind == "override" and "withdrawn" in payload:
+            raise ActError(409, f"{rid!r} is its producer's row: it can be edited here, never withdrawn")
+        if payload.get("withdrawn") is True:
+            fields["withdrawn"] = True
+            return {"kind": kind, "target": {"kind": "issue", "id": rid}, **fields}
+        if "withdrawn" in payload:
+            fields["withdrawn"] = False
+        current = {"observed": row.get("observed") if isinstance(row.get("observed"), str) else "",
+                   "desired": row.get("desired") if isinstance(row.get("desired"), str) else ""}
+    after = {**current, **{k: v for k, v in fields.items() if k in ("observed", "desired")}}
+    if not (after.get("observed") or "").strip() and not (after.get("desired") or "").strip():
+        raise ActError(400, "say what was observed or what is desired (or both); both empty says nothing")
+    return {"kind": kind, "target": {"kind": "issue", "id": rid}, **fields}
 
 
 # ------------------------------------------------------------------------------------------------ runs
@@ -403,5 +465,6 @@ def stop(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]
     return {"ok": True, "track": summary["id"], "cancelling": True, "run": status}
 
 
-__all__ = ["ActError", "VERBS", "build_record", "capability_for", "clear_session_env", "edit_keys", "mint_id",
+__all__ = ["ActError", "VERBS", "build_record", "capability_for", "clear_session_env", "edit_keys", "feedback_fields",
+           "mint_id",
            "rerun", "session_env_names", "stamp", "stop", "write_spool"]

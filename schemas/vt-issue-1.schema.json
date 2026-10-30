@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vibetracks.dev/schemas/vt-issue-1.schema.json",
   "title": "vt-issue/1 — one line of <producer>/issues.jsonl (optional, written only by the producer)",
-  "description": "An issue: feedback from reality that a producer filed without a person (a bug, a failure, a regression, a stale producer, a customer's report, feedback). Append-only; the latest line per id wins. It is vt-bug/1's fields plus kind; vt state still reads <producer>/bugs.jsonl's vt-bug/1 lines as kind bug. WHY (Zach, 2026-10-28): 'Issue Tracker is maybe the more general term: a bug, a failure, a customer etc. Issues are like feedback from reality.' and 'Bugs are actually like little presents! I want to make them first class.' Both states are computed by vt state, never stored here (PEP 0016): the proof state (unguarded > red > green, watching > closed, and regressed) from the counted main runs of the test it names, and the work state (ready > claimed > in progress > in review > done) from the agents' lease records (vt-record/1 claims of kind lease, renewed only by observed activity), never from this file.",
+  "description": "An issue: feedback from reality that a producer filed without a person (a bug, a failure, a regression, a stale producer, a customer's report, feedback). Append-only; the latest line per id wins. It is vt-bug/1's fields plus kind; vt state still reads <producer>/bugs.jsonl's vt-bug/1 lines as kind bug. WHY (Zach, 2026-10-28): 'Issue Tracker is maybe the more general term: a bug, a failure, a customer etc. Issues are like feedback from reality.' and 'Bugs are actually like little presents! I want to make them first class.' Both states are computed by vt state, never stored here (PEP 0016): the proof state (unguarded > red > green, watching > closed, and regressed) from the counted main runs of the test it names, and the work state (ready > claimed > in progress > in review > done) from the agents' lease records (vt-record/1 claims of kind lease, renewed only by observed activity), never from this file. PEP 0018 adds three optional fields, polarity (positive | negative; absent is negative), observed and desired, so a producer can file a line of kind feedback the way a person files one (a person's own feedback is a vt-record/1 of type feedback, never a line here).",
   "type": "object",
   "required": [
     "schema",
@@ -120,6 +120,23 @@
           }
         }
       }
+    },
+    "polarity": {
+      "enum": [
+        "positive",
+        "negative"
+      ],
+      "description": "PEP 0018: which way the feedback cuts. Absent is negative, for every kind. Zach, 2026-10-29: \"Sometimes it can be positive as well, in that case we want to like add something that says I really like how that was.\""
+    },
+    "observed": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "PEP 0018: what was observed, in plain words."
+    },
+    "desired": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "PEP 0018: how it should be instead (or, on a positive line, what to keep). Zach, 2026-10-29: \"just saying something is bad is not enough. you need to say how it should be different\"."
     }
   }
 }

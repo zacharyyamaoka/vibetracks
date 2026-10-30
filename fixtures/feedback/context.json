@@ -1,0 +1,17 @@
+{
+ "now": "2026-10-09T18:00:00Z",
+ "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+ "host_name": "ws",
+ "person": "owner@example.com",
+ "vt": "0.4.0",
+ "home_space": "demo",
+ "spaces": {
+  "demo": {
+   "path": "spaces/demo",
+   "writer": "b55e9683-7854-4121-a56a-9bae7c3ab1da"
+  }
+ },
+ "hosts": {
+  "b55e9683-7854-4121-a56a-9bae7c3ab1da": "ws"
+ }
+}

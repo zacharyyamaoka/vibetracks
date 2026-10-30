@@ -9,7 +9,8 @@
      #/                 home (Rows / Table / Board / Cards over state.json)
      #/review[?track=]  review: the inbox, one line per top-level track (?open=<id>|all unfolds; ?track= one track)
      #/review?zen=1     Zen: one decision at a time (&top= or &track= narrows it, &i= is the position)
-     #/issues           the issue tracker (issues.js, docs/peps/0016): one list, Table and Board
+     #/feedback         Feedback, the issue tracker (issues.js, docs/peps/0016, 0018): one list, Table and Board;
+                        #/issues (its name before Oct 29) is the same page
      #/track/<id>       a track's page (tracks/<id>.json), the same page with or without sub-tracks
    A link written before Oct 25 for a top-level track's page, or Review's one-tree run under its old key, is rewritten
    to these in place (VT.redirectOld), so no other route exists.
@@ -545,7 +546,9 @@
     const query = {};
     new URLSearchParams(qs || '').forEach((v, k) => { query[k] = v; });
     if (parts[0] === 'review') return { name: 'review', id: null, query };
-    if (parts[0] === 'issues') return { name: 'issues', id: null, query };
+    // WHY two words for one page: it was Issues until PEP 0018 named it Feedback (Zach, 2026-10-29: "I like the word
+    // feedback"); a link written before still opens it
+    if (parts[0] === 'issues' || parts[0] === 'feedback') return { name: 'issues', id: null, query };
     if (parts[0] === 'track' && parts[1]) return { name: 'track', id: parts[1], query };
     return { name: 'home', id: null, query };
   };

@@ -1,0 +1,17 @@
+{
+ "schema": "vt-kpi-catalog/1",
+ "generated_at": "2026-10-09T17:00:00Z",
+ "unit_of_iteration": "run",
+ "title": "Checkout app",
+ "cadence_s": 3600,
+ "kpis": [
+  {
+   "id": "checkout_errors",
+   "title": "Checkout errors",
+   "unit": "count",
+   "direction": "lower",
+   "level": 0,
+   "description": "Checkout errors in the last hour."
+  }
+ ]
+}

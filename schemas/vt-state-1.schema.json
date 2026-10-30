@@ -227,9 +227,10 @@
                 "enum": [
                   "vt-issue/1",
                   "vt-bug/1",
-                  "core"
+                  "core",
+                  "person"
                 ],
-                "description": "core: filed by vt state itself (a stale producer)."
+                "description": "core: filed by vt state itself (a stale producer). person: a person's (or an agent's) own feedback row, from vt-record/1 feedback records (PEP 0018)."
               },
               "spec": {
                 "type": "array",
@@ -474,6 +475,61 @@
                     }
                   }
                 }
+              },
+              "polarity": {
+                "enum": [
+                  "positive",
+                  "negative"
+                ],
+                "description": "PEP 0018: present when the line or a person's override says; absent reads as negative."
+              },
+              "observed": {
+                "type": "string"
+              },
+              "desired": {
+                "type": "string"
+              },
+              "filed_by": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "person": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "agent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "description": "filed_as person: who filed the row."
+              },
+              "edited": {
+                "type": "object",
+                "required": [
+                  "ts",
+                  "by"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ts": {
+                    "$ref": "#/$defs/ts"
+                  },
+                  "by": {
+                    "type": "string"
+                  }
+                },
+                "description": "The latest person's edit of the row (a later feedback record, or an override of a producer's row)."
               }
             }
           }

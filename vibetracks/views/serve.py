@@ -637,8 +637,10 @@ def make_handler(served: Served):
                 act.write_spool(config.spool, record)
             except act.ActError as error:
                 return self._json(error.status, {"error": str(error), **error.extra})
+            # PEP 0018: a feedback record names its row, so the page can show it before the next bundle carries it
+            row = {"issue": record["target"]["id"]} if record["type"] == "feedback" else {}
             return self._json(202, {"ok": True, "record": record["id"], "type": record["type"], "track": record["track"],
-                                    "by": record["by"]})
+                                    "by": record["by"], **row})
 
         def _signin(self) -> None:
             """``act/signin``: the device flow, started here and finished by a background thread (core/sync.py)."""
