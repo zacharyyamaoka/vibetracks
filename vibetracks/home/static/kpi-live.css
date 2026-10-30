@@ -19,7 +19,9 @@
 /* "updated N ago": muted text; amber words only when late or stale */
 .vt-ago { color: var(--ink-3); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .vt-ago[data-tone="late"], .vt-ago[data-tone="stale"] { color: var(--warn-ink, #734500); }
-/* the Overview: the hero's live chart sizes to its content; a row's age sits under its name */
+/* the Overview: the hero's live chart sizes to its content; a row's age sits on its name's line */
 .vt-kh-chart.vt-kh-live { height: auto; display: flex; padding: 4px 4px 0; }
-.vt-kg-ago { display: block; line-height: 1.3; }
+/* WHY on the name's line and never wrapping (overview.css .vt-kg-l1): an age that sat beside a name and wrapped under it
+   when its text grew ("59 s" to "1 min") grew the row and moved every row below (Zach, 2026-10-29: "random shifts") */
+.vt-kg-ago { flex: none; line-height: 1.3; }
 .vt-kg-partial { display: block; color: var(--ink-3); font-size: var(--fs-caption); white-space: nowrap; }

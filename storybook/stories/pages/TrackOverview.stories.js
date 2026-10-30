@@ -87,7 +87,7 @@ function drag(src, dst, where) {
 export default {
   title: 'Pages/Track · Overview landing',
   tags: ['autodocs'],
-  parameters: { ...PAGE.parameters, ...HOME, data: 'synthetic', docs: { ...HOME.docs, description: { component: 'PEP 0014: the Overview as a landing page. The hero (the README\'s lead, vt state\'s word and three answers), then one data-ui dashboard arranged by vt state\'s kpi_layout: the first KPI large, the groups and sub-groups as rows that fold, a KPI no producer writes as "not measured yet", the rest in a folded Other; then the README. Rows drag to another place (or move by their ⋯ menu), which writes the note\'s vibe-kpi-layout through act/set; an agent\'s layout is a proposal with Preview, Accept and Reject. Three variants behind the bottom-right Prototype drop-down.' } } },
+  parameters: { ...PAGE.parameters, ...HOME, data: 'synthetic', docs: { ...HOME.docs, description: { component: 'PEP 0014: the Overview as a landing page. The hero (the README\'s lead, vt state\'s word and three answers), then one data-ui dashboard arranged by vt state\'s kpi_layout: the first KPI large, the groups and sub-groups as rows that fold, a KPI no producer writes as "not measured yet", the rest in a folded Other; then the README. Rows drag to another place (or move by their ⋯ menu), which writes the note\'s vibe-kpi-layout through act/set ("Saving…" in the header); an agent\'s layout is set on the note as a person\'s is (PEP 0011 §16), so an older bundle\'s proposal is never drawn or offered. Nothing moves while a push lands (measured: the Still stories). Three variants behind the bottom-right Prototype drop-down.' } } },
   beforeEach: () => { const undo = cleanup(); return () => { undo(); if (window.VT && window.VT.keep) window.VT.keep.hideAll(); }; },
 };
 
@@ -368,27 +368,208 @@ export const ReadOnly = {
   },
 };
 
-/** An agent's proposal: above the dashboard, not in Destination; Preview draws its order (two heroes, one group) and says
- *  so; Accept sends act/accept for that record. */
-export const Proposal = {
-  name: 'Proposal · an agent\'s layout: preview, accept',
-  render: render({ kpi_layout: FIX.kpi_layout, kpi_layout_proposals: [{ record: FIX.proposal.record, by: FIX.proposal.by, ts: FIX.proposal.ts, layout: FIX.proposal.layout }],
+// ------------------------------------------------------------------ still while read (Zach, 2026-10-29)
+// Zach: "I don't like this proposed this appearing here and pushing down everything and it doesn't even work.." and
+// "I don't like how the dashboard kinda like random shifts and moves.. its strange...". Each story below MEASURES the
+// page while vt serve's pushes land: the browser's own layout-shift entries, and per frame how far each landmark moved.
+
+/** The layout-shift entries (none from input) and, per frame, how far any of `marks()` moved from where it was, while
+ *  `act` runs and `settle` ms after. WHY per frame by selector as well as the API: the page redraws #vt-home from
+ *  strings, and a node made anew is never a layout-shift source (the API follows nodes), while the reader still sees
+ *  the same heading jump. */
+async function stillWhile(marks, act, settle = 400) {
+  const shifts = [];
+  const po = new PerformanceObserver((list) => { for (const e of list.getEntries()) if (!e.hadRecentInput) shifts.push(e); });
+  po.observe({ type: 'layout-shift' });
+  const first = marks().map((el) => (el && box(el).height > 0 ? box(el).top : null));
+  let moved = 0, running = true, frames = 0, worst = '';
+  const frame = () => {
+    if (!running) return;
+    frames++;
+    marks().forEach((el, i) => {
+      if (!el || first[i] == null || box(el).height <= 0) return;
+      const d = Math.abs(box(el).top - first[i]);
+      if (d > moved) { moved = d; worst = `${MARKS[i]} ${Math.round(first[i])} -> ${Math.round(box(el).top)} (frame ${frames})`; }
+    });
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  try { await act(); await new Promise((r) => setTimeout(r, settle)); } finally { running = false; }
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  po.disconnect();
+  return { cls: shifts.reduce((a, e) => a + e.value, 0), shifts: shifts.length, moved, frames, worst,
+    sources: shifts.flatMap((e) => (e.sources || []).map((s) => `${s.node && s.node.className ? String(s.node.className).slice(0, 40) : s.node && s.node.nodeName} ${Math.round(s.previousRect.top)}->${Math.round(s.currentRect.top)}`)).join('; ') };
+}
+/** Nothing moved (within half a pixel) and no layout shift; on a failure, says what moved and the shifts' sources. */
+const expectStill = (still) => expect({ moved: still.moved <= 0.5 ? 0 : still.worst, cls: still.cls, sources: still.cls ? still.sources : '' })
+  .toEqual({ moved: 0, cls: 0, sources: '' });
+/** What a reader of the Overview keeps an eye on: the KPIs header, the dashboard, its rows, the foot, the README. */
+const MARKS = ['[data-testid="vt-ov-head"]', '[data-testid="vt-ov-slot"]', '.vt-keep:not([hidden]) [data-testid="vt-ov-wrap"]',
+  '.vt-keep:not([hidden]) [data-testid="vt-kg-row"][data-kpi="success_rate"]', '.vt-keep:not([hidden]) [data-testid="vt-kg-row"][data-kpi="compute_mean_s"]',
+  '[data-testid="vt-ov-foot"]', '[data-section="readme"]'];
+const marks = () => MARKS.map((s) => document.querySelector(s));
+/** A push as vt serve's stream brings one: a new t-claim track file (B.track's revalidation hands the page a new object),
+ *  the page redrawn, the KPI document rebuilt from it and drawn again; resolves once the dashboard drew that file. */
+async function push(file) {
+  const VT = window.VT;
+  VT.B.provideTrack(TRACK, file);
+  VT.render();
+  await until(() => { const e = VT.kpi.load(TRACK); return e.data && !e.inflight && e.of === file; }, 'the KPI document of the pushed file', 15000);
+  VT.render();
+  await until(() => { const d = VT.overview.drawn(TRACK); return d && d.file === file; }, 'the dashboard drawn from the pushed file', 15000);
+}
+const older = [{ record: FIX.proposal.record, by: FIX.proposal.by, ts: FIX.proposal.ts, layout: FIX.proposal.layout }];
+
+/** An older vt state (Stable's, ticking the owner bundle beside Preview's) still lists an agent's layout as a proposal.
+ *  This page's own vt serve refuses act/accept and act/reject for it (404 "no record … to decide"; PEP 0011 §16: an
+ *  agent's layout is set on the note directly), so it is never drawn or offered: no banner, no Preview, Accept or Reject,
+ *  the reason the title of the foot's "Arranged by…". MEASURED: the dashboard starts right under the header, and the
+ *  bundle swapping between a pass that lists the proposal and one that does not moves nothing (CLS 0, 0 px). */
+export const OlderProposal = {
+  name: 'Older bundle\'s layout proposal · not drawn or offered, the reason in a title; the dashboard does not move',
+  render: render({ kpi_layout: FIX.kpi_layout, kpi_layout_proposals: older,
     destination: { goal: 'Hold the success floor', due: null, conditions: [], proposals: [proposalRow] } }),
   play: async ({ canvasElement }) => {
+    const VT = window.VT;
     await landing();
-    const banner = canvasElement.querySelector('[data-testid="vt-ov-proposal"]');
-    await expect(banner.textContent).toMatch(/proposed a KPI layout: 1 group, 4 KPIs/);
+    await quiet(canvasElement);
+    const kpis = canvasElement.querySelector('[data-section="kpis"]');
+    await expect(kpis.querySelectorAll('[data-testid^="vt-ov-proposal"], .pg-proposal, [data-act="propdecide"], [data-act="ovpreview"]').length).toBe(0);
+    await expect([...canvasElement.querySelectorAll('.pg-body button')].map((b) => b.textContent.trim()).filter((s) => /^(Preview|Previewing|Accept|Reject)$/.test(s))).toEqual([]);
     await expect(canvasElement.querySelectorAll('[data-testid="vt-destination"] [data-testid="vt-proposal"]').length).toBe(0);
-    // WHY pressed once the page is quiet: it re-renders whole (the README's arrival), and a button held from before is
-    // clicked detached
-    await press(canvasElement, () => canvasElement.querySelector('[data-testid="vt-ov-proposal-preview"]'));
-    const h = await until(() => { const x = host(); return x && rowsIn(x).map(label)[0] === 'Everything' ? x : null; }, 'the proposal drawn');
-    await expect(rowsIn(h).map(label)).toEqual(['Everything', 'compute_p95_s', 'compute_mean_s', 'sppm', 'success_rate']);
-    await until(() => h.querySelectorAll('[data-testid="vt-ov-hero-kpi"]').length === 2, 'its two heroes');
-    await expect(canvasElement.querySelector('[data-testid="vt-ov-state"]').dataset.state).toBe('preview');
-    await expect(h.querySelectorAll('[draggable="true"]').length).toBe(0);     // a preview is not arranged
-    await press(canvasElement, () => canvasElement.querySelector('[data-testid="vt-ov-proposal-accept"]'));
-    const accept = await until(() => acts.find((a) => a.verb === 'accept'), 'the act/accept');
-    await expect(accept.body).toEqual({ track: TRACK, record: FIX.proposal.record });
+    // nothing between the header and the dashboard
+    const gap = () => box(canvasElement.querySelector('[data-testid="vt-ov-slot"]')).top - box(canvasElement.querySelector('[data-testid="vt-ov-head"]')).bottom;
+    const g0 = gap();
+    await expect(g0).toBeLessThan(12);
+    // the reason, one hover away: who, when, its size, why there is nothing to accept, that the note's layout differs
+    const how = canvasElement.querySelector('[data-testid="vt-ov-how"]');
+    await expect(how.dataset.older).toBe('1');
+    await expect(how.title).toMatch(/^Not drawn: a KPI layout claude-code · claude-opus-5-5 set .+ \(1 group, 4 KPIs\), which an older vt state lists as a proposal\./);
+    await expect(how.title).toMatch(/Nothing waits for an accept: an agent's layout is set on the note directly \(PEP 0011 §16\)/);
+    await expect(how.title).toMatch(/the note's own layout, drawn here, is a different one\.$/);
+    await expect(rowsIn(host()).map(label)[0]).toBe('Throughput');          // the note's layout is what is drawn
+    // Preview's pass (no proposal), then Stable's again (the proposal): nothing moves
+    const file = VT.B.track(TRACK).data;
+    const without = clone(file);
+    delete without.kpi_layout_proposals;
+    const still = await stillWhile(marks, async () => { await push(without); await push(clone(file)); await push(without); });
+    await expect(still.frames).toBeGreaterThan(3);
+    await expectStill(still);
+    await expect(gap()).toBe(g0);
+    await expect(acts.length).toBe(0);
+  },
+};
+
+/** A drag's "Saving the new order…" sits in the KPIs header, which stays one line: the dashboard does not move when the
+ *  status comes (the drag) nor when it goes (the bundle carrying the new order, seconds later: no input then, so a
+ *  shift there was a layout shift the reader saw). MEASURED: the header's height and the dashboard's top, then CLS 0
+ *  and 0 px while the bundle lands. */
+export const SavingInHeader = {
+  name: 'Saving · the new order\'s status sits in the header; the dashboard does not move when it comes or goes',
+  render: render({ kpi_layout: FIX.kpi_layout }),
+  play: async ({ canvasElement }) => {
+    const VT = window.VT;
+    const h = await landing();
+    await quiet(canvasElement);
+    const head = () => canvasElement.querySelector('[data-testid="vt-ov-head"]');
+    const slotTop = () => box(canvasElement.querySelector('[data-testid="vt-ov-slot"]')).top;
+    const h0 = box(head()).height, s0 = slotTop();
+    drag(h.querySelector('[data-kpi="compute_mean_s"]'), h.querySelector('[data-kpi="success_rate"]'), 'before');
+    const state = await until(() => canvasElement.querySelector('[data-testid="vt-ov-state"]'), 'the saving status');
+    await expect(state.dataset.state).toBe('saving');
+    await expect(head().contains(state)).toBe(true);
+    await expect(state.textContent).toBe('Saving the new order…');
+    await expect(box(head()).height).toBe(h0);
+    await expect(slotTop()).toBe(s0);
+    // the act/set answered; the bundle then carries the order (the note's layout is the new one): the status goes
+    const p = await until(() => { const x = VT.overview.pending(TRACK); return x && x.sentSig ? x : null; }, 'the save sent');
+    const landed = clone(VT.B.track(TRACK).data);
+    landed.kpi_layout = clone(p.layout);
+    const still = await stillWhile(marks, () => push(landed));
+    await until(() => !canvasElement.querySelector('[data-testid="vt-ov-state"]'), 'the status gone');
+    await expect(VT.overview.pending(TRACK)).toBe(null);
+    await expectStill(still);
+    await expect(box(head()).height).toBe(h0);
+    await expect(slotTop()).toBe(s0);
+    await expect(rowsIn(host()).map(label).slice(0, 3)).toEqual(['Throughput', 'compute_mean_s', 'success_rate']);
+  },
+};
+
+/** Live push (PEP 0017) redraws in place: the same file again (a pass that changed nothing the dashboard draws), a new
+ *  reading, a KPI with no reading yet: each is fed to the same panels (each <data-views>'s `data`), never a reload of
+ *  the dashboard (whose load() empties every panel for a frame or more: on ClaudeParty the dashboard was 190 px for
+ *  those frames instead of 3,745 and the page under it jumped twice per push); a row keeps its height with or without
+ *  a reading, its age or "today so far" (the line under the number is there, blank, without). MEASURED: the same panel elements, no load, the new value drawn,
+ *  CLS 0 and 0 px. */
+export const LiveRedrawStill = {
+  name: 'Live · a push redraws in place: the same panels, the new value, nothing moves (CLS 0)',
+  render: render({ kpi_layout: FIX.kpi_layout }),
+  play: async () => {
+    const VT = window.VT;
+    const h = await landing();
+    await quiet(document.querySelector('#vt-home'));
+    const panels = [...h.querySelectorAll('data-views')];
+    await expect(panels.length).toBe(2);                                   // the hero and the rows
+    const loads = VT.overview.drawn(TRACK).loads;
+    const file = VT.B.track(TRACK).data;
+    const reading = clone(file);
+    const sppm = reading.kpis.find((k) => k.id === 'sppm');
+    // a new reading that is today's running value ("today so far": a line under the number the other passes leave blank)
+    sppm.latest = Object.assign({}, sppm.latest, { value: sppm.latest.value + 3, partial: true, as_of: sppm.latest.t });
+    const none = clone(file);
+    Object.assign(none.kpis.find((k) => k.id === 'sppm'), { latest: null, fresh: null, change: null });
+    const row = () => host().querySelector('[data-testid="vt-kg-row"][data-kpi="sppm"]');
+    const rowH = box(row()).height;
+    const how = [];
+    const still = await stillWhile(marks, async () => {
+      await push(clone(file)); how.push(VT.overview.drawn(TRACK).how);
+      await push(reading); how.push(VT.overview.drawn(TRACK).how);
+      await until(() => row().querySelector('.vt-kg-val').textContent.includes(String(Number(sppm.latest.value.toPrecision(3)))), 'the new reading drawn');
+      await expect(row().querySelector('[data-testid="vt-kg-partial"]').textContent).toMatch(/^today so far/);
+      await expect(box(row()).height).toBe(rowH);
+      await push(none); how.push(VT.overview.drawn(TRACK).how);
+      await until(() => !row().querySelector('[data-testid="vt-ago"]'), 'sppm with no reading yet');
+      await expect(box(row()).height).toBe(rowH);
+      await push(reading); how.push(VT.overview.drawn(TRACK).how);
+    });
+    await expect(how.filter((x) => x === 'load')).toEqual([]);              // fed in place, never loaded again
+    await expect(VT.overview.drawn(TRACK).loads).toBe(loads);               // never loaded again
+    const now = [...host().querySelectorAll('data-views')];
+    await expect(now.length).toBe(panels.length);
+    for (let i = 0; i < now.length; i++) await expect(now[i] === panels[i]).toBe(true);   // the same panel elements
+    await expect(box(row()).height).toBe(rowH);
+    await expect(still.frames).toBeGreaterThan(5);
+    await expectStill(still);
+  },
+};
+
+/** A new arrangement (here V2, a panel of cards per group, and back) is the one change that loads the dashboard again:
+ *  data-ui's load() empties every panel and draws it a frame or more later. The slot is held at its height until every
+ *  panel has drawn (VT.keep.hold), so the page under the dashboard never jumps up for those frames and back: MEASURED
+ *  per frame, the slot is never shorter than both its height before and its height after. */
+export const ReloadHeld = {
+  name: 'Arrangement · a new arrangement reloads the dashboard, its slot held: never shorter than before or after',
+  render: render({ kpi_layout: FIX.kpi_layout }),
+  play: async () => {
+    const VT = window.VT;
+    await landing();
+    await quiet(document.querySelector('#vt-home'));
+    const slot = () => document.querySelector('[data-testid="vt-ov-slot"]');
+    for (const variant of ['cards', 'rows']) {
+      const before = box(slot()).height;
+      const loads = VT.overview.drawn(TRACK).loads;
+      let low = Infinity, running = true;
+      const frame = () => { if (!running) return; const s = slot(); if (s) low = Math.min(low, box(s).height); requestAnimationFrame(frame); };
+      requestAnimationFrame(frame);
+      VT.overview.setVariant(variant);
+      await until(() => { const d = VT.overview.drawn(TRACK); return d && d.variant === variant && d.loads === loads + 1; }, `the ${variant} arrangement loaded`);
+      await until(() => host() && host().querySelector('[data-testid="vt-kg-row"]'), `the ${variant} rows`);
+      await new Promise((r) => setTimeout(r, 400));
+      running = false;
+      const after = box(slot()).height;
+      // on a failure the numbers say it: the lowest slot height seen in any frame, and the heights before and after
+      await expect({ variant, held: low >= Math.min(before, after) - 0.5, low: Math.round(low), before: Math.round(before), after: Math.round(after) })
+        .toMatchObject({ variant, held: true });
+    }
   },
 };
