@@ -86,39 +86,39 @@ class RowsTest(unittest.TestCase):
 class MoveTest(unittest.TestCase):
     def setUp(self) -> None:
         self.rows = js("kpiRowsDataset", doc(), TRACK_SUMMARY, FIXTURE["kpi_layout"])["rows"]
-        self.id = {r["kpi"] or r["label"]: r["id"] for r in self.rows}
+        self.row_id = {r["kpi"] or r["label"]: r["id"] for r in self.rows}
 
     def order(self, rows) -> list[str]:
         return [r["kpi"] or r["label"] for r in rows]
 
     def test_a_kpi_lands_where_it_is_dropped_and_takes_that_group(self) -> None:
-        out = js("moveRows", self.rows, self.id["compute_mean_s"], {"before": self.id["success_rate"]})
+        out = js("moveRows", self.rows, self.row_id["compute_mean_s"], {"before": self.row_id["success_rate"]})
         self.assertEqual(self.order(out)[:3], ["Throughput", "compute_mean_s", "success_rate"])
         moved = next(r for r in out if r["kpi"] == "compute_mean_s")
         self.assertEqual((moved["group"], moved["subgroup"]), ("throughput", None))
-        out = js("moveRows", self.rows, self.id["sppm"], {"into": self.id["Compute"]})
+        out = js("moveRows", self.rows, self.row_id["sppm"], {"into": self.row_id["Compute"]})
         moved = next(r for r in out if r["kpi"] == "sppm")
         self.assertEqual((moved["group"], moved["subgroup"]), ("speed", "speed/compute"))
         self.assertEqual(self.order(out)[4:7], ["Compute", "compute_mean_s", "sppm"])
 
     def test_dropped_in_other_it_leaves_the_layout_and_out_of_other_it_joins(self) -> None:
-        out = js("moveRows", self.rows, self.id["sppm"], {"into": self.id["Other"]})
+        out = js("moveRows", self.rows, self.row_id["sppm"], {"into": self.row_id["Other"]})
         self.assertTrue(next(r for r in out if r["kpi"] == "sppm")["other"])
         value = js("layoutValue", out, 1)
         self.assertNotIn("sppm", json.dumps(value))
-        back = js("moveRows", self.rows, self.id["compute_p95_s"], {"after": self.id["compute_mean_s"]})
+        back = js("moveRows", self.rows, self.row_id["compute_p95_s"], {"after": self.row_id["compute_mean_s"]})
         joined = next(r for r in back if r["kpi"] == "compute_p95_s")
         self.assertEqual((joined["other"], joined["subgroup"]), (False, "speed/compute"))
 
     def test_a_group_moves_between_groups_only_and_a_no_op_is_null(self) -> None:
-        out = js("moveRows", self.rows, self.id["Speed"], {"before": self.id["Throughput"]})
+        out = js("moveRows", self.rows, self.row_id["Speed"], {"before": self.row_id["Throughput"]})
         self.assertEqual(self.order(out)[:4], ["Speed", "Compute", "compute_mean_s", "Throughput"])
-        self.assertIsNone(js("moveRows", self.rows, self.id["Speed"], {"before": self.id["sppm"]}))
-        self.assertIsNone(js("moveRows", self.rows, self.id["sppm"], {"after": self.id["success_rate"]}))
-        self.assertIsNone(js("moveRows", self.rows, self.id["Speed"], {"into": self.id["Other"]}))
+        self.assertIsNone(js("moveRows", self.rows, self.row_id["Speed"], {"before": self.row_id["sppm"]}))
+        self.assertIsNone(js("moveRows", self.rows, self.row_id["sppm"], {"after": self.row_id["success_rate"]}))
+        self.assertIsNone(js("moveRows", self.rows, self.row_id["Speed"], {"into": self.row_id["Other"]}))
 
     def test_what_a_drag_saves_resolves_to_what_the_page_shows(self) -> None:
-        out = js("moveRows", self.rows, self.id["compute_mean_s"], {"before": self.id["success_rate"]})
+        out = js("moveRows", self.rows, self.row_id["compute_mean_s"], {"before": self.row_id["success_rate"]})
         value = js("layoutValue", out, 1)
         probe = {"vibe-track": 1, "vibe-id": "t-claim", "vibe-title": "T", "vibe-kpi-layout": value}
         self.assertEqual(schema.validator("vt-track-1", "strict").errors(probe), [])

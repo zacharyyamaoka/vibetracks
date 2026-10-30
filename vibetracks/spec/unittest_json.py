@@ -60,8 +60,27 @@ class JsonResult(unittest.TextTestResult):
         self._started: dict[str, float] = {}
 
     # ------------------------------------------------------------ rows
+    @staticmethod
+    def _id(test: Any) -> str:
+        """The test's id, from TestCase itself. WHY: a test that assigns ``self.id`` (a dict of fixture ids,
+        tests/test_overview_datasets.py until 2026-10-29) shadowed the method, and the reporter's TypeError ended the
+        whole suite with no result: every python spec run on main from Oct 27 recorded nothing."""
+        if isinstance(test, unittest.TestCase):
+            return JsonResult._local(unittest.TestCase.id(test))
+        return JsonResult._local(test.id())
+
+    #: "tests." when the start folder is a package discovered from the root (run()), else ""
+    package_prefix = ""
+
+    @staticmethod
+    def _local(name: str) -> str:
+        """A dotted name as ``discover -s START`` would give it: ``test_x.Case.test``, never ``tests.test_x…``, so check
+        ids and the red-first history keyed on them do not move when the package is discovered from the root."""
+        prefix = JsonResult.package_prefix
+        return name[len(prefix):] if prefix and name.startswith(prefix) else name
+
     def _row(self, test: unittest.TestCase, holder: bool = False) -> dict[str, Any]:
-        key = test.id()
+        key = self._id(test)
         row = self.rows.get(key)
         if row is not None:
             return row
@@ -71,6 +90,7 @@ class JsonResult(unittest.TextTestResult):
         file = line = None
         if cls.__name__ == "_FailedTest":
             # an import error: unittest names the module as the "method"; its file is <start>/<module>.py
+            name = self._local(name) if name else name
             file = f"{getattr(self, 'start_dir', 'tests')}/{name}.py" if name else None
         else:
             try:
@@ -80,7 +100,7 @@ class JsonResult(unittest.TextTestResult):
             except (OSError, TypeError):
                 pass
         features = marks_of(method, cls) if method is not None and not holder else []
-        row = {"id": key, "title": name or str(test), "class": f"{cls.__module__}.{cls.__qualname__}",
+        row = {"id": key, "title": name or str(test), "class": self._local(f"{cls.__module__}.{cls.__qualname__}"),
                "file": file, "line": line, "features": [list(entry) for entry in features], "status": None,
                "duration_s": None, "message": None}
         if holder:
@@ -104,15 +124,15 @@ class JsonResult(unittest.TextTestResult):
     # ------------------------------------------------------------ the result protocol
     def startTest(self, test: unittest.TestCase) -> None:
         super().startTest(test)
-        self._started[test.id()] = time.perf_counter()
+        self._started[self._id(test)] = time.perf_counter()
         self._row(test)
-        artifacts.begin(test.id())      # what attach() and link() write for (vibetracks/spec/artifacts.py)
+        artifacts.begin(self._id(test))      # what attach() and link() write for (vibetracks/spec/artifacts.py)
 
     def stopTest(self, test: unittest.TestCase) -> None:
         super().stopTest(test)
         artifacts.end()
         row = self._row(test)
-        started = self._started.pop(test.id(), None)
+        started = self._started.pop(self._id(test), None)
         if started is not None:
             row["duration_s"] = round(time.perf_counter() - started, 4)
 
@@ -177,8 +197,14 @@ def run(start: str, root: Path, out: Path, verbosity: int = 1) -> int:
         sys.path.insert(0, str(root))
     JsonResult.root = root
     JsonResult.start_dir = start
-    set_up_package(start, root)
-    suite = unittest.TestLoader().discover(start_dir=start, pattern="test*.py", top_level_dir=None)
+    package = set_up_package(start, root)
+    # WHY the root as top level for a package (2026-10-29): with START as the top level a test module's relative
+    # import (`from .test_state import Scratch`) has no parent package, so 12 of Vibe Tracks' modules failed to import
+    # under this runner while pytest ran them. Discovered from the root they import as `tests.test_x`; _local() gives
+    # the ids back the names `discover -s START` used.
+    JsonResult.package_prefix = f"{package}." if package else ""
+    suite = unittest.TestLoader().discover(start_dir=start, pattern="test*.py",
+                                           top_level_dir=str(root) if package else None)
     runner = unittest.TextTestRunner(stream=sys.stdout, verbosity=verbosity, resultclass=JsonResult)
     result = runner.run(suite)
     checks = list(result.rows.values())  # type: ignore[attr-defined]
