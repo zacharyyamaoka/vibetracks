@@ -361,3 +361,113 @@ def counts(rows: list[dict]) -> dict[str, Any]:
         kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
     return {"total": len(rows), "solved": proof["closed"], "open": len(rows) - proof["closed"], "proof": proof,
             "work": work, "kinds": dict(sorted(kinds.items()))}
+
+
+# ---------------------------------------------------------------- feedback a person files (PEP 0018)
+
+#: WHY (Zach, 2026-10-29): "Feedback is basically how we kinda iteratively stay on course." and "just saying something
+#: is bad is not enough. you need to say how it should be different". A person (or an agent, by the CLI) files a row of
+#: Positive/Negative, Observed, Desired; it is a vt-record/1 of type ``feedback``, folded here into an issue line, so
+#: the proof and work machinery above applies to it unchanged.
+POLARITIES = ("positive", "negative")
+#: The fields a feedback record sets; a later record sets only the ones it carries (latest wins, field by field).
+FEEDBACK_FIELDS = ("polarity", "observed", "desired", "title", "withdrawn")
+#: The fields an override may set over a producer's line: what was observed, what is desired, and which way it cuts.
+OVERRIDE_FIELDS = ("polarity", "observed", "desired")
+FEEDBACK_ID = re.compile(r"^fb-[0-9a-f]{8}$")
+
+
+def mint_feedback_id() -> str:
+    """A new feedback id, ``fb-<8 hex>``: minted once, when the first record of it is written."""
+
+    import secrets  # noqa: PLC0415
+
+    return "fb-" + secrets.token_hex(4)
+
+
+def polarity_of(line: dict) -> str:
+    """``positive`` only when the line says so; absent (or anything else) is ``negative``, for every kind."""
+
+    return "positive" if line.get("polarity") == "positive" else "negative"
+
+
+@dataclass
+class Folded:
+    """One feedback row or one override, as its records left it: the fields, who first said it and when, the latest."""
+
+    track: str
+    id: str
+    first: dict
+    last: dict
+    fields: dict = field(default_factory=dict)
+    edits: int = 0
+
+
+def fold_feedback(records: Iterable[dict]) -> tuple[dict[tuple, Folded], dict[tuple, Folded]]:
+    """``(person rows, overrides)``, each ``{(track, issue id): Folded}``, from the ``feedback`` records in the order they
+    were said (``ts``; on a tie the order read, PEP 0011 §2.5).
+
+    - ``kind: filed`` makes or edits a person's own row: the first record is its creation (``reported``, who filed it),
+      each later one sets only the fields it carries (latest wins), and ``withdrawn: true`` takes it off the list
+      (never a hard delete; ``withdrawn: false`` puts it back).
+    - ``kind: override`` edits a producer's row (``polarity``, ``observed``, ``desired``), folded over that producer's
+      latest line by :func:`apply_override`; the producer's own fields stay its own."""
+
+    filed: dict[tuple, Folded] = {}
+    overrides: dict[tuple, Folded] = {}
+    ordered = sorted((r for r in records if r.get("type") == "feedback"), key=lambda r: rules.parse_ts(r["ts"]))
+    for record in ordered:
+        target = record.get("target") or {}
+        key = (record.get("track"), target.get("id"))
+        if not isinstance(key[1], str) or not ID.match(key[1]):
+            continue
+        override = record.get("kind") == "override"
+        allowed = OVERRIDE_FIELDS if override else FEEDBACK_FIELDS
+        fields = {name: record[name] for name in allowed if name in record}
+        book = overrides if override else filed
+        entry = book.get(key)
+        if entry is None:
+            entry = book[key] = Folded(key[0], key[1], record, record)
+        else:
+            entry.edits += 1
+        entry.fields.update(fields)
+        entry.last = record
+    return filed, overrides
+
+
+def feedback_line(row: Folded) -> dict | None:
+    """The issue line of a person's feedback row (``kind: feedback``, ``_schema: person``), or None when it is
+    withdrawn or says nothing (no observed and no desired). Its title is the person's own, else what they observed,
+    else what they desire: the row's words as typed, never shortened."""
+
+    f = row.fields
+    if f.get("withdrawn") is True:
+        return None
+    observed = f.get("observed") if isinstance(f.get("observed"), str) else ""
+    desired = f.get("desired") if isinstance(f.get("desired"), str) else ""
+    if not observed.strip() and not desired.strip():
+        return None
+    title = f.get("title") if isinstance(f.get("title"), str) and f["title"].strip() else (observed if observed.strip() else desired)
+    return {"id": row.id, "t": row.last["ts"], "kind": "feedback", "title": title, "reported": row.first["ts"],
+            "source": None, "polarity": polarity_of(f), "observed": observed, "desired": desired,
+            "_schema": "person", "_by": row.first.get("by") or {},
+            "_edited": {"ts": row.last["ts"], "by": row.last.get("by") or {}} if row.edits else None}
+
+
+def apply_override(line: dict, override: Folded | None) -> dict:
+    """A producer's latest line with a person's override folded over it: the override's fields win, the rest is the
+    producer's. WHY a fold and never a rewrite: the producer's file stays the producer's (vt-issue/1 is written only by
+    it); the person's words live in the records, synced like the rest."""
+
+    if override is None:
+        return line
+    return {**line, **override.fields, "_override": {"ts": override.last["ts"], "by": override.last.get("by") or {}}}
+
+
+def who_of(by: dict) -> dict:
+    """Who filed or edited a feedback row, as the page names them: the agent (and model) when an agent said it, else
+    the person's name before the @."""
+
+    name = holder_of(by)[1]["name"]
+    return {"name": name, "person": by.get("person") if isinstance(by.get("person"), str) else None,
+            "agent": by.get("agent") if isinstance(by.get("agent"), str) else None}

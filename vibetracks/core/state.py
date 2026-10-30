@@ -1653,13 +1653,21 @@ class State:
         """Every issue line, the latest per id within a track: its producer folders' issues.jsonl and bugs.jsonl, then
         the core's built-in ones (a stale producer)."""
 
+        # PEP 0018: a person's feedback rows and their overrides of a producer's rows, from the records
+        mine, overrides = issues.fold_feedback(self.records)
         out = []
         for tid in sorted(self.tracks):
             track = self.tracks[tid]
             lines = [{**line, "folder": folder["ref"]} for folder in [*track.folders, *track.spec_extra]
                      for line in folder.get("issues") or []]
-            out += [(track, line) for line in issues.latest(lines)]
-            out += [(track, line) for line in self.stale_issues(track)]
+            lines = issues.latest(lines) + self.stale_issues(track)
+            out += [(track, issues.apply_override(line, overrides.get((tid, line["id"])))) for line in lines]
+            # WHY a producer's id wins over a person's: vt mints fb-<8 hex>, and one id is one issue
+            taken = {line["id"] for line in lines}
+            for key in sorted(k for k in mine if k[0] == tid and k[1] not in taken):
+                line = issues.feedback_line(mine[key])
+                if line is not None:
+                    out.append((track, line))
         return out
 
     def proof_row(self, track: Track, line: dict) -> tuple[issues.Proof, list[dict], list[dict], dict]:
@@ -1767,6 +1775,18 @@ class State:
                    "spec": spec, "tests": tests, "proof": detail, "work": work}
             if isinstance(line.get("impact"), dict):
                 row["impact"] = line["impact"]
+            # PEP 0018: which way it cuts, what was observed, what is desired; only when the line (or a person's
+            # override of it) says, so a bundle with no feedback stays byte for byte what it was
+            if "polarity" in line:
+                row["polarity"] = issues.polarity_of(line)
+            for name in ("observed", "desired"):
+                if isinstance(line.get(name), str):
+                    row[name] = line[name]
+            if line["_schema"] == "person":
+                row["filed_by"] = issues.who_of(line["_by"])
+            edited = line.get("_edited") or line.get("_override")
+            if edited:
+                row["edited"] = {"ts": rules.as_written(edited["ts"]), "by": issues.who_of(edited["by"])["name"]}
             rows.append(row)
         rows.sort(key=lambda r: (issues.PROOF_RANK.get(r["proof"]["state"], 9), parse(r["reported"]), r["track"], r["id"]))
         return rows
@@ -2690,6 +2710,10 @@ class State:
             kind = r["type"]
             text = r.get("text") or (f"{r.get('key')} → {json.dumps(r.get('value'), ensure_ascii=False)}"
                                      if r["type"] == "edit" else r["type"])
+            if r["type"] == "feedback":
+                # PEP 0018: the person's own words, which way they cut, and which row
+                said = "withdrawn" if r.get("withdrawn") is True else (r.get("observed") or r.get("desired") or "edited")
+                text = f"{r.get('polarity') or 'feedback'} · {said} · {(r.get('target') or {}).get('id')}"
             if r["type"] in ("edit", "create", "answer", "accept", "reject", "ack") and "agent" in r["by"]:
                 # WHY: an agent's verb is no longer refused (PEP 0011 §16), so the timeline says who made it
                 text = f"{text} · by {r['by']['agent']}"

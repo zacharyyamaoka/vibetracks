@@ -1,0 +1,5 @@
+schema: vt-space/1
+name: demo
+title: Demo
+owner: owner@example.com
+owner_hosts: [b55e9683-7854-4121-a56a-9bae7c3ab1da]

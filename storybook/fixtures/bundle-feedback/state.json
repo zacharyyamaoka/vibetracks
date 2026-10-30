@@ -1,0 +1,770 @@
+{
+ "schema": "vt-state/1",
+ "generated_on": {
+  "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+  "host_name": "ws",
+  "vt": "0.4.0",
+  "tz": "UTC"
+ },
+ "inputs": [
+  {
+   "space": "demo",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "read_to": "2026-10-09T17:40:30Z",
+   "live_ts": null,
+   "live_fresh": null,
+   "problems": []
+  }
+ ],
+ "tracks": [
+  {
+   "id": "t-shop",
+   "space": "demo",
+   "title": "Checkout app",
+   "parent": null,
+   "children": [],
+   "status": null,
+   "priority": 1,
+   "state": {
+    "word": "idle",
+    "label": "Idle",
+    "rule": "idle",
+    "why": "last activity at 2026-10-09 17:00Z (a producer write) · nothing open · past the 15-min gap, inside vibe-stall-hours 24 · live unknown (no live file from ws)"
+   },
+   "health": "green",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "moving",
+     "worked_s_24h": null,
+     "worked_s_7d": null,
+     "last_activity": "2026-10-09T17:00:00Z",
+     "why": "a test run at 2026-10-09 09:00Z · a producer write at 2026-10-09 17:00Z"
+    },
+    "improving": {
+     "word": "worse",
+     "kpi": "checkout_errors",
+     "from": 0,
+     "to": 4,
+     "window_d": 7,
+     "why": "0 → 4 over 7 d (from 0: the sign of the change, no relative change)"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": {
+    "kpi": "checkout_errors",
+    "title": "Checkout errors",
+    "value": 4,
+    "unit": "count",
+    "status": "measured",
+    "t": "2026-10-09T17:00:00Z",
+    "delta_7d": 4,
+    "direction": "lower",
+    "target": null,
+    "format": null
+   },
+   "destination": {
+    "status": "set",
+    "goal": "Every checkout completes",
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": null,
+    "working": null,
+    "total_7d": 0,
+    "why": "live unknown: no live file from ws"
+   },
+   "last_producer_write": "2026-10-09T17:00:00Z",
+   "as_of": "2026-10-09T17:30:00Z",
+   "detail": "tracks/t-shop.json"
+  }
+ ],
+ "other_sessions": 2,
+ "problems": [],
+ "issues": {
+  "items": [
+   {
+    "id": "search:empty-query-crash",
+    "track": "t-shop",
+    "folder": "producers/app",
+    "kind": "regression",
+    "title": "An empty search query crashes the results page",
+    "severity": "blocking",
+    "reported": "2026-10-06T12:00:00Z",
+    "last_seen": "2026-10-06T11:40:00Z",
+    "occurrences": 2,
+    "source": "producers/app/incidents/2026-10-06.json",
+    "kpi": "search_errors",
+    "repro": null,
+    "filed_as": "vt-issue/1",
+    "spec": [
+     {
+      "id": "APP-020",
+      "title": null,
+      "from": "issue"
+     }
+    ],
+    "tests": [
+     {
+      "id": "tests/test_search.py::Search::test_empty_query",
+      "title": "test_empty_query",
+      "result": "fail",
+      "sha": "e5f6a7b",
+      "t": "2026-10-09T09:00:00Z"
+     }
+    ],
+    "proof": {
+     "state": "regressed",
+     "why": "it was green, and its test fails on main again since Oct 9",
+     "since": "2026-10-09T09:00:00Z",
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "codex · gpt-6.1-sol's lease lapsed at 2026-10-09T10:50:00Z (no activity for 30 min)",
+     "holder": null,
+     "lease": null,
+     "history": [
+      {
+       "what": "leased",
+       "epoch": 1,
+       "holder": "codex · gpt-6.1-sol",
+       "at": "2026-10-09T10:00:00Z"
+      }
+     ]
+    }
+   },
+   {
+    "id": "cart:discount-shoplied-twice",
+    "track": "t-shop",
+    "folder": "producers/app",
+    "kind": "bug",
+    "title": "A discount code is applied twice",
+    "severity": "degraded",
+    "reported": "2026-10-05T06:00:00Z",
+    "last_seen": "2026-10-05T05:50:00Z",
+    "occurrences": 5,
+    "source": "producers/app/incidents/2026-10-05.json",
+    "kpi": "checkout_errors",
+    "repro": null,
+    "filed_as": "vt-issue/1",
+    "spec": [
+     {
+      "id": "APP-012",
+      "title": null,
+      "from": "issue"
+     }
+    ],
+    "tests": [
+     {
+      "id": "tests/test_cart.py::Cart::test_discount_once",
+      "title": "test_discount_once",
+      "result": "fail",
+      "sha": "e5f6a7b",
+      "t": "2026-10-09T09:00:00Z"
+     }
+    ],
+    "proof": {
+     "state": "red",
+     "why": "its test fails on main (e5f6a7b, 2026-10-09T09:00:00Z)",
+     "since": "2026-10-05T09:00:00Z",
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "in_review",
+     "why": "claude-code · claude-opus-5-5 said it is done (2026-10-09T15:00:00Z); main does not pass it yet",
+     "holder": {
+      "name": "claude-code · claude-opus-5-5",
+      "agent": "claude-code",
+      "model": "claude-opus-5-5",
+      "account": "work",
+      "sid": "claude-code:aaaa1111-0000-4000-8000-000000000001"
+     },
+     "lease": {
+      "holder": "claude-code · claude-opus-5-5",
+      "acquired": "2026-10-09T11:00:00Z",
+      "renewed": "2026-10-09T17:40:00Z",
+      "ttl": 1800,
+      "epoch": 1,
+      "expires": "2026-10-09T18:10:00Z"
+     },
+     "history": [
+      {
+       "what": "leased",
+       "epoch": 1,
+       "holder": "claude-code · claude-opus-5-5",
+       "at": "2026-10-09T11:00:00Z"
+      }
+     ]
+    }
+   },
+   {
+    "id": "login:timeout-on-slow-network",
+    "track": "t-shop",
+    "folder": "producers/app",
+    "kind": "failure",
+    "title": "Login times out on a slow network",
+    "severity": "degraded",
+    "reported": "2026-10-07T12:00:00Z",
+    "last_seen": "2026-10-09T08:10:00Z",
+    "occurrences": 14,
+    "source": "producers/app/incidents/2026-10-07.json",
+    "kpi": "login_failures",
+    "repro": null,
+    "filed_as": "vt-issue/1",
+    "spec": [
+     {
+      "id": "APP-003",
+      "title": null,
+      "from": "issue"
+     }
+    ],
+    "tests": [
+     {
+      "id": "tests/test_login.py::Login::test_retries_on_slow_network",
+      "title": "test_retries_on_slow_network",
+      "result": "fail",
+      "sha": "e5f6a7b",
+      "t": "2026-10-09T09:00:00Z"
+     }
+    ],
+    "proof": {
+     "state": "red",
+     "why": "its test fails on main (e5f6a7b, 2026-10-09T09:00:00Z)",
+     "since": "2026-10-08T09:00:00Z",
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "in_progress",
+     "why": "claude-code · claude-opus-5-5 holds the lease, renewed by its activity at 2026-10-09T17:40:00Z",
+     "holder": {
+      "name": "claude-code · claude-opus-5-5",
+      "agent": "claude-code",
+      "model": "claude-opus-5-5",
+      "account": "work",
+      "sid": "claude-code:aaaa1111-0000-4000-8000-000000000001"
+     },
+     "lease": {
+      "holder": "claude-code · claude-opus-5-5",
+      "acquired": "2026-10-09T16:30:00Z",
+      "renewed": "2026-10-09T17:40:00Z",
+      "ttl": 1800,
+      "epoch": 1,
+      "expires": "2026-10-09T18:10:00Z"
+     },
+     "history": [
+      {
+       "what": "leased",
+       "epoch": 1,
+       "holder": "claude-code · claude-opus-5-5",
+       "at": "2026-10-09T16:30:00Z"
+      },
+      {
+       "what": "lost",
+       "epoch": 1,
+       "holder": "codex · gpt-6.1-sol",
+       "at": "2026-10-09T17:00:00Z",
+       "why": "claude-code · claude-opus-5-5 held it"
+      }
+     ]
+    }
+   },
+   {
+    "id": "stale-producers-nightly",
+    "track": "t-shop",
+    "folder": "producers/nightly",
+    "kind": "stale",
+    "title": "Nightly bench hasn't updated since Oct 7 (expected daily)",
+    "severity": "degraded",
+    "reported": "2026-10-08T12:00:00Z",
+    "last_seen": "2026-10-08T12:00:00Z",
+    "occurrences": 1,
+    "source": "producers/nightly",
+    "kpi": null,
+    "repro": "Run its producer again, or declare a slower cadence_s in its kpi_catalog.json if this pace is expected.",
+    "filed_as": "core",
+    "spec": [
+     {
+      "id": "producers/nightly/kpi_catalog.json#cadence_s",
+      "title": "the producer's declared pace: daily"
+     }
+    ],
+    "tests": [
+     {
+      "id": "freshness:producers/nightly",
+      "title": "Nightly bench writes daily",
+      "result": "fail",
+      "sha": null,
+      "t": "2026-10-07T00:00:00Z"
+     }
+    ],
+    "proof": {
+     "state": "red",
+     "why": "its producer has been stale since Oct 8",
+     "since": "2026-10-08T12:00:00Z",
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    }
+   },
+   {
+    "id": "checkout:one-click-pay",
+    "track": "t-shop",
+    "folder": "producers/app",
+    "kind": "feedback",
+    "title": "One-click pay feels instant",
+    "severity": "cosmetic",
+    "reported": "2026-10-08T15:00:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": "feedback/2026-10-08.md",
+    "kpi": null,
+    "repro": null,
+    "filed_as": "vt-issue/1",
+    "spec": [
+     {
+      "id": "APP-040",
+      "title": null,
+      "from": "issue"
+     }
+    ],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "positive",
+    "observed": "Paying with a saved card took one tap and under a second.",
+    "desired": "Keep it at one tap and under a second."
+   },
+   {
+    "id": "fb-0000a001",
+    "track": "t-shop",
+    "folder": null,
+    "kind": "feedback",
+    "title": "The checkout button sits below the fold on a phone.",
+    "severity": "degraded",
+    "reported": "2026-10-09T12:00:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "negative",
+    "observed": "The checkout button sits below the fold on a phone.",
+    "desired": "",
+    "filed_by": {
+     "name": "owner",
+     "person": "owner@example.com",
+     "agent": null
+    }
+   },
+   {
+    "id": "fb-0000a002",
+    "track": "t-shop",
+    "folder": null,
+    "kind": "feedback",
+    "title": "The receipt email arrives within seconds.",
+    "severity": "degraded",
+    "reported": "2026-10-09T13:00:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "positive",
+    "observed": "The receipt email arrives within seconds.",
+    "desired": "Keep it that fast.",
+    "filed_by": {
+     "name": "owner",
+     "person": "owner@example.com",
+     "agent": null
+    }
+   },
+   {
+    "id": "export:csv-missing-header",
+    "track": "t-shop",
+    "folder": "producers/app",
+    "kind": "customer",
+    "title": "A customer's CSV export has no header row",
+    "severity": "degraded",
+    "reported": "2026-10-09T14:00:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": "support/tickets/1042",
+    "kpi": null,
+    "repro": null,
+    "filed_as": "vt-issue/1",
+    "spec": [],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "claimed",
+     "why": "codex · gpt-6.1-sol holds the lease; no activity of its session since 2026-10-09T17:30:00Z",
+     "holder": {
+      "name": "codex · gpt-6.1-sol",
+      "agent": "codex",
+      "model": "gpt-6.1-sol",
+      "account": "personal",
+      "sid": "codex:bbbb2222-0000-4000-8000-000000000002"
+     },
+     "lease": {
+      "holder": "codex · gpt-6.1-sol",
+      "acquired": "2026-10-09T17:30:00Z",
+      "renewed": "2026-10-09T17:30:00Z",
+      "ttl": 1800,
+      "epoch": 1,
+      "expires": "2026-10-09T18:00:00Z"
+     },
+     "history": [
+      {
+       "what": "leased",
+       "epoch": 1,
+       "holder": "codex · gpt-6.1-sol",
+       "at": "2026-10-09T17:30:00Z"
+      }
+     ]
+    }
+   },
+   {
+    "id": "fb-0000a003",
+    "track": "t-shop",
+    "folder": null,
+    "kind": "feedback",
+    "title": "Error messages say “Something went wrong”.",
+    "severity": "degraded",
+    "reported": "2026-10-09T14:00:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "negative",
+    "observed": "Error messages say “Something went wrong”.",
+    "desired": "Name what failed, and the one thing to try next.",
+    "filed_by": {
+     "name": "owner",
+     "person": "owner@example.com",
+     "agent": null
+    },
+    "edited": {
+     "ts": "2026-10-09T15:30:00Z",
+     "by": "owner"
+    }
+   },
+   {
+    "id": "fb-0000a005",
+    "track": "t-shop",
+    "folder": null,
+    "kind": "feedback",
+    "title": "Search results jump when their images load.",
+    "severity": "degraded",
+    "reported": "2026-10-09T17:10:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "negative",
+    "observed": "Search results jump when their images load.",
+    "desired": "Reserve each image's box so nothing moves.",
+    "filed_by": {
+     "name": "claude-code · claude-opus-5-5",
+     "person": "owner@example.com",
+     "agent": "claude-code"
+    }
+   },
+   {
+    "id": "stale-producers-app",
+    "track": "t-shop",
+    "folder": "producers/app",
+    "kind": "stale",
+    "title": "Checkout app went stale (expected every 1 h)",
+    "severity": "degraded",
+    "reported": "2026-10-07T07:00:00Z",
+    "last_seen": "2026-10-07T07:00:00Z",
+    "occurrences": 1,
+    "source": "producers/app",
+    "kpi": null,
+    "repro": "Run its producer again, or declare a slower cadence_s in its kpi_catalog.json if this pace is expected.",
+    "filed_as": "core",
+    "spec": [
+     {
+      "id": "producers/app/kpi_catalog.json#cadence_s",
+      "title": "the producer's declared pace: every 1 h"
+     }
+    ],
+    "tests": [
+     {
+      "id": "freshness:producers/app",
+      "title": "Checkout app writes every 1 h",
+      "result": "pass",
+      "sha": null,
+      "t": "2026-10-09T17:00:00Z"
+     }
+    ],
+    "proof": {
+     "state": "green",
+     "why": "its producer writes again since Oct 7; watching, day 3 of 3 (closes Oct 10 if it stays quiet)",
+     "since": "2026-10-07T09:00:00Z",
+     "clean_days": 3,
+     "watching_day": 2,
+     "closes": "2026-10-10T09:00:00Z",
+     "notes": []
+    },
+    "work": {
+     "state": "done",
+     "why": "its proof on main is green",
+     "holder": null,
+     "lease": null
+    }
+   },
+   {
+    "id": "onboarding:too-many-steps",
+    "track": "t-shop",
+    "folder": "producers/app",
+    "kind": "feedback",
+    "title": "Onboarding asks for too many steps",
+    "severity": "cosmetic",
+    "reported": "2026-10-07T09:00:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": "feedback/2026-10-07.md",
+    "kpi": "onboarding_drop",
+    "repro": null,
+    "filed_as": "vt-issue/1",
+    "spec": [
+     {
+      "id": "APP-031",
+      "title": null,
+      "from": "issue"
+     }
+    ],
+    "tests": [
+     {
+      "id": "tests/test_onboarding.py::Onboarding::test_three_steps",
+      "title": "test_three_steps",
+      "result": "pass",
+      "sha": "e5f6a7b",
+      "t": "2026-10-09T09:00:00Z"
+     }
+    ],
+    "proof": {
+     "state": "green",
+     "why": "its test passes on main since Oct 8; watching, day 2 of 3 (closes Oct 11 if it stays quiet)",
+     "since": "2026-10-08T09:00:00Z",
+     "clean_days": 3,
+     "watching_day": 1,
+     "closes": "2026-10-11T09:00:00Z",
+     "notes": []
+    },
+    "work": {
+     "state": "done",
+     "why": "its proof on main is green",
+     "holder": null,
+     "lease": null
+    },
+    "observed": "Onboarding asks for seven steps before the first screen.",
+    "desired": "Three steps at most: email, password, done.",
+    "edited": {
+     "ts": "2026-10-09T11:30:00Z",
+     "by": "owner"
+    }
+   },
+   {
+    "id": "cart:total-rounds-down",
+    "track": "t-shop",
+    "folder": "producers/app",
+    "kind": "bug",
+    "title": "The cart total drops the cents",
+    "severity": "blocking",
+    "reported": "2026-10-04T20:00:00Z",
+    "last_seen": "2026-10-05T07:30:00Z",
+    "occurrences": 3,
+    "source": "producers/app/incidents/2026-10-04.json",
+    "kpi": "checkout_errors",
+    "repro": "A cart of 3 items at 19.99 shows 59.00.",
+    "filed_as": "vt-bug/1",
+    "spec": [
+     {
+      "id": "APP-012",
+      "title": null,
+      "from": "issue"
+     }
+    ],
+    "tests": [
+     {
+      "id": "tests/test_cart.py::Cart::test_total_keeps_cents",
+      "title": "test_total_keeps_cents",
+      "result": "pass",
+      "sha": "e5f6a7b",
+      "t": "2026-10-09T09:00:00Z"
+     }
+    ],
+    "proof": {
+     "state": "closed",
+     "why": "its test passes on main since Oct 6 and it stayed quiet for 3 days",
+     "since": "2026-10-09T08:00:00Z",
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": "2026-10-09T08:00:00Z",
+     "notes": []
+    },
+    "work": {
+     "state": "done",
+     "why": "its proof on main is closed",
+     "holder": null,
+     "lease": null
+    }
+   }
+  ],
+  "counts": {
+   "total": 13,
+   "solved": 1,
+   "open": 12,
+   "proof": {
+    "unguarded": 6,
+    "red": 3,
+    "green": 2,
+    "closed": 1,
+    "regressed": 1
+   },
+   "work": {
+    "ready": 7,
+    "claimed": 1,
+    "in_progress": 1,
+    "in_review": 1,
+    "done": 3
+   },
+   "kinds": {
+    "bug": 2,
+    "customer": 1,
+    "failure": 1,
+    "feedback": 6,
+    "regression": 1,
+    "stale": 2
+   }
+  },
+  "rules": {
+   "clean_days": 3,
+   "lease_ttl": 1800,
+   "in_progress_per_account": 2
+  }
+ }
+}

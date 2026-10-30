@@ -1,0 +1,423 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-shop",
+ "summary": {
+  "id": "t-shop",
+  "space": "demo",
+  "title": "Checkout app",
+  "parent": null,
+  "children": [],
+  "status": null,
+  "priority": 1,
+  "state": {
+   "word": "idle",
+   "label": "Idle",
+   "rule": "idle",
+   "why": "last activity at 2026-10-09 17:00Z (a producer write) · nothing open · past the 15-min gap, inside vibe-stall-hours 24 · live unknown (no live file from ws)"
+  },
+  "health": "green",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "moving",
+    "worked_s_24h": null,
+    "worked_s_7d": null,
+    "last_activity": "2026-10-09T17:00:00Z",
+    "why": "a test run at 2026-10-09 09:00Z · a producer write at 2026-10-09 17:00Z"
+   },
+   "improving": {
+    "word": "worse",
+    "kpi": "checkout_errors",
+    "from": 0,
+    "to": 4,
+    "window_d": 7,
+    "why": "0 → 4 over 7 d (from 0: the sign of the change, no relative change)"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": {
+   "kpi": "checkout_errors",
+   "title": "Checkout errors",
+   "value": 4,
+   "unit": "count",
+   "status": "measured",
+   "t": "2026-10-09T17:00:00Z",
+   "delta_7d": 4,
+   "direction": "lower",
+   "target": null,
+   "format": null
+  },
+  "destination": {
+   "status": "set",
+   "goal": "Every checkout completes",
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": null,
+   "working": null,
+   "total_7d": 0,
+   "why": "live unknown: no live file from ws"
+  },
+  "last_producer_write": "2026-10-09T17:00:00Z",
+  "as_of": "2026-10-09T17:30:00Z",
+  "detail": "tracks/t-shop.json"
+ },
+ "destination": {
+  "goal": "Every checkout completes",
+  "due": null,
+  "conditions": []
+ },
+ "kpis": [
+  {
+   "id": "checkout_errors",
+   "title": "Checkout errors",
+   "level": 0,
+   "unit": "count",
+   "direction": "lower",
+   "folder": "producers/app",
+   "latest": {
+    "t": "2026-10-09T17:00:00Z",
+    "value": 4,
+    "status": "measured",
+    "n": 1,
+    "runs": null
+   },
+   "best": 0,
+   "change": 4,
+   "trend": "worse",
+   "target": null,
+   "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-09T17:00:00Z",
+    "cadence_s": 3600,
+    "state": "fresh"
+   }
+  },
+  {
+   "id": "bench_score",
+   "title": "Bench score",
+   "level": 1,
+   "unit": "%",
+   "direction": "higher",
+   "folder": "producers/nightly",
+   "latest": {
+    "t": "2026-10-06T00:00:00Z",
+    "value": 66,
+    "status": "measured",
+    "n": 1,
+    "runs": null
+   },
+   "best": 66,
+   "change": 4,
+   "trend": "improving",
+   "target": null,
+   "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-07T00:00:00Z",
+    "cadence_s": null,
+    "state": "stale"
+   }
+  }
+ ],
+ "gates": [],
+ "needs": [],
+ "sessions": [],
+ "worked_daily": [],
+ "timeline": [
+  {
+   "ts": "2026-10-09T17:30:00Z",
+   "kind": "claim",
+   "text": "Leased issue export:csv-missing-header"
+  },
+  {
+   "ts": "2026-10-09T17:10:00Z",
+   "kind": "feedback",
+   "text": "negative · Search results jump when their images load. · fb-0000a005"
+  },
+  {
+   "ts": "2026-10-09T17:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 4"
+  },
+  {
+   "ts": "2026-10-09T17:00:00Z",
+   "kind": "claim",
+   "text": "Leased issue login:timeout-on-slow-network"
+  },
+  {
+   "ts": "2026-10-09T16:45:00Z",
+   "kind": "feedback",
+   "text": "feedback · withdrawn · fb-0000a004"
+  },
+  {
+   "ts": "2026-10-09T16:30:00Z",
+   "kind": "claim",
+   "text": "Leased issue login:timeout-on-slow-network"
+  },
+  {
+   "ts": "2026-10-09T16:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 2"
+  },
+  {
+   "ts": "2026-10-09T16:00:00Z",
+   "kind": "feedback",
+   "text": "negative · The coupon field accepts spaces. · fb-0000a004"
+  },
+  {
+   "ts": "2026-10-09T15:30:00Z",
+   "kind": "feedback",
+   "text": "feedback · Name what failed, and the one thing to try next. · fb-0000a003"
+  },
+  {
+   "ts": "2026-10-09T15:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 0"
+  },
+  {
+   "ts": "2026-10-09T15:00:00Z",
+   "kind": "claim",
+   "text": "The discount applies once"
+  },
+  {
+   "ts": "2026-10-09T14:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 3"
+  },
+  {
+   "ts": "2026-10-09T14:00:00Z",
+   "kind": "feedback",
+   "text": "negative · Error messages say “Something went wrong”. · fb-0000a003"
+  },
+  {
+   "ts": "2026-10-09T13:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 1"
+  },
+  {
+   "ts": "2026-10-09T13:00:00Z",
+   "kind": "feedback",
+   "text": "positive · The receipt email arrives within seconds. · fb-0000a002"
+  },
+  {
+   "ts": "2026-10-09T12:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 4"
+  },
+  {
+   "ts": "2026-10-09T12:00:00Z",
+   "kind": "feedback",
+   "text": "negative · The checkout button sits below the fold on a phone. · fb-0000a001"
+  },
+  {
+   "ts": "2026-10-09T11:30:00Z",
+   "kind": "feedback",
+   "text": "feedback · Onboarding asks for seven steps before the first screen. · onboarding:too-many-steps"
+  },
+  {
+   "ts": "2026-10-09T11:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 2"
+  },
+  {
+   "ts": "2026-10-09T11:00:00Z",
+   "kind": "claim",
+   "text": "Leased issue cart:discount-shoplied-twice"
+  },
+  {
+   "ts": "2026-10-09T10:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 0"
+  },
+  {
+   "ts": "2026-10-09T10:00:00Z",
+   "kind": "claim",
+   "text": "Leased issue search:empty-query-crash"
+  },
+  {
+   "ts": "2026-10-09T09:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 2 passed, 3 failed"
+  },
+  {
+   "ts": "2026-10-09T09:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 3"
+  },
+  {
+   "ts": "2026-10-09T08:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 1"
+  },
+  {
+   "ts": "2026-10-09T07:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 4"
+  },
+  {
+   "ts": "2026-10-09T06:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 2"
+  },
+  {
+   "ts": "2026-10-09T05:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 0"
+  },
+  {
+   "ts": "2026-10-09T04:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 3"
+  },
+  {
+   "ts": "2026-10-09T03:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 1"
+  },
+  {
+   "ts": "2026-10-09T02:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 4"
+  },
+  {
+   "ts": "2026-10-09T01:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 2"
+  },
+  {
+   "ts": "2026-10-09T00:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 0"
+  },
+  {
+   "ts": "2026-10-08T23:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 1"
+  },
+  {
+   "ts": "2026-10-08T22:00:00Z",
+   "kind": "kpi",
+   "text": "checkout_errors = 4"
+  },
+  {
+   "ts": "2026-10-08T09:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 3 passed, 2 failed"
+  },
+  {
+   "ts": "2026-10-07T10:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 2 passed, 3 failed"
+  },
+  {
+   "ts": "2026-10-06T08:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 2 passed, 2 failed"
+  },
+  {
+   "ts": "2026-10-05T09:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 1 passed, 3 failed"
+  }
+ ],
+ "memory": [],
+ "claims": [
+  {
+   "id": "rec-issue-0003",
+   "kind": "done",
+   "text": "The discount applies once",
+   "target": {
+    "kind": "issue",
+    "id": "cart:discount-shoplied-twice"
+   },
+   "verdict": null,
+   "file": null,
+   "by": {
+    "person": "owner@example.com",
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "sid": "claude-code:aaaa1111-0000-4000-8000-000000000001",
+    "account": "work",
+    "via": "cli"
+   },
+   "ts": "2026-10-09T15:00:00Z",
+   "check": "disagrees",
+   "why": "issue cart:discount-shoplied-twice is red on main: its test fails on main (e5f6a7b, 2026-10-09T09:00:00Z)"
+  }
+ ],
+ "spec": {
+  "pass": 2,
+  "fail": 3,
+  "notrun": 0,
+  "notests": null,
+  "sha": "e5f6a7b",
+  "branch": "main",
+  "t": "2026-10-09T09:00:00Z",
+  "lane_runs": 0,
+  "lane": null,
+  "failing": [
+   {
+    "id": "unit:tests/test_login.py::Login::test_retries_on_slow_network",
+    "title": "test_retries_on_slow_network",
+    "purpose": null
+   },
+   {
+    "id": "unit:tests/test_search.py::Search::test_empty_query",
+    "title": "test_empty_query",
+    "purpose": null
+   },
+   {
+    "id": "unit:tests/test_cart.py::Cart::test_discount_once",
+    "title": "test_discount_once",
+    "purpose": null
+   }
+  ]
+ },
+ "producers": [
+  {
+   "folder": "producers/app",
+   "title": "Checkout app",
+   "last_write": "2026-10-09T17:00:00Z",
+   "cadence_s": 3600,
+   "expect": "cadence",
+   "freshness": "fresh"
+  },
+  {
+   "folder": "producers/nightly",
+   "title": "Nightly bench",
+   "last_write": "2026-10-07T00:00:00Z",
+   "cadence_s": null,
+   "expect": "daily",
+   "freshness": "stale"
+  }
+ ],
+ "refs": {
+  "note": "f/demo/self/tracks/t-shop.md",
+  "readme": null,
+  "kpi": [
+   {
+    "folder": "producers/app",
+    "catalog": "f/demo/self/producers/app/kpi_catalog.json",
+    "series": "f/demo/self/producers/app/kpi_series.jsonl",
+    "local_only": false
+   },
+   {
+    "folder": "producers/nightly",
+    "catalog": "f/demo/self/producers/nightly/kpi_catalog.json",
+    "series": "f/demo/self/producers/nightly/kpi_series.jsonl",
+    "local_only": false
+   }
+  ],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}
