@@ -13,7 +13,8 @@
      id, issue, title, kind, track (its title), track_id, proof (Unguarded | Red | Green · watching | Closed |
      Regressed), proof_state, proof_why, work (Ready | Claimed | In progress | In review | Done), work_state, work_why,
      holder (the one agent on it, by name), lease (epoch, renewed, expires), spec (spec item ids), tests (each test's
-     result on main), reported, last_seen, occurrences, severity, source, notes, solved.
+     result on main), reported, last_seen, occurrences, severity, source, notes, solved; and since PEP 0018 (the page is
+     labelled Feedback, #/feedback, and #/issues still opens it): polarity (+ | −; absent is −), observed, desired.
 
    DISPLAY ONLY (P6): every state, why and count is vt state's; nothing here decides one. A row opens data-ui's side
    peek (docked beside the list, resizable, its width remembered: data-ui CONTRACT §11, §13) with the issue's proof,
@@ -27,6 +28,8 @@
   const WORK = { ready: 'Ready', claimed: 'Claimed', in_progress: 'In progress', in_review: 'In review', done: 'Done' };
   const KIND = { bug: 'Bug', failure: 'Failure', regression: 'Regression', stale: 'Stale', customer: 'Customer', feedback: 'Feedback' };
   const RESULT = { pass: 'passes', fail: 'fails', not_run: 'not run' };
+  // PEP 0018: which way it cuts, as the glyph the track's Feedback tab shows; absent is negative for every kind
+  const POLARITY = { positive: '+', negative: '−' };
   // WHY colour only on red and regressed (amber on unguarded): the calm-UI rule, amber and red for warnings and errors
   // only; data-ui's slot 8 is its red, 4 its amber, 0 muted (CONTRACT §4)
   const PROOF_COLORS = { Unguarded: 4, Red: 8, 'Green · watching': 0, Closed: 0, Regressed: 8 };
@@ -67,6 +70,9 @@
       source: x.source || null,
       notes: (x.proof.notes || []).join(' · ') || null,
       solved: x.proof.state === 'closed',
+      polarity: POLARITY[x.polarity === 'positive' ? 'positive' : 'negative'],
+      observed: typeof x.observed === 'string' ? x.observed : null,
+      desired: typeof x.desired === 'string' ? x.desired : null,
     }));
     return {
       id: 'vt-issues',
@@ -95,6 +101,9 @@
         source: { type: 'text', displayName: 'Source' },
         notes: { type: 'text', displayName: 'Notes' },
         solved: { type: 'boolean', displayName: 'Solved', hidden: true },
+        polarity: { type: 'text', displayName: '±', colors: { '+': 0, '−': 8 } },
+        observed: { type: 'text', displayName: 'Observed' },
+        desired: { type: 'text', displayName: 'Desired' },
       },
       rows,
     };
@@ -198,15 +207,15 @@
   };
 
   VT.page('issues', {
-    title: () => 'Issues',
+    title: () => 'Feedback',
     render() {
       const block = VT.doc && VT.doc.issues;
-      let h = `<div class="page wide iss-page" data-testid="vt-issues"><div class="crumb"><a href="#/">Home</a> / Issues</div><h1>Issues</h1>`;
+      let h = `<div class="page wide iss-page" data-testid="vt-issues"><div class="crumb"><a href="#/">Home</a> / Feedback</div><h1>Feedback</h1>`;
       if (!block || !(block.items || []).length) {
-        return `${h}<p class="sub" data-testid="vt-issues-empty">No issues yet. A producer files one in its <code>issues.jsonl</code> (vt-issue/1), and vt state files one by itself when a producer stops keeping its declared pace.</p></div>`;
+        return `${h}<p class="sub" data-testid="vt-issues-empty">No feedback yet. Write some on a track's Feedback tab; a producer files an issue in its <code>issues.jsonl</code> (vt-issue/1), and vt state files one by itself when a producer stops keeping its declared pace.</p></div>`;
       }
       h += VT.ui.issuesHead({ counts: block.counts });
-      h += `<p class="sub" data-testid="vt-issues-sub">Feedback from reality, every state computed: the proof from main's counted runs of each issue's test, the work from one agent's lease, renewed only by its observed activity. ${esc(VT.B && VT.B.freshness ? VT.B.freshness() : '')}</p>`;
+      h += `<p class="sub" data-testid="vt-issues-sub">Yours, and from reality, every state computed: the proof from main's counted runs of each issue's test, the work from one agent's lease, renewed only by its observed activity. ${esc(VT.B && VT.B.freshness ? VT.B.freshness() : '')}</p>`;
       load();
       if (kit.failed) {
         return `${h}<p class="pg-note" data-testid="vt-issues-kit-error">The views could not load (${esc(kit.failed)}).</p></div>`;

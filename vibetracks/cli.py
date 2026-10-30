@@ -229,6 +229,8 @@ CORE_VERBS = {
     "apply": ("vibetracks.core.apply", "main"),
     "bind": ("vibetracks.core.records", "bind_main"),
     "claim": ("vibetracks.core.records", "claim_main"),
+    # PEP 0018: a row of a track's Feedback table, the same verb the page's act/feedback is
+    "feedback": ("vibetracks.core.records", "feedback_main"),
     "remember": ("vibetracks.core.records", "remember_main"),
     "answer": ("vibetracks.core.records", "answer_main"),
     "answers": ("vibetracks.core.records", "answers_main"),

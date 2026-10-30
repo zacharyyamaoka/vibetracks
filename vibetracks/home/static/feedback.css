@@ -1,0 +1,51 @@
+/* A track's Feedback tab (feedback.js, docs/peps/0018): one calm table. Tokens only (tokens.css), so light, dark and a
+   pinned theme follow the page. WHY wrap and never clip: the rows are a person's words, rendered as typed (truthful
+   rendering); a long one makes its row taller. Colour only on the ± glyph and the amber "desired?" hint. */
+.fb-wrap { min-width: 0; }
+.fb-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-body); }
+.fb-t th { text-align: left; font-weight: 500; font-size: var(--fs-footnote); color: var(--ink-3); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.fb-t td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; min-width: 0; }
+.fb-t th.fb-pc, .fb-t td.fb-pc { width: 34px; padding-left: 4px; padding-right: 0; }
+.fb-t th:nth-child(4) { width: 150px; } .fb-t th:nth-child(5) { width: 130px; } .fb-t th:nth-child(6) { width: 104px; }
+.fb-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.fb-title { color: var(--ink-2); }
+.fb-status, .fb-source, .fb-filed { color: var(--ink-2); font-size: var(--fs-footnote); overflow-wrap: anywhere; }
+/* WHY a div inside the cell: a flex <td> stops being a table cell, and its row's rule no longer lines up */
+.fb-fw { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.fb-r.saving { opacity: .72; }
+.fb-r.saving .fb-status { font-style: italic; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* the ± toggle: a small green + or red − */
+.fb-pol { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; font-weight: 600; font-size: 15px; line-height: 1; border: 1px solid transparent; background: none; }
+.fb-pol.pos { color: var(--success-ink); background: color-mix(in srgb, var(--success-ink) 12%, transparent); }
+.fb-pol.neg { color: var(--danger-ink); background: color-mix(in srgb, var(--danger-ink) 10%, transparent); }
+button.fb-pol { cursor: pointer; }
+button.fb-pol:hover { border-color: var(--alpha-3); }
+.fb-pol:focus-visible, .fb-txt:focus-visible, .fb-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* a cell that edits in place: its text is a button, so a click or Enter opens the editor */
+.fb-txt { display: block; width: 100%; text-align: left; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; color: inherit; font: inherit; background: none; border: 0; cursor: text; min-height: 22px; }
+.fb-txt:hover { background: var(--hover); }
+.fb-ask { color: var(--warn-ink); font-size: var(--fs-footnote); }
+.fb-in { display: block; width: 100%; box-sizing: border-box; min-height: 44px; resize: vertical; padding: 5px 7px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; line-height: 1.45; }
+.fb-in:focus { border-color: var(--accent); }
+.fb-keys { display: block; margin-top: 3px; font-size: var(--fs-caption); }
+.fb-add td { background: var(--alpha-1); }
+.fb-addgo { vertical-align: top; }
+.fb-x { margin-left: -8px; color: var(--ink-3); }
+.fb-x:hover { color: var(--ink); }
+
+/* a phone: each row a block, its cells labelled, nothing scrolls sideways */
+@media (max-width: 720px) {
+  .fb-t, .fb-t tbody, .fb-t tr, .fb-t td { display: block; width: auto; }
+  .fb-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .fb-t tr { position: relative; padding: 8px 0 8px 36px; border-bottom: 1px solid var(--line); }
+  .fb-t td { border: 0; padding: 2px 0; }
+  .fb-t td.fb-pc { position: absolute; left: 4px; top: 8px; width: auto; }
+  .fb-t td[data-label]:not(.fb-pc)::before { content: attr(data-label); display: block; font-size: var(--fs-caption); color: var(--ink-3); }
+  .fb-t td.fb-status, .fb-t td.fb-source, .fb-t td.fb-filed { display: inline-flex; flex-direction: row; gap: 6px; margin-right: 12px; }
+  .fb-t td.fb-status::before, .fb-t td.fb-source::before, .fb-t td.fb-filed::before { display: inline !important; }
+  .fb-fw { flex-direction: row; align-items: baseline; gap: 6px; }
+  .fb-x { margin-left: 0; }
+}

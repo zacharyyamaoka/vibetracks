@@ -5,6 +5,9 @@
     vt claim <track> done "<text>" --target gate:<id> | "kpi:<id> >= 3" | test:<id> | feature:<id> | need:<id>
     vt claim <track> audit ["<text>"] --verdict pass|fail|mixed|blocked [--file <ref>] [--effort xhigh]
     vt claim <track> note "<text>"
+    vt feedback <track> add --positive|--negative --observed "…" --desired "…" [--title "…"]
+    vt feedback <track> edit <id> [--positive|--negative] [--observed "…"] [--desired "…"]
+    vt feedback <track> withdraw <id>                      a person's row; a producer's row is edited, never withdrawn
     vt answer <track> <need> recommended | default | option <name> | other "<text>"
     vt answers <track> [--json]                                                           what a loop reads
     vt set <track> <key> <value…> | --unset
@@ -770,6 +773,67 @@ def cmd_claim(args: argparse.Namespace, ctx: Ctx) -> int:
     return 0
 
 
+def cmd_feedback(args: argparse.Namespace, ctx: Ctx) -> int:
+    """PEP 0018: a row of the track's Feedback table, filed or edited the way the page does it (act/feedback), so an
+    agent can file one too. WHY observed and desired both: "just saying something is bad is not enough. you need to say
+    how it should be different" (Zach, 2026-10-29); an empty desired is allowed, both empty is refused."""
+
+    from . import issues  # noqa: PLC0415
+
+    note = require_note(args.track, ctx.config)
+    fields: dict[str, Any] = {}
+    if args.polarity:
+        fields["polarity"] = args.polarity
+    for name in ("observed", "desired"):
+        value = getattr(args, name)
+        if value is not None:
+            fields[name] = value
+    if args.title is not None:
+        if args.action != "add" and not issues.FEEDBACK_ID.match(args.id or ""):
+            raise VerbError("--title names a row of your own; a producer's row keeps its producer's title")
+        fields["title"] = args.title
+    if args.action == "add":
+        if args.id:
+            raise VerbError("add makes a new row (its id is minted); to change one, `vt feedback <track> edit <id>`")
+        if "polarity" not in fields:
+            raise VerbError("say which way it cuts: --positive or --negative")
+        if not (fields.get("observed") or "").strip() and not (fields.get("desired") or "").strip():
+            raise VerbError("say what you observed (--observed) and how it should be (--desired); both empty says nothing")
+        kind, rid = "filed", issues.mint_feedback_id()
+    else:
+        if not args.id or not issues.ID.match(args.id):
+            raise VerbError(f"{args.action} names the row: `vt feedback {note.track} {args.action} <id>`")
+        rid = args.id
+        kind = "filed" if issues.FEEDBACK_ID.match(rid) else "override"
+        if kind == "filed":
+            mine, _ = issues.fold_feedback([s.line for s in read_records(ctx.config).of_type("feedback")])
+            row = mine.get((note.track, rid))
+            if row is None:
+                raise VerbError(f"no feedback {rid} on {note.track} (yours start fb-; a producer's row is edited by its id)")
+            current = row.fields
+        else:
+            current = {}
+        if args.action == "withdraw":
+            if kind == "override":
+                raise VerbError(f"{rid} is its producer's row: edit it (--desired, --observed), it is never withdrawn")
+            if fields:
+                raise VerbError("withdraw takes no fields; to change the row, `edit` it")
+            fields = {"withdrawn": True}
+        else:
+            if not fields:
+                raise VerbError("edit sets at least one of --positive/--negative, --observed, --desired")
+            after = {**current, **fields}
+            if kind == "filed" or {"observed", "desired"} <= set(fields):
+                if not (after.get("observed") or "").strip() and not (after.get("desired") or "").strip():
+                    raise VerbError("both observed and desired would be empty; withdraw the row instead")
+    line = {"type": "feedback", "track": note.track, "by": ctx.by(), "kind": kind,
+            "target": {"kind": "issue", "id": rid}, **fields}
+    full, _ = say(line, now=ctx.now)
+    verb = {"add": "filed", "edit": "edited", "withdraw": "withdrew"}[args.action]
+    _emit(full, args, f"{verb} feedback {rid} on {note.track} ({full['id']}): it shows in the track's Feedback tab")
+    return 0
+
+
 def cmd_answer(args: argparse.Namespace, ctx: Ctx) -> int:
     note = require_note(args.track, ctx.config)
     words = list(args.value)
@@ -1109,6 +1173,21 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("--file", help="a ref (relative to the space root) to the audit file or evidence")
         p.add_argument("--effort", help="audit: the judge's effort (xhigh …)")
         p.add_argument("--evidence", action="append")
+    elif verb == "feedback":
+        p.description = ("File or edit a row of a track's Feedback table (PEP 0018): which way it cuts, what was "
+                         "observed, how it should be. Your own rows have ids fb-<8 hex>; a producer's row is edited by "
+                         "its own id (an override folded over the producer's line) and never withdrawn.")
+        p.add_argument("track")
+        p.add_argument("action", choices=("add", "edit", "withdraw"))
+        p.add_argument("id", nargs="?", help="edit / withdraw: the row's id")
+        way = p.add_mutually_exclusive_group()
+        way.add_argument("--positive", dest="polarity", action="store_const", const="positive",
+                         help="I really like how that was")
+        way.add_argument("--negative", dest="polarity", action="store_const", const="negative",
+                         help="something to change")
+        p.add_argument("--observed", help="what you observed, stored as typed")
+        p.add_argument("--desired", help="how it should be instead (on a positive row: what to keep)")
+        p.add_argument("--title", help="add / edit your own row: an optional one-line name")
     elif verb == "answer":
         p.description = "Answer a need."
         p.add_argument("track")
@@ -1156,7 +1235,8 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
     return p
 
 
-COMMANDS = {"remember": cmd_remember, "claim": cmd_claim, "answer": cmd_answer, "answers": cmd_answers,
+COMMANDS = {"remember": cmd_remember, "claim": cmd_claim, "feedback": cmd_feedback, "answer": cmd_answer,
+            "answers": cmd_answers,
             "set": cmd_set, "accept": lambda a, c: _decide("accept", a, c),
             "reject": lambda a, c: _decide("reject", a, c), "ack": cmd_ack, "new": cmd_new, "bind": cmd_bind}
 
@@ -1180,6 +1260,7 @@ def main_for(verb: str):
 
 remember_main = main_for("remember")
 claim_main = main_for("claim")
+feedback_main = main_for("feedback")
 answer_main = main_for("answer")
 answers_main = main_for("answers")
 set_main = main_for("set")

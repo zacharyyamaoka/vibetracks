@@ -1,0 +1,5 @@
+{"schema": "vt-spec-check/1", "item_id": "unit:tests/test_cart.py::Cart::test_total_keeps_cents", "title": "test_total_keeps_cents", "suite": "unit", "features": ["APP-012"], "status": "pass", "success": true, "ran": true}
+{"schema": "vt-spec-check/1", "item_id": "unit:tests/test_login.py::Login::test_retries_on_slow_network", "title": "test_retries_on_slow_network", "suite": "unit", "features": ["APP-003"], "status": "fail", "success": false, "ran": true}
+{"schema": "vt-spec-check/1", "item_id": "unit:tests/test_search.py::Search::test_empty_query", "title": "test_empty_query", "suite": "unit", "features": ["APP-020"], "status": "pass", "success": true, "ran": true}
+{"schema": "vt-spec-check/1", "item_id": "unit:tests/test_onboarding.py::Onboarding::test_three_steps", "title": "test_three_steps", "suite": "unit", "features": ["APP-031"], "status": "fail", "success": false, "ran": true}
+{"schema": "vt-spec-check/1", "item_id": "unit:tests/test_cart.py::Cart::test_discount_once", "title": "test_discount_once", "suite": "unit", "features": ["APP-012"], "status": "fail", "success": false, "ran": true}

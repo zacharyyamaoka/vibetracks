@@ -472,8 +472,9 @@ class ReadModeTest(unittest.TestCase):
     def test_an_unknown_type_is_newer_than_me(self) -> None:
         self.assertNotIn("tool.span", schema.known_types("vt-event-1"))
         self.assertIn("beat", schema.known_types("vt-event-1"))
+        # feedback: a person's row of a track's Feedback table (PEP 0018)
         self.assertEqual(schema.known_types("vt-record-1"),
-                         {"memory", "claim", "answer", "edit", "create", "accept", "reject", "ack"})
+                         {"memory", "claim", "answer", "edit", "create", "accept", "reject", "ack", "feedback"})
 
     def test_an_unknown_vibe_key_is_refused_strict_and_loads_in_read_mode(self) -> None:
         newer = {**TRACK, "vibe-budget": 3}

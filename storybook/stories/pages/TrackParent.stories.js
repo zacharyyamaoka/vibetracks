@@ -421,9 +421,9 @@ export const OldLinks = {
     }, 'an old link in the page');
     await settled(canvasElement, LEAF);
     await expect(VT.route).toEqual({ name: 'track', id: LEAF, query: {} });
-    // what the page links to: track pages, never the old route (and the sidebar's Review and Issues, PEP 0016)
+    // what the page links to: track pages, never the old route (and the sidebar's Review and Feedback, PEP 0016, 0018)
     const links = [...canvasElement.querySelectorAll('a[href^="#/"]')].map((x) => x.getAttribute('href'));
-    await expect(links.filter((x) => /^#\/(?!track\/|review|issues$|$|\?)/.test(x))).toEqual([]);
+    await expect(links.filter((x) => /^#\/(?!track\/|review|feedback$|$|\?)/.test(x))).toEqual([]);
     for (const r of canvasElement.querySelectorAll('[data-testid="vt-side-track"]')) await expect(r.getAttribute('href')).toBe(`#/track/${encodeURIComponent(r.dataset.trackId)}`);
   },
 };
