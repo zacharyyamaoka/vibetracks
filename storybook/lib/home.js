@@ -61,6 +61,13 @@ const SETS = {
     import.meta.glob('../../fixtures/feedback/spaces/**/*.{md,json,jsonl,html,yaml,yml,txt,csv}', { eager: true, query: '?raw', import: 'default' }),
     import.meta.glob('../../fixtures/feedback/spaces/**/*.{png,jpg,jpeg,webp,gif,svg,mp4,webm}', { eager: true, query: '?url', import: 'default' }),
     '/fixtures/bundle-feedback/', '/fixtures/feedback/spaces/'),
+  // PEP 0019: vt state over fixtures/iterations (a spec item of every verb and method, feedback that became items,
+  // iterations of every source and verdict); a story pins it with parameters.data 'iterations'
+  iterations: makeSet('iterations',
+    import.meta.glob('../fixtures/bundle-iterations/**/*.json', { eager: true, import: 'default' }),
+    import.meta.glob('../../fixtures/iterations/spaces/**/*.{md,json,jsonl,html,yaml,yml,txt,csv}', { eager: true, query: '?raw', import: 'default' }),
+    import.meta.glob('../../fixtures/iterations/spaces/**/*.{png,jpg,jpeg,webp,gif,svg,mp4,webm}', { eager: true, query: '?url', import: 'default' }),
+    '/fixtures/bundle-iterations/', '/fixtures/iterations/spaces/'),
   // a real owner bundle (~/.vibetracks/bundle) and its spaces, copied by hand into the gitignored fixtures/real/
   real: makeSet('real',
     import.meta.glob('../fixtures/real/bundle/**/*.json', { eager: true, import: 'default' }),
@@ -75,7 +82,7 @@ export function fixtureSet(globals) {
   const forced = import.meta.env && import.meta.env.VITE_VT_SB_DATA;
   // WHY 'lines' and 'issues' win over the forced set: each is committed synthetic data too, and a story that pins it
   // has no other
-  const pinned = globals && ['lines', 'issues', 'feedback'].includes(globals.data) ? globals.data : null;
+  const pinned = globals && ['lines', 'issues', 'feedback', 'iterations'].includes(globals.data) ? globals.data : null;
   const want = pinned || forced || (globals && globals.data) || 'real';
   const base = pinned && SETS[pinned] ? SETS[pinned] : want === 'real' && SETS.real ? SETS.real : SETS.synthetic;
   return withGet(Object.assign({}, base, {
@@ -85,6 +92,7 @@ export function fixtureSet(globals) {
       : base.name === 'lines' ? 'synthetic lines bundle (vt state over fixtures/lines: storybook/fixtures/bundle-lines)'
         : base.name === 'issues' ? 'synthetic issues bundle (vt state over fixtures/issues: storybook/fixtures/bundle-issues)'
         : base.name === 'feedback' ? 'synthetic feedback bundle (vt state over fixtures/feedback: storybook/fixtures/bundle-feedback)'
+        : base.name === 'iterations' ? 'synthetic iterations bundle (vt state over fixtures/iterations: storybook/fixtures/bundle-iterations)'
         : `synthetic bundle (vt state over fixtures/spaces: storybook/fixtures/bundle)${want === 'real' ? ' · no real bundle in fixtures/real' : ''}`,
   }));
 }

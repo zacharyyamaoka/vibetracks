@@ -117,13 +117,18 @@ export const NotMeasured = {
   },
 };
 
-/** A note with no vibe-spec: vt state writes spec null, and the tab is absent (not greyed). */
+/** A note with no vibe-spec and no spec item: vt state writes spec null; since PEP 0019 §6 the tab is on every track and
+ *  says how to start a spec (it no longer disappears), with no count beside its name. */
 export const NoSpec = {
-  name: 'V-09 · spec null: no tab',
+  name: 'V-09 · spec null: the tab says how to start',
   render: render('spec: null', null),
   play: async ({ canvasElement }) => {
-    await until(() => canvasElement.querySelector('[data-testid="vt-track-tabs"]'), 'the tabs');
-    await expect(tabButton(canvasElement)).toBeNull();
+    const tab = await until(() => tabButton(canvasElement), 'the Spec tab');
+    await expect(text(tab)).toBe('Spec');
+    tab.click();
+    const empty = await until(() => canvasElement.querySelector('[data-testid="vt-spec-empty"]'), 'the empty state');
+    await expect(text(empty)).toContain(`vt spec ${TRACK} add --shall`);
+    await expect(canvasElement.querySelector('[data-testid="vt-spec-state"]')).toBeNull();
   },
 };
 

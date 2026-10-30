@@ -62,3 +62,24 @@ export const LongText = {
   },
 };
 export const Phone = { name: 'Phone · 390', ...PHONE };
+
+/** PEP 0019 §6: Overview · Spec · Feedback · Iterations lead and the rest go under "More ▾", a tab that opens a menu
+ *  (aria-haspopup); the open one of them also shows in the list, so the reader sees where they are. Axe runs at 'error'
+ *  on the list and the open menu. */
+const FOUR = [{ id: 'overview', label: 'Overview' }, { id: 'spec', label: 'Spec', note: '4/7' }, { id: 'feedback', label: 'Feedback', note: '3' },
+  { id: 'iterations', label: 'Iterations', note: '9' }];
+const REST = STANDARD.filter((t) => t.id !== 'overview').concat(CUSTOM).map((t) => Object.assign({}, t, { more: true }));
+export const WithMore = {
+  name: 'With More ▾ (menu open)',
+  args: { tabs: FOUR.concat(REST), selected: 'agents', menuOpen: true },
+  play: async ({ canvasElement }) => {
+    await expect(tabs(canvasElement).map((b) => b.dataset.id)).toEqual(['overview', 'spec', 'feedback', 'iterations', 'agents', 'pgmore']);
+    const more = canvasElement.querySelector('[data-testid="vt-track-more"]');
+    await expect([more.getAttribute('aria-haspopup'), more.getAttribute('aria-expanded'), more.getAttribute('aria-selected')]).toEqual(['menu', 'true', 'false']);
+    const items = [...canvasElement.querySelectorAll('[role="menu"] [role="menuitem"]')];
+    await expect(items.map((b) => b.dataset.id)).toEqual(['results', 'activity', 'agents', 'auditor', 'custom-0']);
+    await expect(items.find((b) => b.dataset.id === 'agents').getAttribute('aria-current')).toBe('page');
+    // one Tab stop still: the selected tab
+    await expect(tabs(canvasElement).filter((b) => b.tabIndex === 0).map((b) => b.dataset.id)).toEqual(['agents']);
+  },
+};

@@ -43,6 +43,12 @@
       sourceDetail: person ? (x.filed_by && x.filed_by.agent ? 'filed by an agent' : 'filed by a person') : [x.kind, x.source].filter(Boolean).join(' · '),
       kind: x.kind, person, reported: x.reported, edited: x.edited || null,
       open: x.proof.state !== 'closed',
+      // PEP 0019 §3.2: the spec item the row became (vt state's `became`: its id, result, and `missing` when no item of
+      // the track has that id)
+      became: x.became && x.became.id ? x.became.id : null,
+      becameResult: x.became ? x.became.result || null : null,
+      becameMissing: !!(x.became && x.became.missing),
+      becameStatement: x.became && x.became.statement ? x.became.statement : null,
     };
   }
   /** This track's rows, newest first (by when each was filed; an edit never moves a row). */
@@ -64,9 +70,9 @@
   // ================================================================== the tab (a browser only)
   const esc = VT.esc;
   /** What this viewer is doing: the cell being edited, what is typed, and the writes not in the bundle yet. */
-  const E = (F.state = { edit: null, add: { polarity: 'negative', observed: '', desired: '' }, pending: new Map(), focus: null });
+  const E = (F.state = { edit: null, add: { polarity: 'negative', observed: '', desired: '' }, pending: new Map(), focus: null, pick: null, pickValue: '', hit: null });
   const PENDING_MS = 120000;   // after this the bundle is the truth again, whatever it says
-  F.reset = () => { E.edit = null; E.add = { polarity: 'negative', observed: '', desired: '' }; E.pending.clear(); E.focus = null; };
+  F.reset = () => { E.edit = null; E.add = { polarity: 'negative', observed: '', desired: '' }; E.pending.clear(); E.focus = null; E.pick = null; E.pickValue = ''; E.hit = null; };
   const canEdit = () => !!(VT.B && VT.B.can && VT.B.can('edit'));
 
   /** The bundle's rows with this viewer's sent writes over them, until the bundle carries each one. */
@@ -119,18 +125,56 @@
       : `<span data-testid="vt-fb-cell-${field}">${inner}</span>`;
     return `<td class="fb-c fb-${field}" data-label="${label}">${body}</td>`;
   }
+  // ------------------------------------------------------------------ Became (PEP 0019): the spec item a row became
+  const RESULT = { pass: 'pass', fail: 'fail', unverified: 'unverified', measured: 'measured', deferred: 'future' };
+  /** The spec items a row can become: the track file's (vt state's), active first. */
+  const itemsOf = (track) => {
+    const d = VT.B && VT.B.track ? VT.B.track(track).data : null;
+    return ((d && d.spec_items) || []).slice().sort((a, b) => (a.status === 'deferred') - (b.status === 'deferred'));
+  };
+  /** The command that makes a new spec item from a row (PEP 0019 §3.4): the page has no write for spec items yet (G-4). */
+  const fromRowCommand = (r) => `vt spec ${r.track} add --${r.polarity === 'positive' ? 'should' : 'shall'} "…" --verify test --from-feedback ${r.id}`;
+  function picker(r, editable) {
+    const items = itemsOf(r.track);
+    const link = editable && r.person && items.length
+      ? `<label class="fb-pick-l"><span class="vh">Spec item this row became</span><select class="fb-pick" data-fb="became" data-testid="vt-fb-became-select">`
+        + `<option value="">Pick a spec item…</option>${items.map((x) => `<option value="${esc(x.id)}"${E.pickValue === x.id ? ' selected' : ''}>${esc(x.id)} · ${esc(x.statement)}</option>`).join('')}</select></label>`
+        + `<span class="fb-pick-go"><button type="button" class="btn small" data-act="fbbecamesave" data-key="${esc(r.key)}" data-testid="vt-fb-became-save">Link</button>`
+        + `<button type="button" class="btn ghost small" data-act="fbpick" data-key="${esc(r.key)}" data-testid="vt-fb-became-cancel">Cancel</button></span>`
+      : '';
+    const cmd = fromRowCommand(r);
+    return `<div class="fb-picker" data-testid="vt-fb-picker">${link}<div class="fb-new"><span class="faint">${link ? 'Or a new one from this row:' : 'Make a spec item from this row:'}</span>`
+      + `<code data-testid="vt-fb-became-cmd">${esc(cmd)}</code><button type="button" class="btn ghost small" data-act="copy" data-text="${esc(cmd)}" data-what="the command" data-testid="vt-fb-became-copy">Copy</button>`
+      + `${link ? '' : `<button type="button" class="btn ghost small" data-act="fbpick" data-key="${esc(r.key)}" data-testid="vt-fb-became-cancel">Close</button>`}</div></div>`;
+  }
+  function becameCell(r, editable) {
+    let inner;
+    if (r.became) {
+      const word = r.saving ? 'saving' : r.becameMissing ? 'missing' : (RESULT[r.becameResult] || 'unverified');
+      const why = r.becameMissing ? `No spec item ${r.became} on this track` : r.becameStatement || r.became;
+      inner = `<button type="button" class="fb-became" data-act="fbbecame" data-id="${esc(r.became)}" data-testid="vt-fb-became" data-result="${esc(word)}" title="${esc(why)} · open it on the Spec tab">`
+        + `<span class="fb-bid">${esc(r.became)}</span> <span class="fb-res ${esc(word)}">${esc(word)}</span></button>`;
+    } else {
+      const open = E.pick === r.key;
+      inner = `<button type="button" class="fb-tospec${open ? ' open' : ''}" data-act="fbpick" data-key="${esc(r.key)}" data-testid="vt-fb-tospec" aria-expanded="${open}" title="Which spec item did this become?">→ spec?</button>`;
+    }
+    return `<td class="fb-c fb-became-c" data-label="Became">${inner}</td>`;
+  }
   function row(r, editable) {
     const mine = editable && r.person && !r.saving;
     const filed = r.saving ? '<span class="faint" data-testid="vt-fb-saving">saving</span>' : esc(VT.ago(r.reported));
     const edited = r.edited ? `<small class="faint" title="${esc(`edited by ${r.edited.by}, ${r.edited.ts}`)}">edited</small>` : '';
     const withdraw = mine ? `<button type="button" class="btn ghost small fb-x" data-act="fbwithdraw" data-key="${esc(r.key)}" data-testid="vt-fb-withdraw" aria-label="Withdraw this feedback">Withdraw</button>` : '';
-    return `<tr class="fb-r ${r.polarity}${r.saving ? ' saving' : ''}" data-testid="vt-fb-row" data-id="${esc(r.id)}" data-polarity="${r.polarity}" data-person="${r.person ? '1' : '0'}">`
+    return `<tr class="fb-r ${r.polarity}${r.saving ? ' saving' : ''}${E.hit === r.id ? ' hit' : ''}" data-testid="vt-fb-row" data-id="${esc(r.id)}" data-polarity="${r.polarity}" data-person="${r.person ? '1' : '0'}">`
       + `<td class="fb-c fb-pc" data-label="±">${pol(r, mine)}</td>`
       + textCell(r, 'observed', editable && !r.saving)
       + textCell(r, 'desired', editable && !r.saving)
+      + becameCell(r, editable)
       + `<td class="fb-c fb-status" data-label="Status" title="${esc(r.why)}" data-testid="vt-fb-status">${esc(r.status)}</td>`
       + `<td class="fb-c fb-source" data-label="Source" title="${esc(r.sourceDetail)}">${esc(r.source)}</td>`
-      + `<td class="fb-c fb-filed" data-label="Filed"><div class="fb-fw"><span class="fb-ago">${filed}</span>${edited}${withdraw}</div></td></tr>`;
+      + `<td class="fb-c fb-filed" data-label="Filed"><div class="fb-fw"><span class="fb-ago">${filed}</span>${edited}${withdraw}</div></td></tr>`
+      // the picker opens under its row, the table's full width (a spec item's statement is a sentence)
+      + (E.pick === r.key && !r.became ? `<tr class="fb-pickrow" data-testid="vt-fb-pickrow"><td colspan="7">${picker(r, editable)}</td></tr>` : '');
   }
   function addRow() {
     const a = E.add, plus = a.polarity === 'positive';
@@ -138,7 +182,7 @@
       + `<td class="fb-c fb-pc" data-label="±"><button type="button" class="fb-pol ${plus ? 'pos' : 'neg'}" data-act="fbaddpol" data-testid="vt-fb-add-pol" aria-label="${plus ? 'Positive' : 'Negative'}: make it ${plus ? 'negative' : 'positive'}" title="${plus ? 'Positive: I really like how that was' : 'Negative: something to change'} · click to switch"><span aria-hidden="true">${plus ? '+' : '−'}</span></button></td>`
       + `<td class="fb-c fb-observed" data-label="Observed"><textarea class="fb-in" data-fb="add-observed" data-testid="vt-fb-add-observed" rows="2" placeholder="${plus ? 'What you liked' : 'What you observed'}" aria-label="Observed">${esc(a.observed)}</textarea></td>`
       + `<td class="fb-c fb-desired" data-label="Desired"><textarea class="fb-in" data-fb="add-desired" data-testid="vt-fb-add-desired" rows="2" placeholder="${plus ? 'What to keep' : 'How it should be instead'}" aria-label="Desired">${esc(a.desired)}</textarea></td>`
-      + `<td class="fb-c fb-addgo" colspan="3"><button type="button" class="btn small" data-act="fbadd" data-testid="vt-fb-add-save">Add feedback</button><small class="faint fb-keys">Enter in Desired saves</small></td></tr>`;
+      + `<td class="fb-c fb-addgo" colspan="4"><button type="button" class="btn small" data-act="fbadd" data-testid="vt-fb-add-save">Add feedback</button><small class="faint fb-keys">Enter in Desired saves</small></td></tr>`;
   }
 
   /** The tab's body. @param {{rows: Object[], filter: string, editable: boolean}} props */
@@ -146,11 +190,11 @@
     const n = (f) => rows.filter(pass(f)).length;
     const chips = FILTERS.map(([k, l]) => `<button type="button" class="pill ${filter === k ? 'on' : ''}" data-act="fbfilter" data-id="${k}" data-testid="vt-fb-filter" aria-pressed="${filter === k}">${l} <span class="faint">${n(k)}</span></button>`).join('');
     const list = rows.filter(pass(filter));
-    const empty = !list.length ? `<tr class="fb-empty"><td colspan="6" class="faint" data-testid="vt-fb-empty">${rows.length ? 'Nothing matches this filter.' : editable ? 'No feedback yet. Say what you observed and how it should be.' : 'No feedback yet.'}</td></tr>` : '';
+    const empty = !list.length ? `<tr class="fb-empty"><td colspan="7" class="faint" data-testid="vt-fb-empty">${rows.length ? 'Nothing matches this filter.' : editable ? 'No feedback yet. Say what you observed and how it should be.' : 'No feedback yet.'}</td></tr>` : '';
     return `<p class="pg-p faint">How this track stays on course: what was observed and how it should be instead (or what to keep). Rows a producer filed carry their own states; yours are proved the same way once a test guards them.</p>
       <div class="bar fb-chips" data-testid="vt-fb-chips">${chips}</div>
       <div class="fb-wrap"><table class="fb-t" data-testid="vt-fb-table" aria-label="Feedback on this track">
-        <thead><tr><th scope="col" class="fb-pc"><span class="vh">Positive or negative</span><span aria-hidden="true">±</span></th><th scope="col">Observed</th><th scope="col">Desired</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Filed</th></tr></thead>
+        <thead><tr><th scope="col" class="fb-pc"><span class="vh">Positive or negative</span><span aria-hidden="true">±</span></th><th scope="col">Observed</th><th scope="col">Desired</th><th scope="col">Became</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Filed</th></tr></thead>
         <tbody>${editable ? addRow() : ''}${list.map((r) => row(r, editable)).join('')}${empty}</tbody></table></div>`;
   };
 
@@ -229,6 +273,25 @@
     fbaddpol() { E.add.polarity = E.add.polarity === 'positive' ? 'negative' : 'positive'; },
     fbadd() { add(); return false; },
     fbwithdraw(el) { if (canEdit()) edit(el.dataset.key, { withdrawn: true }); return false; },
+    /** "→ spec?": opens (or closes) the row's picker: a person's row links an existing spec item; any row shows the
+     *  command that makes a new one from it. */
+    fbpick(el) { E.pick = E.pick === el.dataset.key ? null : el.dataset.key; E.pickValue = ''; E.focus = E.pick ? 'became' : null; },
+    /** Links the picked spec item (act/feedback `became`, PEP 0019 §3.4); vt serve refuses an id this bundle lacks. */
+    fbbecamesave(el) {
+      const id = E.pickValue;
+      if (!id) { VT.toast('Pick a spec item first.'); return false; }
+      if (!canEdit()) return false;
+      E.pick = null; E.pickValue = '';
+      edit(el.dataset.key, { became: id });
+      return false;
+    },
+    /** A row's Became: the Spec tab, on that item. */
+    fbbecame(el) {
+      const r = VT.route;
+      if (!r || r.name !== 'track') return false;
+      r.query = { tab: 'spec', item: el.dataset.id };
+      try { history.replaceState(null, '', `#/track/${encodeURIComponent(r.id)}?tab=spec&item=${encodeURIComponent(el.dataset.id)}`); } catch (e) { /* file:// */ }
+    },
   });
 
   // ------------------------------------------------------------------ typing: delegated, so a re-render never drops it
@@ -239,6 +302,7 @@
     else if (f === 'add-observed') E.add.observed = ev.target.value;
     else if (f === 'add-desired') E.add.desired = ev.target.value;
   });
+  document.addEventListener('change', (ev) => { if (ev.target && ev.target.matches && ev.target.matches('select.fb-pick')) E.pickValue = ev.target.value; });
   // WHY the capture phase: app.js blurs any field on Escape (its own keydown), which would save the cell; here Escape
   // cancels first, and Enter saves before anything else reads it
   document.addEventListener('keydown', (ev) => {
@@ -276,10 +340,21 @@
     when: () => true,
     note: (t) => { const n = openNegatives(rowsOf(VT.doc, t.id)); return n ? String(n) : null; },
     render: (t, d, r) => {
+      // a link may name a row (?row=<id>, a spec item's feedback source): shown under All, marked, scrolled to, once
+      if (r.query.row) {
+        E.hit = r.query.row; E.scroll = true;
+        delete r.query.row; r.query.fb = '';
+        try { history.replaceState(null, '', `#/track/${encodeURIComponent(t.id)}?tab=feedback`); } catch (e) { /* file:// */ }
+      }
       const filter = FILTERS.some(([k]) => k === r.query.fb) ? r.query.fb : 'all';
       return `<div class="fb" data-testid="vt-feedback">${VT.ui.feedbackTable({ rows: shown(t.id), filter, editable: canEdit() })}</div>`;
     },
     after: (main) => {
+      if (E.scroll && E.hit) {
+        E.scroll = false;
+        const hit = main.querySelector(`[data-testid="vt-fb-row"][data-id="${CSS.escape(E.hit)}"]`);
+        if (hit) { hit.scrollIntoView({ block: 'center' }); hit.setAttribute('tabindex', '-1'); hit.focus({ preventScroll: true }); }
+      }
       if (!E.focus) return;
       const want = E.focus === 'edit' ? '[data-testid="vt-fb-edit"]' : `[data-fb="${E.focus}"]`;
       E.focus = null;

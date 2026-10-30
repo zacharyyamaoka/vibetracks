@@ -23,6 +23,10 @@
   const esc = VT.esc;
   const S = VT.S;
   const STANDARD = ['overview', 'results', 'spec', 'activity', 'agents', 'auditor', 'reports'];
+  // WHY four tabs lead and the rest move under More (PEP 0019 §6; Zach, 2026-10-29: "I guess I don't really care about
+  // activity... that could just be noise.. what I care about is iterations. and evaluation"): every other tab is still
+  // one click away and still routed by ?tab=
+  const TOP = ['overview', 'spec', 'feedback', 'iterations'];
   const W = { kcard: 200, vtkmini: 420 };   // the KPI card sparkline and the L0 mini chart widths, measured after each render
   const openAudits = new Set();             // audit rounds expanded on this visit (by file name)
 
@@ -308,7 +312,7 @@
   // kinda want to be able to see like the important KPIs at the top"; PEP 0014): what the track is and where it
   // stands, then its KPIs (the most important large), then the README, then the rest in docs/VIEWS.md's order. It
   // replaces Oct 14's pick (README, then KPIs).
-  const SECTIONS = ['added', 'hero', 'kpis', 'readme', 'define', 'destination', 'gates', 'memory', 'subtracks'];
+  const SECTIONS = ['added', 'score', 'hero', 'kpis', 'readme', 'define', 'destination', 'gates', 'memory', 'subtracks'];
   VT.OVERVIEW_SECTIONS = SECTIONS;
   function overview(t, d) {
     const f = d.file, refs = f.refs || {};
@@ -322,6 +326,8 @@
     const hero = VT.overview && VT.overview.hero ? VT.overview.hero(t, readmeInfo) : { html: '', lead: false };
     const build = {
       added: () => VT.ui.addedBy({ addedBy: f.added_by, track: t.id, canDecide: VT.B.can('edit') }),
+      // PEP 0019 §6: the score chart leads the page (Evo's), above the hero and the KPIs; one quiet line without one
+      score: () => (VT.iterations ? VT.iterations.overview(t, d) : ''),
       hero: () => hero.html,
       // WHY the lead leaves the README when the hero shows it: one paragraph, never on the page twice
       readme: () => (VT.readme ? VT.readme.block(t, readmeInfo, hero.lead ? { lead: 'hero' } : undefined) : ''),
@@ -717,20 +723,34 @@
   };
   /**
    * @typedef {Object} TabsBarProps
-   * @property {{id: string, label: string, note?: string|null, title?: string|null, custom?: boolean}[]} tabs in order;
-   *   `note` is the muted count after the label ("2 live"), `custom` marks the track's own tabs
+   * @property {{id: string, label: string, note?: string|null, title?: string|null, custom?: boolean, more?: boolean}[]} tabs
+   *   in order; `note` is the muted count after the label ("2 live"), `custom` marks the track's own tabs, `more` puts a
+   *   tab under the "More" menu (shown in the list only while it is the open one)
    * @property {string} selected the open tab's id (one Tab stop: a roving tabindex)
    * @property {string} [label] the tablist's accessible name
+   * @property {boolean} [menuOpen] the More menu is open
    */
   /** The track page's tab list: a WAI-ARIA tablist (arrows, Home, End move; the page owns the keys and the panel).
+   *  With tabs marked `more`, the list ends in "More ▾" (a tab that opens a menu of them; the open one also shows in
+   *  the list, so the reader always sees where they are). Without any, the markup is exactly the plain list.
    *  @param {TabsBarProps} props */
-  VT.ui.tabsBar = ({ tabs, selected, label = 'Track sections' } = {}) => {
-    // WHY a roving tabindex: one Tab stop for the whole list, arrows move within it (the WAI-ARIA tabs pattern)
-    return `<div class="bar pg-tabs" role="tablist" aria-label="${esc(label)}" data-testid="vt-track-tabs">${(tabs || []).map((x) => {
+  VT.ui.tabsBar = ({ tabs, selected, label = 'Track sections', menuOpen = false } = {}) => {
+    const all = tabs || [];
+    const more = all.filter((x) => x.more);
+    const pill = (x) => {
       const on = selected === x.id, k = esc(x.id);
       const text = `${esc(x.label)}${x.note != null ? ` <span class="faint">${esc(x.note)}</span>` : ''}`;
       return `<button class="pill ${on ? 'on' : ''}${x.custom ? ' pg-tab-custom' : ''}" role="tab" id="vt-tab-${k}" aria-selected="${on}" aria-controls="vt-tabpanel" tabindex="${on ? 0 : -1}" data-act="pgtab" data-id="${k}" data-testid="vt-track-tab-${k}"${x.title ? ` title="${esc(x.title)}"` : ''}>${text}</button>`;
-    }).join('')}</div>`;
+    };
+    // WHY a roving tabindex: one Tab stop for the whole list, arrows move within it (the WAI-ARIA tabs pattern)
+    const list = all.filter((x) => !x.more || x.id === selected).map(pill).join('');
+    if (!more.length) return `<div class="bar pg-tabs" role="tablist" aria-label="${esc(label)}" data-testid="vt-track-tabs">${list}</div>`;
+    // WHY More is a tab that opens a menu (aria-haspopup on a tab is allowed): a tablist may hold only tabs; the menu
+    // itself sits beside the list. It never selects a panel, so arrows pass over it without opening anything.
+    const button = `<button class="pill pg-more${menuOpen ? ' open' : ''}" role="tab" id="vt-tab-more" aria-selected="false" aria-haspopup="menu" aria-expanded="${menuOpen}"${menuOpen ? ' aria-controls="vt-more-menu"' : ''} tabindex="-1" data-act="pgmore" data-id="pgmore" data-pop data-testid="vt-track-more">More <span aria-hidden="true">▾</span></button>`;
+    const items = more.map((x) => `<button class="mi${selected === x.id ? ' on' : ''}${x.custom ? ' pg-tab-custom' : ''}" role="menuitem" tabindex="-1" data-act="pgtab" data-id="${esc(x.id)}" data-testid="vt-more-${esc(x.id)}"${selected === x.id ? ' aria-current="page"' : ''}${x.title ? ` title="${esc(x.title)}"` : ''}><span>${esc(x.label)}</span>${x.note != null && x.note !== '' ? `<span class="faint">${esc(x.note)}</span>` : ''}</button>`).join('');
+    const menu = menuOpen ? `<div class="menu pg-more-menu" id="vt-more-menu" role="menu" aria-label="More sections" data-pop data-testid="vt-more-menu">${items}</div>` : '';
+    return `<div class="pg-tabwrap"><div class="bar pg-tabs" role="tablist" aria-label="${esc(label)}" data-testid="vt-track-tabs">${list}${button}</div>${menu}</div>`;
   };
   const MODE = { optimize: 'Optimize', discover: 'Discover' };
   /**
@@ -896,9 +916,10 @@
       reports: reports ? String(reports) : null };
     const tabs = tabsFor(t, d).map((k) => {
       const custom = customOf(d, k), extra = extraOf(k);
-      if (custom) return { id: k, label: custom.title, title: custom.path, custom: true };
-      if (extra) return { id: k, label: extra.label, note: extra.note && d ? extra.note(t, d) : null };
-      return { id: k, label: TAB_LABEL[k], note: note[k] == null ? null : note[k] };
+      const more = !TOP.includes(k);
+      if (custom) return { id: k, label: custom.title, title: custom.path, custom: true, more };
+      if (extra) return { id: k, label: extra.label, note: extra.note && d ? extra.note(t, d) : null, more };
+      return { id: k, label: TAB_LABEL[k], note: note[k] == null ? null : note[k], more };
     });
     // the breadcrumb walks state.json's parent chain, top-level first: every track above this one, whatever its depth
     const ancestors = VT.B.ancestors(t.id).map((a) => ({ id: a.id, title: a.title }));
@@ -912,7 +933,7 @@
       fileProblems: ((d && d.files) || {}).problems || [],
       share: VT.B.onMachine() ? { count: covering ? covering.length : null } : null,
       renaming: VT.isRenaming('track', t.id, 'title') ? VT.rnInput('h1') : null,
-      tabs: { tabs, selected: tab },
+      tabs: { tabs, selected: tab, menuOpen: VT.pop === 'pgmore' },
     });
   }
   // ?tab=sessions (links written before r3) opens Agents.
@@ -932,16 +953,19 @@
    *  render }), in its own file, and changes nothing else on this page. */
   VT.trackTabs = VT.trackTabs || [];
   const extraOf = (k) => (k && !STANDARD.includes(k) ? VT.trackTabs.find((x) => x && x.id === k) || null : null);
-  /** The tabs of this track, in order: the standard ones (Results only with vibe-kpi, Spec only with vibe-spec:
-      docs/peps/0007), the tabs other parts add (VT.trackTabs), then the note's own. */
+  /** The tabs of this track, in order: the four that lead (TOP: Overview, Spec, Feedback, Iterations; Feedback and
+      Iterations are other parts' tabs, VT.trackTabs), then what moves under More: the other standard ones (Results
+      only with vibe-kpi, Reports only with vibe-reports), the other parts' tabs, then the note's own. */
   function tabsFor(t, d) {
     const files = (d && d.files) || {};
-    const spec = !!(VT.spec && d && d.file && VT.spec.declares(d.file.id));
+    // WHY Spec on every track (PEP 0019 §6): a track with no spec item and no feature tree shows how to start one
+    const spec = !!VT.spec;
     // WHY Reports only when the note declares vibe-reports (Zach, Oct 9: "another tab for Reports"; absent, not greyed)
     const reports = !!(d && d.refs && (d.refs.reports || []).length);
     const extra = VT.trackTabs.filter((x) => x && x.id && extraOf(x.id) === x && (!x.when || (t && d && x.when(t, d)))).map((x) => x.id);
-    return STANDARD.filter((k) => (k !== 'results' || files.kpi) && (k !== 'spec' || spec) && (k !== 'reports' || reports))
+    const all = STANDARD.filter((k) => (k !== 'results' || files.kpi) && (k !== 'spec' || spec) && (k !== 'reports' || reports))
       .concat(extra).concat((files.tabs || []).map((x) => `custom-${x.i}`));
+    return TOP.filter((k) => all.includes(k)).concat(all.filter((k) => !TOP.includes(k)));
   }
   /** The tab to show: the URL's, else the last standard tab opened, else Overview; one this track lacks is Overview.
       Before the track document arrives (it says which tabs exist) the asked-for tab stands. */
@@ -1003,7 +1027,10 @@
       const tab = tabOf(r, t, d);
       // a render replaces the tab list: a tab that had focus (a keyboard user) gets it back in after()
       const focused = document.activeElement;
-      if (focused && focused.closest && focused.closest('.pg-tabs')) refocusTab = true;
+      if (focused && focused.closest && focused.closest('.pg-tabs') && !refocusTab && !refocusMore) {
+        if (focused.dataset.testid === 'vt-track-more') refocusMore = 'button'; else refocusTab = true;
+      }
+      if (VT.iterations && VT.iterations.hold) VT.iterations.hold();
       let body;
       if (!d) body = e.error ? `<div class="banner">The track file could not be read: ${esc(e.error)}</div>` : '<p class="faint pg-p">Reading the track file…</p>';
       else if (tab === 'results') body = VT.results ? VT.results.tab(t, d) : '';
@@ -1036,6 +1063,7 @@
       if (t && tab === 'overview' && VT.overview && VT.overview.after) VT.overview.after(main, t, d);
       else if (VT.overview && VT.overview.switchBox) VT.overview.switchBox();
       if (t && tab === 'overview' && VT.dui && VT.dui.after) VT.dui.after(main, t);
+      if (t && tab === 'overview' && VT.iterations && VT.iterations.after) VT.iterations.after(main, t, d, 'overview');
       if (t && CUSTOM.test(tab)) mountCustom(t, d, tab);
       if (t && tab === 'reports') mountReport(t, d, r);
       if (t && tab === 'spec' && VT.spec) VT.spec.after(main, t, d);
@@ -1043,6 +1071,7 @@
       if (VT.readme) VT.readme.after(main);
       // preventScroll: a poll's re-render must never pull a reader who scrolled down back up to the tabs
       if (refocusTab) { refocusTab = false; const b = main.querySelector('.pg-tabs [aria-selected="true"]'); if (b) b.focus({ preventScroll: true }); }
+      moreAfter(main);
       const peek = document.querySelector('vt-peek');
       if (peek) peek.setAttribute('data-entity-track', r.id);   // entity names in the drill-down get this track's cards
       measure(main);
@@ -1056,6 +1085,8 @@
         const list = [...on.parentNode.querySelectorAll('[role="tab"]')];
         const at = list.indexOf(on);
         const next = ev.key === 'Home' ? 0 : ev.key === 'End' ? list.length - 1 : (at + (ev.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length;
+        // More selects no panel: focus moves onto it and nothing opens (Enter, Space or ↓ opens its menu)
+        if (list[next].dataset.id === 'pgmore') { VT.pop = null; refocusMore = 'button'; return true; }
         VT.actions.pgtab(list[next]);
         refocusTab = true;
         return true;
@@ -1067,10 +1098,14 @@
     pgtab(el) {
       // WHY replaceState: switching a tab is not a navigation, so it neither scrolls to the top nor fills Back.
       const tab = el.dataset.id, r = VT.route;
+      // a pick from the More menu closes it and puts focus on the tab it opened
+      if (el.closest && el.closest('.pg-more-menu')) { VT.pop = null; refocusTab = true; }
       if (STANDARD.includes(tab)) S.trackTab = tab;   // a custom tab belongs to its track: it is never carried to another
       r.query.tab = tab;
       try { history.replaceState(null, '', `#/track/${encodeURIComponent(r.id)}?tab=${tab}`); } catch (e) { /* file:// */ }
     },
+    /** More ▾: opens or closes its menu (VT.pop, so a click elsewhere or Escape closes it as every popover here). */
+    pgmore() { VT.pop = VT.pop === 'pgmore' ? null : 'pgmore'; },
     audit(el) { const n = el.dataset.id; if (openAudits.has(n)) openAudits.delete(n); else openAudits.add(n); },
     /** Folds or unfolds a session's subagent rows on the Agents tab (remembered per viewer, VT.S). */
     agfold(el) { const o = S.agOpen || (S.agOpen = {}); if (o[el.dataset.id]) delete o[el.dataset.id]; else o[el.dataset.id] = true; },
@@ -1097,6 +1132,60 @@
       return false;
     },
   });
+
+  // ------------------------------------------------------------------ the More menu's keys and focus
+  /* The menu follows the WAI-ARIA menu button pattern: Enter, Space or ↓ on More opens it on its first item (↑ on its
+     last); ↑ ↓ Home End move inside it; Enter picks; Escape (or Tab) closes it and focus goes back to More. Its open
+     state is VT.pop ('pgmore'), so a click elsewhere closes it, as every popover here. */
+  let refocusMore = null;      // 'first' | 'last' | 'button': where focus goes after the next render
+  function moreAfter(main) {
+    const menu = main.querySelector('.pg-more-menu');
+    const button = main.querySelector('[data-testid="vt-track-more"]');
+    if (menu && button) {
+      // under More, its left edge on More's, kept inside the page
+      const wrap = menu.parentNode.getBoundingClientRect(), b = button.getBoundingClientRect();
+      const left = Math.max(0, Math.min(b.left - wrap.left, wrap.width - menu.offsetWidth));
+      menu.style.left = `${left}px`;
+    }
+    const want = refocusMore;
+    refocusMore = null;
+    if (!want) return;
+    const items = menu ? [...menu.querySelectorAll('[role="menuitem"]')] : [];
+    const el = want === 'button' || !items.length ? button : want === 'last' ? items[items.length - 1] : items[0];
+    if (el) el.focus({ preventScroll: true });
+  }
+  document.addEventListener('keydown', (ev) => {
+    if (!VT.route || VT.route.name !== 'track' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const t = ev.target;
+    const onMore = t && t.dataset && t.dataset.testid === 'vt-track-more';
+    const item = t && t.closest ? t.closest('.pg-more-menu [role="menuitem"]') : null;
+    if (onMore && ev.key === 'Escape' && VT.pop === 'pgmore') {
+      ev.preventDefault(); ev.stopPropagation();
+      VT.pop = null; refocusMore = 'button'; VT.render();
+      return;
+    }
+    if (onMore && ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(ev.key)) {
+      ev.preventDefault(); ev.stopPropagation();
+      VT.pop = 'pgmore';
+      refocusMore = ev.key === 'ArrowUp' ? 'last' : 'first';
+      VT.render();
+      return;
+    }
+    if (!item) return;
+    const items = [...item.parentNode.querySelectorAll('[role="menuitem"]')];
+    const at = items.indexOf(item);
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(ev.key)) {
+      ev.preventDefault(); ev.stopPropagation();
+      const next = ev.key === 'Home' ? 0 : ev.key === 'End' ? items.length - 1 : (at + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next].focus({ preventScroll: true });
+    } else if (ev.key === 'Escape' || ev.key === 'Tab') {
+      if (ev.key === 'Escape') ev.preventDefault();
+      ev.stopPropagation();
+      VT.pop = null;
+      refocusMore = 'button';
+      VT.render();
+    }
+  }, true);
 
   /** The measured parts' widths (the KPI card sparkline, the L0 mini chart): a part drawn at another width is drawn
    *  again at this one. */

@@ -5,6 +5,20 @@
 .pg-tabs .pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pg-tab-custom { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pg-body:focus { outline: none; }
+/* More ▾ (PEP 0019 §6): the tabs past the four that lead, one click away in a menu under it. WHY absolute in a wrapper
+   and not .menu's fixed: the menu scrolls with the page it belongs to, and on a phone the tab row scrolls sideways
+   inside its own box while the menu stays over the page. */
+.pg-tabwrap { position: relative; }
+.pg-more { color: var(--ink-2); }
+.pg-more.open { background: var(--hover); color: var(--ink); }
+.menu.pg-more-menu { position: absolute; top: calc(100% - 8px); left: 0; min-width: 180px; max-width: min(320px, 100%); z-index: 30; display: flex; flex-direction: column; }
+.pg-more-menu .mi { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 6px; color: var(--ink); }
+.pg-more-menu .mi:hover, .pg-more-menu .mi:focus-visible { background: var(--hover); outline: none; }
+.pg-more-menu .mi:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.pg-more-menu .mi.on { font-weight: 500; background: var(--alpha-1); }
+.pg-more-menu .mi .faint { font-size: var(--fs-footnote); }
+/* a custom tab's title in the menu: in full, wrapped (the list's 22ch ellipsis is for the one-line tab row) */
+.pg-more-menu .mi.pg-tab-custom { max-width: none; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 
 /* ------------------------------------------------------------------ README */
 /* WHY sections with a "Show more" each (Zach, Oct 27: the READMEs were "really really dense text that I cannot read

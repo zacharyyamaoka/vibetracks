@@ -6,7 +6,7 @@
 .fb-t th { text-align: left; font-weight: 500; font-size: var(--fs-footnote); color: var(--ink-3); padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .fb-t td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; min-width: 0; }
 .fb-t th.fb-pc, .fb-t td.fb-pc { width: 34px; padding-left: 4px; padding-right: 0; }
-.fb-t th:nth-child(4) { width: 150px; } .fb-t th:nth-child(5) { width: 130px; } .fb-t th:nth-child(6) { width: 104px; }
+.fb-t th:nth-child(4) { width: 132px; } .fb-t th:nth-child(5) { width: 140px; } .fb-t th:nth-child(6) { width: 120px; } .fb-t th:nth-child(7) { width: 100px; }
 .fb-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
 .fb-title { color: var(--ink-2); }
 .fb-status, .fb-source, .fb-filed { color: var(--ink-2); font-size: var(--fs-footnote); overflow-wrap: anywhere; }
@@ -35,6 +35,27 @@ button.fb-pol:hover { border-color: var(--alpha-3); }
 .fb-addgo { vertical-align: top; }
 .fb-x { margin-left: -8px; color: var(--ink-3); }
 .fb-x:hover { color: var(--ink); }
+
+/* Became (PEP 0019): the spec item a row became and its result, a link to it on the Spec tab; "→ spec?" quiet */
+.fb-became { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding: 1px 4px; margin: -1px -4px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fb-became:hover { background: var(--hover); }
+.fb-bid { font-family: var(--mono); font-size: var(--fs-footnote); color: var(--accent-ink); overflow-wrap: anywhere; }
+.fb-res { font-size: var(--fs-caption); padding: 0 6px; border-radius: 999px; background: var(--alpha-1); color: var(--ink-2); }
+.fb-res.pass { color: var(--success-ink); background: color-mix(in srgb, var(--success-ink) 11%, transparent); }
+.fb-res.fail { color: var(--danger-ink); background: color-mix(in srgb, var(--danger) 13%, transparent); }
+.fb-res.missing { color: var(--warn-ink); }
+.fb-tospec { padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: var(--fs-footnote); cursor: pointer; }
+.fb-tospec:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.fb-became:focus-visible, .fb-tospec:focus-visible, .fb-pick:focus-visible, .fb-r.hit:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fb-r.hit td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.fb-tospec.open { color: var(--ink); }
+.fb-pickrow td { padding: 6px 8px 10px 42px; border-bottom: 1px solid var(--line); background: var(--alpha-1); }
+.fb-picker { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; min-width: 0; font-size: var(--fs-footnote); }
+.fb-pick-l { flex: 1 1 320px; min-width: 0; }
+.fb-pick { width: 100%; max-width: 100%; box-sizing: border-box; padding: 3px 5px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
+.fb-pick-go { display: flex; gap: 4px; }
+.fb-new { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.fb-new code { font: 11px/1.4 var(--mono); overflow-wrap: anywhere; background: var(--alpha-1); padding: 3px 5px; border-radius: 4px; user-select: all; }
 
 /* a phone: each row a block, its cells labelled, nothing scrolls sideways */
 @media (max-width: 720px) {

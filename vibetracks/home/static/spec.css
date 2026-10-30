@@ -160,3 +160,55 @@
 .vsp-trace code { display: block; padding: 6px 8px; border-radius: 6px; background: var(--alpha-1); user-select: all; }
 .vsp-links { margin: 0; padding-left: 18px; font-size: var(--fs-footnote); }
 .vsp-file, .vsp-none { font-size: var(--fs-footnote); margin: 2px 0; }
+
+/* ------------------------------------------------------------------ the Requirements (PEP 0019 spec items)
+   One row per spec item: id, verb, the statement (wrapped, never clipped: a person's words), the method, vt state's
+   result. Calm: colour only on a failing result (danger) and a passing one (the muted success ink); the verb is a
+   neutral chip, SHALL a shade stronger than SHOULD. */
+.vst-parts { margin: 0 0 10px; }
+.rq-head { margin: 0 0 8px; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.rq-head b { font-weight: 600; }
+.rq-orders { margin: 0 0 10px; flex-wrap: wrap; }
+.rq-group { margin: 0 0 14px; }
+.rq-gh { margin: 0 0 4px; font-size: var(--fs-footnote); font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
+.rq-gid { font-family: var(--mono); font-weight: 500; }
+.rq-list { border-top: 1px solid var(--line); }
+.rq-row { display: grid; grid-template-columns: 84px 64px minmax(0, 1fr) 84px 112px; gap: 4px 10px; align-items: start; padding: 7px 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
+.rq-row.hit { background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 6px; }
+.rq-row:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rq-id { font-family: var(--mono); font-size: var(--fs-footnote); color: var(--ink-2); padding-top: 1px; overflow-wrap: anywhere; }
+.rq-verb { justify-self: start; font-size: var(--fs-caption); font-weight: 600; letter-spacing: .04em; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--alpha-3); color: var(--ink); }
+.rq-verb.should { border-color: var(--line); color: var(--ink-2); font-weight: 500; }
+.rq-main { min-width: 0; }
+.rq-st { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.rq-why { font-size: var(--fs-footnote); overflow-wrap: anywhere; margin-top: 1px; }
+.rq-srcs { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.rq-src { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; font: inherit; font-size: var(--fs-footnote); color: var(--ink-2); background: var(--alpha-1); border: 0; border-radius: 4px; padding: 1px 6px; text-align: left; overflow-wrap: anywhere; text-decoration: none; }
+a.rq-src, button.rq-src { color: var(--accent-ink); cursor: pointer; }
+a.rq-src:hover, button.rq-src:hover { background: var(--alpha-2); }
+.rq-src:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rq-sk { font-size: var(--fs-caption); color: var(--ink-3); flex: none; }
+.rq-nosrc { font-size: var(--fs-footnote); color: var(--warn-ink); }
+.rq-vf { font-size: var(--fs-footnote); color: var(--ink-2); padding-top: 1px; }
+.rq-res { justify-self: start; font-size: var(--fs-footnote); padding: 1px 7px; border-radius: 999px; background: var(--alpha-1); color: var(--ink-2); white-space: nowrap; }
+.rq-res.pass { color: var(--success-ink); background: color-mix(in srgb, var(--success-ink) 11%, transparent); }
+.rq-res.fail { color: var(--danger-ink); background: color-mix(in srgb, var(--danger) 13%, transparent); font-weight: 500; }
+.rq-res.measured { color: var(--ink); font-variant-numeric: tabular-nums; }
+.rq-res.deferred, .rq-res.unverified { color: var(--ink-3); }
+.rq-more { margin-top: 4px; font-size: var(--fs-footnote); color: var(--ink-2); }
+.rq-more summary { cursor: pointer; color: var(--ink-3); }
+.rq-more ul { margin: 4px 0 0; padding-left: 16px; }
+.rq-more li { overflow-wrap: anywhere; }
+.rq-more code { font: 11.5px/1.4 var(--mono); }
+.rq-desc { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.rq-tr.fail { color: var(--danger-ink); } .rq-tr.pass { color: var(--success-ink); }
+.rq-lint { color: var(--ink-2); list-style: '· '; }
+.rq-future { margin: 6px 0 0; }
+.rq-future > summary { cursor: pointer; font-size: var(--fs-footnote); font-weight: 600; color: var(--ink-2); padding: 4px 0; }
+.rq-empty code { font-size: var(--fs-footnote); overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .rq-row { grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: 'id verb res' 'main main main' 'vf vf vf'; }
+  .rq-id { grid-area: id; } .rq-verb { grid-area: verb; } .rq-res { grid-area: res; justify-self: end; }
+  .rq-main { grid-area: main; } .rq-vf { grid-area: vf; }
+  .rq-vf::before { content: 'verified by '; }
+}

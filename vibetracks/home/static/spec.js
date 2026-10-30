@@ -305,6 +305,133 @@
       + `${caret}${stateDot(n.state, stateTitle)}${bugMark}${label}${sub}${note}<span class="vst-sp"></span>${run}${bugs}${counts}</div>`;
   }
 
+  // ------------------------------------------------------------------ the requirements (PEP 0019: spec items)
+  /* Zach, 2026-10-29: "Each Specification has what? A ID, A Short Description of what it is... Must vs Shall... A
+     longer Description, Tests, Tag with Important Level" and "we also want to be able to like sort thes in a bunch of
+     different ways: By feature, Flat no sortation, By date added, Failing first". The verb carries the importance (shall
+     = must, should = nice to have, deferred = future); every result is vt state's (PEP 0019 §4.1), never decided here.
+     Shalls come first in a group, and the Future items fold at the bottom in every order. */
+  const ORDERS = [['feature', 'By feature'], ['flat', 'Flat'], ['added', 'By date added'], ['failing', 'Failing first']];
+  const RESULT_RANK = { fail: 0, unverified: 1, measured: 2, pass: 3, deferred: 4 };
+  const RESULT_WORD = { pass: 'Pass', fail: 'Fail', unverified: 'Unverified', deferred: 'Future' };
+  const VERIFY_WORD = { test: 'test', kpi: 'KPI', analysis: 'analysis', inspection: 'inspection', demonstration: 'demo' };
+  /** Spec item ids in their numeric order (BB-010.2 before BB-010.10). */
+  const byId = (a, b) => {
+    const pa = String(a.id).split('.'), pb = String(b.id).split('.');
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const x = pa[i], y = pb[i];
+      if (x === y) continue;
+      if (x == null) return -1;
+      if (y == null) return 1;
+      return /^\d+$/.test(x) && /^\d+$/.test(y) ? +x - +y : String(x).localeCompare(String(y));
+    }
+    return 0;
+  };
+  const shallFirst = (a, b) => (a.verb === b.verb ? 0 : a.verb === 'shall' ? -1 : 1);
+  /** The items in one order, the Future (deferred) apart: {groups: [{key, title, items}], future: [...]} (pure). */
+  function requirementsOrder(items, order) {
+    const live = (items || []).filter((x) => x.status !== 'deferred' && x.result !== 'deferred');
+    const future = (items || []).filter((x) => !live.includes(x)).sort(byId);
+    let groups;
+    if (order === 'feature') {
+      const keys = [];
+      for (const x of live.slice().sort(byId)) { const k = x.feature || ''; if (!keys.includes(k)) keys.push(k); }
+      // an item with no feature sits last, under its own head
+      keys.sort((a, b) => (a === '' ? 1 : b === '' ? -1 : byId({ id: a }, { id: b })));
+      groups = keys.map((k) => ({ key: k, items: live.filter((x) => (x.feature || '') === k).sort((a, b) => shallFirst(a, b) || byId(a, b)) }));
+    } else if (order === 'added') {
+      groups = [{ key: null, items: live.slice().sort((a, b) => (Date.parse(b.added) - Date.parse(a.added)) || byId(a, b)) }];
+    } else if (order === 'failing') {
+      groups = [{ key: null, items: live.slice().sort((a, b) => ((RESULT_RANK[a.result] ?? 9) - (RESULT_RANK[b.result] ?? 9)) || shallFirst(a, b) || byId(a, b)) }];
+    } else {
+      groups = [{ key: null, items: live.slice().sort((a, b) => shallFirst(a, b) || byId(a, b)) }];
+    }
+    return { groups, future };
+  }
+  /** A number as a requirement's measured value says it. */
+  const fmtValue = (v) => (typeof v !== 'number' || !isFinite(v) ? '—' : Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100));
+  /** The result chip: vt state's result in one word, or a measured objective's value, unit and direction. */
+  function resultChip(x, units) {
+    if (x.result === 'measured') {
+      const unit = x.kpi && units[x.kpi.id] ? ` ${units[x.kpi.id]}` : '';
+      const dir = x.direction === 'minimize' ? '↓' : x.direction === 'maximize' ? '↑' : '';
+      return `<span class="rq-res measured" data-testid="vt-req-result" title="${esc(`measured, ${x.direction === 'minimize' ? 'lower' : 'higher'} is better: ${x.why || ''}`)}">${esc(fmtValue(x.value))}${esc(unit)} ${dir}</span>`;
+    }
+    return `<span class="rq-res ${esc(x.result)}" data-testid="vt-req-result" title="${esc(x.why || '')}">${esc(RESULT_WORD[x.result] || x.result)}</span>`;
+  }
+  const isUrl = (v) => /^https?:\/\//i.test(String(v || ''));
+  /** One source, as a small link: a feedback row opens it on the Feedback tab; a URL opens; a quote's words in its
+   *  tooltip; a note or a paper by its reference, as written. */
+  function sourceHtml(src, track) {
+    const kind = src.kind || 'source';
+    if (kind === 'feedback') {
+      // a row with no title in the item (a person's row named by --source feedback:<id>) reads as it was filed
+      const row = !src.title && VT.doc && VT.doc.issues ? (VT.doc.issues.items || []).find((x) => x.track === track && x.id === src.ref) : null;
+      const text = src.title || (row && (row.observed || row.title)) || src.ref;
+      return `<button type="button" class="rq-src fb" data-act="rqfeedback" data-id="${esc(src.ref)}" data-track="${esc(track)}" data-testid="vt-req-src" data-kind="feedback" title="Open feedback ${esc(src.ref)}${src.auto ? ' (this row became the item)' : ''}"><span class="rq-sk">feedback</span> ${esc(text)}</button>`;
+    }
+    if (kind === 'quote') {
+      return `<span class="rq-src quote" tabindex="0" data-testid="vt-req-src" data-kind="quote" title="“${esc(src.text || '')}”${src.ref ? ` (${esc(src.ref)})` : ''}"><span class="rq-sk">quote</span> “…”</span>`;
+    }
+    if (isUrl(src.ref)) {
+      let host = src.ref;
+      try { host = new URL(src.ref).host; } catch (e) { /* keep as written */ }
+      return `<a class="rq-src" href="${esc(src.ref)}" target="_blank" rel="noopener" data-testid="vt-req-src" data-kind="${esc(kind)}" title="${esc(src.ref)}"><span class="rq-sk">${esc(kind)}</span> ${esc(host)}</a>`;
+    }
+    return `<span class="rq-src" data-testid="vt-req-src" data-kind="${esc(kind)}"><span class="rq-sk">${esc(kind)}</span> ${esc(src.ref || src.text || '')}</span>`;
+  }
+  function reqRow(x, { track, units, hit }) {
+    const tests = (x.tests || []).map((c) => `<li><span class="rq-tr ${esc(c.result)}">${esc(c.result === 'not_run' ? 'not run' : c.result)}</span> <code>${esc(c.id)}</code>${c.sha ? ` <span class="faint">at ${esc(short(c.sha))}</span>` : ''}${c.from === 'marker' ? ' <span class="faint">(@proves)</span>' : ''}</li>`).join('');
+    const kpi = x.kpi ? `<li><span class="faint">KPI</span> <code>${esc(x.kpi.id)}</code> ${esc(x.kpi.op)}${x.kpi.op === 'between' ? ` ${esc(x.kpi.low)} and ${esc(x.kpi.high)}` : x.kpi.value != null ? ` ${esc(x.kpi.value)}` : ''}${units[x.kpi.id] ? ` ${esc(units[x.kpi.id])}` : ''} · latest ${esc(fmtValue(x.kpi.latest))}</li>` : '';
+    const lint = (x.lint || []).map((l) => `<li class="rq-lint">${esc(l)}</li>`).join('');
+    const more = tests || kpi || lint || x.description
+      ? `<details class="rq-more" data-keep="rq:${esc(track)}:${esc(x.id)}"><summary>${[tests ? `${(x.tests || []).length} test${(x.tests || []).length === 1 ? '' : 's'}` : '', kpi ? 'KPI' : '', lint ? `${(x.lint || []).length} note${(x.lint || []).length === 1 ? '' : 's'}` : '', x.description ? 'description' : ''].filter(Boolean).join(' · ')}</summary>`
+        + `${x.description ? `<p class="rq-desc">${esc(x.description)}</p>` : ''}<ul>${tests}${kpi}${lint}</ul></details>` : '';
+    return `<div class="rq-row${hit === x.id ? ' hit' : ''}" role="listitem" id="vt-req-${esc(x.id)}" data-testid="vt-req-row" data-id="${esc(x.id)}" data-verb="${esc(x.verb)}" data-result="${esc(x.result)}" data-feature="${esc(x.feature || '')}" data-added="${esc(x.added || '')}">`
+      + `<span class="rq-id">${esc(x.id)}</span>`
+      + `<span class="rq-verb ${esc(x.verb)}" title="${x.verb === 'shall' ? 'Shall: must have, a gate' : 'Should: nice to have, an objective'}">${esc(String(x.verb).toUpperCase())}</span>`
+      + `<div class="rq-main"><div class="rq-st">${esc(x.statement)}</div><div class="rq-why faint">${esc(x.why || '')}</div>`
+      + `${(x.sources || []).length ? `<div class="rq-srcs" aria-label="Sources">${x.sources.map((src) => sourceHtml(src, track)).join('')}</div>` : '<div class="rq-srcs"><span class="rq-nosrc">no source</span></div>'}${more}</div>`
+      + `<span class="rq-vf" title="Verified by ${esc(x.verify)}">${esc(VERIFY_WORD[x.verify] || x.verify)}</span>${resultChip(x, units)}</div>`;
+  }
+  /**
+   * @typedef {Object} RequirementsProps
+   * @property {Object[]} items    the track file's spec_items (vt state's, in id order)
+   * @property {Object} [score]    the track file's spec_score
+   * @property {string} [order]    feature | flat | added | failing
+   * @property {string} [track]    the track id (links)
+   * @property {Object} [titles]   a feature id -> its title (the feature tree), for the group heads
+   * @property {Object} [units]    a KPI id -> its unit
+   * @property {string|null} [hit] the item a link asked for, marked
+   */
+  /** The Spec tab's Requirements: the head (the shall %), the four orders, the items. @param {RequirementsProps} props */
+  VT.ui.requirements = ({ items = [], score = null, order = 'feature', track = '', titles = {}, units = {}, hit = null } = {}) => {
+    const s = score || {};
+    const head = s.shall_total != null
+      ? `<p class="rq-head" data-testid="vt-req-head"><b>${esc(s.shall_passing)} of ${esc(s.shall_total)} shalls pass${s.shall_pct != null ? ` · ${esc(s.shall_pct)} %` : ''}</b>`
+        + `<span class="faint">${[s.shall_failing ? `${s.shall_failing} failing` : '', s.shall_unverified ? `${s.shall_unverified} unverified` : '',
+          s.should_total ? `${s.should_total} should${s.should_total === 1 ? '' : 's'} (${s.should_passing} pass${s.should_objectives ? `, ${s.should_objectives} objective${s.should_objectives === 1 ? '' : 's'}` : ''})` : '',
+          s.deferred ? `${s.deferred} future` : ''].filter(Boolean).map((x) => ` · ${esc(x)}`).join('')}</span></p>` : '';
+    const seg = `<div class="seg rq-orders" role="group" aria-label="Order the requirements" data-testid="vt-req-orders">${ORDERS.map(([id, name]) =>
+      `<button type="button" class="${id === order ? 'on' : ''}" data-act="rqorder" data-id="${id}" data-testid="vt-req-order" aria-pressed="${id === order}">${esc(name)}</button>`).join('')}</div>`;
+    const { groups, future } = requirementsOrder(items, order);
+    const ctx = { track, units, hit };
+    const body = groups.map((g) => {
+      const list = `<div class="rq-list" role="list">${g.items.map((x) => reqRow(x, ctx)).join('')}</div>`;
+      if (g.key === null) return list;
+      const shalls = g.items.filter((x) => x.verb === 'shall');
+      const pass = shalls.filter((x) => x.result === 'pass').length;
+      const title = g.key ? titles[g.key] : null;
+      return `<section class="rq-group" data-testid="vt-req-group" data-feature="${esc(g.key)}"><h3 class="rq-gh">${g.key ? `<span class="rq-gid">${esc(g.key)}</span>${title ? ` ${esc(title)}` : ''}` : 'No feature'}${shalls.length ? ` <span class="faint">· ${pass} of ${shalls.length} shall${shalls.length === 1 ? '' : 's'} pass</span>` : ''}</h3>${list}</section>`;
+    }).join('');
+    const fut = future.length ? `<details class="rq-future" data-keep="rq-future:${esc(track)}" data-testid="vt-req-future"${future.some((x) => x.id === hit) ? ' open' : ''}><summary>Future <span class="faint">· ${future.length} deferred, out of this iteration's set</span></summary><div class="rq-list" role="list">${future.map((x) => reqRow(x, ctx)).join('')}</div></details>` : '';
+    return `<div class="rq" data-testid="vt-req" data-order="${esc(order)}">${head}${seg}${body}${fut}</div>`;
+  };
+  VT.ui.specParts = (part) => `<div class="seg vst-parts" role="group" aria-label="Requirements or tests" data-testid="vt-spec-parts">${[['req', 'Requirements'], ['tests', 'Tests']].map(([id, name]) =>
+    `<button type="button" class="${id === part ? 'on' : ''}" data-act="specpart" data-id="${id}" data-testid="vt-spec-part-${id}" aria-pressed="${id === part}">${esc(name)}</button>`).join('')}</div>`;
+  const NO_SPEC = (track) => `<div class="rq-empty" data-testid="vt-spec-empty"><p class="pg-p"><b>No spec yet.</b> A spec item says what is wanted and how it is verified, never how it is built: a <b>shall</b> is a gate (a test passes, a KPI in range), a <b>should</b> an objective, and each names where it came from.</p>
+      <p class="pg-p faint">Add one with <code>vt spec ${esc(track)} add --shall "The … shall …" --verify test --source quote:"…"</code>, or turn a feedback row into one with <code>--from-feedback &lt;row&gt;</code>. A note that declares <code>vibe-spec</code> also shows its feature tree and tests here.</p></div>`;
+
   // ------------------------------------------------------------------ the tab
   // The feature tree is a file the bundle names (the track file's spec.tree ref, vt-spec-tree/1, written ahead of time
   // under producers/spec-<slug>/); the computing /spec/doc route is retired on vt serve (PEP 0011 §6). No ref, no tree.
@@ -321,11 +448,14 @@
   const saveOpen = () => { try { localStorage.setItem(STORE, JSON.stringify(openByTrack)); } catch (e) { /* private window */ } };
   // the view and the Flat sort are remembered (a per-viewer convenience); the filter lives only as long as the page
   const VIEW_STORE = 'vt-spec-view';
-  let look = { view: 'feature', sort: 'state' };
+  let look = { view: 'feature', sort: 'state', part: 'req', order: 'feature' };
   try { look = Object.assign(look, JSON.parse(localStorage.getItem(VIEW_STORE) || '{}') || {}); } catch (e) { /* private window */ }
   if (!VIEWS.some(([id]) => id === look.view)) look.view = 'feature';
   if (!SORTS[look.sort]) look.sort = 'state';
-  const saveLook = () => { try { localStorage.setItem(VIEW_STORE, JSON.stringify({ view: look.view, sort: look.sort })); } catch (e) { /* private window */ } };
+  if (look.part !== 'tests') look.part = 'req';
+  if (!ORDERS.some(([id]) => id === look.order)) look.order = 'feature';
+  const saveLook = () => { try { localStorage.setItem(VIEW_STORE, JSON.stringify({ view: look.view, sort: look.sort, part: look.part, order: look.order })); } catch (e) { /* private window */ } };
+  let hitItem = null;        // a spec item a link asked for (?item=, a feedback row's Became): scrolled to and marked once
   let filterText = '';
   let filterCaret = null;   // [start, end] while the filter had focus: a re-render puts the caret back
   const posted = {};      // track -> {at, suites}: a re-run this page asked for, until the tree shows it finished
@@ -432,6 +562,9 @@
     /** The tab's note in the tab list: vt state's release passed / total, or "not measured" with no release run. */
     note(trackId) {
       const d = VT.B ? VT.B.track(trackId).data : null;
+      // PEP 0019: with spec items, the shalls passing (the Requirements lead the tab); else the release tests
+      const score = d && d.spec_score;
+      if (score && score.shall_total) return `${score.shall_passing}/${score.shall_total}`;
       const s = d && d.spec;
       if (!s) return null;
       return typeof s.pass === 'number' ? `${s.pass}/${s.pass + (s.fail || 0) + (s.notrun || 0)}` : 'not measured';
@@ -442,14 +575,37 @@
       const asked = VT.route && VT.route.query ? VT.route.query.view : null;
       if (asked && VIEWS.some(([id]) => id === asked)) {
         look.view = asked;
+        look.part = 'tests';
         saveLook();
         delete VT.route.query.view;
         try { window.history.replaceState(null, '', `#/track/${encodeURIComponent(t.id)}?tab=spec`); } catch (e) { /* file:// */ }
       }
       const file = VT.B.track(t.id).data || {};
       const spec = file.spec || null;
+      const items = file.spec_items || [];
+      // a link may name a spec item (?item=BB-010.2, a feedback row's Became): the Requirements open on it, once
+      const askedItem = VT.route && VT.route.query ? VT.route.query.item : null;
+      if (askedItem) {
+        hitItem = askedItem;
+        look.part = 'req';
+        delete VT.route.query.item;
+        try { window.history.replaceState(null, '', `#/track/${encodeURIComponent(t.id)}?tab=spec`); } catch (e) { /* file:// */ }
+      }
+      const hasTests = !!spec || !!(VT.specHistory && VT.specHistory.ref(t.id));
+      if (!items.length && !hasTests) return `<div class="vst-tab" data-testid="vt-spec-tab" data-part="none">${NO_SPEC(t.id)}</div>`;
+      // WHY Requirements lead when the track has spec items (PEP 0019 §6): the spec is what is wanted; the tests are
+      // how it is verified, one switch away
+      const part = items.length && (look.part !== 'tests' || !hasTests) ? 'req' : 'tests';
+      const parts = items.length && hasTests ? VT.ui.specParts(part) : '';
+      if (part === 'req') {
+        const treeDoc = treeRef(t.id) ? VT.load(docUrl(t.id), 10000).data : null;
+        const titles = {};
+        for (const x of items) if (x.feature && treeDoc && !(x.feature in titles)) { const n = find(treeDoc.root, `feature:${x.feature}`); if (n) titles[x.feature] = n.title; }
+        const units = Object.fromEntries((file.kpis || []).filter((k) => k && k.unit).map((k) => [k.id, k.unit]));
+        return `<div class="vst-tab" data-testid="vt-spec-tab" data-part="req">${parts}${VT.ui.requirements({ items, score: file.spec_score, order: look.order, track: t.id, titles, units, hit: hitItem })}</div>`;
+      }
       // the head: the release counts, then the health chips (the Tests group's counted rows), in every view
-      const state = VT.ui.specState({ spec }) + (spec ? VT.ui.specHealth({ kpis: file.kpis }) : '');
+      const state = parts + VT.ui.specState({ spec }) + (spec ? VT.ui.specHealth({ kpis: file.kpis }) : '');
       // History reads the grid the bundle names (spec.history), with or without a feature tree (PEP 0012 §4)
       const history = !!(VT.specHistory && VT.specHistory.ref(t.id));
       const view = look.view === 'history' && !history ? 'feature' : look.view;
@@ -474,6 +630,11 @@
     },
     after(main, t) {
       clearTimeout(pollTimer);
+      if (hitItem) {
+        const row = main.querySelector(`.rq-row[data-id="${CSS.escape(hitItem)}"]`);
+        hitItem = null;
+        if (row) { row.scrollIntoView({ block: 'center' }); row.setAttribute('tabindex', '-1'); row.focus({ preventScroll: true }); }
+      }
       if (busyOf(t)) {
         // WHY a 2 s re-read while busy: "re-run, see it turn red or green" should land within a poll of the run's end
         pollTimer = setTimeout(() => { VT.invalidate(docUrl(t.id)); VT.render(); }, 2000);
@@ -492,6 +653,8 @@
     /** The test peek's body (a pure part, for Storybook): purpose, result, red first, and what the run kept. */
     checkBody: (c, track, results) => checkBody(c, track, results),
     view: () => look.view,
+    look: () => Object.assign({}, look),
+    requirementsOrder, ORDERS,
   };
 
   // ------------------------------------------------------------------ actions
@@ -514,6 +677,21 @@
       if (el.dataset.kind === 'feature') VT.peek.open([{ type: 'feature', id: id.replace(/^feature:/, '') }]);
       else VT.peek.open([{ type: 'check', id }]);
       return false;
+    },
+    specpart(el) { look.part = el.dataset.id === 'tests' ? 'tests' : 'req'; saveLook(); return true; },
+    rqorder(el) {
+      if (!ORDERS.some(([id]) => id === el.dataset.id)) return false;
+      look.order = el.dataset.id;
+      saveLook();
+      return true;
+    },
+    /** A requirement's feedback source: the Feedback tab, on that row. */
+    rqfeedback(el) {
+      const r = VT.route;
+      if (!r || r.name !== 'track') return false;
+      r.query = { tab: 'feedback', row: el.dataset.id };
+      try { window.history.replaceState(null, '', `#/track/${encodeURIComponent(r.id)}?tab=feedback&row=${encodeURIComponent(el.dataset.id)}`); } catch (e) { /* file:// */ }
+      return true;
     },
     specview(el) {
       if (!VIEWS.some(([id]) => id === el.dataset.view)) return false;
