@@ -244,6 +244,8 @@ try {
       await sheetReady(p)
       await sleep(700)
       check(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `nothing scrolls the page sideways at ${w} ${theme}`)
+      const fit = await p.evaluate(() => { const s = document.querySelector('.fb-slot').getBoundingClientRect(), v = document.querySelector('.vt-feedback-views').getBoundingClientRect(); return v.bottom - s.bottom })
+      check(Math.abs(fit) <= 1, `the sheet stays inside its slot at ${w} ${theme} (${Math.round(fit)} px)`)
       await p.screenshot({ path: join(MEDIA, `sheet-${w}-${theme}.png`) })
       const tr = p.locator(`${V} tbody tr[data-id] td[data-col="status"]`).first()
       if (w > 500) {
@@ -275,6 +277,8 @@ try {
     await p.click(add('desired'))
     await p.keyboard.type('One number, once.', { delay: 40 }); await sleep(250)
     await p.keyboard.press('Enter'); await sleep(1100)
+    // WHY to the top: the rows are virtualised, and the edit above may have scrolled the new row out of the drawn window
+    await p.evaluate(() => { document.querySelector('.vt-feedback-views .dv-scroll').scrollTop = 0 }); await sleep(200)
     await p.locator(`${rowWith('Totals jump')} td[data-col="filed"]`).click(); await sleep(1300)
     const webm = await p.video().path()
     await rec.close()
