@@ -324,7 +324,8 @@
     if (VT.B && VT.B.onMachine()) items += act('open', 'Share…', `data-act="share" data-id="${esc(t.id)}" data-testid="vt-rowmenu-share"`);
     if (!items) items = '<div class="mi faint">Nothing to do here yet</div>';
     const anchor = document.querySelector(`[data-testid="vt-side-more"][data-node="${CSS.escape(m.key)}"]`);
-    const b = anchor ? anchor.getBoundingClientRect() : { left: m.left, bottom: m.bottom };
+    // a right-click opens it at the pointer, the ··· under its button
+    const b = m.at ? { left: m.at.x, bottom: m.at.y - 4 } : anchor ? anchor.getBoundingClientRect() : { left: m.left, bottom: m.bottom };
     const w = 220;
     const left = Math.max(8, Math.min(window.innerWidth - w - 8, b.left));
     const top = Math.max(8, Math.min(b.bottom + 4, window.innerHeight - 132));
@@ -510,6 +511,20 @@
   const NODE = '[data-testid="vt-home-sidebar"] [role="treeitem"][data-node]';
   const sideItem = (node) => document.querySelector(`[data-testid="vt-home-sidebar"] [role="treeitem"][data-node="${CSS.escape(node)}"]`);
   let treeFocus = null;   // the tree row that had focus, put back after a re-render replaced it (the 10 s poll)
+  // WHY (Zach, 2026-10-30): "When I right click the sidebar, I should get the same drop down menu that I would get if I
+  // click the 3 dots", as Claude's sidebar does. A row with no ··· keeps the browser's own menu, and so does a row being
+  // renamed (its text field needs Paste).
+  document.addEventListener('contextmenu', (ev) => {
+    const item = ev.target && ev.target.closest && ev.target.closest(NODE);
+    if (!item || item.classList.contains('editing')) return;
+    const dots = item.querySelector('[data-act="rowmenu"]');
+    if (!dots) return;
+    ev.preventDefault();
+    VT.pop = null;      // a second right-click moves the menu; rowmenu() alone would toggle it shut
+    VT.actions.rowmenu(dots);
+    VT.rowMenu.at = { x: ev.clientX, y: ev.clientY };
+    VT.render();
+  });
   document.addEventListener('keydown', (ev) => {
     const item = ev.target && ev.target.closest && ev.target.closest(NODE);
     if (!item || ev.metaKey || ev.ctrlKey || ev.altKey || item.classList.contains('editing')) return;

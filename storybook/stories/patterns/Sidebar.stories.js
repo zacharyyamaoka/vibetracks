@@ -180,6 +180,38 @@ export const NewSubTrack = {
     await expect(dialog.querySelector('[data-testid="vt-newtrack-command"]').textContent).toMatch(/ --parent t-claim\n$/);
   },
 };
+/** Right-click on a row: the app's own ··· menu at the pointer, never the browser's (Zach, 2026-10-30). MEASURED: the menu's
+ *  corner sits at the pointer, and a second right-click moves it rather than closing it. */
+export const RightClickMenu = {
+  name: 'Right-click a row · the same menu as its ···, at the pointer',
+  parameters: { a11y: { test: 'error', config: { rules: [{ id: 'color-contrast', enabled: false }, { id: 'aria-required-children', enabled: false }] } } },
+  play: async ({ canvasElement, globals }) => {
+    if (fixtureSet(globals).name !== 'synthetic') return;
+    const labels = () => [...canvasElement.querySelectorAll('[data-testid="vt-side-rowmenu"] [role="menuitem"]')].map((i) => i.textContent.trim());
+    const more = row(canvasElement, 't-claim').querySelector('[data-testid="vt-side-more"]');
+    await userEvent.click(more);
+    await until(() => canvasElement.querySelector('[data-testid="vt-side-rowmenu"]'), 'the ··· menu');
+    const dotsItems = labels();
+    await expect(dotsItems.length).toBeGreaterThan(0);
+    await userEvent.click(row(canvasElement, 't-claim').querySelector('[data-testid="vt-side-more"]'));
+    await until(() => (canvasElement.querySelector('[data-testid="vt-side-rowmenu"]') ? null : true), 'the ··· menu closed');
+    const rightClick = (x, y) => {
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 });
+      row(canvasElement, 't-claim').dispatchEvent(ev);
+      return ev;
+    };
+    const box = row(canvasElement, 't-claim').getBoundingClientRect();
+    const first = rightClick(box.left + 20, box.top + 6);
+    await expect(first.defaultPrevented).toBe(true);
+    const menu = await until(() => canvasElement.querySelector('[data-testid="vt-side-rowmenu"]'), 'the right-click menu');
+    await expect(labels()).toEqual(dotsItems);
+    const at = menu.getBoundingClientRect();
+    await expect(Math.abs(at.left - (box.left + 20))).toBeLessThan(2);
+    await expect(Math.abs(at.top - (box.top + 6))).toBeLessThan(2);
+    rightClick(box.left + 60, box.top + 6);
+    await until(() => { const m = canvasElement.querySelector('[data-testid="vt-side-rowmenu"]'); return m && Math.abs(m.getBoundingClientRect().left - (box.left + 60)) < 2 ? m : null; }, 'the menu moved to the second right-click');
+  },
+};
 /** A track selected: its row carries the selected fill. */
 export const TrackSelected = {
   name: 'Track selected',
