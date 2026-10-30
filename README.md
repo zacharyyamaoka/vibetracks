@@ -53,8 +53,8 @@ uvx --from <checkout> vibetracks install --from <checkout>
 | Keep a registry of tracks as files: a track is a note, `tracks/<id>.md` (`vt-track/1`) | Sync files across machines: that is folder-sync's job, a separate tool that shares one file with it (`host.json`) |
 | Take in activity through adapters: one per agent, each turning that agent's logs into one neutral event log (`vt-event/1`); the core never names an agent | Run, launch or steer agents |
 | Compute state: `vt state` is a pure function, files in, `state.json` out (`vt-state/1`) | Hold a number typed by hand: producers measure (`vt-kpi/1`) |
-| Show state: the page from `vt serve`, a static export, an Obsidian Base; each reads the bundle only | Act as a ticket tracker: issues are filed by producers (`vt-issue/1`) and both their states are computed, never typed or moved ([PEP 0016](docs/peps/0016-issue-tracker.md)); a person types feedback (observed, desired) and it gets the same computed states ([PEP 0018](docs/peps/0018-feedback.md)); a spec item's result and an iteration's verdict are computed from what was measured, never typed ([PEP 0019](docs/peps/0019-black-box-design.md)) |
-| Re-run a track's declared checks: it launches them, the runner writes the results, the core reads them | Contain any repo's code or data; count tokens itself; store prompts, transcripts or code |
+| Show state: the page from `vt serve`, a static export, an Obsidian Base; each reads the bundle only | Act as a ticket tracker: issues are filed by producers (`vt-issue/1`) and both their states are computed, never typed or moved ([PEP 0016](docs/peps/0016-issue-tracker.md)); a person types feedback (two boxes, words and pictures) and it gets the same computed states ([PEP 0018](docs/peps/0018-feedback.md), [PEP 0020](docs/peps/0020-feedback-media-parity.md)); a spec item's result and an iteration's verdict are computed from what was measured, never typed ([PEP 0019](docs/peps/0019-black-box-design.md)) |
+| Re-run a track's declared checks: it launches them, the runner writes the results, the core reads them | Contain any repo's code or data; count tokens itself; store prompts, transcripts or code (a mined feedback row keeps the person's own sentence and a link to it, PEP 0020) |
 
 ### Layers
 
@@ -77,7 +77,10 @@ measured: the state word, the KPIs and the headline come from events, live files
   space.yaml  tracks/<id>.md      written by the space's writer machine only
   producers/<name>/               vt-kpi/1 (+ needs.jsonl), written by the work's own code
   events/<host>/<day>.jsonl       vt-event/1, written by `vt ingest` on that host
-  records/<host>/<day>.jsonl      vt-record/1: answers, claims, memory, proposed edits
+  records/<host>/<day>.jsonl      vt-record/1: answers, claims, memory, feedback, spec items, what syncs
+  feedback/<track>.csv            each machine's raw file of a track's Feedback tab: edit it by hand (PEP 0020)
+  spec/<track>.csv                the same for its spec items
+  attachments/<hash>.<ext>        images and video, stored once, rows name them
   shares/<id>.yaml  exports/<id>/ view-only shares and their exports
 ~/.vibetracks/                    this machine only: config.toml, live.json, spool/, bundle/
 ```
@@ -93,10 +96,12 @@ Every contract is a JSON Schema in [`schemas/`](schemas/); `vt check` validates 
 | Views | `vt serve` (loopback only; `--as <share>` shows a share exactly as its audience will), `vt export`, `vt share apply` |
 | Briefs and memory | `vt brief [<track>]` (where a track stands and its next leg), `vt bind`, `vt claim`, `vt remember`, `vt agents-md` |
 | Decisions and notes | `vt answer`, `vt answers --json`, `vt set`, `vt accept`, `vt reject`, `vt ack`, `vt new <space> <id> --title …` |
-| Black-box design ([PEP 0019](docs/peps/0019-black-box-design.md)) | `vt spec <track> add\|edit\|defer\|activate\|withdraw\|list` (a requirement: shall or should, how it is verified, where it came from), `vt feedback <track> edit <id> --became <spec id>`, `vt iteration <track> add\|edit\|withdraw\|list` (a candidate; its verdict is computed) |
+| Black-box design ([PEP 0019](docs/peps/0019-black-box-design.md), [PEP 0020](docs/peps/0020-feedback-media-parity.md)) | `vt feedback <track> add\|edit\|withdraw\|restore\|move\|repeat\|conflict\|file`, `vt feedback mine [--dry-run]` (finds feedback in what you said to your agents), `vt spec <track> add\|edit\|defer\|activate\|withdraw\|repeat\|conflict\|list\|file` (a requirement: shall or should, how it is verified, where it came from), `vt iteration <track> add\|edit\|withdraw\|list` (a candidate; its verdict is computed) |
 
 `vt <command> --help` says what each takes. Every verb works the same for an agent as for a person (PEP 0011 §16):
-vt stamps who ran it, and the record and the page say "by agent" where it was one.
+vt stamps who ran it, and the record and the page say "by agent" where it was one. **Principle #1** (PEP 0020): every write
+has a CLI verb and a page control, and a track's feedback and spec are plain CSV files a person can edit with no tool;
+a hand edit reaches the page within a tick, and a bad one is named by its line, never lost.
 
 ## The page
 

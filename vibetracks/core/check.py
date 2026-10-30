@@ -424,6 +424,14 @@ class Checker:
         elif head == "hosts":
             self.report.add("warning", where, "a peer's copy holds its own hosts/ folder: folder-sync never publishes "
                             "peers_dir, so this file is out of place")
+        elif head == "attachments":
+            # PEP 0020: images and video, stored once, named by their content
+            if not re.match(r"^[0-9a-f]{32}\.(png|jpg|gif|webp|mp4|webm)$", path.name):
+                self.report.add("warning", where, "attachments/ holds only files vt stored, named by their content")
+        elif head in ("feedback", "spec"):
+            # PEP 0020: each machine's raw file, written by vt and by hand; vt state reports what is wrong with one
+            if path.suffix != ".csv":
+                self.report.add("warning", where, f"{head}/ holds only each track's raw file, {head}/<track>.csv")
         else:
             self.report.add("warning", where, "not part of a space's layout (PEP 0011 §1); vt ignores it")
 

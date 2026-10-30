@@ -930,7 +930,8 @@
       needs: t.state.word === 'needs_you' ? { href: `#/review?track=${encodeURIComponent(t.id)}`, blocking: n.blocking, open: n.open,
         questions: 0, waitingSessions: 0, why: n.why || t.state.why, waitingSeconds: VT.needAge(t), unknownAges: 0 } : null,
       treeProblems: [],
-      fileProblems: ((d && d.files) || {}).problems || [],
+      // PEP 0020: a raw file's problem is said in full on its own tab, so the red line goes on every other tab only
+      fileProblems: (((d && d.files) || {}).problems || []).filter((p) => !(tab === 'feedback' && /^feedback\/.+\.csv:/.test(p)) && !(tab === 'spec' && /^spec\/.+\.csv:/.test(p))),
       share: VT.B.onMachine() ? { count: covering ? covering.length : null } : null,
       renaming: VT.isRenaming('track', t.id, 'title') ? VT.rnInput('h1') : null,
       tabs: { tabs, selected: tab, menuOpen: VT.pop === 'pgmore' },

@@ -9,11 +9,14 @@ here) with:
 |---|---|---|---|
 | checkout:one-click-pay | vt-issue/1 (producer, kind feedback) | positive | a producer's positive line with observed and desired |
 | onboarding:too-many-steps | vt-issue/1, then a person's override | negative | an override's desired over a producer's line |
-| fb-0000a001 | person | negative | no desired: the page's "desired?" hint |
+| fb-0000a001 | person | negative | no desired: both boxes are optional |
 | fb-0000a002 | person | positive | a positive row of a person's own |
 | fb-0000a003 | person, edited | negative | an edit wins (its desired) and keeps the creation time |
 | fb-0000a004 | agent, then withdrawn by the person | negative | a withdrawn row is off the list, its records stay |
-| fb-0000a005 | agent (claude-code) | negative | an agent files one by the CLI |
+| fb-0000a005 | agent (claude-code) | negative | an agent files one by the CLI; PEP 0020: an image in Observed and a video-free Desired |
+| fb-0000a002 | person | positive | PEP 0020: an image in Desired, the same file as a005's (one file, two rows) |
+| fb-0000a006 | mined | negative | PEP 0020: a row found in a transcript, its link to that point; a repeat of fb-0000a001 |
+| fb-0000a007 | person | negative | PEP 0020: pictures alone, no words; in conflict with spec-free rows (fb-0000a002) |
 
 ``tests/test_feedback.py`` holds ``vt state``'s rows to this table by hand; the Storybook story ``Pages/Feedback`` reads
 ``storybook/fixtures/bundle-feedback`` (``storybook/scripts/make_bundle.py``). The clock and machine are the issues
@@ -22,6 +25,7 @@ fixture's (``context.json``).
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -70,6 +74,26 @@ RECORDS = [
 ]
 
 
+#: A 1x1 PNG, by hand: the one attachment, named as the store names it (the sha256's first 32 hex digits).
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000" "1f15c4890000000d49444154789c6360f8cf00000301010018dd8db00000000049454e44ae426082")
+ATTACHMENT = hashlib.sha256(PNG).hexdigest()[:32] + ".png"
+RECORDS += [
+    rec(9, "2026-10-09T17:20:00Z", PERSON, "filed", "fb-0000a002", desired_media=[ATTACHMENT]),
+    rec(10, "2026-10-09T17:25:00Z", AGENT, "filed", "fb-0000a005", observed_media=[ATTACHMENT]),
+    rec(11, "2026-10-09T17:30:00Z", {"person": "owner@example.com", "via": "mine"}, "filed", "fb-0000a006", polarity="negative",
+        observed="The checkout button is below the fold on my phone again", desired="", said_at="2026-10-09T17:05:00Z",
+        link={"kind": "transcript", "ref": "[[2026-10-09 — aaaa1111 (CHAT)#^vt-0a1b2c3d]]",
+              "url": "obsidian://open?vault=demo&file=Chats%2F2026-10-09%20%E2%80%94%20aaaa1111%20%28CHAT%29%23%5Evt-0a1b2c3d",
+              "session": "claude-code:aaaa1111-0000-4000-8000-000000000001", "message": "bbbb2222-0000-4000-8000-000000000001",
+              "at": "2026-10-09T17:05:00Z", "join": "branch:vt/shop-*"}),
+    rec(12, "2026-10-09T17:35:00Z", PERSON, "filed", "fb-0000a007", observed_media=[ATTACHMENT]),
+    {"schema": "vt-record/1", "id": "rec-feedback-0013", "ts": "2026-10-09T17:40:00Z", "host": HOST, "type": "relation",
+     "track": TRACK, "by": PERSON, "kind": "repeat", "a": "fb-0000a006", "b": "fb-0000a001"},
+    {"schema": "vt-record/1", "id": "rec-feedback-0014", "ts": "2026-10-09T17:41:00Z", "host": HOST, "type": "relation",
+     "track": TRACK, "by": PERSON, "kind": "conflict", "a": "fb-0000a007", "b": "fb-0000a002", "why": "fast or thorough"},
+]
+
+
 def main() -> None:
     spec = importlib.util.spec_from_file_location("make_issues", ISSUES)
     issues = importlib.util.module_from_spec(spec)
@@ -88,6 +112,8 @@ def main() -> None:
     with (SPACE / "records" / HOST / "2026-10-09.jsonl").open("a", encoding="utf-8", newline="\n") as handle:
         for line in RECORDS:
             handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+    (SPACE / "attachments").mkdir()
+    (SPACE / "attachments" / ATTACHMENT).write_bytes(PNG)
     print(f"wrote {SPACE.relative_to(HERE.parents[1])}")
 
 

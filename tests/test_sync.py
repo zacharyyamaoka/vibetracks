@@ -1217,7 +1217,7 @@ class ServiceTest(SyncCase):
         import inspect
 
         self.assertEqual(inspect.signature(service.loop).parameters["steps"].default,
-                         ("ingest", "apply", "state", "export", "sync"))
+                         ("files", "ingest", "apply", "state", "export", "sync"))
         self.assertIn(("sync", "vibetracks.core.sync", "S"), service.STEPS)
         row = service.run_step("sync", "vibetracks.core.sync", "S", cfg.read_config(), NOW)
         self.assertEqual((row["step"], row["status"], row["detail"]["state"]), ("sync", "done", "signed_out"))
@@ -1261,7 +1261,7 @@ class ServeSyncTest(SyncCase):
         return release
 
     def test_the_tick_runs_sync_too_but_never_export(self) -> None:
-        self.assertEqual(vt_serve.TICK_STEPS, ("ingest", "apply", "state", "sync"))
+        self.assertEqual(vt_serve.TICK_STEPS, ("files", "ingest", "apply", "state", "sync"))
         self.assertNotIn("export", vt_serve.TICK_STEPS)
 
     def test_sync_json_is_the_owners_and_holds_no_token(self) -> None:

@@ -1049,6 +1049,12 @@
    "frozen_at": "2026-10-07T10:00:00Z"
   }
  },
+ "spec_withdrawn": [
+  {
+   "id": "BB-040.2",
+   "statement": "The chart shall print"
+  }
+ ],
  "refs": {
   "note": "f/demo/self/tracks/t-chart.md",
   "readme": null,

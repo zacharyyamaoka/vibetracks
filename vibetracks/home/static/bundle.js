@@ -298,6 +298,20 @@
     return { ok: r.ok, status: r.status, body: answer };
   };
 
+  /** POST act/attach?track=<id> (PEP 0020): one image or video, its raw bytes as the body, this launch's token as every
+   *  write. Resolves {ok, status, body: {name, kind, ref, size}}: the row then names it in act/feedback. */
+  B.attach = async (track, file) => {
+    if (B.attachHook) return B.attachHook(track, file);
+    const token = B.token();
+    const r = await fetch(`act/attach?track=${encodeURIComponent(track)}`, {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': file.type || 'application/octet-stream', Accept: 'application/json' }, token ? { 'X-VT-Token': token } : {}),
+      body: file,
+    });
+    const answer = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, body: answer };
+  };
+
   // ------------------------------------------------------------------ freshness
   /** "computed on ws as of 22:45 · laptop as of 18:02" (owner) or "as of 22:45" (an export). Never "live".
    *  The computing machine's "as of" is the later of its live file (bundle.as_of) and the newest input behind the

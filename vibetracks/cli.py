@@ -267,6 +267,11 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
 
         if arguments[2] in SPEC_ACTIONS:
             raise SystemExit(spec_main(arguments[1:]))
+    if arguments[:2] == ["feedback", "mine"]:
+        # PEP 0020: a verb across tracks, so it takes no track; a track cannot be called mine
+        from .core.mine import main as mine_main  # noqa: PLC0415
+
+        raise SystemExit(mine_main(arguments[2:]))
     if arguments[:1] and arguments[0] in CORE_VERBS:
         import importlib  # noqa: PLC0415
 

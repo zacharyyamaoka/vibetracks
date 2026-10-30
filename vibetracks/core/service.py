@@ -12,6 +12,10 @@ the ingest lock per pass, never for its life, so a ``vt ingest --once`` or ``vt 
 between passes. SIGTERM or SIGINT ends it after the pass in flight. The passes themselves are :func:`loop`, which
 ``vt serve`` also runs, in a thread, for the owner bundle it shows.
 
+**The raw files (PEP 0020)** go around that: a hand edit becomes records before ingest (``rawfile.absorb``), so this pass
+drains and computes it, and each file is written from the new bundle after state (``rawfile.project``). They run wherever
+vt keeps the bundle current; a lane's ``--no-tick`` never touches them.
+
 **The steps other lanes own** are called through one seam: a module ``vibetracks.core.<step>`` with a function
 ``tick(*, config, now) -> dict | None``. ``apply`` is core lane F, ``state`` lane A, ``export`` lane G. A step whose
 module isn't there yet is reported as "not built yet", never as a failure, so this command works today and picks
@@ -80,20 +84,44 @@ def _ingest_step(config: cfg.Config, now: datetime, flush: bool) -> tuple[dict[s
     return {"step": "ingest", "status": status, "detail": result.as_dict()}, result.changed
 
 
+def _raw(work: str, config: cfg.Config, now: datetime) -> dict[str, Any] | None:
+    """One raw-file step (PEP 0020), a row only when it did something or failed. WHY it never stops a pass: a person's
+    file must not hold back everything else vt keeps current."""
+
+    from . import rawfile  # noqa: PLC0415
+
+    try:
+        detail = getattr(rawfile, work)(config, now)
+    except Exception as exc:  # noqa: BLE001 - the file stays as it is; the next pass looks again
+        return {"step": work, "status": "failed", "text": f"{type(exc).__name__}: {exc}"}
+    if detail.get("failed"):
+        return {"step": work, "status": "failed", "text": "; ".join(detail["failed"])[:300]}
+    return {"step": work, "status": "done", "detail": detail} if detail.get("said") or detail.get("written") else None
+
+
 def tick(config: cfg.Config | None = None, now: datetime | None = None) -> list[dict[str, Any]]:
-    """One pass of ingest (flushed, so the synced log is complete), apply, state, export and sync."""
+    """One pass of ingest (flushed, so the synced log is complete), apply, state, export and sync, with the raw files
+    around them (PEP 0020)."""
 
     config = config or cfg.read_config()
     now = now or _now()
-    rows = [_ingest_step(config, now, flush=True)[0]]
-    rows += [run_step(step, module, lane, config, now) for step, module, lane in STEPS]
+    rows = [row for row in [_raw("absorb", config, now)] if row]
+    rows.append(_ingest_step(config, now, flush=True)[0])
+    for step, module, lane in STEPS:
+        rows.append(run_step(step, module, lane, config, now))
+        if step == "state":
+            rows += [row for row in [_raw("project", config, now)] if row]
     return rows
 
 
 def _say(rows: list[dict[str, Any]]) -> str:
     parts = []
     for row in rows:
-        if row["status"] == "done" and row["step"] == "ingest":
+        if row["status"] == "done" and row["step"] == "absorb":
+            parts.append(f"raw files: {row['detail']['said']} record(s)")
+        elif row["status"] == "done" and row["step"] == "project":
+            parts.append(f"raw files: {row['detail']['written']} written")
+        elif row["status"] == "done" and row["step"] == "ingest":
             detail = row["detail"]
             parts.append(f"ingest +{detail['pending_added']} pending, {detail['flushed']} flushed, "
                          f"{detail['records_written']} record(s)")
@@ -173,7 +201,7 @@ SYNC_JOIN_S = 15.0
 
 
 def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=print,
-         steps: tuple[str, ...] = ("ingest", "apply", "state", "export", "sync"), passes: int | None = None,
+         steps: tuple[str, ...] = ("files", "ingest", "apply", "state", "export", "sync"), passes: int | None = None,
          sync_inline: bool = False, wake: threading.Event | None = None) -> int:
     """Passes until ``stop`` is set (PEP 0011 contract A). Public, installs no signal handler and is safe in a
     non-main thread, so ``vt serve`` runs it as a daemon thread with ``steps=("ingest", "apply", "state", "sync")``.
@@ -223,15 +251,20 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
             return 1
         rows: list[dict[str, Any]] = []
         changed = False
+        if "files" in steps:
+            # WHY before ingest: what a hand edit says is drained, applied and computed in this same pass
+            rows += [row for row in [_raw("absorb", config, now)] if row]
         if "ingest" in steps:
             row, changed = _ingest_step(config, now, flush=False)
             rows.append(row)
-        if not (rows and rows[0]["status"] == "skipped"):
+        if not (rows and rows[-1]["status"] == "skipped"):
             if changed or woken or last_state is None or started - last_state >= STATE_EVERY_S:
                 for step in ("apply", "state"):                 # apply BEFORE state
                     found = _module(step)
                     if step in steps and found:
                         rows.append(run_step(step, found[0], found[1], config, now))
+                if "files" in steps:
+                    rows += [row for row in [_raw("project", config, now)] if row]
                 last_state = started
             found = _module("export")
             if "export" in steps and found and (last_export is None or started - last_export >= EXPORT_EVERY_S):

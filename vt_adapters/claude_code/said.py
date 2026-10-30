@@ -1,0 +1,186 @@
+"""What the person said, for ``vt feedback mine`` (PEP 0020): the one mode of this adapter that reads words.
+
+    vt-adapter-claude-code said --since <RFC 3339> [--until <RFC 3339>] [--limit N]    one JSON line per message
+    vt-adapter-claude-code classify [--model sonnet]                                    stdin: {messages: [{n, text}]}
+
+Zach, 2026-10-30: "in rpactice it will be much faster for the AI to kinda like mine the feedback from my conversation...
+And so yes the feedback should almost link back to the conversatino transcript right".
+
+**The adapter's rule stands for everything it sends to ``vt ingest``** (PEP 0011 §2.3): ``poll`` and ``hook`` carry metadata
+only, and their canary tests hold them to it. This mode writes nothing and sends nothing anywhere: it prints to the
+process that asked, ``vt feedback mine``, which a person or an agent runs on purpose, and only the sentences that verb
+files as feedback are kept.
+
+**Whose words.** Only what a person typed: a top-level transcript (never a subagent's, whose "user" is its parent), not
+``isMeta``, not ``isSidechain``, not a session an SDK started (``entrypoint: sdk-*``, an agent's prompt), and with what the
+harness puts in a user message taken out (:data:`HARNESS`, :data:`INJECTED`). A forked or moved session copies its
+transcript with the same message ids, so a message is printed once.
+
+**Why ``classify`` is here and not in the core:** the core names no agent and uses no network (PEP 0011, Layers); this is
+the one place that may call ``claude``. Sonnet, never Haiku (Zach, 2026-10-04), through the logged-in CLI with no tools,
+no settings and no session saved, so a classification is not itself a transcript.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+from typing import Any, Iterable, Iterator
+
+from . import reader
+from .fold import parse_ts
+
+MODEL = "sonnet"
+TIMEOUT_S = 240
+#: A message opening with one of these is the harness or another session talking, not the person.
+HARNESS = ("<task-notification", "<command-", "<local-command", "<scheduled-task", "<cross-session", "<system-reminder",
+           "<bash-", "<user-prompt-submit-hook", "Another Claude session sent", "Base directory for this skill",
+           "This session is being continued", "Caveat: The messages below", "[Usage limit reach", "[Request interrupted",
+           "Your previous", "You are a relay", "# Workflow authori")
+#: Blocks the harness or a paste puts inside a message: taken out, the person's own words stay.
+INJECTED = (re.compile(r"<system-reminder>.*?</system-reminder>", re.S), re.compile(r"<pasted_content\b.*?</pasted_content>", re.S),
+            re.compile(r"\[Image[: #][^\]]*\]"), re.compile(r"\[Pasted text[^\]]*\]"))
+MIN_CHARS = 12
+
+
+def _text_of(content: Any) -> tuple[str, list[dict]]:
+    """(the message's text, its images): a tool result in a user line is the harness's, never the person's."""
+
+    if isinstance(content, str):
+        return content, []
+    texts: list[str] = []
+    images: list[dict] = []
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text" and isinstance(block.get("text"), str):
+            texts.append(block["text"])
+        elif block.get("type") == "image" and isinstance(block.get("source"), dict) and block["source"].get("type") == "base64":
+            images.append({"media_type": block["source"].get("media_type"), "data": block["source"].get("data")})
+        elif block.get("type") == "tool_result":
+            return "", []
+    return "\n\n".join(texts), images
+
+
+def person_words(text: str) -> str:
+    """The person's own words in a user message, or '' when it holds none."""
+
+    for pattern in INJECTED:
+        text = pattern.sub("", text)
+    text = text.strip()
+    return "" if text.startswith(HARNESS) else text
+
+
+def messages(path: str, since: float, until: float) -> Iterator[dict]:
+    """One transcript's messages by the person in the window, in the order said."""
+
+    title = None
+    try:
+        handle = open(path, "r", encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    found: list[dict] = []
+    with handle:
+        for line in handle:
+            if '"ai-title"' in line:
+                try:
+                    title = json.loads(line).get("aiTitle") or title
+                except ValueError:
+                    pass
+                continue
+            if '"type":"user"' not in line and '"type": "user"' not in line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict) or row.get("type") != "user" or row.get("isMeta") or row.get("isSidechain"):
+                continue
+            if str(row.get("entrypoint") or "").startswith("sdk"):
+                continue
+            when = parse_ts(row.get("timestamp")) if isinstance(row.get("timestamp"), str) else None
+            if when is None or not since <= when <= until or not isinstance(row.get("uuid"), str):
+                continue
+            message = row.get("message")
+            text, images = _text_of(message.get("content") if isinstance(message, dict) else None)
+            words = person_words(text)
+            if len(words) < MIN_CHARS:
+                continue
+            found.append({"uuid": row["uuid"], "at": row["timestamp"], "cwd": row.get("cwd"), "branch": row.get("gitBranch"),
+                          "native": row.get("sessionId"), "text": words, "images": images})
+    for item in found:
+        yield {**item, "title": title}
+
+
+def said(homes: Iterable[Any], since: float, until: float, limit: int | None = None) -> list[dict]:
+    """Every person's message in the window across these homes, newest ``limit`` when given, oldest first, each once."""
+
+    listing, _failed = reader.walk_transcripts(homes)
+    out: list[dict] = []
+    seen: set[str] = set()
+    for transcript in listing:
+        if transcript.kind != "top" or transcript.stat.st_mtime < since:
+            continue
+        for item in messages(transcript.path, since, until):
+            if item["uuid"] in seen:
+                continue
+            seen.add(item["uuid"])
+            native = item.pop("native") or transcript.native
+            out.append({"session": f"claude-code:{native}", "message": item["uuid"], "account": transcript.account, **item})
+    out.sort(key=lambda m: (parse_ts(m["at"]) or 0, m["message"]))
+    return out[-limit:] if limit else out
+
+
+SYSTEM = """You read messages one person wrote to his software agents, and find his FEEDBACK in them.
+
+Feedback is his reaction to something he SAW: a page, an output, a behaviour of an app or an agent. It has an OBSERVED part
+(what he saw, liked or disliked) and a DESIRED part (how it should be instead, or what to keep); either may be missing.
+
+NOT feedback, so leave it out: a request for new work with no reaction to anything seen; a question; a plan or a thought
+about the future; status; thanks or a bare "ok", "yes", "continue"; pasted logs or text; instructions about how to run a
+task; anything said about a person or a thing that is not the work.
+
+Rules:
+- Quote him EXACTLY: `observed` and `desired` are each a verbatim substring of the message, typos included, or "". Never
+  fix, shorten with an ellipsis, join two passages or paraphrase.
+- A message may hold no feedback (usually), or several separate items (one entry each).
+- polarity is "positive" when he likes it, "negative" when he wants it changed.
+- Be strict: when unsure, leave it out. A wrong row costs him more than a missed one."""
+
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["items"], "properties": {"items": {
+    "type": "array", "items": {"type": "object", "additionalProperties": False,
+                               "required": ["n", "polarity", "observed", "desired"], "properties": {
+                                   "n": {"type": "integer"}, "polarity": {"enum": ["positive", "negative"]},
+                                   "observed": {"type": "string"}, "desired": {"type": "string"}}}}}}
+
+
+def classify(batch: list[dict], model: str = MODEL, run: Any = subprocess.run) -> list[dict]:
+    """``[{n, polarity, observed, desired}]`` for a batch of ``{n, text}``, by Sonnet through the logged-in CLI."""
+
+    prompt = "\n\n".join(f"<message n={m['n']}>\n{m['text']}\n</message>" for m in batch)
+    # WHY a throwaway cwd, no tools, no settings and no saved session: a classification reads words and does nothing else,
+    # runs no hook, and leaves no transcript for the next mine to read
+    command = ["claude", "-p", "--model", model, "--no-session-persistence", "--tools", "", "--strict-mcp-config",
+               "--setting-sources", "", "--disable-slash-commands", "--system-prompt", SYSTEM, "--output-format", "json",
+               "--json-schema", json.dumps(SCHEMA)]
+    with tempfile.TemporaryDirectory(prefix="vt-mine-") as cwd:
+        done = run(command, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=cwd,
+                   env={k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"})
+    if done.returncode != 0:
+        raise RuntimeError(f"claude -p exit {done.returncode}: {(done.stderr or done.stdout or '').strip()[:300]}")
+    answer = json.loads(done.stdout)
+    body = answer.get("structured_output") if isinstance(answer, dict) else None
+    if body is None and isinstance(answer, dict) and isinstance(answer.get("result"), str):
+        text = answer["result"].strip()
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
+        body = json.loads(text)
+    items = body.get("items") if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        raise RuntimeError("claude -p answered no items")
+    return [i for i in items if isinstance(i, dict)]
+
+
+__all__ = ["HARNESS", "INJECTED", "MODEL", "SCHEMA", "SYSTEM", "classify", "messages", "person_words", "said"]

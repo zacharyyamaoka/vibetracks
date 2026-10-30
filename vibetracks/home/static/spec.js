@@ -380,7 +380,79 @@
     }
     return `<span class="rq-src" data-testid="vt-req-src" data-kind="${esc(kind)}"><span class="rq-sk">${esc(kind)}</span> ${esc(src.ref || src.text || '')}</span>`;
   }
-  function reqRow(x, { track, units, hit }) {
+  // ------------------------------------------------------------------ the page's writes (PEP 0019 G-4, PEP 0020)
+  // Zach, 2026-10-30: "as a human I can do everything that AI can do, and that the AI can do everything the human can do".
+  // Every verb of `vt spec` is here too: one act/spec each, by the CLI's own rule set (records.spec_plan), so the two can
+  // never disagree. WHY in the list and not the data-ui peek: the Spec tab's list is this file's, and a form opens in place.
+  const W = (VT.specWrite = VT.specWrite || { adding: null, editing: null, marking: null });
+  W.reset = () => { W.adding = null; W.editing = null; W.marking = null; };
+  const canWrite = () => !!(VT.B && VT.B.can && VT.B.can('edit'));
+  const VERIFY = ['test', 'kpi', 'analysis', 'inspection', 'demonstration'];
+  const selectOf = (name, values, chosen, label) => `<select class="rq-in small" data-rq="${name}" data-testid="vt-req-form-${name}" aria-label="${label}">${values.map((v) => `<option${v === chosen ? ' selected' : ''}>${v}</option>`).join('')}</select>`;
+  /** The fields of a spec item, new or being edited: every one `vt spec` takes that a person types. */
+  function reqForm(d, isNew) {
+    return `<div class="rq-form" data-testid="vt-req-form">
+      <textarea class="rq-in" data-rq="statement" data-testid="vt-req-form-statement" rows="2" aria-label="The requirement" placeholder="The … shall …">${esc(d.statement || '')}</textarea>
+      <span class="rq-formrow">${selectOf('verb', ['shall', 'should'], d.verb, 'Importance')}${selectOf('verify', VERIFY, d.verify, 'Verified by')}
+      <input class="rq-in small" data-rq="feature" data-testid="vt-req-form-feature" aria-label="Feature" placeholder="Feature (optional)" value="${esc(d.feature || '')}"></span>
+      <textarea class="rq-in" data-rq="description" data-testid="vt-req-form-description" rows="1" aria-label="Longer description" placeholder="Longer description (optional)">${esc(d.description || '')}</textarea>
+      <input class="rq-in" data-rq="tests" data-testid="vt-req-form-tests" aria-label="Tests" placeholder="Tests that verify it, space between (optional)" value="${esc(d.tests || '')}">
+      <input class="rq-in" data-rq="kpi" data-testid="vt-req-form-kpi" aria-label="KPI" placeholder="KPI: lag < 5, or lag minimize (optional)" value="${esc(d.kpi || '')}">
+      <input class="rq-in" data-rq="source" data-testid="vt-req-form-source" aria-label="Where it came from" placeholder="${isNew ? 'Where it came from: a quote, a URL, or a [[note]]' : 'Add a source (optional)'}" value="${esc(d.source || '')}">
+      ${isNew ? `<span class="rq-formrow"><input class="rq-in small" data-rq="new_id" data-testid="vt-req-form-id" aria-label="Id" placeholder="Id (minted if empty)" value="${esc(d.new_id || '')}">
+      <label class="rq-formrow"><input type="checkbox" data-rq="deferred" data-testid="vt-req-form-deferred"${d.deferred ? ' checked' : ''}> Future scope</label></span>` : ''}
+      <span class="rq-formrow"><button type="button" class="btn small" data-act="rqsave" data-testid="vt-req-form-save">${isNew ? 'Add spec item' : 'Save'}</button>
+      <button type="button" class="btn ghost small" data-act="rqcancel" data-testid="vt-req-form-cancel">Cancel</button></span></div>`;
+  }
+  /** What a person typed as a source, as `vt spec --source` takes it. */
+  const sourceOf = (text) => {
+    const t = String(text || '').trim();
+    if (!t) return null;
+    if (/^https?:\/\//i.test(t)) return `url:${t}`;
+    if (/^\[\[/.test(t)) return `note:${t}`;
+    return /^(feedback|note|quote|paper|url):/.test(t) ? t : `quote:${t}`;
+  };
+  const draftOf = (x) => ({ id: x.id, verb: x.verb, verify: x.verify, statement: x.statement, feature: x.feature || '', description: x.description || '',
+    tests: (x.tests || []).filter((c) => c.from !== 'marker').map((c) => c.id).join(' '),
+    kpi: x.kpi ? (x.kpi.op === 'between' ? `${x.kpi.id} between ${x.kpi.low} ${x.kpi.high}` : x.kpi.value != null ? `${x.kpi.id} ${x.kpi.op} ${x.kpi.value}` : `${x.kpi.id} ${x.kpi.op}`) : '', source: '' });
+  const jumpTo = (id, kind, words) => `<button type="button" class="fb-jump" data-act="${kind === 'spec' ? 'rqjump' : 'rqfeedback'}" data-id="${esc(id)}" title="${esc(words || id)}">${esc(id)}</button>`;
+  /** Repeats and conflicts on an item (PEP 0020), the same words as on a feedback row; a suggestion is only a maybe. */
+  function reqMarks(x, writable) {
+    const out = [];
+    if (x.repeats) out.push(`<span class="fb-mark" data-testid="vt-req-repeats" title="Said on ${esc(x.repeats.dates.map((d) => String(d).slice(0, 10)).join(', '))}">said ${x.repeats.count} times</span>`);
+    if (x.repeat_of) out.push(`<span class="fb-mark" data-testid="vt-req-repeat-of">repeat of ${jumpTo(x.repeat_of, 'spec')}</span>`);
+    for (const c of x.conflicts || []) out.push(`<span class="fb-mark conflict" data-testid="vt-req-conflict" title="${esc(c.why || c.text || '')}">conflicts with ${jumpTo(c.id, c.kind, c.text)}</span>`);
+    const maybe = (c, kind, word) => `<span class="fb-maybe" data-testid="vt-req-suggest" data-kind="${kind}" title="${esc(`Computed from the words, ${Math.round(c.score * 100)} % alike. Not a fact.`)}">maybe ${word} ${jumpTo(c.id, c.kind || 'spec', c.text)}`
+      + (writable ? ` <button type="button" class="fb-yes" data-act="rqmark" data-kind="${kind}" data-a="${esc(x.id)}" data-b="${esc(c.id)}" data-testid="vt-req-suggest-yes">yes</button><button type="button" class="fb-yes" data-act="rqmark" data-kind="${kind}" data-a="${esc(x.id)}" data-b="${esc(c.id)}" data-clear="1" data-testid="vt-req-suggest-no">no</button>` : '') + '</span>';
+    if (x.suggest) {
+      for (const c of x.suggest.repeat_of || []) out.push(maybe(c, 'repeat', 'a repeat of'));
+      for (const c of x.suggest.conflicts || []) out.push(maybe(c, 'conflict', 'in conflict with'));
+    }
+    return out.length ? `<div class="fb-marks rq-marks" data-testid="vt-req-marks">${out.join('')}</div>` : '';
+  }
+  /** Mark an item by hand: the same as an earlier one, or in conflict with an item or a feedback row. */
+  function reqMarker(x, items, track) {
+    const others = items.filter((y) => y.id !== x.id);
+    const rows = (VT.doc && VT.doc.issues ? VT.doc.issues.items || [] : []).filter((y) => y.track === track);
+    // WHY what is picked lives in W: a push redraws the list, and a pick must survive it
+    const option = (id, words, kind) => `<option value="${esc(id)}"${(W.pick || {})[kind] === id ? ' selected' : ''}>${esc(id)} · ${esc(words)}</option>`;
+    const clear = [...(x.repeat_of ? [['repeat', x.repeat_of]] : []), ...(x.conflicts || []).map((c) => ['conflict', c.id])].map(([kind, id]) =>
+      `<button type="button" class="btn ghost small" data-act="rqmark" data-kind="${kind}" data-a="${esc(x.id)}" data-b="${esc(id)}" data-clear="1" data-testid="vt-req-mark-clear">Not a ${kind} of ${esc(id)}</button>`).join('');
+    return `<div class="fb-picker rq-marker" data-testid="vt-req-marker" data-a="${esc(x.id)}">
+      <label class="fb-pick-l"><span class="faint">Says the same as</span><select class="fb-pick" data-rq-mark="repeat" data-testid="vt-req-mark-repeat"><option value="">Pick an item…</option>${others.map((y) => option(y.id, y.statement, 'repeat')).join('')}</select></label>
+      <span class="fb-pick-go"><button type="button" class="btn small" data-act="rqmarksave" data-kind="repeat" data-testid="vt-req-mark-repeat-save">Mark repeat</button></span>
+      <label class="fb-pick-l"><span class="faint">Conflicts with</span><select class="fb-pick" data-rq-mark="conflict" data-testid="vt-req-mark-conflict"><option value="">Pick an item or a feedback row…</option>${others.map((y) => option(y.id, y.statement, 'conflict')).join('')}${rows.map((y) => option(y.id, y.observed || y.title, 'conflict')).join('')}</select></label>
+      <span class="fb-pick-go"><button type="button" class="btn small" data-act="rqmarksave" data-kind="conflict" data-testid="vt-req-mark-conflict-save">Mark conflict</button></span>${clear}
+      <button type="button" class="btn ghost small" data-act="rqmarkopen" data-id="${esc(x.id)}">Close</button></div>`;
+  }
+  /** One item's verbs, quiet, under its words. */
+  const reqTools = (x) => `<div class="rq-tools" data-testid="vt-req-tools"><button type="button" class="fb-attach" data-act="rqedit" data-id="${esc(x.id)}" data-testid="vt-req-edit">Edit</button>`
+    + (x.status === 'deferred' ? `<button type="button" class="fb-attach" data-act="rqstatus" data-do="activate" data-id="${esc(x.id)}" data-testid="vt-req-activate">Activate</button>`
+      : `<button type="button" class="fb-attach" data-act="rqstatus" data-do="defer" data-id="${esc(x.id)}" data-testid="vt-req-defer">Defer</button>`)
+    + `<button type="button" class="fb-attach" data-act="rqmarkopen" data-id="${esc(x.id)}" data-testid="vt-req-mark">Mark</button>`
+    + `<button type="button" class="fb-attach" data-act="rqstatus" data-do="withdraw" data-id="${esc(x.id)}" data-testid="vt-req-withdraw">Withdraw</button></div>`;
+  function reqRow(x, { track, units, hit, writable, items }) {
+    if (W.editing && W.editing.id === x.id) return `<div class="rq-row rq-editing" role="listitem" id="vt-req-${esc(x.id)}" data-testid="vt-req-row" data-id="${esc(x.id)}" data-verb="${esc(x.verb)}" data-result="${esc(x.result)}"><span class="rq-id">${esc(x.id)}</span>${reqForm(W.editing, false)}</div>`;
     const tests = (x.tests || []).map((c) => `<li><span class="rq-tr ${esc(c.result)}">${esc(c.result === 'not_run' ? 'not run' : c.result)}</span> <code>${esc(c.id)}</code>${c.sha ? ` <span class="faint">at ${esc(short(c.sha))}</span>` : ''}${c.from === 'marker' ? ' <span class="faint">(@proves)</span>' : ''}</li>`).join('');
     const kpi = x.kpi ? `<li><span class="faint">KPI</span> <code>${esc(x.kpi.id)}</code> ${esc(x.kpi.op)}${x.kpi.op === 'between' ? ` ${esc(x.kpi.low)} and ${esc(x.kpi.high)}` : x.kpi.value != null ? ` ${esc(x.kpi.value)}` : ''}${units[x.kpi.id] ? ` ${esc(units[x.kpi.id])}` : ''} · latest ${esc(fmtValue(x.kpi.latest))}</li>` : '';
     const lint = (x.lint || []).map((l) => `<li class="rq-lint">${esc(l)}</li>`).join('');
@@ -391,7 +463,7 @@
       + `<span class="rq-id">${esc(x.id)}</span>`
       + `<span class="rq-verb ${esc(x.verb)}" title="${x.verb === 'shall' ? 'Shall: must have, a gate' : 'Should: nice to have, an objective'}">${esc(String(x.verb).toUpperCase())}</span>`
       + `<div class="rq-main"><div class="rq-st">${esc(x.statement)}</div><div class="rq-why faint">${esc(x.why || '')}</div>`
-      + `${(x.sources || []).length ? `<div class="rq-srcs" aria-label="Sources">${x.sources.map((src) => sourceHtml(src, track)).join('')}</div>` : '<div class="rq-srcs"><span class="rq-nosrc">no source</span></div>'}${more}</div>`
+      + `${(x.sources || []).length ? `<div class="rq-srcs" aria-label="Sources">${x.sources.map((src) => sourceHtml(src, track)).join('')}</div>` : '<div class="rq-srcs"><span class="rq-nosrc">no source</span></div>'}${reqMarks(x, writable)}${more}${writable ? reqTools(x) : ''}${writable && W.marking === x.id ? reqMarker(x, items, track) : ''}</div>`
       + `<span class="rq-vf" title="Verified by ${esc(x.verify)}">${esc(VERIFY_WORD[x.verify] || x.verify)}</span>${resultChip(x, units)}</div>`;
   }
   /**
@@ -405,7 +477,7 @@
    * @property {string|null} [hit] the item a link asked for, marked
    */
   /** The Spec tab's Requirements: the head (the shall %), the four orders, the items. @param {RequirementsProps} props */
-  VT.ui.requirements = ({ items = [], score = null, order = 'feature', track = '', titles = {}, units = {}, hit = null } = {}) => {
+  VT.ui.requirements = ({ items = [], score = null, order = 'feature', track = '', titles = {}, units = {}, hit = null, writable = false, raw = null, withdrawn = [] } = {}) => {
     const s = score || {};
     const head = s.shall_total != null
       ? `<p class="rq-head" data-testid="vt-req-head"><b>${esc(s.shall_passing)} of ${esc(s.shall_total)} shalls pass${s.shall_pct != null ? ` · ${esc(s.shall_pct)} %` : ''}</b>`
@@ -415,7 +487,7 @@
     const seg = `<div class="seg rq-orders" role="group" aria-label="Order the requirements" data-testid="vt-req-orders">${ORDERS.map(([id, name]) =>
       `<button type="button" class="${id === order ? 'on' : ''}" data-act="rqorder" data-id="${id}" data-testid="vt-req-order" aria-pressed="${id === order}">${esc(name)}</button>`).join('')}</div>`;
     const { groups, future } = requirementsOrder(items, order);
-    const ctx = { track, units, hit };
+    const ctx = { track, units, hit, writable, items };
     const body = groups.map((g) => {
       const list = `<div class="rq-list" role="list">${g.items.map((x) => reqRow(x, ctx)).join('')}</div>`;
       if (g.key === null) return list;
@@ -425,8 +497,17 @@
       return `<section class="rq-group" data-testid="vt-req-group" data-feature="${esc(g.key)}"><h3 class="rq-gh">${g.key ? `<span class="rq-gid">${esc(g.key)}</span>${title ? ` ${esc(title)}` : ''}` : 'No feature'}${shalls.length ? ` <span class="faint">· ${pass} of ${shalls.length} shall${shalls.length === 1 ? '' : 's'} pass</span>` : ''}</h3>${list}</section>`;
     }).join('');
     const fut = future.length ? `<details class="rq-future" data-keep="rq-future:${esc(track)}" data-testid="vt-req-future"${future.some((x) => x.id === hit) ? ' open' : ''}><summary>Future <span class="faint">· ${future.length} deferred, out of this iteration's set</span></summary><div class="rq-list" role="list">${future.map((x) => reqRow(x, ctx)).join('')}</div></details>` : '';
-    return `<div class="rq" data-testid="vt-req" data-order="${esc(order)}">${head}${seg}${body}${fut}</div>`;
+    const gone = writable && withdrawn.length ? `<details class="rq-future" data-keep="rq-gone:${esc(track)}" data-testid="vt-req-withdrawn"><summary>Withdrawn <span class="faint">· ${withdrawn.length}</span></summary><div class="rq-list" role="list">${withdrawn.map((x) => `<div class="rq-gone" role="listitem"><span class="rq-id">${esc(x.id)}</span> <span>${esc(x.statement)}</span> <button type="button" class="fb-attach" data-act="rqstatus" data-do="activate" data-id="${esc(x.id)}" data-testid="vt-req-restore">Put back</button></div>`).join('')}</div></details>` : '';
+    return `<div class="rq" data-testid="vt-req" data-order="${esc(order)}">${rawLine(raw)}${head}${seg}${writable ? addBar() : ''}${body}${fut}${gone}</div>`;
   };
+  /** New spec item: the button, or its form. */
+  const addBar = () => (W.adding ? reqForm(W.adding, true) : '<div class="rq-addbar"><button type="button" class="btn small" data-act="rqnew" data-testid="vt-req-new">New spec item</button></div>');
+  /** The plain file this list is, and what is wrong with it, naming the line (PEP 0020). */
+  function rawLine(raw) {
+    if (!raw || !raw.path) return '';
+    const bad = (raw.problems || []).length ? `<div class="fb-problems" role="status" data-testid="vt-req-problems"><b>The raw file needs a look.</b> Nothing was lost: it stays as you left it.<ul>${raw.problems.map((p) => `<li data-line="${esc(p.line)}">line ${esc(p.line)}: ${esc(p.what)}</li>`).join('')}</ul></div>` : '';
+    return `<div class="fb-head" data-testid="vt-req-raw"><span class="fb-raw">Raw file <code>${esc(raw.path)}</code> <button type="button" class="btn ghost small" data-act="copy" data-text="${esc(raw.path)}" data-what="the path" data-testid="vt-req-raw-copy">Copy path</button></span></div>${bad}`;
+  }
   VT.ui.specParts = (part) => `<div class="seg vst-parts" role="group" aria-label="Requirements or tests" data-testid="vt-spec-parts">${[['req', 'Requirements'], ['tests', 'Tests']].map(([id, name]) =>
     `<button type="button" class="${id === part ? 'on' : ''}" data-act="specpart" data-id="${id}" data-testid="vt-spec-part-${id}" aria-pressed="${id === part}">${esc(name)}</button>`).join('')}</div>`;
   const NO_SPEC = (track) => `<div class="rq-empty" data-testid="vt-spec-empty"><p class="pg-p"><b>No spec yet.</b> A spec item says what is wanted and how it is verified, never how it is built: a <b>shall</b> is a gate (a test passes, a KPI in range), a <b>should</b> an objective, and each names where it came from.</p>
@@ -592,7 +673,10 @@
         try { window.history.replaceState(null, '', `#/track/${encodeURIComponent(t.id)}?tab=spec`); } catch (e) { /* file:// */ }
       }
       const hasTests = !!spec || !!(VT.specHistory && VT.specHistory.ref(t.id));
-      if (!items.length && !hasTests) return `<div class="vst-tab" data-testid="vt-spec-tab" data-part="none">${NO_SPEC(t.id)}</div>`;
+      const canSay = canWrite();
+      const raw = file.raw_files ? file.raw_files.spec : null;
+      const withdrawn = file.spec_withdrawn || [];
+      if (!items.length && !hasTests) return `<div class="vst-tab" data-testid="vt-spec-tab" data-part="none">${NO_SPEC(t.id)}${canSay ? addBar() : ''}${rawLine(raw)}</div>`;
       // WHY Requirements lead when the track has spec items (PEP 0019 §6): the spec is what is wanted; the tests are
       // how it is verified, one switch away
       const part = items.length && (look.part !== 'tests' || !hasTests) ? 'req' : 'tests';
@@ -602,7 +686,7 @@
         const titles = {};
         for (const x of items) if (x.feature && treeDoc && !(x.feature in titles)) { const n = find(treeDoc.root, `feature:${x.feature}`); if (n) titles[x.feature] = n.title; }
         const units = Object.fromEntries((file.kpis || []).filter((k) => k && k.unit).map((k) => [k.id, k.unit]));
-        return `<div class="vst-tab" data-testid="vt-spec-tab" data-part="req">${parts}${VT.ui.requirements({ items, score: file.spec_score, order: look.order, track: t.id, titles, units, hit: hitItem })}</div>`;
+        return `<div class="vst-tab" data-testid="vt-spec-tab" data-part="req">${parts}${VT.ui.requirements({ items, score: file.spec_score, order: look.order, track: t.id, titles, units, hit: hitItem, writable: canSay, raw, withdrawn })}</div>`;
       }
       // the head: the release counts, then the health chips (the Tests group's counted rows), in every view
       const state = parts + VT.ui.specState({ spec }) + (spec ? VT.ui.specHealth({ kpis: file.kpis }) : '');
@@ -659,6 +743,22 @@
 
   // ------------------------------------------------------------------ actions
   const trackOfRoute = () => (VT.route && VT.route.name === 'track' ? VT.route.id : null);
+  function relate(kind, a, b, clear) {
+    const track = trackOfRoute();
+    if (!track || !canWrite()) return;
+    VT.B.act('relation', Object.assign({ track, kind, a, b }, clear ? { clear: true } : {})).then((answer) => {
+      if (!answer.ok) VT.toast(`Not saved: ${(answer.body && answer.body.error) || 'HTTP ' + answer.status}`);
+      else if (VT.refresh) VT.refresh();
+    });
+  }
+  // typing in a spec form: delegated, so a re-render never drops it
+  document.addEventListener('input', (ev) => { const k = ev.target && ev.target.dataset ? ev.target.dataset.rq : null; const d = W.editing || W.adding; if (k && d) d[k] = ev.target.value; });
+  document.addEventListener('change', (ev) => {
+    const data = ev.target && ev.target.dataset ? ev.target.dataset : {};
+    const d = W.editing || W.adding;
+    if (data.rq && d) d[data.rq] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
+    if (data.rqMark) W.pick = Object.assign(W.pick || {}, { [data.rqMark]: ev.target.value });
+  });
   Object.assign(VT.actions || (VT.actions = {}), {
     specfold(el) {
       const id = trackOfRoute();
@@ -683,6 +783,74 @@
       if (!ORDERS.some(([id]) => id === el.dataset.id)) return false;
       look.order = el.dataset.id;
       saveLook();
+      return true;
+    },
+    /** A spec item a mark names: that item, here. */
+    rqjump(el) {
+      const r = VT.route;
+      if (!r || r.name !== 'track') return false;
+      r.query = { tab: 'spec', item: el.dataset.id };
+      return true;
+    },
+    rqnew() { W.adding = { verb: 'shall', verify: 'test', statement: '', feature: '', description: '', tests: '', kpi: '', source: '' }; W.editing = null; W.focus = true; return true; },
+    rqedit(el) {
+      const d = VT.B.track(trackOfRoute()).data;
+      const x = ((d && d.spec_items) || []).find((y) => y.id === el.dataset.id);
+      if (!x) return false;
+      W.editing = draftOf(x); W.adding = null; W.focus = true;
+      return true;
+    },
+    rqcancel() { W.adding = null; W.editing = null; return true; },
+    /** New or edited: only what changed goes in an edit. vt serve answers with the CLI's own refusal, shown as it is. */
+    rqsave() {
+      const track = trackOfRoute();
+      const d = W.editing || W.adding;
+      if (!track || !d || !canWrite()) return false;
+      const body = { track, action: W.editing ? 'edit' : 'add' };
+      if (W.editing) {
+        const was = draftOf(((VT.B.track(track).data || {}).spec_items || []).find((y) => y.id === d.id) || {});
+        body.id = d.id;
+        for (const k of ['statement', 'verb', 'verify', 'feature', 'description']) if (d[k] !== was[k]) body[k] = d[k];
+        if (d.tests !== was.tests) body.tests = d.tests.split(/\s+/).filter(Boolean);
+        if (d.kpi !== was.kpi) body.kpi = d.kpi;
+      } else {
+        Object.assign(body, { statement: d.statement, verb: d.verb, verify: d.verify });
+        if (d.feature) body.feature = d.feature;
+        if (d.description) body.description = d.description;
+        if (d.tests.trim()) body.tests = d.tests.split(/\s+/).filter(Boolean);
+        if (d.kpi.trim()) body.kpi = d.kpi;
+        if (d.new_id) body.new_id = d.new_id;
+        if (d.deferred) body.deferred = true;
+      }
+      const source = sourceOf(d.source);
+      if (source) body.sources = [source];
+      VT.B.act('spec', body).then((answer) => {
+        if (!answer.ok) { VT.toast(`Not saved: ${(answer.body && answer.body.error) || 'HTTP ' + answer.status}`); return; }
+        W.adding = null; W.editing = null;
+        VT.toast(`Saved ${answer.body.item}`);
+        if (VT.refresh) VT.refresh();
+        VT.render();
+      });
+      return false;
+    },
+    /** Defer, activate, withdraw: one act/spec each. */
+    rqstatus(el) {
+      const track = trackOfRoute();
+      if (!track || !canWrite()) return false;
+      VT.B.act('spec', { track, action: el.dataset.do, id: el.dataset.id }).then((answer) => {
+        if (!answer.ok) VT.toast(`Not saved: ${(answer.body && answer.body.error) || 'HTTP ' + answer.status}`);
+        else if (VT.refresh) VT.refresh();
+      });
+      return false;
+    },
+    rqmarkopen(el) { W.marking = W.marking === el.dataset.id ? null : el.dataset.id; return true; },
+    rqmark(el) { relate(el.dataset.kind, el.dataset.a, el.dataset.b, el.dataset.clear === '1'); return false; },
+    rqmarksave(el) {
+      const box = el.closest('[data-testid="vt-req-marker"]');
+      const pick = (W.pick || {})[el.dataset.kind];
+      if (!box || !pick) { VT.toast('Pick the other one first.'); return false; }
+      relate(el.dataset.kind, box.dataset.a, pick, false);
+      W.marking = null; W.pick = {};
       return true;
     },
     /** A requirement's feedback source: the Feedback tab, on that row. */

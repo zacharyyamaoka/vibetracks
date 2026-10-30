@@ -456,7 +456,7 @@ export const Became = {
     await userEvent.click(rowOf('fb-0000b004').querySelector('[data-testid="vt-fb-tospec"]'));
     const select = await until(() => canvasElement.querySelector('[data-testid="vt-fb-became-select"]'), 'the picker');
     await expect([...select.options].slice(1).map((o) => o.value)).toEqual(file().spec_items.filter((x) => x.status !== 'deferred').map((x) => x.id).concat(['BB-040.1']));
-    await expect(canvasElement.querySelector('[data-testid="vt-fb-became-cmd"]').textContent).toBe('vt spec t-chart add --shall "…" --verify test --from-feedback fb-0000b004');
+    await expect(canvasElement.querySelector('[data-testid="vt-fb-newspec-statement"]').value).toBe(rowOf('fb-0000b004').querySelector('[data-testid="vt-fb-cell-desired"]').textContent);
     await userEvent.selectOptions(select, 'BB-030.2');
     await userEvent.click(canvasElement.querySelector('[data-testid="vt-fb-became-save"]'));
     const sent = await until(() => writes()[0], 'the act/feedback write');
@@ -470,6 +470,106 @@ export const Became = {
     const hit = await until(() => canvasElement.querySelector('[data-testid="vt-req-row"].hit'), 'the item marked');
     await expect(hit.dataset.id).toBe('BB-010.2');
     await until(() => document.activeElement === hit, 'focus on the item');
+  },
+};
+
+const acceptAll = (extra = {}) => {
+  window.VT.B.actHook = (verb, body) => { fetchLog.push({ url: `act/${verb}`, method: 'POST', body }); return Promise.resolve({ ok: true, status: 202, body: { ok: true, item: 'BB-010.9', ...extra } }); };
+};
+
+/** Feedback → spec on the page (PEP 0019 G-4): a new spec item from a row, the row its source and what it became. */
+export const NewSpecFromRow = {
+  name: 'Feedback · a new spec item from this row',
+  render: render('feedback'),
+  play: async ({ canvasElement }) => {
+    await settled(canvasElement, '[data-testid="vt-fb-table"]', 'the table');
+    acceptAll();
+    const row = canvasElement.querySelector('[data-testid="vt-fb-row"][data-id="fb-0000b004"]');
+    await userEvent.click(row.querySelector('[data-testid="vt-fb-tospec"]'));
+    const statement = await until(() => canvasElement.querySelector('[data-testid="vt-fb-newspec-statement"]'), 'the form');
+    await userEvent.clear(statement);
+    await userEvent.type(statement, 'The chart shall draw within a second.');
+    await userEvent.click(canvasElement.querySelector('[data-testid="vt-fb-newspec-save"]'));
+    const sent = await until(() => writes()[0], 'the act/spec write');
+    await expect(sent).toEqual({ url: 'act/spec', method: 'POST', body: { track: TRACK, action: 'add', verb: 'shall', statement: 'The chart shall draw within a second.', verify: 'test', from_feedback: 'fb-0000b004' } });
+  },
+};
+
+/** A spec item from the Spec tab, every field `vt spec add` takes that a person types; the CLI's own refusal shown as it is. */
+export const SpecAdd = {
+  name: 'Spec · new item, the CLI\'s rules on the page',
+  render: render('spec'),
+  play: async ({ canvasElement }) => {
+    await settled(canvasElement, '[data-testid="vt-req"]', 'the requirements');
+    await userEvent.click(canvasElement.querySelector('[data-testid="vt-req-new"]'));
+    const statement = await until(() => canvasElement.querySelector('[data-testid="vt-req-form-statement"]'), 'the form');
+    await userEvent.type(statement, 'The chart shall load in a second.');
+    await userEvent.type(canvasElement.querySelector('[data-testid="vt-req-form-source"]'), 'Zach said so');
+    await userEvent.type(canvasElement.querySelector('[data-testid="vt-req-form-feature"]'), 'BB-010');
+    // a refusal keeps the form and what was typed
+    window.VT.B.actHook = (verb, body) => { fetchLog.push({ url: `act/${verb}`, method: 'POST', body }); return Promise.resolve({ ok: false, status: 400, body: { error: 'a statement is one sentence' } }); };
+    await userEvent.click(canvasElement.querySelector('[data-testid="vt-req-form-save"]'));
+    await until(() => writes()[0], 'the first write');
+    await new Promise((r) => setTimeout(r, 50));
+    await expect(canvasElement.querySelector('[data-testid="vt-req-form-statement"]').value).toBe('The chart shall load in a second.');
+    acceptAll();
+    await userEvent.click(canvasElement.querySelector('[data-testid="vt-req-form-save"]'));
+    const sent = await until(() => writes()[1], 'the write');
+    await expect(sent.body).toEqual({ track: TRACK, action: 'add', statement: 'The chart shall load in a second.', verb: 'shall', verify: 'test', feature: 'BB-010', sources: ['quote:Zach said so'] });
+    await until(() => !canvasElement.querySelector('[data-testid="vt-req-form"]'), 'the form closed');
+  },
+};
+
+/** Edit, defer, withdraw and marks on an item: one act each; an edit sends only what changed. */
+export const SpecVerbs = {
+  name: 'Spec · edit, defer, withdraw, mark',
+  render: render('spec'),
+  play: async ({ canvasElement }) => {
+    await settled(canvasElement, '[data-testid="vt-req"]', 'the requirements');
+    acceptAll();
+    const item = () => canvasElement.querySelector('[data-testid="vt-req-row"][data-id="BB-010.1"]');
+    await userEvent.click(item().querySelector('[data-testid="vt-req-edit"]'));
+    const statement = await until(() => item().querySelector('[data-testid="vt-req-form-statement"]'), 'the editor');
+    await userEvent.type(statement, ' Always.');
+    await userEvent.click(item().querySelector('[data-testid="vt-req-form-save"]'));
+    const edit = await until(() => writes()[0], 'the edit');
+    await expect(Object.keys(edit.body).sort()).toEqual(['action', 'id', 'statement', 'track']);
+    await expect(edit.body.statement.endsWith(' Always.')).toBe(true);
+    await until(() => item().querySelector('[data-testid="vt-req-defer"]'), 'the row again');
+    await userEvent.click(item().querySelector('[data-testid="vt-req-defer"]'));
+    const defer = await until(() => writes()[1], 'the defer');
+    await expect(defer.body).toEqual({ track: TRACK, action: 'defer', id: 'BB-010.1' });
+    await userEvent.click(item().querySelector('[data-testid="vt-req-withdraw"]'));
+    const gone = await until(() => writes()[2], 'the withdraw');
+    await expect(gone.body).toEqual({ track: TRACK, action: 'withdraw', id: 'BB-010.1' });
+    await userEvent.click(item().querySelector('[data-testid="vt-req-mark"]'));
+    const marker = await until(() => canvasElement.querySelector('[data-testid="vt-req-marker"]'), 'the marker');
+    await userEvent.selectOptions(marker.querySelector('[data-testid="vt-req-mark-conflict"]'), 'BB-010.2');
+    await userEvent.click(marker.querySelector('[data-testid="vt-req-mark-conflict-save"]'));
+    const mark = await until(() => writes()[3], 'the relation');
+    await expect(mark).toEqual({ url: 'act/relation', method: 'POST', body: { track: TRACK, kind: 'conflict', a: 'BB-010.1', b: 'BB-010.2' } });
+  },
+};
+
+/** A candidate declared on the page, as `vt iteration add`: commits, a title; a verdict stays computed, so the form has none. */
+export const DeclareCandidate = {
+  name: 'Iterations · declare a candidate',
+  render: render('iterations'),
+  play: async ({ canvasElement }) => {
+    await settled(canvasElement, '[data-testid="vt-it-tab"]', 'the tab');
+    acceptAll();
+    await userEvent.click(canvasElement.querySelector('[data-testid="vt-it-new"]'));
+    const commits = await until(() => canvasElement.querySelector('[data-testid="vt-it-form-commits"]'), 'the form');
+    await userEvent.type(commits, 'a1b2c3d, e4f5a6b');
+    await userEvent.type(canvasElement.querySelector('[data-testid="vt-it-form-title"]'), 'A lighter chart');
+    await expect(canvasElement.querySelector('[data-testid="vt-it-form"]').textContent).not.toContain('Verdict');
+    await userEvent.click(canvasElement.querySelector('[data-testid="vt-it-form-save"]'));
+    const sent = await until(() => writes()[0], 'the write');
+    await expect(sent).toEqual({ url: 'act/iteration', method: 'POST', body: { track: TRACK, action: 'add', commits: ['a1b2c3d, e4f5a6b'], title: 'A lighter chart' } });
+    // a declared candidate can be withdrawn; one main counted by itself has no such verb
+    const declared = canvasElement.querySelector('[data-testid="vt-it-declared"]');
+    await expect(declared).not.toBeNull();
+    await expect(canvasElement.querySelectorAll('[data-testid="vt-it-declared-row"]').length).toBe(block().items.filter((x) => x.source === 'record').length);
   },
 };
 

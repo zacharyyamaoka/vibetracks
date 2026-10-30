@@ -567,6 +567,215 @@
                   }
                 },
                 "description": "PEP 0019: the spec item this row became, and its result now; the row's proof follows it. missing: no such item on the row's track (the row keeps its own guard)."
+              },
+              "observed_media": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "kind"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "image",
+                        "video"
+                      ]
+                    },
+                    "ref": {
+                      "type": "string"
+                    },
+                    "missing": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "description": "PEP 0020: the Observed box's images and video; ref is a bundle ref (vt serve maps it), missing while a peer's copy has not synced here."
+              },
+              "desired_media": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "kind"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "image",
+                        "video"
+                      ]
+                    },
+                    "ref": {
+                      "type": "string"
+                    },
+                    "missing": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "description": "PEP 0020: the Desired box's images and video."
+              },
+              "link": {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "ref": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "session": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "join": {
+                    "type": "string"
+                  }
+                },
+                "description": "PEP 0020: where the row came from: a pointer into the transcript or a note, never a copy."
+              },
+              "repeat_of": {
+                "type": "string",
+                "description": "PEP 0020: the anchor (the earliest row of the group) this row repeats."
+              },
+              "repeats": {
+                "type": "object",
+                "required": [
+                  "count",
+                  "dates"
+                ],
+                "additionalProperties": false,
+                "description": "PEP 0020: this row is the anchor of a repeat: how many times it was said in all, and when.",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "minimum": 2
+                  },
+                  "dates": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "conflicts": {
+                "type": "array",
+                "description": "PEP 0020: the rows and spec items marked as conflicting with this one (shown on both).",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "kind"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "feedback",
+                        "spec"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "suggest": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "PEP 0020: computed candidates, shown as suggestions and never counted: a person or an agent confirms or dismisses each.",
+                "properties": {
+                  "repeat_of": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "score"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "score": {
+                          "type": "number"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "conflicts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "score"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "score": {
+                          "type": "number"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "feedback",
+                            "spec"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -611,6 +820,99 @@
             },
             "in_progress_per_account": {
               "type": "integer"
+            }
+          }
+        },
+        "repeat_rate": {
+          "type": "object",
+          "description": "PEP 0020, per track: of the rows a person or agent said, how many say something already said. The objective is zero. Computed from what was marked, never from a suggestion; not a KPI (PEP 0011 §3: what was said never becomes what was measured).",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "rows",
+              "repeats",
+              "pct"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "rows": {
+                "type": "integer"
+              },
+              "repeats": {
+                "type": "integer"
+              },
+              "pct": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last_30d": {
+                "type": "object",
+                "required": [
+                  "rows",
+                  "repeats",
+                  "pct"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "rows": {
+                    "type": "integer"
+                  },
+                  "repeats": {
+                    "type": "integer"
+                  },
+                  "pct": {
+                    "oneOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "withdrawn": {
+          "type": "array",
+          "description": "PEP 0020: rows taken off the list, so they can be put back.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "track"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "track": {
+                "type": "string"
+              },
+              "observed": {
+                "type": "string"
+              },
+              "desired": {
+                "type": "string"
+              },
+              "polarity": {
+                "type": "string"
+              },
+              "withdrawn_at": {
+                "type": "string"
+              },
+              "moved_to": {
+                "type": "string"
+              }
             }
           }
         }

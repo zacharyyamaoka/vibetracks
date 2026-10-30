@@ -10,6 +10,13 @@ TMPDIR=<your scratch>/tmp PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:c
 npm --prefix storybook test
 ```
 
+## Principle #1: parity
+
+Zach, 2026-10-30: "as a human I can do everything that AI can do, and that the AI can do everything the human can do."
+Every write has a CLI verb and a page control, and a person can do it in the plain file too (PEP 0020). A new verb, flag,
+`act/*` key or `data-act` goes in `vibetracks/core/parity.py` with its other half, or with its reason in writing;
+`tests/test_parity.py` fails otherwise.
+
 ## Release channels (Stable / Preview)
 
 The dock icon is the stable-preview-switcher runtime (`sps`, `/home/bam/stable_preview_switcher`; its

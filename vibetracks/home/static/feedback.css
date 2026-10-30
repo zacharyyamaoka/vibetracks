@@ -1,6 +1,6 @@
 /* A track's Feedback tab (feedback.js, docs/peps/0018): one calm table. Tokens only (tokens.css), so light, dark and a
    pinned theme follow the page. WHY wrap and never clip: the rows are a person's words, rendered as typed (truthful
-   rendering); a long one makes its row taller. Colour only on the ± glyph and the amber "desired?" hint. */
+   rendering); a long one makes its row taller. Colour only on the ± glyph and a conflict's mark (PEP 0020). */
 .fb-wrap { min-width: 0; }
 .fb-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-body); }
 .fb-t th { text-align: left; font-weight: 500; font-size: var(--fs-footnote); color: var(--ink-3); padding: 6px 8px; border-bottom: 1px solid var(--line); }
@@ -27,7 +27,6 @@ button.fb-pol:hover { border-color: var(--alpha-3); }
 /* a cell that edits in place: its text is a button, so a click or Enter opens the editor */
 .fb-txt { display: block; width: 100%; text-align: left; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; color: inherit; font: inherit; background: none; border: 0; cursor: text; min-height: 22px; }
 .fb-txt:hover { background: var(--hover); }
-.fb-ask { color: var(--warn-ink); font-size: var(--fs-footnote); }
 .fb-in { display: block; width: 100%; box-sizing: border-box; min-height: 44px; resize: vertical; padding: 5px 7px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; line-height: 1.45; }
 .fb-in:focus { border-color: var(--accent); }
 .fb-keys { display: block; margin-top: 3px; font-size: var(--fs-caption); }
@@ -54,8 +53,46 @@ button.fb-pol:hover { border-color: var(--alpha-3); }
 .fb-pick-l { flex: 1 1 320px; min-width: 0; }
 .fb-pick { width: 100%; max-width: 100%; box-sizing: border-box; padding: 3px 5px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .fb-pick-go { display: flex; gap: 4px; }
-.fb-new { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.fb-new code { font: 11px/1.4 var(--mono); overflow-wrap: anywhere; background: var(--alpha-1); padding: 3px 5px; border-radius: 4px; user-select: all; }
+.fb-new { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+
+/* two plain boxes (PEP 0020): words and any number of pictures; a whole box takes a paste or a drop */
+.fb-box { display: flex; flex-direction: column; gap: 5px; min-width: 0; border-radius: var(--radius); }
+.fb-box.over { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.fb-tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.fb-attach { padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: var(--fs-footnote); cursor: pointer; }
+.fb-attach:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.fb-media { margin-top: 5px; }
+.fb-media .vt-media-grid { margin: 0; }
+.fb-media .vt-media-cap { display: none; }
+.fb-drafts { display: flex; flex-wrap: wrap; gap: 6px; }
+.fb-draft { position: relative; display: block; width: 72px; height: 54px; border-radius: 4px; overflow: hidden; background: var(--alpha-1); border: 1px solid var(--line); }
+.fb-draft img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fb-draft-v { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: var(--fs-caption); color: var(--ink-3); }
+.fb-unattach { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; line-height: 16px; border: 0; border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 13px; cursor: pointer; box-shadow: 0 0 0 1px var(--line); }
+.fb-attach:focus-visible, .fb-unattach:focus-visible, .fb-jump:focus-visible, .fb-yes:focus-visible, .fb-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* the head: the repeat rate (its objective is zero) and the plain file this table is */
+.fb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 2px 0 8px; font-size: var(--fs-footnote); color: var(--ink-2); }
+.fb-rate b { font-weight: 600; color: var(--ink); }
+.fb-raw { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+.fb-raw code { font: 11px/1.4 var(--mono); overflow-wrap: anywhere; }
+.fb-problems { margin: 0 0 10px; padding: 8px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn-ink) 9%, transparent); font-size: var(--fs-footnote); overflow-wrap: anywhere; }
+.fb-problems ul { margin: 4px 0 0; padding-left: 16px; }
+
+/* repeats and conflicts, under the status; a suggestion quieter still */
+.fb-marks { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 4px; }
+.fb-mark { color: var(--ink-2); }
+.fb-mark.conflict { color: var(--warn-ink); }
+.fb-maybe { color: var(--ink-3); }
+.fb-jump, .fb-yes { padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-family: var(--mono); font-size: var(--fs-caption); overflow-wrap: anywhere; cursor: pointer; }
+.fb-jump:hover, .fb-yes:hover { text-decoration: underline; text-underline-offset: 2px; }
+.fb-yes { font-family: inherit; margin-left: 4px; }
+.fb-link { color: var(--accent-ink); }
+.fb-link.off { color: var(--ink-3); }
+.fb-small { width: auto; }
+.fb-r.withdrawn { color: var(--ink-3); }
+.fb-pickrow .fb-in { min-height: 36px; }
+.fb-new { flex: 1 1 320px; min-width: 0; }
 
 /* a phone: each row a block, its cells labelled, nothing scrolls sideways */
 @media (max-width: 720px) {

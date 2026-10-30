@@ -67,7 +67,7 @@
    "why": "live unknown: no live file from ws"
   },
   "last_producer_write": "2026-10-09T17:00:00Z",
-  "as_of": "2026-10-09T17:30:00Z",
+  "as_of": "2026-10-09T17:41:00Z",
   "detail": "tracks/t-shop.json"
  },
  "destination": {
@@ -133,9 +133,39 @@
  "worked_daily": [],
  "timeline": [
   {
+   "ts": "2026-10-09T17:41:00Z",
+   "kind": "relation",
+   "text": "conflict · fb-0000a007 · fb-0000a002"
+  },
+  {
+   "ts": "2026-10-09T17:40:00Z",
+   "kind": "relation",
+   "text": "repeat · fb-0000a006 · fb-0000a001"
+  },
+  {
+   "ts": "2026-10-09T17:35:00Z",
+   "kind": "feedback",
+   "text": "feedback · attached · fb-0000a007"
+  },
+  {
+   "ts": "2026-10-09T17:30:00Z",
+   "kind": "feedback",
+   "text": "negative · The checkout button is below the fold on my phone again · fb-0000a006"
+  },
+  {
    "ts": "2026-10-09T17:30:00Z",
    "kind": "claim",
    "text": "Leased issue export:csv-missing-header"
+  },
+  {
+   "ts": "2026-10-09T17:25:00Z",
+   "kind": "feedback",
+   "text": "feedback · attached · fb-0000a005"
+  },
+  {
+   "ts": "2026-10-09T17:20:00Z",
+   "kind": "feedback",
+   "text": "feedback · attached · fb-0000a002"
   },
   {
    "ts": "2026-10-09T17:10:00Z",

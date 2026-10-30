@@ -212,3 +212,15 @@ a.rq-src:hover, button.rq-src:hover { background: var(--alpha-2); }
   .rq-main { grid-area: main; } .rq-vf { grid-area: vf; }
   .rq-vf::before { content: 'verified by '; }
 }
+
+/* the page's writes (PEP 0019 G-4, 0020): a form in place, quiet verbs under an item */
+.rq-addbar { margin: 8px 0; }
+.rq-form { display: flex; flex-direction: column; gap: 5px; min-width: 0; margin: 8px 0; grid-column: 2 / -1; }
+.rq-formrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rq-in { box-sizing: border-box; width: 100%; padding: 5px 7px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-size: var(--fs-footnote); }
+.rq-in.small { width: auto; flex: 0 1 auto; min-width: 0; }
+.rq-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rq-tools { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; }
+.rq-marks { margin-top: 3px; font-size: var(--fs-footnote); }
+.rq-marker { margin-top: 6px; }
+.rq-gone { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 4px; font-size: var(--fs-footnote); color: var(--ink-3); }

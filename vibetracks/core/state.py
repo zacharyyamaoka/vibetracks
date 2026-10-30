@@ -52,7 +52,7 @@ from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, match, parse_rules
-from . import blackbox, issues, iterations, kpi_layout, rules, schema
+from . import attachments, blackbox, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 
 UTC = timezone.utc
@@ -250,6 +250,15 @@ def ts(when: datetime) -> str:
 
 def parse(value: str) -> datetime:
     return rules.parse_ts(value).astimezone(UTC)
+
+
+def _said_words(row: dict) -> str:
+    """The words a row or spec item says, for a mark or a suggestion to show (a row's two boxes, an item's statement)."""
+
+    if "statement" in row:
+        return str(row["statement"])
+    return " · ".join(str(row[k]) for k in ("observed", "desired") if isinstance(row.get(k), str) and row[k].strip()) \
+        or str(row.get("title") or "")
 
 
 def _parse_or_none(value: Any) -> datetime | None:
@@ -1833,6 +1842,13 @@ class State:
                     row[name] = line[name]
             if line["_schema"] == "person":
                 row["filed_by"] = issues.who_of(line["_by"])
+            # PEP 0020: what each box holds, by ref (one file in the space; only when there is some), and where it came from
+            for box in ("observed_media", "desired_media"):
+                names = issues.media_of(line, box)
+                if names:
+                    row[box] = [attachments.view(track.space, self.space_root(track), name) for name in names]
+            if isinstance(line.get("link"), dict):
+                row["link"] = line["link"]
             if isinstance(line.get("became"), str) and line["became"]:
                 # PEP 0019: the spec item it became, and that item's result now (missing: no such item on this track)
                 found = self.became_item(track, line)
@@ -1844,6 +1860,69 @@ class State:
             rows.append(row)
         rows.sort(key=lambda r: (issues.PROOF_RANK.get(r["proof"]["state"], 9), parse(r["reported"]), r["track"], r["id"]))
         return rows
+
+    def marked(self) -> dict[str, Any]:
+        """PEP 0020: repeats and conflicts onto the feedback rows and the spec items, each shown on both sides, with the
+        computed suggestions beside them; ``{repeat_rate, withdrawn}`` for ``state.json``'s ``issues``.
+
+        WHY after the issues and the spec items: a mark joins a row to an item, so both must exist. Anchors are the
+        earliest live member; a mark naming something withdrawn stays in the records and shows nothing."""
+
+        marks = relations.fold(self.records)
+        said_tracks = {r.get("track") for r in self.records if r["type"] in ("feedback", "relation")}
+        rates: dict[str, dict] = {}
+        for tid in sorted(self.tracks):
+            rows = [x for x in self.issues if x["track"] == tid]
+            block = self.blackbox.get(tid) or {}
+            items = list(block.get("items") or [])
+            feedback_when = {x["id"]: parse(x["reported"]) for x in rows}
+            spec_when = {x["id"]: parse(x["added"]) for x in items}
+            pairs = relations.of_track(marks, tid, "repeat")
+            repeated: set[str] = set()
+            for when, table in ((feedback_when, rows), (spec_when, items)):
+                by_id = {x["id"]: x for x in table}
+                for anchor, members in relations.groups(pairs, when).items():
+                    dates = [rules.fmt_ts(when[m]) for m in members]
+                    by_id[anchor]["repeats"] = {"count": len(members), "dates": dates, "ids": members}
+                    for later in members[1:]:
+                        by_id[later]["repeat_of"] = anchor
+                        repeated.add(later)
+            everything = {x["id"]: ("feedback", x) for x in rows} | {x["id"]: ("spec", x) for x in items}
+            for x, y in relations.of_track(marks, tid, "conflict"):
+                if x not in everything or y not in everything:
+                    continue
+                mark = marks[(tid, "conflict", x, y)]
+                for one, other in ((x, y), (y, x)):
+                    kind, row = everything[other]
+                    entry = {"id": other, "kind": kind, "text": _said_words(row), "by": issues.who_of(mark.by)["name"]}
+                    if mark.why:
+                        entry["why"] = mark.why
+                    everything[one][1].setdefault("conflicts", []).append(entry)
+            said = [relations.Said(x["id"], "feedback", _said_words(x), feedback_when[x["id"]], x.get("polarity"))
+                    for x in rows if x["kind"] == "feedback"]
+            said += [relations.Said(x["id"], "spec", x["statement"], spec_when[x["id"]]) for x in items]
+            decided = {(k, a, b) for (t, k, a, b) in marks if t == tid}
+            for rid, entry in relations.suggest(said, lambda k, a, b: (k, *relations.pair(a, b)) in decided).items():
+                everything[rid][1]["suggest"] = entry
+            if tid in said_tracks:
+                told = [(x["id"], feedback_when[x["id"]]) for x in rows if x["kind"] == "feedback"]
+                rates[tid] = relations.repeat_rate(told, repeated & {rid for rid, _ in told}, self.now)
+        mine, _ = issues.fold_feedback(self.records)
+        #: what the raw files and the track files read, once a pass: (this host's own file edits, the rows, the spec items)
+        self.folded = (rawfile.last_by_file(self.records, self.ctx.host), mine, spec_items.fold(self.records)[0])
+        gone = []
+        for (tid, rid), row in sorted(mine.items()):
+            if tid in self.tracks and row.fields.get("withdrawn") is True:
+                f = row.fields
+                entry = {"id": rid, "track": tid, "withdrawn_at": rules.as_written(row.last["ts"])}
+                entry.update({k: f[k] for k in ("observed", "desired", "polarity", "moved_to") if isinstance(f.get(k), str)})
+                gone.append(entry)
+        return {"repeat_rate": rates, "withdrawn": gone}
+
+    def space_root(self, track: Track) -> Path:
+        """This machine's root of the track's space (attachments sit there, and raw files; PEP 0020)."""
+
+        return next(s.path for s in self.ctx.spaces if s.name == track.space)
 
     # -- needs
     def need_counts(self, track: Track, needs: list[dict]) -> dict[str, int]:
@@ -2234,6 +2313,7 @@ class State:
         self.blackbox = blackbox.compute_all(self)
         self.issues = self.issue_rows()
         blackbox.attach_feedback(self.blackbox, self.issues)
+        marked = self.marked()
         summaries, details = {}, {}
         for tid in sorted(self.tracks, key=lambda t: (self.space_rank(self.tracks[t].space), *self.priority_key(t))):
             summaries[tid] = self.summary(self.tracks[tid], computed)
@@ -2250,6 +2330,8 @@ class State:
             state["issues"] = {"items": self.issues, "counts": issues.counts(self.issues),
                                "rules": {"clean_days": issues.CLEAN_DAYS, "lease_ttl": issues.LEASE_TTL_S,
                                          "in_progress_per_account": issues.IN_PROGRESS_PER_ACCOUNT}}
+            # PEP 0020: only when a track has one, so a bundle with no feedback stays byte for byte what it was
+            state["issues"].update({k: v for k, v in marked.items() if v})
         bundle = {"schema": "vt-bundle/1", "generated_at": ts(self.now), "vt": ctx.vt, "audience": {"kind": "owner"},
                   "capabilities": dict(CAPABILITIES), "state": "state.json", "as_of": self.as_of()}
         newest = self.newest_input()
@@ -2534,8 +2616,36 @@ class State:
         return {"record": create["id"], "by": create["by"], "ts": create["ts"],
                 "decision": {"verb": latest["type"], "by": latest["by"], "ts": latest["ts"]} if latest else None}
 
+    def raw_files(self, track: Track) -> dict[str, Any]:
+        """PEP 0020: where the track's raw files are on this machine, and what is wrong with each, naming the line. Only
+        when there is a file, so a bundle over a space with none is byte for byte what it was."""
+
+        own, mine, items = self.folded
+        known = {rid: item for (t, rid), item in items.items() if t == track.id}
+        rows = [x for x in self.issues if x["track"] == track.id]
+        block = self.blackbox.get(track.id) or {}
+        tables = ((rawfile.FEEDBACK, rawfile.current_of(rawfile.FEEDBACK, track.id, {"issues": {"items": rows}}, {}),
+                   {x["id"] for x in rows if x.get("filed_as") == "person"},
+                   {rid for (t, rid), row in mine.items() if t == track.id and row.fields.get("withdrawn") is True}),
+                  (rawfile.SPEC, rawfile.current_of(rawfile.SPEC, track.id, {}, {"spec_items": block.get("items") or []}),
+                   {x["id"] for x in block.get("items") or []},
+                   {rid for rid, item in known.items() if item.fields.get("withdrawn") is True}))
+        out = {}
+        for index, (table, current, deletable, gone) in enumerate(tables):
+            found = rawfile.report(track.space, self.space_root(track), table, track.id, current, deletable,
+                                   lambda rid: (track.id, rid) in own, known, gone, tables[1 - index][1])
+            if found is None:
+                continue
+            out[table.name] = found
+            for problem in found.get("problems") or []:
+                track.problems.append({"where": f"{table.name}/{track.id}.csv:{problem['line']}", "what": problem["what"]})
+        return out
+
     def detail(self, track: Track, info: dict, summary: dict) -> dict:
         data, now = track.data, self.now
+        raw = self.raw_files(track)
+        spec_gone = [{"id": rid, "statement": item.fields.get("statement") or ""} for (tid, rid), item in sorted(self.folded[2].items())
+                     if tid == track.id and item.fields.get("withdrawn") is True]
         group_rank = {g: i for i, g in enumerate(rules.NEED_GROUPS)}
         need_rows = []
         for need in info["needs"]:
@@ -2594,6 +2704,7 @@ class State:
                 # PEP 0019: only when the track has them, so every other track file stays byte for byte what it was
                 **({"spec_items": block["items"], "spec_score": block["score"]} if block.get("items") else {}),
                 **({"iterations": block["iterations"]} if block.get("iterations") is not None else {}),
+                **({"raw_files": raw} if raw else {}), **({"spec_withdrawn": spec_gone} if spec_gone else {}),
                 "refs": self.refs(track), "problems": list(track.problems)}
 
     def kpi_layout_of(self, track: Track, kpis: list[dict]) -> dict[str, Any]:
@@ -2783,10 +2894,15 @@ class State:
             kind = r["type"]
             text = r.get("text") or (f"{r.get('key')} → {json.dumps(r.get('value'), ensure_ascii=False)}"
                                      if r["type"] == "edit" else r["type"])
-            if r["type"] == "feedback":
+            if r["type"] == "relation":
+                # PEP 0020: which two, and what was said of them
+                what = f"not a {r.get('kind')}" if r.get("cleared") is True else r.get("kind")
+                text = f"{what} · {r.get('a')} · {r.get('b')}"
+            elif r["type"] == "feedback":
                 # PEP 0018: the person's own words, which way they cut, and which row
                 said = "withdrawn" if r.get("withdrawn") is True else (r.get("observed") or r.get("desired") or (
-                    f"became {r['became']}" if isinstance(r.get("became"), str) else "edited"))
+                    f"became {r['became']}" if isinstance(r.get("became"), str) else
+                    "attached" if r.get("observed_media") or r.get("desired_media") else "edited"))
                 text = f"{r.get('polarity') or 'feedback'} · {said} · {(r.get('target') or {}).get('id')}"
             elif r["type"] in ("spec", "iteration"):
                 # PEP 0019: which item or candidate, what was done to it, and its words when it carries some

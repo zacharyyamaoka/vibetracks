@@ -446,6 +446,18 @@
    "clean_days": 3,
    "lease_ttl": 1800,
    "in_progress_per_account": 2
+  },
+  "repeat_rate": {
+   "t-chart": {
+    "rows": 4,
+    "repeats": 0,
+    "pct": 0.0,
+    "last_30d": {
+     "rows": 4,
+     "repeats": 0,
+     "pct": 0.0
+    }
+   }
   }
  }
 }

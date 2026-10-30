@@ -371,11 +371,14 @@ def counts(rows: list[dict]) -> dict[str, Any]:
 #: the proof and work machinery above applies to it unchanged.
 POLARITIES = ("positive", "negative")
 #: The fields a feedback record sets; a later record sets only the ones it carries (latest wins, field by field).
-#: ``became`` (PEP 0019) names the spec item the row became; null clears it.
-FEEDBACK_FIELDS = ("polarity", "observed", "desired", "title", "withdrawn", "became")
-#: The fields an override may set over a producer's line: what was observed, what is desired, which way it cuts, and
-#: (PEP 0019) the spec item it became.
-OVERRIDE_FIELDS = ("polarity", "observed", "desired", "became")
+#: ``became`` (PEP 0019) names the spec item the row became; null clears it. PEP 0020: each box holds attachments as well
+#: as words (``*_media``, the whole list per record), ``link`` says where the row came from, ``said_at`` when it was said
+#: when that is not its first record's time (a row found in a transcript, or moved), and ``moved_to`` where it went.
+FEEDBACK_FIELDS = ("polarity", "observed", "desired", "title", "withdrawn", "became", "observed_media", "desired_media",
+                   "link", "said_at", "moved_to")
+#: The fields an override may set over a producer's line: what was observed, what is desired, which way it cuts,
+#: (PEP 0019) the spec item it became, and (PEP 0020) what each box holds and where the row came from.
+OVERRIDE_FIELDS = ("polarity", "observed", "desired", "became", "observed_media", "desired_media", "link")
 FEEDBACK_ID = re.compile(r"^fb-[0-9a-f]{8}$")
 
 
@@ -437,24 +440,42 @@ def fold_feedback(records: Iterable[dict]) -> tuple[dict[tuple, Folded], dict[tu
     return filed, overrides
 
 
+def media_of(fields: dict, box: str) -> list[str]:
+    """The attachment names a box holds (``observed_media`` or ``desired_media``), as its latest record listed them."""
+
+    names = fields.get(box)
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+
+
+def says_something(fields: dict) -> bool:
+    """A row needs something in at least one box: words, or a picture (Zach: "very oftena picture is worth 100% words")."""
+
+    return any(isinstance(fields.get(name), str) and fields[name].strip() for name in ("observed", "desired")) \
+        or bool(media_of(fields, "observed_media") or media_of(fields, "desired_media"))
+
+
 def feedback_line(row: Folded) -> dict | None:
     """The issue line of a person's feedback row (``kind: feedback``, ``_schema: person``), or None when it is
-    withdrawn or says nothing (no observed and no desired). Its title is the person's own, else what they observed,
-    else what they desire: the row's words as typed, never shortened."""
+    withdrawn or says nothing (nothing in either box). Its title is the person's own, else what they observed, else what
+    they desire: the row's words as typed, never shortened; a row of pictures alone is called what it holds."""
 
     f = row.fields
     if f.get("withdrawn") is True:
         return None
+    if not says_something(f):
+        return None
     observed = f.get("observed") if isinstance(f.get("observed"), str) else ""
     desired = f.get("desired") if isinstance(f.get("desired"), str) else ""
-    if not observed.strip() and not desired.strip():
-        return None
-    title = f.get("title") if isinstance(f.get("title"), str) and f["title"].strip() else (observed if observed.strip() else desired)
-    return {"id": row.id, "t": row.last["ts"], "kind": "feedback", "title": title, "reported": row.first["ts"],
+    words = observed if observed.strip() else desired if desired.strip() else "An attachment"
+    title = f.get("title") if isinstance(f.get("title"), str) and f["title"].strip() else words
+    said = f.get("said_at") if isinstance(f.get("said_at"), str) else row.first["ts"]
+    return {"id": row.id, "t": row.last["ts"], "kind": "feedback", "title": title, "reported": said,
             "source": None, "polarity": polarity_of(f), "observed": observed, "desired": desired,
             "_schema": "person", "_by": row.first.get("by") or {},
             "_edited": {"ts": row.last["ts"], "by": row.last.get("by") or {}} if row.edits else None,
-            **({"became": f["became"]} if isinstance(f.get("became"), str) and f["became"] else {})}
+            **({"became": f["became"]} if isinstance(f.get("became"), str) and f["became"] else {}),
+            **{box: media_of(f, box) for box in ("observed_media", "desired_media") if media_of(f, box)},
+            **({"link": f["link"]} if isinstance(f.get("link"), dict) else {})}
 
 
 def apply_override(line: dict, override: Folded | None) -> dict:

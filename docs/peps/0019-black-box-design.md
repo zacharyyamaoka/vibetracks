@@ -289,8 +289,8 @@ has none.
 | G-1 | A person's inspection or demonstration verdict is not evidence; such an item stays unverified without a test or KPI | a signed inspection record pinned to a commit, gone stale when the code changes |
 | G-2 | A backfilled older commit renames the iterations after it (the keys never move) | refer to a candidate by its key or commit where a name must last |
 | G-3 | KPIs carry no channel: a KPI-verified item reads the KPI's latest counted point wherever it was measured | a producer that measures lanes marks them (`headline_role`, `labels.role`) |
-| G-4 | The page's writes for spec items and iterations (`act/spec`, `act/iteration`) | the CLI is the verb; the next lane adds the routes |
-| G-5 | `vt spec lint` across the set (redundancy, conflicts, consistent terms) | each item's own lint only |
+| G-4 | Closed by PEP 0020: `act/spec`, `act/iteration`, by the CLI's own rule set | |
+| G-5 | `vt spec lint` across the set (consistent terms); redundancy and conflicts are PEP 0020's marks and suggestions | each item's own lint, and its marks |
 | G-6 | A pass reads the item file of every counted run at each evaluated commit (cached within the pass) | a cache across passes by file size, when a long history makes it slow |
 | G-7 | A share's export carries no feedback rows (PEP 0018 F-2), so an exported item's feedback source is its id and title | owner bundle for the rows |
 | G-8 | A child track's spec item names its parent's only by its id (`VT-076.1.2`); the roll-up of a derived requirement's verification to the parent item is not computed | the next step of "a child track exists only to make one parent spec item more specific" |

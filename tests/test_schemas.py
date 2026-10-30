@@ -476,7 +476,7 @@ class ReadModeTest(unittest.TestCase):
         # track's black box and a declared candidate (PEP 0019)
         self.assertEqual(schema.known_types("vt-record-1"),
                          {"memory", "claim", "answer", "edit", "create", "accept", "reject", "ack", "feedback", "spec",
-                          "iteration"})
+                          "iteration", "relation"})
 
     def test_an_unknown_vibe_key_is_refused_strict_and_loads_in_read_mode(self) -> None:
         newer = {**TRACK, "vibe-budget": 3}

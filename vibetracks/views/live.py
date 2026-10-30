@@ -31,6 +31,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from ..core import rawfile
+
 WATCH_S = 1.0
 SETTLE_S = 0.15
 SETTLE_MAX_S = 1.0
@@ -179,6 +181,10 @@ class Watcher:
                 now = after
             moved = [path for path in set(now) | set(seen) if now.get(path) != seen.get(path)]
             seen = now
+            # PEP 0020: a raw file this process just wrote is the tick's own output, not a person's edit
+            moved = [path for path in moved if not rawfile.is_own(path, now.get(path))]
+            if not moved:
+                continue
             self.changes += 1
             self.last_change = _now()
             self.last_path = sorted(moved)[0] if moved else None

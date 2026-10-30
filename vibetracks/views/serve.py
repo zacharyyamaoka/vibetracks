@@ -51,12 +51,15 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /__sps/*                     the Stable / Preview chip and its API, only while the release-channels runtime runs
                                  this server as Preview or a lane (release_channels.py; a 404 otherwise)
 
-POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack (act.py). Each needs ALL of: a loopback Host (a DNS
+POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack, feedback, spec, iteration, relation (act.py). Each needs ALL of: a loopback Host (a DNS
 rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
 bundle's capability for that verb. Each writes one spool file or starts or stops a declared suite, nothing else.
 POST /act/signin is the one more: the same four checks, the owner bundle only (a share's page signs nobody in), 409
 when this machine is signed in already, and 202 ``{user_code, url, expires_in}`` while a background thread waits for the
 person to approve the code on vibetracks.dev (core/sync.py). It is not a record verb: it writes no spool file.
+POST /act/attach?track=<id> is one more (PEP 0020): the same four checks and the capability edit, its body the raw bytes of
+one image or video (up to attachments.MAX_BYTES, not JSON). It stores the file once in the track's space on this machine
+and answers {name, kind, ref, size}; the page then names it in act/feedback.
 POST /__sps/* is the runtime's (Make Stable, open a channel): after the same Host check it goes to ``sps api``, whose
 own Origin and Content-Type guard decide; it never reaches act/*, the spool or the token.
 
@@ -89,6 +92,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from ..core import attachments
 from ..safe_open import UnsafePath, open_no_symlinks
 from . import act, live, refs, release_channels
 from .config import ConfigError, ServeConfig, load
@@ -102,13 +106,15 @@ CHUNK = 1 << 16
 DEFAULT_PORT = 4815
 #: The one write that is not a record verb or a suite (``Handler._signin``).
 SIGNIN = "signin"
+#: The one write whose body is not JSON (``Handler._attach``, PEP 0020).
+ATTACH = "attach"
 #: The capabilities this page knows (vt-bundle-1); one the bundle omits is false: its controls are absent.
 CAPABILITIES = ("rerun", "stop", "rename", "answer", "edit", "open_links", "processes")
 #: The tick's passes (contract A3). WHY "sync": sync is built in, like Obsidian Sync, so it runs while the page is open
 #: too, on every machine, and only moves what folder-sync is already set up to move. WHY still no "export": an export
 #: is what a share's audience will see, so it stays the writer host's vt tick or vt service; opening the page must never
 #: publish anything.
-TICK_STEPS = ("ingest", "apply", "state", "sync")
+TICK_STEPS = ("files", "ingest", "apply", "state", "sync")
 TICK_INTERVAL_S = 10.0
 TICK_JOIN_S = 15.0
 
@@ -304,6 +310,20 @@ class Served:
         page = re.sub(r'(<meta charset="utf-8">\n)', lambda m: m.group(1) + meta, html, count=1).encode("utf-8")
         # Preview or an agent's lane: the channel chip (release_channels.py)
         return release_channels.tag_page(page) if release_channels.runtime(self.port) else page
+
+
+class _Limited:
+    """A socket's body as a stream of exactly ``left`` bytes: reading past Content-Length would block forever."""
+
+    def __init__(self, stream: Any, left: int) -> None:
+        self.stream, self.left = stream, left
+
+    def read(self, size: int) -> bytes:
+        if self.left <= 0:
+            return b""
+        chunk = self.stream.read(min(size, self.left))
+        self.left -= len(chunk)
+        return chunk
 
 
 def _static_files() -> dict[str, Path]:
@@ -604,9 +624,9 @@ def make_handler(served: Served):
             if release_channels.is_sps_path(path):
                 return self._sps()
             match = re.fullmatch(r"/act/([a-z]+)", path)
-            if match is None or match.group(1) not in (*act.VERBS, SIGNIN):
+            if match is None or match.group(1) not in (*act.VERBS, SIGNIN, ATTACH):
                 return self._json(404, {"error": f"no write at {path!r}: the writes are POST /act/<"
-                                                 f"{'|'.join((*act.VERBS, SIGNIN))}>"}, close=True)
+                                                 f"{'|'.join((*act.VERBS, SIGNIN, ATTACH))}>"}, close=True)
             verb = match.group(1)
             origin = self.headers.get("Origin")
             if origin not in served.origins():
@@ -616,6 +636,8 @@ def make_handler(served: Served):
             if not hmac.compare_digest(sent.encode("utf-8"), served.token.encode("utf-8")):
                 return self._json(403, {"error": f"act/{verb} needs this launch's token ({TOKEN_HEADER}); reload "
                                                  "the page"}, close=True)
+            if verb == ATTACH:
+                return self._attach()
             payload, failure = self._body()
             if failure is not None:
                 return self._json(failure[0], {"error": failure[1]}, close=True)
@@ -633,14 +655,47 @@ def make_handler(served: Served):
                 track = payload.get("track") if isinstance(payload.get("track"), str) else ""
                 track_doc = served.read_json(f"tracks/{track}.json") if act.TRACK_ID.match(track or "") else None
                 by = act.stamp(config, served.session_names, via="page")
-                record = act.build_record(config, verb, payload, state, track_doc, by)
-                act.write_spool(config.spool, record)
+                said = act.build_records(config, verb, payload, state, track_doc, by)
+                for record in said:
+                    act.write_spool(config.spool, record)
             except act.ActError as error:
                 return self._json(error.status, {"error": str(error), **error.extra})
-            # PEP 0018: a feedback record names its row, so the page can show it before the next bundle carries it
-            row = {"issue": record["target"]["id"]} if record["type"] == "feedback" else {}
+            record = said[0]
+            # PEP 0018: a feedback record names its row, so the page can show it before the next bundle carries it;
+            # PEP 0020: the same for a spec item and a declared candidate
+            row = {"issue": record["target"]["id"]} if record["type"] == "feedback" else \
+                {"item": record["target"]["id"]} if record["type"] in ("spec", "iteration") else {}
             return self._json(202, {"ok": True, "record": record["id"], "type": record["type"], "track": record["track"],
                                     "by": record["by"], **row})
+
+        def _attach(self) -> None:
+            """``act/attach`` (PEP 0020): one image or video, stored once in the track's space. WHY not act/feedback: a
+            record is small and JSON, and a screen recording is neither; the record names the file this answers with."""
+
+            cap = "edit"
+            if not served.capabilities().get(cap):
+                return self._json(403, {"error": f"this bundle grants no {cap!r}: act/attach is not available here"})
+            track = (parse_qs(urlsplit(self.path).query).get("track") or [""])[0]
+            state = served.read_json("state.json") or {}
+            raw = self.headers.get("Content-Length")
+            try:
+                length = int(raw) if raw is not None else -1
+            except ValueError:
+                length = -1
+            if self.headers.get("Transfer-Encoding") or length < 0:
+                return self._json(411, {"error": "send a Content-Length"}, close=True)
+            if length > attachments.MAX_BYTES:
+                return self._json(413, {"error": f"an attachment is at most {attachments.MAX_BYTES // (1024 * 1024)} MB"},
+                                  close=True)
+            try:
+                root = act.attachment_root(config, {"track": track}, state)
+                name, size = attachments.store(root, _Limited(self.rfile, length))
+            except act.ActError as error:
+                return self._json(error.status, {"error": str(error)}, close=True)
+            except attachments.Refused as error:
+                return self._json(415, {"error": str(error)}, close=True)
+            view = attachments.view(act.space_of({"track": track}, state), root, name)
+            return self._json(201, {"ok": True, **view, "size": size})
 
         def _signin(self) -> None:
             """``act/signin``: the device flow, started here and finished by a background thread (core/sync.py)."""

@@ -8,6 +8,8 @@
   **Amended 2026-10-26 (§16): agents have no limitations.** Every verb works the same for an agent as for a person;
   `by` records which one did it. There are no person-only verbs and no proposals; where the text below says otherwise,
   §16 governs.
+  **Amended by 0020 (2026-10-30):** a space also holds `feedback/<track>.csv`, `spec/<track>.csv` (each machine's raw file) and
+  `attachments/` (images and video, stored once); `vt-record/1` gains the type `relation`.
 - **Builds on:**
   - 0010: the scope;
   - 0005 and its addenda: `vt-kpi/1`, kept, with five optional fields added;

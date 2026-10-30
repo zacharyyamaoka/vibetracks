@@ -1,10 +1,12 @@
 """``vt-adapter-claude-code``: Claude Code's adapter, found on PATH by ``vt ingest`` the way git finds ``git-<cmd>``
-(PEP 0011 §2.7). Four modes:
+(PEP 0011 §2.7). Four modes, and two that only ``vt feedback mine`` runs (PEP 0020, said.py):
 
     vt-adapter-claude-code poll [--backfill] [--ask-text]   events since the cursor, then the vt-adapter/1 status line
     vt-adapter-claude-code hook                              a Claude Code hook: stdin JSON -> one spool file, no output
     vt-adapter-claude-code session-env                       which session this shell is inside, as one JSON line
     vt-adapter-claude-code doctor [--json]                   what this adapter can see on this host
+    vt-adapter-claude-code said --since <t> [--until <t>] [--limit N]    a person's own messages, one JSON line each
+    vt-adapter-claude-code classify [--model sonnet]         stdin {messages: [{n, text}]}: the feedback in them
 
 Shared options: ``--home`` (repeatable; default every ``~/.claude*``), ``--state-dir`` (default ``$VT_HOME`` or
 ``~/.vibetracks``), ``--host`` (default ``~/.folder-sync/host.json``'s id), ``--now`` (RFC 3339 or epoch seconds, for
@@ -67,6 +69,13 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("doctor", help="what this adapter can see on this host")
     _common(d)
     d.add_argument("--json", action="store_true")
+    s = sub.add_parser("said", help="a person's own messages in a window, one JSON line each (vt feedback mine)")
+    _common(s)
+    s.add_argument("--since", required=True)
+    s.add_argument("--until")
+    s.add_argument("--limit", type=int)
+    c = sub.add_parser("classify", help="stdin {messages: [{n, text}]}: the feedback in them, as JSON (vt feedback mine)")
+    c.add_argument("--model", default="sonnet")
     return parser
 
 
@@ -147,6 +156,23 @@ def _last_model(transcript: str | None, tail: int = 256 * 1024) -> str | None:
     return None
 
 
+def cmd_said(args: argparse.Namespace) -> int:
+    from .said import said  # noqa: PLC0415
+
+    homes = reader.claude_homes(args.home)
+    until = _now(args.until) if args.until else _now(args.now)
+    for message in said(homes, _now(args.since), until, args.limit):
+        print(json.dumps(message, ensure_ascii=False))
+    return 0
+
+
+def cmd_classify(args: argparse.Namespace) -> int:
+    from .said import classify  # noqa: PLC0415
+
+    print(json.dumps(classify(json.loads(sys.stdin.read())["messages"], args.model), ensure_ascii=False))
+    return 0
+
+
 def cmd_session_env(args: argparse.Namespace) -> int:
     info = session_env()
     print(json.dumps(info))
@@ -220,7 +246,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return {"poll": cmd_poll, "hook": cmd_hook, "session-env": cmd_session_env, "doctor": cmd_doctor}[args.mode](args)
+    return {"poll": cmd_poll, "hook": cmd_hook, "session-env": cmd_session_env, "doctor": cmd_doctor, "said": cmd_said,
+            "classify": cmd_classify}[args.mode](args)
 
 
 if __name__ == "__main__":

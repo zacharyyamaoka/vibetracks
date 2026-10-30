@@ -4,6 +4,7 @@
 - **Source:** Zach, 2026-10-29, in chat; his words are binding and quoted in §1.
 - **Builds on:** 0011 (records are said, never measured; §6 `act/*`), 0016 (the issue tracker: vt-issue/1, the proof and
   work states), 0017 (the push that redraws the page within a second).
+- **Amended by 0020 (2026-10-30):** two plain boxes of words and pictures; the "desired?" hint is gone; polarity is optional.
 - **Changes:** PEP 0016's "no one types an issue" (§6 there). A person now files and edits feedback; issues stay, and
   feedback is the general frame around them.
 

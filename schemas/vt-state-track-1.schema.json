@@ -1721,6 +1721,102 @@
           }
         }
       }
+    },
+    "raw_files": {
+      "type": "object",
+      "description": "PEP 0020: the track's plain files on this machine, each a table a person can edit with no tool, and what is wrong with them. Owner bundle only.",
+      "additionalProperties": false,
+      "properties": {
+        "feedback": {
+          "type": "object",
+          "required": [
+            "ref",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "line",
+                  "what"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "line": {
+                    "type": "integer"
+                  },
+                  "what": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "spec": {
+          "type": "object",
+          "required": [
+            "ref",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "line",
+                  "what"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "line": {
+                    "type": "integer"
+                  },
+                  "what": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "spec_withdrawn": {
+      "type": "array",
+      "description": "PEP 0020: spec items taken off the list, so they can be put back (vt spec activate).",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -3043,6 +3139,126 @@
             "type": "string"
           },
           "description": "The requirement attributes a machine can check (singular, the verb as written, a source): notes, never states."
+        },
+        "repeat_of": {
+          "type": "string",
+          "description": "PEP 0020: the earlier item this one repeats."
+        },
+        "repeats": {
+          "type": "object",
+          "required": [
+            "count",
+            "dates"
+          ],
+          "additionalProperties": false,
+          "description": "PEP 0020: this row is the anchor of a repeat: how many times it was said in all, and when.",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 2
+            },
+            "dates": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "description": "PEP 0020: the rows and spec items marked as conflicting with this one (shown on both).",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "feedback",
+                  "spec"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              },
+              "by": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "suggest": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "PEP 0020: computed candidates, shown as suggestions and never counted: a person or an agent confirms or dismisses each.",
+          "properties": {
+            "repeat_of": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "score"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "number"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "conflicts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "score"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "number"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "feedback",
+                      "spec"
+                    ]
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }

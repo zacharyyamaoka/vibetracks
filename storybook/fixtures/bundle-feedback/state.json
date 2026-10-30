@@ -11,7 +11,7 @@
    "space": "demo",
    "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
    "host_name": "ws",
-   "read_to": "2026-10-09T17:40:30Z",
+   "read_to": "2026-10-09T17:41:00Z",
    "live_ts": null,
    "live_fresh": null,
    "problems": []
@@ -84,7 +84,7 @@
     "why": "live unknown: no live file from ws"
    },
    "last_producer_write": "2026-10-09T17:00:00Z",
-   "as_of": "2026-10-09T17:30:00Z",
+   "as_of": "2026-10-09T17:41:00Z",
    "detail": "tracks/t-shop.json"
   }
  ],
@@ -411,6 +411,17 @@
      "name": "owner",
      "person": "owner@example.com",
      "agent": null
+    },
+    "repeats": {
+     "count": 2,
+     "dates": [
+      "2026-10-09T12:00:00Z",
+      "2026-10-09T17:05:00Z"
+     ],
+     "ids": [
+      "fb-0000a001",
+      "fb-0000a006"
+     ]
     }
    },
    {
@@ -451,7 +462,27 @@
      "name": "owner",
      "person": "owner@example.com",
      "agent": null
-    }
+    },
+    "desired_media": [
+     {
+      "name": "7c36483b937f722bc8a8052eb61978bc.png",
+      "kind": "image",
+      "ref": "f/demo/self/attachments/7c36483b937f722bc8a8052eb61978bc.png"
+     }
+    ],
+    "edited": {
+     "ts": "2026-10-09T17:20:00Z",
+     "by": "owner"
+    },
+    "conflicts": [
+     {
+      "id": "fb-0000a007",
+      "kind": "feedback",
+      "text": "An attachment",
+      "by": "owner",
+      "why": "fast or thorough"
+     }
+    ]
    },
    {
     "id": "export:csv-missing-header",
@@ -551,6 +582,56 @@
     }
    },
    {
+    "id": "fb-0000a006",
+    "track": "t-shop",
+    "folder": null,
+    "kind": "feedback",
+    "title": "The checkout button is below the fold on my phone again",
+    "severity": "degraded",
+    "reported": "2026-10-09T17:05:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "negative",
+    "observed": "The checkout button is below the fold on my phone again",
+    "desired": "",
+    "filed_by": {
+     "name": "owner",
+     "person": "owner@example.com",
+     "agent": null
+    },
+    "link": {
+     "kind": "transcript",
+     "ref": "[[2026-10-09 — aaaa1111 (CHAT)#^vt-0a1b2c3d]]",
+     "url": "obsidian://open?vault=demo&file=Chats%2F2026-10-09%20%E2%80%94%20aaaa1111%20%28CHAT%29%23%5Evt-0a1b2c3d",
+     "session": "claude-code:aaaa1111-0000-4000-8000-000000000001",
+     "message": "bbbb2222-0000-4000-8000-000000000001",
+     "at": "2026-10-09T17:05:00Z",
+     "join": "branch:vt/shop-*"
+    },
+    "repeat_of": "fb-0000a001"
+   },
+   {
     "id": "fb-0000a005",
     "track": "t-shop",
     "folder": null,
@@ -588,7 +669,74 @@
      "name": "claude-code · claude-opus-5-5",
      "person": "owner@example.com",
      "agent": "claude-code"
+    },
+    "observed_media": [
+     {
+      "name": "7c36483b937f722bc8a8052eb61978bc.png",
+      "kind": "image",
+      "ref": "f/demo/self/attachments/7c36483b937f722bc8a8052eb61978bc.png"
+     }
+    ],
+    "edited": {
+     "ts": "2026-10-09T17:25:00Z",
+     "by": "claude-code · claude-opus-5-5"
     }
+   },
+   {
+    "id": "fb-0000a007",
+    "track": "t-shop",
+    "folder": null,
+    "kind": "feedback",
+    "title": "An attachment",
+    "severity": "degraded",
+    "reported": "2026-10-09T17:35:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "negative",
+    "observed": "",
+    "desired": "",
+    "filed_by": {
+     "name": "owner",
+     "person": "owner@example.com",
+     "agent": null
+    },
+    "observed_media": [
+     {
+      "name": "7c36483b937f722bc8a8052eb61978bc.png",
+      "kind": "image",
+      "ref": "f/demo/self/attachments/7c36483b937f722bc8a8052eb61978bc.png"
+     }
+    ],
+    "conflicts": [
+     {
+      "id": "fb-0000a002",
+      "kind": "feedback",
+      "text": "The receipt email arrives within seconds. · Keep it that fast.",
+      "by": "owner",
+      "why": "fast or thorough"
+     }
+    ]
    },
    {
     "id": "stale-producers-app",
@@ -735,18 +883,18 @@
    }
   ],
   "counts": {
-   "total": 13,
+   "total": 15,
    "solved": 1,
-   "open": 12,
+   "open": 14,
    "proof": {
-    "unguarded": 6,
+    "unguarded": 8,
     "red": 3,
     "green": 2,
     "closed": 1,
     "regressed": 1
    },
    "work": {
-    "ready": 7,
+    "ready": 9,
     "claimed": 1,
     "in_progress": 1,
     "in_review": 1,
@@ -756,7 +904,7 @@
     "bug": 2,
     "customer": 1,
     "failure": 1,
-    "feedback": 6,
+    "feedback": 8,
     "regression": 1,
     "stale": 2
    }
@@ -765,6 +913,28 @@
    "clean_days": 3,
    "lease_ttl": 1800,
    "in_progress_per_account": 2
-  }
+  },
+  "repeat_rate": {
+   "t-shop": {
+    "rows": 8,
+    "repeats": 1,
+    "pct": 12.5,
+    "last_30d": {
+     "rows": 8,
+     "repeats": 1,
+     "pct": 12.5
+    }
+   }
+  },
+  "withdrawn": [
+   {
+    "id": "fb-0000a004",
+    "track": "t-shop",
+    "withdrawn_at": "2026-10-09T16:45:00Z",
+    "observed": "The coupon field accepts spaces.",
+    "desired": "Refuse a code with spaces and say why.",
+    "polarity": "negative"
+   }
+  ]
  }
 }

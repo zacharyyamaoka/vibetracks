@@ -18,11 +18,11 @@
  "as_of": [
   {
    "name": "ws",
-   "as_of": "2026-10-09T17:40:30Z"
+   "as_of": "2026-10-09T17:41:00Z"
   }
  ],
  "newest_input": {
-  "t": "2026-10-09T17:40:30Z",
-  "what": "an event from ws in demo"
+  "t": "2026-10-09T17:41:00Z",
+  "what": "a record from ws in demo"
  }
 }

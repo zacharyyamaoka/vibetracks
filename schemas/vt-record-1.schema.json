@@ -38,7 +38,8 @@
         "ack",
         "feedback",
         "spec",
-        "iteration"
+        "iteration",
+        "relation"
       ]
     },
     "track": {
@@ -410,6 +411,63 @@
       "minLength": 1,
       "maxLength": 200,
       "description": "iteration: the key of a candidate of the same generation (a parallel variant): it shares that one's generation and parent."
+    },
+    "observed_media": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "$ref": "#/$defs/attachment"
+      },
+      "uniqueItems": true,
+      "description": "feedback (PEP 0020): the images and video in the Observed box, by name. An edit that carries it replaces the list."
+    },
+    "desired_media": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "$ref": "#/$defs/attachment"
+      },
+      "uniqueItems": true,
+      "description": "feedback (PEP 0020): the images and video in the Desired box, by name. An edit that carries it replaces the list."
+    },
+    "link": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/link"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "feedback (PEP 0020): where the row came from; null clears it."
+    },
+    "said_at": {
+      "$ref": "#/$defs/ts",
+      "description": "feedback (PEP 0020): when it was said, when that is not this record's own time: a row found in a transcript, or one moved to another track. It is the row's `reported`."
+    },
+    "moved_from": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "feedback (PEP 0020): the track this row was moved from."
+    },
+    "moved_to": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "feedback (PEP 0020): the track this row was moved to (it is withdrawn here)."
+    },
+    "a": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$",
+      "description": "relation (PEP 0020): one of the two: a feedback row's id or a spec item's id."
+    },
+    "b": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$",
+      "description": "relation (PEP 0020): the other one."
+    },
+    "cleared": {
+      "type": "boolean",
+      "description": "relation (PEP 0020): true says the two are NOT a repeat or a conflict: it clears a mark, and it dismisses a suggestion for good."
     }
   },
   "additionalProperties": false,
@@ -724,7 +782,10 @@
       "then": {
         "properties": {
           "title": false,
-          "withdrawn": false
+          "withdrawn": false,
+          "moved_from": false,
+          "moved_to": false,
+          "said_at": false
         }
       }
     },
@@ -815,6 +876,30 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "relation"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kind",
+          "a",
+          "b"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "repeat",
+              "conflict"
+            ]
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -824,7 +909,7 @@
         "person"
       ],
       "additionalProperties": false,
-      "description": "Who said it. vt stamps it, never the caller: person from the host's config; agent, model and sid when the command ran inside an agent session (the env var the adapter names); via 'page' for a click on vt serve's page. Honest-actor, not authentication.",
+      "description": "Who said it. vt stamps it, never the caller: person from the host's config; agent, model and sid when the command ran inside an agent session (the env var the adapter names); via 'page' for a click on vt serve's page. Honest-actor, not authentication; via 'file' for a hand edit of a raw file (PEP 0020: vt saw the file change, so it cannot say who typed), 'mine' for a row found in a transcript.",
       "properties": {
         "person": {
           "$ref": "#/$defs/email"
@@ -847,7 +932,9 @@
         "via": {
           "enum": [
             "cli",
-            "page"
+            "page",
+            "file",
+            "mine"
           ]
         }
       }
@@ -1013,6 +1100,56 @@
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
       "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    },
+    "attachment": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}\\.(png|jpg|gif|webp|mp4|webm)$",
+      "description": "An attachment's name: the first 32 hex digits of its sha256 and the extension of its sniffed type (PEP 0020). The file sits once in <space>/attachments/; a row only names it."
+    },
+    "link": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "feedback (PEP 0020): where a row came from. A pointer, never a copy: `ref` is the place as a person reads it (a [[note#^block]] link), `url` opens it, `session` and `message` are the moment's own ids, which outlive a renamed note.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "transcript",
+            "note",
+            "url"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^(https?|obsidian)://"
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "at": {
+          "$ref": "#/$defs/ts"
+        },
+        "join": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Why the row is on this track: the rule that joined its session, or `inbox`."
+        }
+      }
     }
   }
 }

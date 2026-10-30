@@ -451,10 +451,29 @@
     return `<p class="pg-note it-ruler" data-testid="vt-it-ruler">Ruler: ${o ? `${esc(o.title)}, ${better(o.direction)}${esc(terms)}` : 'the shall %'}`
       + ` · ${(r.shall || []).length} shalls, ${(r.should || []).length} shoulds · every candidate scored under it${r.hash ? ` · hash <code>${esc(r.hash)}</code>` : ''}${day ? ` · frozen since ${esc(day)}` : ''}</p>`;
   }
+  // ------------------------------------------------------------------ declaring a candidate (PEP 0019 G-4, PEP 0020)
+  // The page's half of `vt iteration`: one act/iteration each, by the CLI's own rule set (records.iteration_plan). A verdict
+  // stays computed: here a person says which commits are the candidate, never how it did.
+  const D = (IT.declare = IT.declare || { open: false, editing: null, commits: '', title: '', branch: '', parent: '', variant: false });
+  IT.resetDeclare = () => Object.assign(D, { open: false, editing: null, commits: '', title: '', branch: '', parent: '', variant: false });
+  const canWrite = () => !!(VT.B && VT.B.can && VT.B.can('edit'));
+  function declareForm() {
+    const input = (name, label, hint) => `<input class="rq-in" data-it="${name}" data-testid="vt-it-form-${name}" aria-label="${label}" placeholder="${hint}" value="${esc(D[name])}">`;
+    return `<div class="rq-form it-form" data-testid="vt-it-form">${input('commits', 'Commits', 'Commits, comma between: a1b2c3d, e4f5a6b')}${input('title', 'Title', 'What this candidate tries (optional)')}${input('branch', 'Branch', 'Branch (optional)')}${input('parent', 'Parent', 'Came from: G4-1, a commit or a key (optional)')}`
+      + `${D.editing ? '' : `<label class="rq-formrow"><input type="checkbox" data-it="variant" data-testid="vt-it-form-variant"${D.variant ? ' checked' : ''}> Another variant of the newest generation</label>`}`
+      + `<span class="rq-formrow"><button type="button" class="btn small" data-act="itsave" data-testid="vt-it-form-save">${D.editing ? 'Save' : 'Declare'}</button><button type="button" class="btn ghost small" data-act="itcancel" data-testid="vt-it-form-cancel">Cancel</button></span></div>`;
+  }
+  /** Candidates a person or an agent declared: each can be changed or withdrawn; one main counted by itself can't. */
+  function declared(block) {
+    const mine = (block && block.items || []).filter((x) => x.source === 'record');
+    if (!mine.length) return '';
+    return `<details class="rq-future it-declared" data-keep="it-declared" data-testid="vt-it-declared"><summary>Declared by hand <span class="faint">· ${mine.length}</span></summary>${mine.map((x) => `<div class="rq-gone" data-testid="vt-it-declared-row" data-key="${esc(x.key)}"><span class="rq-id">${esc(x.id)}</span> <span>${esc(x.title || (x.commits || []).join(', '))}</span> <button type="button" class="fb-attach" data-act="itedit" data-key="${esc(x.key)}" data-testid="vt-it-edit">Edit</button><button type="button" class="fb-attach" data-act="itwithdraw" data-key="${esc(x.key)}" data-testid="vt-it-withdraw">Withdraw</button></div>`).join('')}</details>`;
+  }
+  const declareBar = () => (!canWrite() ? '' : D.open ? declareForm() : '<div class="rq-addbar"><button type="button" class="btn small" data-act="itnew" data-testid="vt-it-new">Declare a candidate</button></div>');
   function tab(t, d, r) {
     const f = d.file || {};
     const block = f.iterations;
-    if (!block || !(block.items || []).length) return `<div class="it-tab" data-testid="vt-it-tab"><p class="pg-p faint" data-testid="vt-it-empty">${HOW}</p></div>`;
+    if (!block || !(block.items || []).length) return `<div class="it-tab" data-testid="vt-it-tab"><p class="pg-p faint" data-testid="vt-it-empty">${HOW}</p>${declareBar()}</div>`;
     // a link may name an iteration (?it=G5-2, a point's click): taken once, then the URL forgets it
     if (r.query.it) {
       part.ask = r.query.it;
@@ -472,7 +491,7 @@
     return `<div class="it-tab" data-testid="vt-it-tab">${answerHtml(answerOf(block, f.spec_score || t.spec_score, f.kpis))}
       ${VT.ui.scoreChart({ block, metric, metrics, track: t.id, size: 'large', selected: part.el && part.el.peeked ? part.el.peeked.id : null })}
       ${rulerLine(block, f.kpis)}
-      <div class="bar it-chips" data-testid="vt-it-chips">${chips}</div>${table}</div>`;
+      <div class="bar it-chips" data-testid="vt-it-chips">${chips}</div>${table}${declareBar()}${canWrite() ? declared(block) : ''}</div>`;
   }
 
   Object.assign(VT.actions || (VT.actions = {}), {
@@ -500,7 +519,37 @@
       r.query.verdict = el.dataset.id === 'all' ? '' : el.dataset.id;
       try { history.replaceState(null, '', `#/track/${encodeURIComponent(r.id)}?tab=iterations${r.query.verdict ? '&verdict=' + encodeURIComponent(r.query.verdict) : ''}`); } catch (e) { /* file:// */ }
     },
+    itnew() { IT.resetDeclare(); D.open = true; },
+    itcancel() { IT.resetDeclare(); },
+    itedit(el) {
+      const x = ((((VT.B.track(VT.route.id).data || {}).iterations) || {}).items || []).find((y) => y.key === el.dataset.key);
+      if (!x) return false;
+      IT.resetDeclare();
+      Object.assign(D, { open: true, editing: x.key, commits: (x.commits || []).join(', '), title: x.title || '', branch: x.branch || '' });
+    },
+    itwithdraw(el) { writeCandidate({ action: 'withdraw', key: el.dataset.key }); return false; },
+    itsave() {
+      const body = { action: D.editing ? 'edit' : 'add' };
+      if (D.editing) body.key = D.editing;
+      if (D.commits.trim()) body.commits = [D.commits];
+      for (const k of ['title', 'branch', 'parent']) if (D[k].trim()) body[k] = D[k];
+      if (D.variant) body.variant = true;
+      writeCandidate(body);
+      return false;
+    },
   });
+  function writeCandidate(body) {
+    const r = VT.route;
+    if (!r || r.name !== 'track' || !canWrite()) return;
+    VT.B.act('iteration', Object.assign({ track: r.id }, body)).then((answer) => {
+      if (!answer.ok) { VT.toast(`Not saved: ${(answer.body && answer.body.error) || 'HTTP ' + answer.status}`); return; }
+      IT.resetDeclare();
+      if (VT.refresh) VT.refresh();
+      VT.render();
+    });
+  }
+  document.addEventListener('input', (ev) => { const k = ev.target && ev.target.dataset ? ev.target.dataset.it : null; if (k && k !== 'variant') D[k] = ev.target.value; });
+  document.addEventListener('change', (ev) => { if (ev.target && ev.target.dataset && ev.target.dataset.it === 'variant') D.variant = ev.target.checked; });
 
   IT.hold = hold;
   IT.after = (main, t, d, tabName) => {

@@ -185,11 +185,14 @@ ROWS = {
     "onboarding:too-many-steps": ("vt-issue/1", None, "Onboarding asks for seven steps before the first screen.",
                                   "Three steps at most: email, password, done.", None, "owner"),
     "fb-0000a001": ("person", "negative", "The checkout button sits below the fold on a phone.", "", "owner", None),
-    "fb-0000a002": ("person", "positive", "The receipt email arrives within seconds.", "Keep it that fast.", "owner", None),
+    "fb-0000a002": ("person", "positive", "The receipt email arrives within seconds.", "Keep it that fast.", "owner", "owner"),
     "fb-0000a003": ("person", "negative", "Error messages say “Something went wrong”.",
                     "Name what failed, and the one thing to try next.", "owner", "owner"),
+    # PEP 0020: a row found in a transcript, and a row of pictures alone
+    "fb-0000a006": ("person", "negative", "The checkout button is below the fold on my phone again", "", "owner", None),
+    "fb-0000a007": ("person", "negative", "", "", "owner", None),
     "fb-0000a005": ("person", "negative", "Search results jump when their images load.",
-                    "Reserve each image's box so nothing moves.", "claude-code · claude-opus-5-5", None),
+                    "Reserve each image's box so nothing moves.", "claude-code · claude-opus-5-5", "claude-code · claude-opus-5-5"),
 }
 
 
@@ -217,7 +220,7 @@ class FixtureTest(unittest.TestCase):
                          ("feedback", "unguarded", "ready", "2026-10-09T12:00:00Z",
                           "The checkout button sits below the fold on a phone."))
         counts = self.block["counts"]
-        self.assertEqual((counts["total"], counts["solved"], counts["kinds"]["feedback"]), (13, 1, 6))
+        self.assertEqual((counts["total"], counts["solved"], counts["kinds"]["feedback"]), (15, 1, 8))
 
     def test_the_override_keeps_the_producers_proof(self) -> None:
         row = self.rows["onboarding:too-many-steps"]
@@ -349,15 +352,14 @@ class ActTest(unittest.TestCase):
                 self.assertEqual(schema.validator("vt-record-1").errors(record), [])
 
     def test_refused(self) -> None:
-        cases = [({"track": "t-shop", "polarity": "negative", "observed": "", "desired": "  "}, 400, "both empty"),
-                 ({"track": "t-shop", "observed": "slow", "desired": "fast"}, 400, "polarity"),
+        cases = [({"track": "t-shop", "polarity": "negative", "observed": "", "desired": "  "}, 400, "both boxes empty"),
                  ({"track": "t-shop", "polarity": "meh", "observed": "x"}, 400, "polarity"),
                  ({"track": "t-shop", "polarity": "negative", "observed": "x", "cmd": "rm"}, 400, "unknown"),
                  ({"track": "t-shop", "polarity": "negative", "observed": "x" * 2001}, 400, "2000"),
                  ({"track": "t-shop", "id": "fb-0000ffff", "desired": "x"}, 404, "no feedback"),
                  ({"track": "t-shop", "id": "fb-0000a004", "desired": "x"}, 404, "no feedback"),
                  ({"track": "nope", "polarity": "negative", "observed": "x"}, 404, "no track"),
-                 ({"track": "t-shop", "id": "fb-0000a001", "observed": ""}, 400, "both empty"),
+                 ({"track": "t-shop", "id": "fb-0000a001", "observed": ""}, 400, "both boxes empty"),
                  ({"track": "t-shop", "id": "checkout:one-click-pay", "withdrawn": True}, 409, "never withdrawn"),
                  ({"track": "t-shop", "polarity": "negative", "observed": "x", "withdrawn": True}, 400, "withdrawn")]
         for payload, want, words in cases:
@@ -400,8 +402,7 @@ class CliTest(TwoMachines):
         self.assertEqual(override["kind"], "override")
         gone = self.ws.json("feedback", "arm", "withdraw", positive["target"]["id"])
         self.assertEqual(gone["withdrawn"], True)
-        for bad in (("feedback", "arm", "add", "--observed", "x"),                        # no polarity
-                    ("feedback", "arm", "add", "--negative", "--observed", "", "--desired", " "),
+        for bad in (("feedback", "arm", "add", "--negative", "--observed", "", "--desired", " "),
                     ("feedback", "arm", "edit", "fb-0000ffff", "--desired", "x"),         # not a row of mine
                     ("feedback", "arm", "edit", rid),                                       # nothing to set
                     ("feedback", "arm", "edit", rid, "--observed", "", "--desired", ""),
@@ -442,8 +443,8 @@ class PageSeamTest(unittest.TestCase):
         rows = node("m.rowsOf(doc, 't-shop')", self.state, "feedback.js")
         reported = [r["reported"] for r in rows]
         self.assertEqual(reported, sorted(reported, reverse=True))
-        self.assertEqual(rows[0]["id"], "fb-0000a005")
-        self.assertEqual(node("m.openNegatives(m.rowsOf(doc, 't-shop'))", self.state, "feedback.js"), 10)
+        self.assertEqual(rows[0]["id"], "fb-0000a007")
+        self.assertEqual(node("m.openNegatives(m.rowsOf(doc, 't-shop'))", self.state, "feedback.js"), 12)
         by = {r["id"]: r for r in rows}
         self.assertEqual(by["fb-0000a001"]["status"], "unguarded · ready")
         self.assertEqual(by["cart:total-rounds-down"]["status"], "closed · done")
