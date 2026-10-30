@@ -1,0 +1,1071 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-chart",
+ "summary": {
+  "id": "t-chart",
+  "space": "demo",
+  "title": "Score chart",
+  "parent": null,
+  "children": [],
+  "status": null,
+  "priority": 1,
+  "state": {
+   "word": "stale",
+   "label": "Stale",
+   "rule": "stale",
+   "why": "no activity since 2026-10-08 13:30Z (a producer write; vibe-stall-hours 24)"
+  },
+  "health": "red",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "still",
+    "worked_s_24h": null,
+    "worked_s_7d": null,
+    "last_activity": "2026-10-08T13:30:00Z",
+    "why": "no producer write in 24 h (last at 2026-10-08 13:30Z) · no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+   },
+   "improving": {
+    "word": "improving",
+    "kpi": "chart_ms",
+    "from": 410,
+    "to": 205,
+    "window_d": 7,
+    "why": "410 → 205 over 7 d"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": {
+   "kpi": "chart_ms",
+   "title": "Chart draw time",
+   "value": 205,
+   "unit": "ms",
+   "status": "measured",
+   "t": "2026-10-08T13:30:00Z",
+   "delta_7d": -205,
+   "direction": "lower",
+   "target": null,
+   "format": null
+  },
+  "destination": {
+   "status": "set",
+   "goal": "Every iteration on one chart, drawn in under 250 ms",
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": null,
+   "working": null,
+   "total_7d": null,
+   "why": "no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+  },
+  "last_producer_write": "2026-10-08T13:30:00Z",
+  "as_of": "2026-10-08T14:05:00Z",
+  "spec_score": {
+   "shall_total": 7,
+   "shall_passing": 4,
+   "shall_failing": 1,
+   "shall_unverified": 2,
+   "shall_pct": 57.1,
+   "should_total": 2,
+   "should_passing": 1,
+   "should_failing": 0,
+   "should_objectives": 1,
+   "deferred": 1
+  },
+  "detail": "tracks/t-chart.json"
+ },
+ "destination": {
+  "goal": "Every iteration on one chart, drawn in under 250 ms",
+  "due": null,
+  "conditions": []
+ },
+ "kpis": [
+  {
+   "id": "chart_ms",
+   "title": "Chart draw time",
+   "level": 0,
+   "unit": "ms",
+   "direction": "lower",
+   "folder": "producers/app",
+   "latest": {
+    "t": "2026-10-08T13:30:00Z",
+    "value": 205,
+    "status": "measured",
+    "n": 1,
+    "runs": null
+   },
+   "best": 205,
+   "change": -205,
+   "trend": "improving",
+   "target": null,
+   "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-08T13:30:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   }
+  },
+  {
+   "id": "fps",
+   "title": "Frames per second while panning",
+   "level": 1,
+   "unit": "fps",
+   "direction": "higher",
+   "folder": "producers/app",
+   "latest": {
+    "t": "2026-10-08T09:30:00Z",
+    "value": 24,
+    "status": "measured",
+    "n": 1,
+    "runs": null
+   },
+   "best": 48,
+   "change": -16,
+   "trend": "worse",
+   "target": null,
+   "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-08T13:30:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   }
+  },
+  {
+   "id": "bundle_kb",
+   "title": "Page bundle size",
+   "level": 1,
+   "unit": "kB",
+   "direction": "lower",
+   "folder": "producers/app",
+   "latest": {
+    "t": "2026-10-08T09:30:00Z",
+    "value": 812,
+    "status": "measured",
+    "n": 1,
+    "runs": null
+   },
+   "best": 812,
+   "change": -88,
+   "trend": "improving",
+   "target": null,
+   "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-08T13:30:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   }
+  }
+ ],
+ "gates": [],
+ "needs": [],
+ "sessions": [],
+ "worked_daily": [],
+ "timeline": [
+  {
+   "ts": "2026-10-08T14:05:00Z",
+   "kind": "iteration",
+   "text": "iteration · withdrawn · it-0000dead"
+  },
+  {
+   "ts": "2026-10-08T14:00:00Z",
+   "kind": "iteration",
+   "text": "iteration · added · it-0000dead · Abandoned"
+  },
+  {
+   "ts": "2026-10-08T13:30:00Z",
+   "kind": "kpi",
+   "text": "chart_ms = 205"
+  },
+  {
+   "ts": "2026-10-08T13:00:00Z",
+   "kind": "run",
+   "text": "test run unit (lane): 4 passed, 0 failed"
+  },
+  {
+   "ts": "2026-10-08T12:00:00Z",
+   "kind": "iteration",
+   "text": "iteration · added · it-0000c0de · Lazy axis labels"
+  },
+  {
+   "ts": "2026-10-08T09:30:00Z",
+   "kind": "kpi",
+   "text": "chart_ms = 260"
+  },
+  {
+   "ts": "2026-10-08T09:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 4 passed, 0 failed"
+  },
+  {
+   "ts": "2026-10-07T12:30:00Z",
+   "kind": "feedback",
+   "text": "negative · The demo video plays with sound · fb-0000b004"
+  },
+  {
+   "ts": "2026-10-07T12:00:00Z",
+   "kind": "feedback",
+   "text": "positive · Seeing every candidate as a dot is great · fb-0000b002"
+  },
+  {
+   "ts": "2026-10-07T10:00:00Z",
+   "kind": "spec",
+   "text": "spec · withdrawn · BB-040.2"
+  },
+  {
+   "ts": "2026-10-07T09:30:00Z",
+   "kind": "kpi",
+   "text": "chart_ms = 230"
+  },
+  {
+   "ts": "2026-10-07T09:30:00Z",
+   "kind": "feedback",
+   "text": "negative · The chart cannot be printed · fb-0000b003"
+  },
+  {
+   "ts": "2026-10-07T09:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 4 passed, 0 failed"
+  },
+  {
+   "ts": "2026-10-06T10:00:00Z",
+   "kind": "feedback",
+   "text": "feedback · became BB-010.3 · chart:slow-draw"
+  },
+  {
+   "ts": "2026-10-06T09:30:00Z",
+   "kind": "kpi",
+   "text": "chart_ms = 240"
+  },
+  {
+   "ts": "2026-10-06T09:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 3 passed, 1 failed"
+  },
+  {
+   "ts": "2026-10-06T08:00:00Z",
+   "kind": "spec",
+   "text": "spec · edited · BB-010.1 · The score chart shall draw one point per iteration, coloured by its verdict"
+  },
+  {
+   "ts": "2026-10-05T09:30:00Z",
+   "kind": "kpi",
+   "text": "chart_ms = 380"
+  },
+  {
+   "ts": "2026-10-05T09:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 2 passed, 2 failed"
+  },
+  {
+   "ts": "2026-10-04T13:00:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-010.2 · The score chart shall name its score on the y axis"
+  },
+  {
+   "ts": "2026-10-04T13:00:00Z",
+   "kind": "feedback",
+   "text": "feedback · became BB-010.2 · fb-0000b001"
+  },
+  {
+   "ts": "2026-10-04T12:00:00Z",
+   "kind": "feedback",
+   "text": "negative · The score chart's y axis says nothing · fb-0000b001"
+  },
+  {
+   "ts": "2026-10-04T09:30:00Z",
+   "kind": "kpi",
+   "text": "chart_ms = 410"
+  },
+  {
+   "ts": "2026-10-04T09:00:00Z",
+   "kind": "run",
+   "text": "test run unit (release): 0 passed, 4 failed"
+  },
+  {
+   "ts": "2026-10-03T10:45:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-040.2 · The chart shall print"
+  },
+  {
+   "ts": "2026-10-03T10:40:00Z",
+   "kind": "spec",
+   "text": "spec · deferred · BB-040.1 · The chart should animate between two rulers"
+  },
+  {
+   "ts": "2026-10-03T10:35:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-030.2 · The demo shall play without sound"
+  },
+  {
+   "ts": "2026-10-03T10:30:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-030.1 · The demo shall record the primary flow"
+  },
+  {
+   "ts": "2026-10-03T10:25:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-020.2 · The peek shall open beside the list and shall keep its width"
+  },
+  {
+   "ts": "2026-10-03T10:20:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-020.1 · The peek should open in place"
+  },
+  {
+   "ts": "2026-10-03T10:15:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-010.5 · The score chart shall pan at 30 to 60 frames per second"
+  },
+  {
+   "ts": "2026-10-03T10:10:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-010.4 · The page bundle should be as small as possible"
+  },
+  {
+   "ts": "2026-10-03T10:05:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-010.3 · The score chart shall draw 500 iterations within 250 ms"
+  },
+  {
+   "ts": "2026-10-03T10:00:00Z",
+   "kind": "spec",
+   "text": "spec · added · BB-010.1 · The score chart shall draw one point per iteration"
+  }
+ ],
+ "memory": [],
+ "claims": [],
+ "spec": {
+  "pass": 4,
+  "fail": 0,
+  "notrun": 0,
+  "notests": null,
+  "sha": "a11ce0000005",
+  "branch": "main",
+  "t": "2026-10-08T09:00:00Z",
+  "lane_runs": 1,
+  "lane": {
+   "pass": 4,
+   "fail": 0,
+   "notrun": 0,
+   "sha": "b0b000000006",
+   "t": "2026-10-08T13:00:00Z"
+  },
+  "failing": []
+ },
+ "producers": [
+  {
+   "folder": "producers/app",
+   "title": "Score chart bench",
+   "last_write": "2026-10-08T13:30:00Z",
+   "cadence_s": null,
+   "expect": null,
+   "freshness": "unknown"
+  }
+ ],
+ "spec_items": [
+  {
+   "id": "BB-010.1",
+   "statement": "The score chart shall draw one point per iteration, coloured by its verdict",
+   "verb": "shall",
+   "verify": "test",
+   "status": "active",
+   "feature": "BB-010",
+   "sources": [
+    {
+     "kind": "quote",
+     "text": "I want this concept of Iteration",
+     "ref": "Daily Note Oct 29"
+    },
+    {
+     "kind": "feedback",
+     "ref": "fb-0000b002",
+     "auto": true,
+     "polarity": "positive",
+     "title": "Seeing every candidate as a dot is great"
+    }
+   ],
+   "tests": [
+    {
+     "id": "unit:tests/test_chart.py::Chart::test_one_dot_per_iteration",
+     "result": "pass",
+     "from": "item",
+     "sha": "a11ce0000005",
+     "t": "2026-10-08T09:00:00Z"
+    }
+   ],
+   "result": "pass",
+   "why": "its test passes on main",
+   "added": "2026-10-03T10:00:00Z",
+   "added_by": {
+    "name": "owner",
+    "person": "owner@example.com",
+    "agent": null
+   },
+   "edited": {
+    "ts": "2026-10-06T08:00:00Z",
+    "by": "owner"
+   }
+  },
+  {
+   "id": "BB-010.2",
+   "statement": "The score chart shall name its score on the y axis",
+   "verb": "shall",
+   "verify": "test",
+   "status": "active",
+   "feature": "BB-010",
+   "sources": [
+    {
+     "kind": "feedback",
+     "ref": "fb-0000b001"
+    }
+   ],
+   "tests": [
+    {
+     "id": "unit:tests/test_chart.py::Chart::test_axis_names_the_score",
+     "result": "pass",
+     "from": "item",
+     "sha": "a11ce0000005",
+     "t": "2026-10-08T09:00:00Z"
+    }
+   ],
+   "result": "pass",
+   "why": "its test passes on main",
+   "added": "2026-10-04T13:00:00Z",
+   "added_by": {
+    "name": "owner",
+    "person": "owner@example.com",
+    "agent": null
+   }
+  },
+  {
+   "id": "BB-010.3",
+   "statement": "The score chart shall draw 500 iterations within 250 ms",
+   "verb": "shall",
+   "verify": "kpi",
+   "status": "active",
+   "feature": "BB-010",
+   "sources": [
+    {
+     "kind": "note",
+     "ref": "Vibe Tracks — Score chart (2026-10-02)"
+    },
+    {
+     "kind": "feedback",
+     "ref": "chart:slow-draw",
+     "auto": true,
+     "polarity": "negative",
+     "title": "The score chart takes 400 ms to draw"
+    }
+   ],
+   "tests": [],
+   "kpi": {
+    "id": "chart_ms",
+    "op": "<=",
+    "value": 250,
+    "latest": 205
+   },
+   "result": "pass",
+   "why": "chart_ms is 205, within its bound (<= 250)",
+   "value": 205,
+   "added": "2026-10-03T10:05:00Z",
+   "added_by": {
+    "name": "owner",
+    "person": "owner@example.com",
+    "agent": null
+   }
+  },
+  {
+   "id": "BB-010.4",
+   "statement": "The page bundle should be as small as possible",
+   "verb": "should",
+   "verify": "kpi",
+   "status": "active",
+   "feature": "BB-010",
+   "sources": [
+    {
+     "kind": "paper",
+     "ref": "Nielsen, Response Times: The 3 Important Limits (1993)"
+    }
+   ],
+   "tests": [],
+   "kpi": {
+    "id": "bundle_kb",
+    "op": "minimize",
+    "latest": 812
+   },
+   "result": "measured",
+   "why": "bundle_kb is 812 (minimize)",
+   "value": 812,
+   "direction": "minimize",
+   "added": "2026-10-03T10:10:00Z",
+   "added_by": {
+    "name": "owner",
+    "person": "owner@example.com",
+    "agent": null
+   }
+  },
+  {
+   "id": "BB-010.5",
+   "statement": "The score chart shall pan at 30 to 60 frames per second",
+   "verb": "shall",
+   "verify": "kpi",
+   "status": "active",
+   "feature": "BB-010",
+   "sources": [
+    {
+     "kind": "url",
+     "ref": "https://example.com/smooth-panning"
+    }
+   ],
+   "tests": [],
+   "kpi": {
+    "id": "fps",
+    "op": "between",
+    "low": 30,
+    "high": 60,
+    "latest": 24
+   },
+   "result": "fail",
+   "why": "fps is 24, outside its bound (30 to 60)",
+   "value": 24,
+   "added": "2026-10-03T10:15:00Z",
+   "added_by": {
+    "name": "owner",
+    "person": "owner@example.com",
+    "agent": null
+   }
+  },
+  {
+   "id": "BB-020.1",
+   "statement": "The peek should open in place",
+   "verb": "should",
+   "verify": "test",
+   "status": "active",
+   "feature": "BB-020",
+   "sources": [
+    {
+     "kind": "quote",
+     "text": "the drill in should really focus on just that one"
+    }
+   ],
+   "tests": [
+    {
+     "id": "unit:tests/test_peek.py::Peek::test_opens_in_place",
+     "result": "pass",
+     "from": "item",
+     "sha": "a11ce0000005",
+     "t": "2026-10-08T09:00:00Z"
+    }
+   ],
+   "result": "pass",
+   "why": "its test passes on main",
+   "added": "2026-10-03T10:20:00Z",
+   "added_by": {
+    "name": "owner",
+    "person": "owner@example.com",
+    "agent": null
+   }
+  },
+  {
+   "id": "BB-020.2",
+   "statement": "The peek shall open beside the list and shall keep its width",
+   "verb": "shall",
+   "verify": "inspection",
+   "status": "active",
+   "feature": "BB-020",
+   "sources": [
+    {
+     "kind": "note",
+     "ref": "PEP 0016 §5"
+    }
+   ],
+   "tests": [],
+   "result": "unverified",
+   "why": "verified by inspection: no test or KPI carries its evidence yet",
+   "added": "2026-10-03T10:25:00Z",
+   "added_by": {
+    "name": "owner",
+    "person": "owner@example.com",
+    "agent": null
+   },
+   "lint": [
+    "not singular: one shall or should per statement"
+   ]
+  },
+  {
+   "id": "BB-030.1",
+   "statement": "The demo shall record the primary flow",
+   "verb": "shall",
+   "verify": "demonstration",
+   "status": "active",
+   "feature": "BB-030",
+   "sources": [
+    {
+     "kind": "quote",
+     "text": "the first media is a short muted, looping hero video"
+    }
+   ],
+   "tests": [
+    {
+     "id": "unit:tests/test_demo.py::Demo::test_records_the_flow",
+     "result": "pass",
+     "from": "marker",
+     "sha": "a11ce0000005",
+     "t": "2026-10-08T09:00:00Z"
+    }
+   ],
+   "result": "pass",
+   "why": "its test passes on main",
+   "added": "2026-10-03T10:30:00Z",
+   "added_by": {
+    "name": "owner",
+    "person": "owner@example.com",
+    "agent": null
+   }
+  },
+  {
+   "id": "BB-030.2",
+   "statement": "The demo shall play without sound",
+   "verb": "shall",
+   "verify": "test",
+   "status": "active",
+   "feature": "BB-030",
+   "sources": [
+    {
+     "kind": "feedback",
+     "ref": "fb-0000b004"
+    }
+   ],
+   "tests": [],
+   "result": "unverified",
+   "why": "no test is linked yet: name one (--test) or mark a test @proves(\"<id>\", purpose=…)",
+   "added": "2026-10-03T10:35:00Z",
+   "added_by": {
+    "name": "claude-code · claude-opus-5-5",
+    "person": "owner@example.com",
+    "agent": "claude-code"
+   }
+  },
+  {
+   "id": "BB-040.1",
+   "statement": "The chart should animate between two rulers",
+   "verb": "should",
+   "verify": "test",
+   "status": "deferred",
+   "feature": "BB-040",
+   "sources": [
+    {
+     "kind": "quote",
+     "text": "We can switch what thoose top graphs are"
+    }
+   ],
+   "tests": [],
+   "result": "deferred",
+   "why": "deferred (Future): out of this iteration's set",
+   "added": "2026-10-03T10:40:00Z",
+   "added_by": {
+    "name": "owner",
+    "person": "owner@example.com",
+    "agent": null
+   }
+  }
+ ],
+ "spec_score": {
+  "shall_total": 7,
+  "shall_passing": 4,
+  "shall_failing": 1,
+  "shall_unverified": 2,
+  "shall_pct": 57.1,
+  "should_total": 2,
+  "should_passing": 1,
+  "should_failing": 0,
+  "should_objectives": 1,
+  "deferred": 1
+ },
+ "iterations": {
+  "items": [
+   {
+    "id": "G1-1",
+    "gen": 1,
+    "variant": 1,
+    "key": "main:a11ce0000001",
+    "parent": null,
+    "t": "2026-10-04T09:00:00Z",
+    "commits": [
+     "a11ce0000001"
+    ],
+    "source": "main",
+    "branch": "main",
+    "score": {
+     "shall_pct": 14.3,
+     "shall_passing": 1,
+     "shall_total": 7,
+     "objective": 410,
+     "kpis": {
+      "chart_ms": 410,
+      "bundle_kb": 900,
+      "fps": 40
+     },
+     "failing": [
+      "BB-010.1",
+      "BB-010.2",
+      "BB-010.3",
+      "BB-030.1"
+     ]
+    },
+    "verdict": "failed",
+    "why": "breaks 4 shalls: BB-010.1, BB-010.2, BB-010.3 and 1 more",
+    "best_so_far": null
+   },
+   {
+    "id": "G2-1",
+    "gen": 2,
+    "variant": 1,
+    "key": "main:a11ce0000002",
+    "parent": "G1-1",
+    "t": "2026-10-05T09:00:00Z",
+    "commits": [
+     "a11ce0000002"
+    ],
+    "source": "main",
+    "branch": "main",
+    "score": {
+     "shall_pct": 42.9,
+     "shall_passing": 3,
+     "shall_total": 7,
+     "objective": 380,
+     "kpis": {
+      "chart_ms": 380,
+      "bundle_kb": 880,
+      "fps": 42
+     },
+     "failing": [
+      "BB-010.2",
+      "BB-010.3"
+     ]
+    },
+    "verdict": "failed",
+    "why": "breaks 2 shalls: BB-010.2, BB-010.3",
+    "best_so_far": null
+   },
+   {
+    "id": "G3-1",
+    "gen": 3,
+    "variant": 1,
+    "key": "main:a11ce0000003",
+    "parent": "G2-1",
+    "t": "2026-10-06T09:00:00Z",
+    "commits": [
+     "a11ce0000003"
+    ],
+    "source": "main",
+    "branch": "main",
+    "score": {
+     "shall_pct": 71.4,
+     "shall_passing": 5,
+     "shall_total": 7,
+     "objective": 240,
+     "kpis": {
+      "chart_ms": 240,
+      "bundle_kb": 850,
+      "fps": 45
+     }
+    },
+    "verdict": "kept",
+    "why": "the first feasible candidate, at 240",
+    "best_so_far": 240
+   },
+   {
+    "id": "G4-1",
+    "gen": 4,
+    "variant": 1,
+    "key": "main:a11ce0000004",
+    "parent": "G3-1",
+    "t": "2026-10-07T09:00:00Z",
+    "commits": [
+     "a11ce0000004"
+    ],
+    "source": "main",
+    "branch": "main",
+    "score": {
+     "shall_pct": 71.4,
+     "shall_passing": 5,
+     "shall_total": 7,
+     "objective": 230,
+     "kpis": {
+      "chart_ms": 230,
+      "bundle_kb": 830,
+      "fps": 48
+     }
+    },
+    "verdict": "kept",
+    "why": "230 beats the best so far, 240",
+    "best_so_far": 230
+   },
+   {
+    "id": "G5-1",
+    "gen": 5,
+    "variant": 1,
+    "key": "producers/rig#cfg-a",
+    "parent": "G4-1",
+    "t": "2026-10-07T15:00:00Z",
+    "commits": [],
+    "source": "producers/rig",
+    "title": "Canvas renderer",
+    "score": {
+     "shall_pct": 57.1,
+     "shall_passing": 4,
+     "shall_total": 7,
+     "objective": 210,
+     "kpis": {
+      "chart_ms": 210,
+      "bundle_kb": null,
+      "fps": 50
+     }
+    },
+    "verdict": "kept",
+    "why": "210 beats the best so far, 230",
+    "best_so_far": 210
+   },
+   {
+    "id": "G5-2",
+    "gen": 5,
+    "variant": 2,
+    "key": "producers/rig#cfg-b",
+    "parent": "G4-1",
+    "t": "2026-10-07T15:10:00Z",
+    "commits": [],
+    "source": "producers/rig",
+    "title": "SVG renderer, pooled nodes",
+    "score": {
+     "shall_pct": 57.1,
+     "shall_passing": 4,
+     "shall_total": 7,
+     "objective": 225,
+     "kpis": {
+      "chart_ms": 225,
+      "bundle_kb": null,
+      "fps": 41
+     }
+    },
+    "verdict": "discarded",
+    "why": "225 is not better than the best so far, 210",
+    "best_so_far": 210
+   },
+   {
+    "id": "G5-3",
+    "gen": 5,
+    "variant": 3,
+    "key": "producers/rig#cfg-c",
+    "parent": "G4-1",
+    "t": "2026-10-07T15:20:00Z",
+    "commits": [],
+    "source": "producers/rig",
+    "title": "Canvas, no frame cap",
+    "score": {
+     "shall_pct": 42.9,
+     "shall_passing": 3,
+     "shall_total": 7,
+     "objective": 190,
+     "kpis": {
+      "chart_ms": 190,
+      "bundle_kb": null,
+      "fps": 28
+     },
+     "failing": [
+      "BB-010.5"
+     ]
+    },
+    "verdict": "failed",
+    "why": "breaks 1 shall: BB-010.5",
+    "best_so_far": 210
+   },
+   {
+    "id": "G6-1",
+    "gen": 6,
+    "variant": 1,
+    "key": "main:a11ce0000005",
+    "parent": "G4-1",
+    "t": "2026-10-08T09:00:00Z",
+    "commits": [
+     "a11ce0000005"
+    ],
+    "source": "main",
+    "branch": "main",
+    "score": {
+     "shall_pct": 42.9,
+     "shall_passing": 3,
+     "shall_total": 7,
+     "objective": 260,
+     "kpis": {
+      "chart_ms": 260,
+      "bundle_kb": 812,
+      "fps": 24
+     },
+     "failing": [
+      "BB-010.3",
+      "BB-010.5"
+     ]
+    },
+    "verdict": "failed",
+    "why": "breaks 2 shalls: BB-010.3, BB-010.5",
+    "best_so_far": 210
+   },
+   {
+    "id": "G6-2",
+    "gen": 6,
+    "variant": 2,
+    "key": "it-0000c0de",
+    "parent": "G5-1",
+    "t": "2026-10-08T12:00:00Z",
+    "commits": [
+     "b0b000000006"
+    ],
+    "source": "record",
+    "branch": "lane/lazy-axis",
+    "title": "Lazy axis labels",
+    "by": {
+     "name": "claude-code · claude-opus-5-5",
+     "person": "owner@example.com",
+     "agent": "claude-code"
+    },
+    "score": {
+     "shall_pct": 57.1,
+     "shall_passing": 4,
+     "shall_total": 7,
+     "objective": 205,
+     "kpis": {
+      "chart_ms": 205,
+      "bundle_kb": null,
+      "fps": null
+     }
+    },
+    "verdict": "kept",
+    "why": "205 beats the best so far, 210",
+    "best_so_far": 205
+   }
+  ],
+  "best_so_far": [
+   {
+    "id": "G1-1",
+    "t": "2026-10-04T09:00:00Z",
+    "value": null,
+    "holder": null,
+    "shall_pct": null
+   },
+   {
+    "id": "G2-1",
+    "t": "2026-10-05T09:00:00Z",
+    "value": null,
+    "holder": null,
+    "shall_pct": null
+   },
+   {
+    "id": "G3-1",
+    "t": "2026-10-06T09:00:00Z",
+    "value": 240,
+    "holder": "G3-1",
+    "shall_pct": 71.4
+   },
+   {
+    "id": "G4-1",
+    "t": "2026-10-07T09:00:00Z",
+    "value": 230,
+    "holder": "G4-1",
+    "shall_pct": 71.4
+   },
+   {
+    "id": "G5-1",
+    "t": "2026-10-07T15:00:00Z",
+    "value": 210,
+    "holder": "G5-1",
+    "shall_pct": 57.1
+   },
+   {
+    "id": "G5-2",
+    "t": "2026-10-07T15:10:00Z",
+    "value": 210,
+    "holder": "G5-1",
+    "shall_pct": 57.1
+   },
+   {
+    "id": "G5-3",
+    "t": "2026-10-07T15:20:00Z",
+    "value": 210,
+    "holder": "G5-1",
+    "shall_pct": 57.1
+   },
+   {
+    "id": "G6-1",
+    "t": "2026-10-08T09:00:00Z",
+    "value": 210,
+    "holder": "G5-1",
+    "shall_pct": 57.1
+   },
+   {
+    "id": "G6-2",
+    "t": "2026-10-08T12:00:00Z",
+    "value": 205,
+    "holder": "G6-2",
+    "shall_pct": 57.1
+   }
+  ],
+  "ruler": {
+   "objective": {
+    "kind": "kpi",
+    "title": "Chart draw time",
+    "unit": null,
+    "direction": "minimize",
+    "terms": [
+     {
+      "id": "chart_ms",
+      "weight": 1,
+      "direction": "minimize"
+     }
+    ]
+   },
+   "shall": [
+    "BB-010.1",
+    "BB-010.2",
+    "BB-010.3",
+    "BB-010.5",
+    "BB-020.2",
+    "BB-030.1",
+    "BB-030.2"
+   ],
+   "should": [
+    "BB-010.4",
+    "BB-020.1"
+   ],
+   "hash": "954747dbcd27",
+   "frozen_at": "2026-10-07T10:00:00Z"
+  }
+ },
+ "refs": {
+  "note": "f/demo/self/tracks/t-chart.md",
+  "readme": null,
+  "kpi": [
+   {
+    "folder": "producers/app",
+    "catalog": "f/demo/self/producers/app/kpi_catalog.json",
+    "series": "f/demo/self/producers/app/kpi_series.jsonl",
+    "local_only": false
+   },
+   {
+    "folder": "producers/rig",
+    "local_only": false
+   }
+  ],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

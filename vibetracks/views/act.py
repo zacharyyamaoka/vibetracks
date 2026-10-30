@@ -5,8 +5,8 @@
     act/accept  {track, record}                             -> an ``accept`` record        (edit)
     act/reject  {track, record}                             -> a ``reject`` record         (edit)
     act/set     {track, key, value, base?}                  -> an ``edit`` record          (rename for vibe-title, else edit)
-    act/feedback {track, id?, polarity?, observed?, desired?, withdrawn?}
-                                                            -> a ``feedback`` record       (edit; PEP 0018)
+    act/feedback {track, id?, polarity?, observed?, desired?, withdrawn?, became?}
+                                                            -> a ``feedback`` record       (edit; PEP 0018, 0019)
     act/rerun   {track, suite?, mode?, target?}             -> starts suites the note declares (rerun)
     act/stop    {track, process?}                           -> stops the run this server started (stop)
 
@@ -355,21 +355,25 @@ def build_record(config: ServeConfig, verb: str, payload: Mapping[str, Any], sta
             raise ActError(400, "base must be the sha256 (hex) of the note bytes the edit was made against")
         return _record(config, "edit", track, by, key=key, value=value, base=base)
     if verb == "feedback":
-        return _record(config, "feedback", track, by, **feedback_fields(payload, state, track))
+        return _record(config, "feedback", track, by, **feedback_fields(payload, state, track, doc))
     raise ActError(404, f"no verb {verb!r}")
 
 
-def feedback_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track: str) -> dict[str, Any]:
+def feedback_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track: str,
+                    track_doc: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """A feedback record's fields (PEP 0018): a new row of the person's own (no ``id``: one is minted, ``fb-<8 hex>``),
     an edit of one (its ``id``), or an override of a producer's row (that row's id: polarity, observed, desired only).
 
     Refused: a new row with no polarity, a row whose observed AND desired would both be empty ("just saying something
     is bad is not enough", Zach; an empty desired alone is allowed, the page asks for it), an id the bundle does not
-    show on this track, and a withdraw of a producer's row (the producer owns it). Text is stored as typed."""
+    show on this track, and a withdraw of a producer's row (the producer owns it). Text is stored as typed.
 
-    from ..core import issues  # noqa: PLC0415
+    ``became`` (PEP 0019) names the spec item the row became, one this bundle shows on the same track (null clears it);
+    it changes no words, so it may be sent alone."""
 
-    _only(payload, {"track", "id", "polarity", "observed", "desired", "withdrawn"})
+    from ..core import issues, spec_items  # noqa: PLC0415
+
+    _only(payload, {"track", "id", "polarity", "observed", "desired", "withdrawn", "became"})
     fields: dict[str, Any] = {}
     if "polarity" in payload:
         if payload["polarity"] not in issues.POLARITIES:
@@ -382,6 +386,14 @@ def feedback_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track:
             fields[name] = payload[name]
     if "withdrawn" in payload and not isinstance(payload["withdrawn"], bool):
         raise ActError(400, "withdrawn must be true or false")
+    if "became" in payload:
+        became = payload["became"]
+        if became is not None and (not isinstance(became, str) or not spec_items.SPEC_ID.match(became)):
+            raise ActError(400, "became must be a spec item's id (VT-076.1), or null to clear it")
+        if became is not None:
+            if not any(isinstance(x, dict) and x.get("id") == became for x in (track_doc or {}).get("spec_items") or []):
+                raise ActError(404, f"no spec item {became!r} on {track!r} in this bundle")
+        fields["became"] = became
     rid = payload.get("id")
     if rid is None:
         if "polarity" not in fields:
@@ -402,6 +414,9 @@ def feedback_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track:
             raise ActError(409, f"{rid!r} is its producer's row: it can be edited here, never withdrawn")
         if payload.get("withdrawn") is True:
             fields["withdrawn"] = True
+            return {"kind": kind, "target": {"kind": "issue", "id": rid}, **fields}
+        if set(fields) == {"became"}:
+            # WHY alone: naming the spec item a row became changes none of its words
             return {"kind": kind, "target": {"kind": "issue", "id": rid}, **fields}
         if "withdrawn" in payload:
             fields["withdrawn"] = False

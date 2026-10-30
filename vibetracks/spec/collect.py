@@ -33,7 +33,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .marks import FEATURE_ID, bug_record
+from .marks import bug_record, is_mark_id
 
 TAG = re.compile(r"""['"]proves:([A-Z][A-Z0-9]*-\d+)['"]""")
 TAGS = re.compile(r"\btags\s*:\s*\[([^\]]*)\]")
@@ -170,7 +170,7 @@ def harness_marks(path: Path) -> list[tuple[str, tuple[str, ...]]]:
     out: list[tuple[str, tuple[str, ...]]] = []
     entries = raw.items() if isinstance(raw, dict) else ((feature, ()) for feature in raw or [])
     for feature, match in entries:
-        if not isinstance(feature, str) or not FEATURE_ID.match(feature):
+        if not is_mark_id(feature):
             raise ValueError(f"{path}: PROVES names {feature!r}, not a feature id like 'VT-024'")
         parts = (match,) if isinstance(match, str) else tuple(str(part) for part in match or ())
         out.append((feature, parts))

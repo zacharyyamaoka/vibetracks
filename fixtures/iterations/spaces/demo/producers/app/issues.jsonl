@@ -1,0 +1,1 @@
+{"schema": "vt-issue/1", "id": "chart:slow-draw", "t": "2026-10-03T12:00:00Z", "kind": "failure", "title": "The score chart takes 400 ms to draw", "reported": "2026-10-03T12:00:00Z", "source": "producers/app/bench/2026-10-03.json", "kpi": "chart_ms", "severity": "degraded"}

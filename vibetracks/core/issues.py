@@ -371,9 +371,11 @@ def counts(rows: list[dict]) -> dict[str, Any]:
 #: the proof and work machinery above applies to it unchanged.
 POLARITIES = ("positive", "negative")
 #: The fields a feedback record sets; a later record sets only the ones it carries (latest wins, field by field).
-FEEDBACK_FIELDS = ("polarity", "observed", "desired", "title", "withdrawn")
-#: The fields an override may set over a producer's line: what was observed, what is desired, and which way it cuts.
-OVERRIDE_FIELDS = ("polarity", "observed", "desired")
+#: ``became`` (PEP 0019) names the spec item the row became; null clears it.
+FEEDBACK_FIELDS = ("polarity", "observed", "desired", "title", "withdrawn", "became")
+#: The fields an override may set over a producer's line: what was observed, what is desired, which way it cuts, and
+#: (PEP 0019) the spec item it became.
+OVERRIDE_FIELDS = ("polarity", "observed", "desired", "became")
 FEEDBACK_ID = re.compile(r"^fb-[0-9a-f]{8}$")
 
 
@@ -451,7 +453,8 @@ def feedback_line(row: Folded) -> dict | None:
     return {"id": row.id, "t": row.last["ts"], "kind": "feedback", "title": title, "reported": row.first["ts"],
             "source": None, "polarity": polarity_of(f), "observed": observed, "desired": desired,
             "_schema": "person", "_by": row.first.get("by") or {},
-            "_edited": {"ts": row.last["ts"], "by": row.last.get("by") or {}} if row.edits else None}
+            "_edited": {"ts": row.last["ts"], "by": row.last.get("by") or {}} if row.edits else None,
+            **({"became": f["became"]} if isinstance(f.get("became"), str) and f["became"] else {})}
 
 
 def apply_override(line: dict, override: Folded | None) -> dict:

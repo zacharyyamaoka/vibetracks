@@ -1,0 +1,16 @@
+{"schema": "vt-kpi-point/1", "kpi": "chart_ms", "t": "2026-10-04T09:30:00Z", "value": 410, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000001"}}
+{"schema": "vt-kpi-point/1", "kpi": "fps", "t": "2026-10-04T09:30:00Z", "value": 40, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000001"}}
+{"schema": "vt-kpi-point/1", "kpi": "bundle_kb", "t": "2026-10-04T09:30:00Z", "value": 900, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000001"}}
+{"schema": "vt-kpi-point/1", "kpi": "chart_ms", "t": "2026-10-05T09:30:00Z", "value": 380, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000002"}}
+{"schema": "vt-kpi-point/1", "kpi": "fps", "t": "2026-10-05T09:30:00Z", "value": 42, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000002"}}
+{"schema": "vt-kpi-point/1", "kpi": "bundle_kb", "t": "2026-10-05T09:30:00Z", "value": 880, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000002"}}
+{"schema": "vt-kpi-point/1", "kpi": "chart_ms", "t": "2026-10-06T09:30:00Z", "value": 240, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000003"}}
+{"schema": "vt-kpi-point/1", "kpi": "fps", "t": "2026-10-06T09:30:00Z", "value": 45, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000003"}}
+{"schema": "vt-kpi-point/1", "kpi": "bundle_kb", "t": "2026-10-06T09:30:00Z", "value": 850, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000003"}}
+{"schema": "vt-kpi-point/1", "kpi": "chart_ms", "t": "2026-10-07T09:30:00Z", "value": 230, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000004"}}
+{"schema": "vt-kpi-point/1", "kpi": "fps", "t": "2026-10-07T09:30:00Z", "value": 48, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000004"}}
+{"schema": "vt-kpi-point/1", "kpi": "bundle_kb", "t": "2026-10-07T09:30:00Z", "value": 830, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000004"}}
+{"schema": "vt-kpi-point/1", "kpi": "chart_ms", "t": "2026-10-08T09:30:00Z", "value": 260, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000005"}}
+{"schema": "vt-kpi-point/1", "kpi": "fps", "t": "2026-10-08T09:30:00Z", "value": 24, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000005"}}
+{"schema": "vt-kpi-point/1", "kpi": "bundle_kb", "t": "2026-10-08T09:30:00Z", "value": 812, "n": 1, "status": "measured", "source": {"code_sha": "a11ce0000005"}}
+{"schema": "vt-kpi-point/1", "kpi": "chart_ms", "t": "2026-10-08T13:30:00Z", "value": 205, "n": 1, "status": "measured", "source": {"code_sha": "b0b000000006"}}

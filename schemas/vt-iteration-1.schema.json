@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-iteration-1.schema.json",
+  "title": "vt-iteration/1 — one line of <producer>/iterations.jsonl (append-only)",
+  "description": "PEP 0019: a candidate a producer evaluated somewhere vt does not run (a hardware rig, a search's own harness), and what it measured there. One line per version of a candidate, the latest line per id wins (by t; on a tie the later line). Written only by the producer. Nothing here is a verdict or a generation: vt state numbers every candidate of the track G<gen>-<variant> in time order (a parent's generation plus one; a sibling shares its sibling's) and computes its verdict (failed when an active shall fails; kept when feasible and strictly better than the best so far; else discarded) under the track's ruler. kpis are measured values (missing is null, never 0); tests are pass or fail as the producer measured them on this candidate.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "t"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "vt-iteration/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$",
+      "description": "The producer's own stable name for the candidate (cfg-17); its key in the bundle is <folder>#<id>."
+    },
+    "t": {
+      "$ref": "#/$defs/ts",
+      "description": "When the candidate was evaluated."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "commits": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{7,40}$"
+      },
+      "description": "The commits the candidate is, when it is code; a clean spec run at one of them is part of its evaluation."
+    },
+    "branch": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "parent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The candidate it was derived from: another id in this file, main:<sha>, it-<8 hex>, or <folder>#<id>."
+    },
+    "sibling_of": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "A candidate of the same generation (a parallel variant)."
+    },
+    "kpis": {
+      "type": "object",
+      "maxProperties": 200,
+      "additionalProperties": {
+        "$ref": "#/$defs/number_or_null"
+      },
+      "description": "KPI id -> the value measured on this candidate; null when it was not measured."
+    },
+    "tests": {
+      "type": "object",
+      "maxProperties": 2000,
+      "additionalProperties": {
+        "enum": [
+          "pass",
+          "fail"
+        ]
+      },
+      "description": "Test id -> pass or fail, as measured on this candidate."
+    },
+    "links": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "number_or_null": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 with an offset. The record's own time; file modification times are never read."
+    }
+  }
+}

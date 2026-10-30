@@ -68,6 +68,7 @@ from ..project import TrackProject, load_project
 from .axes import AxesError, roadmap_axes
 from .config import SpecConfig, SpecError, release_root
 from .history import load as load_history, verdict
+from .marks import SPEC_ITEM_ID
 
 SCHEMA = "vt-spec-tree/1"
 RANK = {"fail": 0, "pass": 1, "notrun": 2, "notests": 3}
@@ -599,17 +600,34 @@ def build_tree(config: SpecConfig, now: str | None = None, at: tuple[str, str] |
                      "bug_reports": [dict(report) for report in feature["bug_reports"]]})
     unknown_features: dict[str, list[str]] = {}
     unlinked: dict[str, dict[str, Any]] = {}
+
+    def home_of(mark: str) -> str:
+        """The feature a mark places a check under: the feature itself, or, for a spec item's id (VT-076.1, PEP 0019),
+        the feature its id starts with."""
+
+        if mark not in feature_nodes and SPEC_ITEM_ID.match(mark) and mark.split(".", 1)[0] in feature_nodes:
+            return mark.split(".", 1)[0]
+        return mark
+
     for check in checks.values():
         placed = False
-        homes = [fid for fid in check["features"] if fid in feature_nodes]
-        for feature_id in check["features"]:
+        homes = list(dict.fromkeys(home_of(fid) for fid in check["features"] if home_of(fid) in feature_nodes))
+        done: set[str] = set()
+        for mark in check["features"]:
+            feature_id = home_of(mark)
             node = feature_nodes.get(feature_id)
             if node is None:
-                unknown_features.setdefault(feature_id, []).append(check["id"])
+                # WHY not a problem for a spec item's id: it names a requirement of the track, not a feature note
+                if not SPEC_ITEM_ID.match(mark):
+                    unknown_features.setdefault(feature_id, []).append(check["id"])
                 continue
+            if feature_id in done:
+                continue
+            done.add(feature_id)
             # under a feature, a check carries its purpose for THAT feature (one check can serve two purposes), and
             # says which other features it is also under
-            node["children"].append(dict(check, feature=feature_id, purpose=check["purposes"].get(feature_id),
+            node["children"].append(dict(check, feature=feature_id,
+                                         purpose=check["purposes"].get(feature_id) or check["purposes"].get(mark),
                                          bug=check["bugs"].get(feature_id),
                                          also=[{"id": f"feature:{other}", "title": feature_nodes[other]["title"],
                                                 "label": other} for other in homes if other != feature_id]))

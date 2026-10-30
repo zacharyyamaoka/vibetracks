@@ -65,7 +65,9 @@ PRODUCER_FILES = {"kpi_catalog.json": "vt-kpi-catalog-1", "kpi_series.jsonl": "v
                   # the issue tracker (docs/peps/0016); bugs.jsonl (vt-bug/1, superseded) is read but not checked
                   "issues.jsonl": "vt-issue-1",
                   # the spec producer's test history (docs/peps/0012 §2.1)
-                  "history_grid.json": "vt-spec-history-grid-1"}
+                  "history_grid.json": "vt-spec-history-grid-1",
+                  # candidates a producer evaluated, and what it measured there (docs/peps/0019)
+                  "iterations.jsonl": "vt-iteration-1"}
 BUNDLE_FILES = {"bundle.json": "vt-bundle-1", "state.json": "vt-state-1"}
 SKIP_DIRS = {".git", ".obsidian", "__pycache__", ".trash", "node_modules"}
 UNMEASURED = {"not_measured", "unmeasured", "missing", "unknown", "not_run"}

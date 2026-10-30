@@ -285,6 +285,8 @@ def _summary_spec(share: Share) -> dict:
                      "as_of": LEAF},
         "destination": {"status": LEAF, "goal": LEAF, "due": LEAF, "met": LEAF, "of": LEAF},
         "last_producer_write": LEAF, "as_of": LEAF, "detail": LEAF,
+        # PEP 0019: the spec's score travels as the headline does (counts and a percent, nothing about who)
+        "spec_score": {"*": LEAF},
     }
     if sessions != "none":
         # K-06, K-07: the folded copies' count, and why live is null (machine names are neutral in an export)
@@ -331,6 +333,24 @@ def _track_spec(share: Share) -> dict:
                     "columns": [{"track": LEAF, "suite": LEAF, "title": LEAF}], "cells": {"*": {"*": LEAF}},
                     "first_bad": {"*": LEAF}, "first_bad_bounded": {"*": LEAF}, "broke_at": {"*": LEAF},
                     "broke_at_bounded": {"*": LEAF}, "fixed_at": {"*": LEAF}}],
+        # PEP 0019: the spec, its score and the iterations travel; who added or edited an item, who declared a
+        # candidate, and a source that names this host's path do not
+        "spec_items": [{"id": LEAF, "statement": LEAF, "description": LEAF, "verb": LEAF, "verify": LEAF, "status": LEAF,
+                        "feature": LEAF, "sources": [{"kind": LEAF, "ref": LEAF, "text": LEAF, "auto": LEAF,
+                                                      "polarity": LEAF, "title": LEAF}],
+                        "tests": [{"id": LEAF, "result": LEAF, "from": LEAF, "sha": LEAF, "t": LEAF}],
+                        "kpi": {"id": LEAF, "op": LEAF, "value": LEAF, "low": LEAF, "high": LEAF, "latest": LEAF},
+                        "result": LEAF, "why": LEAF, "value": LEAF, "direction": LEAF, "added": LEAF, "lint": [LEAF]}],
+        "spec_score": {"*": LEAF},
+        "iterations": {"items": [{"id": LEAF, "gen": LEAF, "variant": LEAF, "key": LEAF, "parent": LEAF, "t": LEAF,
+                                  "commits": [LEAF], "source": LEAF, "branch": LEAF, "title": LEAF,
+                                  "score": {"shall_pct": LEAF, "shall_passing": LEAF, "shall_total": LEAF,
+                                            "objective": LEAF, "kpis": {"*": LEAF}, "failing": [LEAF]},
+                                  "verdict": LEAF, "why": LEAF, "best_so_far": LEAF}],
+                       "best_so_far": [{"id": LEAF, "t": LEAF, "value": LEAF, "holder": LEAF, "shall_pct": LEAF}],
+                       "ruler": {"objective": {"kind": LEAF, "title": LEAF, "unit": LEAF, "direction": LEAF, "spec": LEAF,
+                                               "terms": [{"id": LEAF, "weight": LEAF, "direction": LEAF}]},
+                                 "shall": [LEAF], "should": [LEAF], "hash": LEAF, "frozen_at": LEAF}},
     }
     if share.include("needs") == "items":
         need = {"target": LEAF, "source": LEAF, "ask": LEAF, "question_md": LEAF, "group": LEAF, "created": LEAF,
@@ -532,7 +552,8 @@ class Projector:
         share = self.share
         out = {k: copy.deepcopy(s[k]) for k in ("id", "space", "title", "parent", "children", "status", "priority",
                                                   "state", "health", "rollup", "answer", "headline", "destination",
-                                                  "sessions", "last_producer_write", "as_of", "detail") if k in s}
+                                                  "sessions", "last_producer_write", "as_of", "spec_score", "detail")
+               if k in s}
         out["parent"] = s.get("parent") if s.get("parent") in self.visible else None
         out["children"] = [c for c in s.get("children") or [] if c in self.visible]
         if share.include("sessions") == "none":
@@ -621,7 +642,36 @@ class Projector:
         ledger = [self.ledger(block) for block in doc.get("ledger") or []]
         if any(block["columns"] for block in ledger):
             out["ledger"] = [block for block in ledger if block["columns"]]
+        if doc.get("spec_items"):
+            out["spec_items"] = [self.spec_item(item) for item in doc["spec_items"]]
+            out["spec_score"] = copy.deepcopy(doc.get("spec_score"))
+        if isinstance(doc.get("iterations"), dict):
+            block = copy.deepcopy(doc["iterations"])
+            for item in block.get("items") or []:
+                item.pop("by", None)
+            out["iterations"] = block
         out["refs"] = refs
+        return out
+
+    @staticmethod
+    def spec_item(item: dict) -> dict:
+        """One spec item, by allowlist (PEP 0019): its words, verification and result; never who added or edited it,
+        and a source's ref only when it is not a path on this host (a vault note on disk, a report under /home)."""
+
+        out = {k: copy.deepcopy(item[k]) for k in ("id", "statement", "description", "verb", "verify", "status",
+                                                    "feature", "sources", "tests", "kpi", "result", "why", "value",
+                                                    "direction", "added", "lint") if k in item}
+        sources = []
+        for source in out.get("sources") or []:
+            kept = {k: v for k, v in source.items() if k in ("kind", "ref", "text", "auto", "polarity", "title")}
+            ref = str(kept.get("ref") or "")
+            if _host_local(ref) or ref.startswith(("/", "~")) or re.match(r"^[A-Za-z]:[\\/]", ref) \
+                    or "/home/" in ref or "/Users/" in ref:
+                kept.pop("ref", None)
+            if kept.get("kind") != "quote" and "ref" not in kept:
+                kept["ref"] = "(a file on the owner's machine)"
+            sources.append(kept)
+        out["sources"] = sources
         return out
 
     def ledger(self, block: dict) -> dict:

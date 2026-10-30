@@ -1,0 +1,32 @@
+{
+ "schema": "vt-kpi-catalog/1",
+ "generated_at": "2026-10-08T13:30:00Z",
+ "unit_of_iteration": "run",
+ "title": "Score chart bench",
+ "kpis": [
+  {
+   "id": "chart_ms",
+   "title": "Chart draw time",
+   "unit": "ms",
+   "direction": "lower",
+   "level": 0,
+   "description": "Milliseconds to draw the score chart of 500 iterations."
+  },
+  {
+   "id": "fps",
+   "title": "Frames per second while panning",
+   "unit": "fps",
+   "direction": "higher",
+   "level": 1,
+   "description": "Frames per second while the chart pans."
+  },
+  {
+   "id": "bundle_kb",
+   "title": "Page bundle size",
+   "unit": "kB",
+   "direction": "lower",
+   "level": 1,
+   "description": "The page's JavaScript, gzipped."
+  }
+ ]
+}

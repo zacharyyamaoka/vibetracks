@@ -52,7 +52,7 @@ from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, match, parse_rules
-from . import issues, kpi_layout, rules, schema
+from . import blackbox, issues, iterations, kpi_layout, rules, schema
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 
 UTC = timezone.utc
@@ -716,6 +716,8 @@ def read_folder(path: Path, label: str, refs: dict[str, str] | None, local_only:
             "series": rules.settle(raw), "series_raw": raw, "runs": _times_ok(_jsonl(path / "runs_table.jsonl")),
             "needs": [n for n in _times_ok(_jsonl(path / "needs.jsonl")) if isinstance(n.get("id"), str)],
             "issues": issues.lines_of(_jsonl(path / issues.ISSUES_FILE), _jsonl(path / issues.BUGS_FILE)),
+            # PEP 0019: candidates a producer measured (a rig, a search run elsewhere), vt-iteration/1
+            "iterations": _jsonl(path / iterations.ITERATIONS_FILE),
             "refs": refs or {}, "local_only": local_only}
 
 
@@ -740,6 +742,8 @@ class State:
         #: worked_daily's calendar days (contract E): Context.tz, UTC when this host does not know the zone
         self.zone = zone(ctx.tz) or UTC
         self.tz = ctx.tz if zone(ctx.tz) is not None else "UTC"
+        #: PEP 0019's blocks by track (spec items, their score, iterations), computed once per pass in compute()
+        self.blackbox: dict[str, dict[str, Any]] = {}
 
     # -- inputs
     def read_notes(self) -> None:
@@ -1679,6 +1683,18 @@ class State:
         builtin = "_timeline" in line
         test = line.get("test") if isinstance(line.get("test"), str) and line.get("test") else None
         spec = [{"id": line["feature"], "title": None, "from": "issue"}] if isinstance(line.get("feature"), str) else []
+        # PEP 0019 (closes PEP 0018's F-1): a row that became a spec item is proved by that item, its verification on
+        # main at each counted measurement, through the same lifecycle (green, watching, closed, regressed)
+        became = self.became_item(track, line)
+        if became is not None:
+            item, block = became
+            guarded, timeline, unguarded = block.proof_timeline(item["id"])
+            tests = [{"id": t["id"], "title": None, "result": t["result"], "sha": t["sha"], "t": t["t"]}
+                     for t in item["tests"]]
+            spec = [{"id": item["id"], "title": item["statement"], "from": "became"}] + spec
+            proof = issues.proof_of([(t, r) for t, r in timeline], guarded=guarded, reported=reported,
+                                    last_seen=last_seen, clean_days=clean, now=self.now)
+            return proof, tests, spec, self.became_proof(item, proof, clean, unguarded)
         if builtin:
             timeline, tests = line["_timeline"], line["_tests"]
             spec = line["_spec"]
@@ -1727,6 +1743,39 @@ class State:
                   "clean_days": clean, "watching_day": proof.watching_day,
                   "closes": rules.fmt_ts(proof.closes) if proof.closes else None, "notes": notes}
         return proof, tests, spec, detail
+
+    def became_item(self, track: Track, line: dict) -> tuple[dict, Any] | None:
+        """(the spec item a row became, its block), or None when the row names none or one this track does not have."""
+
+        sid = line.get("became")
+        if not isinstance(sid, str) or not sid:
+            return None
+        block = self.blackbox.get(track.id) or {}
+        item = (block.get("index") or {}).get(sid)
+        return (item, block["block"]) if item is not None else None
+
+    def became_proof(self, item: dict, proof: issues.Proof, clean: int, unguarded: str) -> dict:
+        """The proof block of a row guarded by a spec item: the state and its why, said in the item's words."""
+
+        day = lambda when: issues.day_words(when, self.zone)  # noqa: E731
+        name = f"its spec item {item['id']}"
+        if proof.state == "unguarded":
+            why = f"{unguarded or name + ' cannot verify it yet'}: until it can, nothing proves this row"
+        elif proof.state == "red":
+            why = (f"{name} fails on main ({item['why']})" if item["result"] == "fail"
+                   else f"{name} has not passed on main since this was reported ({item['why']})")
+        elif proof.state == "regressed":
+            why = f"{name} passed, and fails on main again" + (f" since {day(proof.since)}" if proof.since else "")
+        elif proof.state == "green":
+            why = (f"{name} passes on main since {day(proof.green_since)}; watching, day {proof.watching_day + 1} of "
+                   f"{clean} (closes {day(proof.closes)} if it stays quiet)")
+        else:
+            why = f"{name} passes on main since {day(proof.green_since)} and it stayed quiet for {clean} days"
+        notes = ["never seen red: no counted main run measured its spec item failing"] \
+            if proof.state in ("green", "closed") and not proof.seen_red else []
+        return {"state": proof.state, "why": why, "since": rules.fmt_ts(proof.since) if proof.since else None,
+                "clean_days": clean, "watching_day": proof.watching_day,
+                "closes": rules.fmt_ts(proof.closes) if proof.closes else None, "notes": notes}
 
     def issue_rows(self) -> list[dict]:
         """``state.json``'s ``issues.items``: every issue with its proof state, its work state and its holder."""
@@ -1784,6 +1833,11 @@ class State:
                     row[name] = line[name]
             if line["_schema"] == "person":
                 row["filed_by"] = issues.who_of(line["_by"])
+            if isinstance(line.get("became"), str) and line["became"]:
+                # PEP 0019: the spec item it became, and that item's result now (missing: no such item on this track)
+                found = self.became_item(track, line)
+                row["became"] = ({"id": found[0]["id"], "result": found[0]["result"], "statement": found[0]["statement"]}
+                                 if found else {"id": line["became"], "result": None, "missing": True})
             edited = line.get("_edited") or line.get("_override")
             if edited:
                 row["edited"] = {"ts": rules.as_written(edited["ts"]), "by": issues.who_of(edited["by"])["name"]}
@@ -1926,6 +1980,14 @@ class State:
         targets = track.data.get("vibe-targets") or {}
         own = targets.get(entry.get("id")) if isinstance(targets, dict) else None
         return own.get("value") if isinstance(own, dict) else entry.get("target")
+
+    def kpis_cached(self, track: Track) -> list[dict]:
+        """``kpis_of`` once per pass: PEP 0019's spec items read the KPI rows' latest values, and the track file the rows."""
+
+        cache = self.__dict__.setdefault("_kpis_cache", {})
+        if track.id not in cache:
+            cache[track.id] = self.kpis_of(track)
+        return cache[track.id]
 
     def kpis_of(self, track: Track) -> list[dict]:
         """The note's vibe-kpi rows, then the KPIs of its spec producer (producers/spec-<slug>) when vibe-kpi does not
@@ -2167,7 +2229,11 @@ class State:
             computed[tid]["state"] = self.state_word(track, needs)
             computed[tid]["waiting"] = self.waiting_of(track, needs)
 
+        # PEP 0019: spec items with their results and each track's iterations, before the issues, so a feedback row
+        # that became a spec item is proved by it; then each item lists the rows that became it
+        self.blackbox = blackbox.compute_all(self)
         self.issues = self.issue_rows()
+        blackbox.attach_feedback(self.blackbox, self.issues)
         summaries, details = {}, {}
         for tid in sorted(self.tracks, key=lambda t: (self.space_rank(self.tracks[t].space), *self.priority_key(t))):
             summaries[tid] = self.summary(self.tracks[tid], computed)
@@ -2370,6 +2436,7 @@ class State:
         state = info["state"]
         status_word = data.get("vibe-status") if data.get("vibe-status") in PERSON_VERDICTS else None
         priority = data.get("vibe-priority") if isinstance(data.get("vibe-priority"), int) else None
+        score = (self.blackbox.get(track.id) or {}).get("score")
         return {
             "id": track.id, "space": track.space, "title": data["vibe-title"], "parent": track.parent,
             "children": children, "status": status_word, "priority": priority, "state": state,
@@ -2377,6 +2444,8 @@ class State:
             "answer": {"moving": moving, "improving": improving, "waiting": waiting},
             "headline": head, "destination": destination, "sessions": self.sessions_summary(track, words),
             "last_producer_write": rules.as_written(lpw) if lpw else None, "as_of": as_of,
+            # PEP 0019: the shall % beside the headline, for Home and the sidebar; only when the track has spec items
+            **({"spec_score": score} if score else {}),
             "detail": f"tracks/{track.id}.json"}
 
     def sessions_summary(self, track: Track, words: list[str]) -> dict[str, Any]:
@@ -2509,7 +2578,8 @@ class State:
             # Vancouver as tomorrow ("Wed 21"). The page prints the date string as given; worked_s_7d is their sum.
             times = [t for s in track.sessions for t in s.work]
             worked_daily = [{"date": day, "s": rules.worked_seconds(times, start, end)} for day, start, end in self.days()]
-        kpis = self.kpis_of(track)
+        kpis = self.kpis_cached(track)
+        block = self.blackbox.get(track.id) or {}
         return {"schema": "vt-state-track/1", "id": track.id, "summary": summary,
                 "destination": {"goal": data.get("vibe-goal"), "due": summary["destination"]["due"],
                                 "conditions": info["conds"]},
@@ -2521,6 +2591,9 @@ class State:
                 **({"producers": rows} if (rows := self.producers_of(track)) else {}),
                 **self.kpi_layout_of(track, kpis),
                 **({"added_by": added} if (added := self.added_by(track)) else {}),
+                # PEP 0019: only when the track has them, so every other track file stays byte for byte what it was
+                **({"spec_items": block["items"], "spec_score": block["score"]} if block.get("items") else {}),
+                **({"iterations": block["iterations"]} if block.get("iterations") is not None else {}),
                 "refs": self.refs(track), "problems": list(track.problems)}
 
     def kpi_layout_of(self, track: Track, kpis: list[dict]) -> dict[str, Any]:
@@ -2712,8 +2785,15 @@ class State:
                                      if r["type"] == "edit" else r["type"])
             if r["type"] == "feedback":
                 # PEP 0018: the person's own words, which way they cut, and which row
-                said = "withdrawn" if r.get("withdrawn") is True else (r.get("observed") or r.get("desired") or "edited")
+                said = "withdrawn" if r.get("withdrawn") is True else (r.get("observed") or r.get("desired") or (
+                    f"became {r['became']}" if isinstance(r.get("became"), str) else "edited"))
                 text = f"{r.get('polarity') or 'feedback'} · {said} · {(r.get('target') or {}).get('id')}"
+            elif r["type"] in ("spec", "iteration"):
+                # PEP 0019: which item or candidate, what was done to it, and its words when it carries some
+                what = "withdrawn" if r.get("withdrawn") is True else (
+                    r["status"] if r.get("status") in ("deferred", "active") else r.get("kind"))
+                words = r.get("statement") or r.get("title") or ""
+                text = f"{r['type']} · {what} · {(r.get('target') or {}).get('id')}" + (f" · {words}" if words else "")
             if r["type"] in ("edit", "create", "answer", "accept", "reject", "ack") and "agent" in r["by"]:
                 # WHY: an agent's verb is no longer refused (PEP 0011 §16), so the timeline says who made it
                 text = f"{text} · by {r['by']['agent']}"

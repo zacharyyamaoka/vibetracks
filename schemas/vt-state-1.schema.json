@@ -253,7 +253,8 @@
                     "from": {
                       "enum": [
                         "issue",
-                        "test"
+                        "test",
+                        "became"
                       ]
                     }
                   }
@@ -530,6 +531,42 @@
                   }
                 },
                 "description": "The latest person's edit of the row (a later feedback record, or an override of a producer's row)."
+              },
+              "became": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "result"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "result": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "pass",
+                          "fail",
+                          "unverified",
+                          "measured",
+                          "deferred"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "statement": {
+                    "type": "string"
+                  },
+                  "missing": {
+                    "type": "boolean"
+                  }
+                },
+                "description": "PEP 0019: the spec item this row became, and its result now; the row's proof follows it. missing: no such item on the row's track (the row keeps its own guard)."
               }
             }
           }
@@ -1095,6 +1132,9 @@
         },
         "detail": {
           "$ref": "#/$defs/bundle_ref"
+        },
+        "spec_score": {
+          "$ref": "#/$defs/spec_score"
         }
       }
     },
@@ -1114,6 +1154,69 @@
         "done",
         "archived"
       ]
+    },
+    "spec_score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shall_total",
+        "shall_passing",
+        "shall_failing",
+        "shall_unverified",
+        "shall_pct",
+        "should_total",
+        "should_passing",
+        "should_failing",
+        "should_objectives",
+        "deferred"
+      ],
+      "description": "PEP 0019: the spec's score now. shall_pct is the active shalls passing on main over all of them, in percent, one decimal (null with none); shoulds never enter it. should_objectives counts the shoulds that are a direction to push (a KPI to minimize or maximize).",
+      "properties": {
+        "shall_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shall_passing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shall_failing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shall_unverified": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shall_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "should_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "should_passing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "should_failing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "should_objectives": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deferred": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }

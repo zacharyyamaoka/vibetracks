@@ -1,6 +1,7 @@
 """The page stories' bundles: ``vt state`` over synthetic spaces at the fixture's clock, plus vt serve's shares.json.
 
-    python3 storybook/scripts/make_bundle.py            (from anywhere; writes storybook/fixtures/bundle/, bundle-lines/, bundle-issues/ and bundle-feedback/)
+    python3 storybook/scripts/make_bundle.py            (from anywhere; writes storybook/fixtures/bundle/, bundle-lines/, bundle-issues/,
+                                                         bundle-feedback/ and bundle-iterations/)
     python3 storybook/scripts/make_bundle.py --check    (exit 1 when a committed copy differs from a fresh one)
 
 Each set is ``bundle.json``, ``state.json``, ``tracks/<id>.json`` (exactly what ``vt state`` writes: ``state.write_bundle``)
@@ -15,6 +16,10 @@ host and the spaces are each set's context file's.
 - ``storybook/fixtures/bundle-feedback/``: ``fixtures/feedback``, PEP 0018's copy of that space with a person's and an
   agent's feedback rows, an edit, a withdrawn row and an override (``fixtures/feedback/context.json``); the story
   ``Pages/Feedback`` reads it.
+- ``storybook/fixtures/bundle-iterations/``: ``fixtures/iterations``, PEP 0019's black-box track: spec items of every
+  verb and method with their results, feedback that became spec items, and iterations of every source and verdict
+  (``fixtures/iterations/context.json``); the four-tab track page (Overview's score chart, Spec, Feedback, Iterations)
+  reads it.
 
 WHY a computed copy beside the golden (``fixtures/expected/bundle``): the golden leaves out the two parts it does not
 pin, the timeline and the KPI slices (fixtures/README.md), and the Activity tab and the side peek show exactly those.
@@ -43,7 +48,9 @@ OUT = REPO / "storybook" / "fixtures" / "bundle"
 SETS = [(FIXTURES / "expected" / "context.json", FIXTURES, OUT),
         (FIXTURES / "lines" / "context.json", FIXTURES / "lines", REPO / "storybook" / "fixtures" / "bundle-lines"),
         (FIXTURES / "issues" / "context.json", FIXTURES / "issues", REPO / "storybook" / "fixtures" / "bundle-issues"),
-        (FIXTURES / "feedback" / "context.json", FIXTURES / "feedback", REPO / "storybook" / "fixtures" / "bundle-feedback")]
+        (FIXTURES / "feedback" / "context.json", FIXTURES / "feedback", REPO / "storybook" / "fixtures" / "bundle-feedback"),
+        (FIXTURES / "iterations" / "context.json", FIXTURES / "iterations",
+         REPO / "storybook" / "fixtures" / "bundle-iterations")]
 
 
 def context(path: Path = SETS[0][0], root: Path = FIXTURES) -> state.Context:

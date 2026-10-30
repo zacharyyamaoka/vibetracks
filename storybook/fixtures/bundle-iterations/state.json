@@ -1,0 +1,451 @@
+{
+ "schema": "vt-state/1",
+ "generated_on": {
+  "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+  "host_name": "ws",
+  "vt": "0.4.0",
+  "tz": "UTC"
+ },
+ "inputs": [
+  {
+   "space": "demo",
+   "host": "b55e9683-7854-4121-a56a-9bae7c3ab1da",
+   "host_name": "ws",
+   "read_to": "2026-10-08T14:05:00Z",
+   "live_ts": null,
+   "live_fresh": null,
+   "problems": []
+  }
+ ],
+ "tracks": [
+  {
+   "id": "t-chart",
+   "space": "demo",
+   "title": "Score chart",
+   "parent": null,
+   "children": [],
+   "status": null,
+   "priority": 1,
+   "state": {
+    "word": "stale",
+    "label": "Stale",
+    "rule": "stale",
+    "why": "no activity since 2026-10-08 13:30Z (a producer write; vibe-stall-hours 24)"
+   },
+   "health": "red",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": "still",
+     "worked_s_24h": null,
+     "worked_s_7d": null,
+     "last_activity": "2026-10-08T13:30:00Z",
+     "why": "no producer write in 24 h (last at 2026-10-08 13:30Z) · no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+    },
+    "improving": {
+     "word": "improving",
+     "kpi": "chart_ms",
+     "from": 410,
+     "to": 205,
+     "window_d": 7,
+     "why": "410 → 205 over 7 d"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": {
+    "kpi": "chart_ms",
+    "title": "Chart draw time",
+    "value": 205,
+    "unit": "ms",
+    "status": "measured",
+    "t": "2026-10-08T13:30:00Z",
+    "delta_7d": -205,
+    "direction": "lower",
+    "target": null,
+    "format": null
+   },
+   "destination": {
+    "status": "set",
+    "goal": "Every iteration on one chart, drawn in under 250 ms",
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": null,
+    "working": null,
+    "total_7d": null,
+    "why": "no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+   },
+   "last_producer_write": "2026-10-08T13:30:00Z",
+   "as_of": "2026-10-08T14:05:00Z",
+   "spec_score": {
+    "shall_total": 7,
+    "shall_passing": 4,
+    "shall_failing": 1,
+    "shall_unverified": 2,
+    "shall_pct": 57.1,
+    "should_total": 2,
+    "should_passing": 1,
+    "should_failing": 0,
+    "should_objectives": 1,
+    "deferred": 1
+   },
+   "detail": "tracks/t-chart.json"
+  },
+  {
+   "id": "t-plain",
+   "space": "demo",
+   "title": "Plain track",
+   "parent": null,
+   "children": [],
+   "status": null,
+   "priority": 2,
+   "state": {
+    "word": "stale",
+    "label": "Stale",
+    "rule": "stale",
+    "why": "no activity observed (no agent events ingested on this machine yet; vibe-stall-hours 24)"
+   },
+   "health": "red",
+   "rollup": null,
+   "answer": {
+    "moving": {
+     "word": null,
+     "worked_s_24h": null,
+     "worked_s_7d": null,
+     "last_activity": null,
+     "why": "nothing to observe: no vibe-sessions rules and no producer"
+    },
+    "improving": {
+     "word": null,
+     "kpi": null,
+     "from": null,
+     "to": null,
+     "window_d": 7,
+     "why": "no headline KPI"
+    },
+    "waiting": {
+     "count": 0,
+     "blocking": 0,
+     "live": 0,
+     "oldest": null,
+     "why": "nothing waiting on you"
+    }
+   },
+   "headline": null,
+   "destination": {
+    "status": "unset",
+    "goal": null,
+    "due": null,
+    "met": 0,
+    "of": 0
+   },
+   "sessions": {
+    "live": null,
+    "working": null,
+    "total_7d": null,
+    "why": "no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+   },
+   "last_producer_write": null,
+   "as_of": null,
+   "detail": "tracks/t-plain.json"
+  }
+ ],
+ "other_sessions": 0,
+ "problems": [],
+ "issues": {
+  "items": [
+   {
+    "id": "fb-0000b003",
+    "track": "t-chart",
+    "folder": null,
+    "kind": "feedback",
+    "title": "The chart cannot be printed",
+    "severity": "degraded",
+    "reported": "2026-10-07T09:30:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "negative",
+    "observed": "The chart cannot be printed",
+    "desired": "A print view",
+    "filed_by": {
+     "name": "owner",
+     "person": "owner@example.com",
+     "agent": null
+    },
+    "became": {
+     "id": "BB-040.2",
+     "result": null,
+     "missing": true
+    }
+   },
+   {
+    "id": "fb-0000b004",
+    "track": "t-chart",
+    "folder": null,
+    "kind": "feedback",
+    "title": "The demo video plays with sound",
+    "severity": "degraded",
+    "reported": "2026-10-07T12:30:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [],
+    "tests": [],
+    "proof": {
+     "state": "unguarded",
+     "why": "no test guards it yet: it needs a failing test first",
+     "since": null,
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": null,
+     "notes": []
+    },
+    "work": {
+     "state": "ready",
+     "why": "no one holds it",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "negative",
+    "observed": "The demo video plays with sound",
+    "desired": "Muted, looping",
+    "filed_by": {
+     "name": "owner",
+     "person": "owner@example.com",
+     "agent": null
+    }
+   },
+   {
+    "id": "chart:slow-draw",
+    "track": "t-chart",
+    "folder": "producers/app",
+    "kind": "failure",
+    "title": "The score chart takes 400 ms to draw",
+    "severity": "degraded",
+    "reported": "2026-10-03T12:00:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": "producers/app/bench/2026-10-03.json",
+    "kpi": "chart_ms",
+    "repro": null,
+    "filed_as": "vt-issue/1",
+    "spec": [
+     {
+      "id": "BB-010.3",
+      "title": "The score chart shall draw 500 iterations within 250 ms",
+      "from": "became"
+     }
+    ],
+    "tests": [],
+    "proof": {
+     "state": "green",
+     "why": "its spec item BB-010.3 passes on main since Oct 8; watching, day 2 of 3 (closes Oct 11 if it stays quiet)",
+     "since": "2026-10-08T13:30:00Z",
+     "clean_days": 3,
+     "watching_day": 1,
+     "closes": "2026-10-11T13:30:00Z",
+     "notes": []
+    },
+    "work": {
+     "state": "done",
+     "why": "its proof on main is green",
+     "holder": null,
+     "lease": null
+    },
+    "became": {
+     "id": "BB-010.3",
+     "result": "pass",
+     "statement": "The score chart shall draw 500 iterations within 250 ms"
+    },
+    "edited": {
+     "ts": "2026-10-06T10:00:00Z",
+     "by": "owner"
+    }
+   },
+   {
+    "id": "fb-0000b002",
+    "track": "t-chart",
+    "folder": null,
+    "kind": "feedback",
+    "title": "Seeing every candidate as a dot is great",
+    "severity": "degraded",
+    "reported": "2026-10-07T12:00:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [
+     {
+      "id": "BB-010.1",
+      "title": "The score chart shall draw one point per iteration, coloured by its verdict",
+      "from": "became"
+     }
+    ],
+    "tests": [
+     {
+      "id": "unit:tests/test_chart.py::Chart::test_one_dot_per_iteration",
+      "title": null,
+      "result": "pass",
+      "sha": "a11ce0000005",
+      "t": "2026-10-08T09:00:00Z"
+     }
+    ],
+    "proof": {
+     "state": "green",
+     "why": "its spec item BB-010.1 passes on main since Oct 8; watching, day 2 of 3 (closes Oct 11 if it stays quiet)",
+     "since": "2026-10-08T09:00:00Z",
+     "clean_days": 3,
+     "watching_day": 1,
+     "closes": "2026-10-11T09:00:00Z",
+     "notes": [
+      "never seen red: no counted main run measured its spec item failing"
+     ]
+    },
+    "work": {
+     "state": "done",
+     "why": "its proof on main is green",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "positive",
+    "observed": "Seeing every candidate as a dot is great",
+    "desired": "Keep one dot per iteration",
+    "filed_by": {
+     "name": "owner",
+     "person": "owner@example.com",
+     "agent": null
+    },
+    "became": {
+     "id": "BB-010.1",
+     "result": "pass",
+     "statement": "The score chart shall draw one point per iteration, coloured by its verdict"
+    }
+   },
+   {
+    "id": "fb-0000b001",
+    "track": "t-chart",
+    "folder": null,
+    "kind": "feedback",
+    "title": "The score chart's y axis says nothing",
+    "severity": "degraded",
+    "reported": "2026-10-04T12:00:00Z",
+    "last_seen": null,
+    "occurrences": null,
+    "source": null,
+    "kpi": null,
+    "repro": null,
+    "filed_as": "person",
+    "spec": [
+     {
+      "id": "BB-010.2",
+      "title": "The score chart shall name its score on the y axis",
+      "from": "became"
+     }
+    ],
+    "tests": [
+     {
+      "id": "unit:tests/test_chart.py::Chart::test_axis_names_the_score",
+      "title": null,
+      "result": "pass",
+      "sha": "a11ce0000005",
+      "t": "2026-10-08T09:00:00Z"
+     }
+    ],
+    "proof": {
+     "state": "closed",
+     "why": "its spec item BB-010.2 passes on main since Oct 6 and it stayed quiet for 3 days",
+     "since": "2026-10-09T09:00:00Z",
+     "clean_days": 3,
+     "watching_day": null,
+     "closes": "2026-10-09T09:00:00Z",
+     "notes": []
+    },
+    "work": {
+     "state": "done",
+     "why": "its proof on main is closed",
+     "holder": null,
+     "lease": null
+    },
+    "polarity": "negative",
+    "observed": "The score chart's y axis says nothing",
+    "desired": "Label the y axis with what the score is",
+    "filed_by": {
+     "name": "owner",
+     "person": "owner@example.com",
+     "agent": null
+    },
+    "became": {
+     "id": "BB-010.2",
+     "result": "pass",
+     "statement": "The score chart shall name its score on the y axis"
+    },
+    "edited": {
+     "ts": "2026-10-04T13:00:00Z",
+     "by": "owner"
+    }
+   }
+  ],
+  "counts": {
+   "total": 5,
+   "solved": 1,
+   "open": 4,
+   "proof": {
+    "unguarded": 2,
+    "red": 0,
+    "green": 2,
+    "closed": 1,
+    "regressed": 0
+   },
+   "work": {
+    "ready": 2,
+    "claimed": 0,
+    "in_progress": 0,
+    "in_review": 0,
+    "done": 3
+   },
+   "kinds": {
+    "failure": 1,
+    "feedback": 4
+   }
+  },
+  "rules": {
+   "clean_days": 3,
+   "lease_ttl": 1800,
+   "in_progress_per_account": 2
+  }
+ }
+}

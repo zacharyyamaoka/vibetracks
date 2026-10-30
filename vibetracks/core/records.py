@@ -8,6 +8,14 @@
     vt feedback <track> add --positive|--negative --observed "…" --desired "…" [--title "…"]
     vt feedback <track> edit <id> [--positive|--negative] [--observed "…"] [--desired "…"]
     vt feedback <track> withdraw <id>                      a person's row; a producer's row is edited, never withdrawn
+    vt feedback <track> edit <id> --became VT-076.1        the spec item the row became (PEP 0019; '' clears it)
+    vt spec <track> add --shall|--should "<statement>" --verify test|kpi|analysis|inspection|demonstration
+                [--feature VT-076] [--id VT-076.3] [--test <id> …] [--kpi "<id> <op> <value>"] [--description …]
+                --source feedback:<id> | note:<ref> | quote:<words> | paper:<ref> | url:<url> … [--from-feedback <id>]
+    vt spec <track> edit <id> [--statement …] [--shall|--should [<statement>]] [--verify …] [--test …] [--kpi …] …
+    vt spec <track> defer <id> | activate <id> | withdraw <id> | list [--json]
+    vt iteration <track> add --commits <sha>[,<sha>…] [--parent G4-1|<sha>|<key>] [--variant] [--title …]
+    vt iteration <track> edit <key> [--title …] [--commits …] [--parent …] | withdraw <key> | list [--json]
     vt answer <track> <need> recommended | default | option <name> | other "<text>"
     vt answers <track> [--json]                                                           what a loop reads
     vt set <track> <key> <value…> | --unset
@@ -627,6 +635,14 @@ def parse_value(key: str, words: Sequence[str]) -> Any:
             return yaml.safe_load(text)
         except yaml.YAMLError as exc:
             raise VerbError(f"{key}: {text!r} is not a YAML mapping") from exc
+    if key == "vibe-objective":
+        # PEP 0019: one spec item id (VT-076.4), or a mapping {kpis: [{id, weight, direction}]}, YAML flow or block
+        if text.lstrip().startswith(("{", "kpis:")):
+            try:
+                return yaml.safe_load(text)
+            except yaml.YAMLError as exc:
+                raise VerbError(f"{key}: not a YAML mapping ({exc})") from exc
+        return text
     if key == "vibe-kpi-layout":
         # PEP 0014: a layout is a mapping (hero, groups), YAML flow or block; `@<file>` reads it from a file, since an
         # agent's first layout of a busy track is many lines (vt set <track> vibe-kpi-layout @layout.yaml)
@@ -792,6 +808,9 @@ def cmd_feedback(args: argparse.Namespace, ctx: Ctx) -> int:
         if args.action != "add" and not issues.FEEDBACK_ID.match(args.id or ""):
             raise VerbError("--title names a row of your own; a producer's row keeps its producer's title")
         fields["title"] = args.title
+    if args.became is not None:
+        # PEP 0019: the spec item the row became, on the same track ('' clears it); its proof then follows that item
+        fields["became"] = _became(note.track, args.became, ctx)
     if args.action == "add":
         if args.id:
             raise VerbError("add makes a new row (its id is minted); to change one, `vt feedback <track> edit <id>`")
@@ -821,9 +840,11 @@ def cmd_feedback(args: argparse.Namespace, ctx: Ctx) -> int:
             fields = {"withdrawn": True}
         else:
             if not fields:
-                raise VerbError("edit sets at least one of --positive/--negative, --observed, --desired")
+                raise VerbError("edit sets at least one of --positive/--negative, --observed, --desired, --became")
             after = {**current, **fields}
-            if kind == "filed" or {"observed", "desired"} <= set(fields):
+            if fields.keys() == {"became"}:
+                pass                                       # naming the spec item it became changes no words
+            elif kind == "filed" or {"observed", "desired"} <= set(fields):
                 if not (after.get("observed") or "").strip() and not (after.get("desired") or "").strip():
                     raise VerbError("both observed and desired would be empty; withdraw the row instead")
     line = {"type": "feedback", "track": note.track, "by": ctx.by(), "kind": kind,
@@ -831,6 +852,356 @@ def cmd_feedback(args: argparse.Namespace, ctx: Ctx) -> int:
     full, _ = say(line, now=ctx.now)
     verb = {"add": "filed", "edit": "edited", "withdraw": "withdrew"}[args.action]
     _emit(full, args, f"{verb} feedback {rid} on {note.track} ({full['id']}): it shows in the track's Feedback tab")
+    return 0
+
+
+def _became(track: str, value: str, ctx: Ctx) -> str | None:
+    """A feedback row's ``became``: a spec item of the same track that a record added and did not withdraw, or None
+    (``''`` clears it)."""
+
+    from . import spec_items  # noqa: PLC0415
+
+    if value == "":
+        return None
+    if not spec_items.SPEC_ID.match(value):
+        raise VerbError(f"--became {value!r}: a spec item id, such as VT-076.1 (`vt spec {track} list` shows them)")
+    items, _ = spec_items.fold([s.line for s in read_records(ctx.config).of_type("spec")])
+    item = items.get((track, value))
+    if item is None or spec_items.view(item) is None:
+        raise VerbError(f"no spec item {value} on {track} (`vt spec {track} add` makes one; `vt spec {track} list` "
+                        "shows them)")
+    return value
+
+
+# ------------------------------------------------------------------------------------------------ spec items (PEP 0019)
+
+SPEC_ACTIONS = ("add", "edit", "defer", "activate", "withdraw", "list")
+ITERATION_ACTIONS = ("add", "edit", "withdraw", "list")
+
+
+def _source(text: str) -> dict[str, str]:
+    """``--source``: ``feedback:<id>``, ``note:<ref>``, ``quote:<words>``, ``paper:<ref>``, ``url:<url>``, or the
+    source as JSON (``{"kind": "quote", "text": "…", "ref": "Daily Note Oct 29"}``)."""
+
+    from . import spec_items  # noqa: PLC0415
+
+    if text.lstrip().startswith("{"):
+        try:
+            value = json.loads(text)
+        except ValueError as exc:
+            raise VerbError(f"--source {text!r} is not JSON ({exc})") from exc
+        if not isinstance(value, dict) or value.get("kind") not in spec_items.SOURCE_KINDS:
+            raise VerbError(f"--source: a source is {{kind: {'|'.join(spec_items.SOURCE_KINDS)}, ref, text?}}")
+        return {k: v for k, v in value.items() if k in ("kind", "ref", "text") and isinstance(v, str) and v}
+    kind, _, rest = text.partition(":")
+    if kind not in spec_items.SOURCE_KINDS or not rest.strip():
+        raise VerbError(f"--source {text!r}: one of feedback:<id>, note:<ref>, quote:<words>, paper:<ref>, url:<url> "
+                        "(or JSON)")
+    if kind == "quote":
+        return {"kind": "quote", "text": rest.strip()}
+    # WHY url:https://… keeps its own scheme: only the first colon separates the kind
+    return {"kind": kind, "ref": rest.strip()}
+
+
+def _kpi(text: str) -> dict[str, Any]:
+    """``--kpi``: ``"<id> <op> <value>"`` (op < <= > >=), ``"<id> between <low> <high>"``, ``"<id> minimize"`` or
+    ``"<id> maximize"``."""
+
+    number = r"(-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?)"
+
+    def num(raw: str) -> int | float:
+        value = float(raw)
+        return int(value) if value.is_integer() and "." not in raw and "e" not in raw.lower() else value
+
+    words = text.strip()
+    found = re.match(rf"^(\S+)\s*(<=|>=|<|>)\s*{number}$", words)
+    if found:
+        return {"id": found.group(1), "op": found.group(2), "value": num(found.group(3))}
+    found = re.match(rf"^(\S+)\s+between\s+{number}\s+(?:and\s+)?{number}$", words)
+    if found:
+        low, high = num(found.group(2)), num(found.group(3))
+        if low > high:
+            raise VerbError(f"--kpi {text!r}: the low bound is above the high one")
+        return {"id": found.group(1), "op": "between", "low": low, "high": high}
+    found = re.match(r"^(\S+)\s+(minimize|maximize)$", words)
+    if found:
+        return {"id": found.group(1), "op": found.group(2)}
+    raise VerbError(f"--kpi {text!r}: \"<id> <op> <value>\" (op <, <=, >, >=), \"<id> between <low> <high>\", or "
+                    "\"<id> minimize|maximize\"")
+
+
+def _spec_state(track: str, ctx: Ctx) -> tuple[dict, list[str]]:
+    """(this track's folded spec items by id, every id ever used on it, withdrawn ones too)."""
+
+    from . import spec_items  # noqa: PLC0415
+
+    items, _ = spec_items.fold([s.line for s in read_records(ctx.config).of_type("spec")])
+    mine = {sid: item for (t, sid), item in items.items() if t == track}
+    return mine, list(mine)
+
+
+def _feedback_became(track: str, row: str, sid: str, ctx: Ctx) -> dict:
+    """The feedback record that says row ``row`` became ``sid`` (``--from-feedback``): an edit of a person's own row,
+    or an override of a producer's."""
+
+    from . import issues  # noqa: PLC0415
+
+    if not issues.ID.match(row):
+        raise VerbError(f"--from-feedback {row!r}: a feedback row's id (fb-<8 hex>, or a producer's issue id)")
+    kind = "filed" if issues.FEEDBACK_ID.match(row) else "override"
+    if kind == "filed":
+        mine, _ = issues.fold_feedback([s.line for s in read_records(ctx.config).of_type("feedback")])
+        if (track, row) not in mine:
+            raise VerbError(f"no feedback {row} on {track} (`vt feedback {track} add` files one)")
+    return {"type": "feedback", "track": track, "by": ctx.by(), "kind": kind, "target": {"kind": "issue", "id": row},
+            "became": sid}
+
+
+def cmd_spec(args: argparse.Namespace, ctx: Ctx) -> int:
+    """PEP 0019: a spec item of the track's black box, added or changed the way the page will (one record each), so an
+    agent turns feedback into a requirement the same way a person does. WHY a source is required on add (Zach,
+    2026-10-29): "All Specs are likend to sources wether that is a feedback entry, or somethinig in my vault, or
+    something I said, or a research paper, etc. very important"."""
+
+    from . import spec_items  # noqa: PLC0415
+
+    note = require_note(args.track, ctx.config)
+    track = note.track
+    if args.action == "list":
+        return _spec_list(track, args)
+    items, taken = _spec_state(track, ctx)
+    fields: dict[str, Any] = {}
+    verb = statement = None
+    for name in ("shall", "should"):
+        value = getattr(args, name)
+        if value is not None:
+            if verb is not None:
+                raise VerbError("say --shall or --should, not both: the verb is the importance")
+            verb = name
+            if isinstance(value, str):
+                statement = value
+    if args.statement is not None:
+        if statement is not None:
+            raise VerbError("give the statement once: --shall/--should \"…\" or --statement \"…\"")
+        statement = args.statement
+    if statement is not None:
+        if not statement.strip() or len(statement) > 500:
+            raise VerbError("a statement is one sentence of at most 500 characters, stored as typed")
+        fields["statement"] = statement
+    if verb is not None:
+        fields["verb"] = verb
+    if args.verify is not None:
+        fields["verify"] = args.verify
+    if args.feature is not None:
+        fields["feature"] = args.feature
+    if args.description is not None:
+        fields["description"] = args.description
+    if args.test:
+        fields["tests"] = list(dict.fromkeys(args.test))
+    if args.kpi is not None:
+        fields["kpi"] = _kpi(args.kpi)
+    sources = [_source(text) for text in args.source or []]
+    if args.from_feedback:
+        sources.append({"kind": "feedback", "ref": args.from_feedback})
+    if args.action == "add":
+        if args.id_arg:
+            raise VerbError(f"add mints the id; to change an item, `vt spec {track} edit <id>`")
+        if verb is None or statement is None:
+            raise VerbError("say the requirement and its importance: --shall \"The … shall …\" or --should \"…\"")
+        if args.verify is None:
+            raise VerbError("say how it is verified: --verify test|kpi|analysis|inspection|demonstration")
+        if not sources:
+            raise VerbError("name where it came from: --source feedback:<id> | note:<ref> | quote:<words> | "
+                            "paper:<ref> | url:<url>, or --from-feedback <id>")
+        if args.id:
+            if not spec_items.SPEC_ID.match(args.id):
+                raise VerbError(f"--id {args.id!r}: an id such as VT-076.3 (a prefix, a dot and a number)")
+            if args.id in taken:
+                raise VerbError(f"{args.id} is taken on {track}: ids are never reused")
+            sid = args.id
+        else:
+            prefix = args.feature or track
+            sid = spec_items.mint(prefix, taken)
+            if not spec_items.SPEC_ID.match(sid):
+                raise VerbError(f"{prefix!r} cannot prefix a spec id: name a feature (--feature VT-076) or an --id")
+        fields["sources"] = sources
+        if args.deferred:
+            fields["status"] = "deferred"
+        kind, current = "added", {}
+    else:
+        sid = args.id_arg
+        withdrawn = sid in items and items[sid].fields.get("withdrawn") is True
+        # WHY activate takes a withdrawn item: it is the one way back (the records stay, never a hard delete)
+        if not sid or sid not in items or (withdrawn and args.action != "activate"):
+            raise VerbError(f"no spec item {sid} on {track} (`vt spec {track} list` shows them"
+                            + (f"; it was withdrawn: `vt spec {track} activate {sid}` puts it back)" if withdrawn else ")"))
+        if args.id or args.deferred:
+            raise VerbError("--id and --deferred are for add; edit, defer and activate name the item")
+        current = dict(items[sid].fields)
+        if args.action != "edit" and (fields or sources):
+            raise VerbError(f"{args.action} takes no fields; to change the item, `vt spec {track} edit {sid}`")
+        if args.action == "defer":
+            fields = {"status": "deferred"}
+        elif args.action == "activate":
+            fields = {"status": "active", **({"withdrawn": False} if current.get("withdrawn") else {})}
+        elif args.action == "withdraw":
+            fields = {"withdrawn": True}
+        else:
+            if sources:
+                known = [dict(x) for x in current.get("sources") or []]
+                fields["sources"] = known + [x for x in sources if x not in known]
+            if not fields:
+                raise VerbError("edit sets at least one of --statement, --shall/--should, --verify, --feature, "
+                                "--description, --test, --kpi, --source, --from-feedback")
+        kind = "edited"
+    after = {**current, **fields}
+    if after.get("verb") == "shall" and (after.get("kpi") or {}).get("op") in spec_items.DIRECTIONS:
+        raise VerbError("a shall needs a bound (<, <=, >, >=, between): minimize and maximize are a should's direction")
+    if after.get("verify") == "kpi" and not after.get("kpi"):
+        raise VerbError("verified by a KPI: say which and its bound, --kpi \"<id> <op> <value>\"")
+    line = {"type": "spec", "track": track, "by": ctx.by(), "kind": kind, "target": {"kind": "spec", "id": sid}, **fields}
+    # WHY the row's record is made (and checked) before anything is said: an unknown row refuses both, never half
+    became = _feedback_became(track, args.from_feedback, sid, ctx) if args.from_feedback else None
+    full, _ = say(line, now=ctx.now)
+    said = [full]
+    if became is not None:
+        linked, _ = say(became, now=ctx.now)
+        said.append(linked)
+    words = {"add": "added", "edit": "edited", "defer": "deferred", "activate": "activated", "withdraw": "withdrew"}
+    text = f"{words[args.action]} spec item {sid} on {track} ({full['id']})"
+    if args.from_feedback:
+        text += f"; feedback {args.from_feedback} became it ({said[1]['id']})"
+    _emit(full if len(said) == 1 else {"spec": full, "feedback": said[1]}, args, text + ": it shows in the track's Spec tab")
+    return 0
+
+
+def _computed_doc(track: str) -> dict:
+    from .brief import BriefError, load_state  # noqa: PLC0415
+
+    try:
+        doc, _computed = load_state(track)
+    except BriefError as exc:
+        raise VerbError(str(exc)) from exc
+    return doc
+
+
+def _spec_list(track: str, args: argparse.Namespace) -> int:
+    doc = _computed_doc(track)
+    items = doc.get("spec_items") or []
+    if getattr(args, "json", False):
+        print(json.dumps({"track": track, "spec_items": items, "spec_score": doc.get("spec_score")}, ensure_ascii=False))
+        return 0
+    if not items:
+        print(f"{track} has no spec items yet: `vt spec {track} add --shall \"…\" --verify test --source …`")
+        return 0
+    score = doc.get("spec_score") or {}
+    pct = score.get("shall_pct")
+    print(f"{track}: {score.get('shall_passing')} of {score.get('shall_total')} shalls pass"
+          + (f" ({pct:g}%)" if pct is not None else "") + f", {score.get('should_total')} shoulds, "
+          f"{score.get('deferred')} deferred")
+    for item in items:
+        print(f"  {item['id']:<14} {item['verb']:<6} {item['result']:<10} {item['statement']}")
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ iterations (PEP 0019)
+
+
+def _resolve_iteration(name: str, items: list[dict], what: str) -> str:
+    """An iteration's stable key from what a person types: its key, its id (G4-1, as the bundle numbers it now) or one
+    of its commits."""
+
+    from . import iterations  # noqa: PLC0415
+
+    for item in items:
+        if name in (item.get("key"), item.get("id")):
+            return item["key"]
+    if iterations.SHA.match(name.lower()):
+        hits = [item["key"] for item in items if any(iterations.same_commit(name.lower(), c) for c in item.get("commits") or [])]
+        if len(hits) == 1:
+            return hits[0]
+        if len(hits) > 1:
+            raise VerbError(f"{what} {name}: {len(hits)} iterations hold that commit ({', '.join(hits)}); name one by its key")
+    if name.startswith("main:") or iterations.RECORD_KEY.match(name) or "#" in name:
+        return name
+    raise VerbError(f"{what} {name!r}: no iteration of this track is called that (an id such as G4-1, a commit, or a key)")
+
+
+def cmd_iteration(args: argparse.Namespace, ctx: Ctx) -> int:
+    """PEP 0019: declare a candidate (``add``) the way a parallel search does, so it is evaluated by the runs at its
+    commits and shows as G<gen>-<variant>. WHY no score here: what was said never becomes what was measured (PEP 0011
+    §2.5); a producer that measured a candidate elsewhere writes ``<producer>/iterations.jsonl`` instead."""
+
+    from . import iterations  # noqa: PLC0415
+
+    note = require_note(args.track, ctx.config)
+    track = note.track
+    if args.action == "list":
+        doc = _computed_doc(track)
+        block = doc.get("iterations") or {}
+        if getattr(args, "json", False):
+            print(json.dumps({"track": track, "iterations": block or None}, ensure_ascii=False))
+            return 0
+        rows = block.get("items") or []
+        if not rows:
+            print(f"{track} has no iterations yet (a shall, a vibe-objective or `vt iteration {track} add` starts them)")
+            return 0
+        title = ((block.get("ruler") or {}).get("objective") or {}).get("title")
+        print(f"{track}: {len(rows)} iterations, scored on {title}")
+        for row in rows:
+            score = row.get("score") or {}
+            shown = score.get("objective")
+            print(f"  {row['id']:<8} {row['verdict']:<9} {('' if shown is None else f'{shown:g}'):>10}  {row['key']}"
+                  + (f"  {row['title']}" if row.get("title") else ""))
+        return 0
+    fields: dict[str, Any] = {}
+    if args.commits:
+        commits = [c.strip() for chunk in args.commits for c in chunk.split(",") if c.strip()]
+        bad = [c for c in commits if not iterations.SHA.match(c.lower())]
+        if bad:
+            raise VerbError(f"--commits {', '.join(bad)}: commits are hex, at least 7 digits")
+        fields["commits"] = commits
+    if args.branch:
+        fields["branch"] = args.branch
+    if args.title is not None:
+        if not args.title.strip() or len(args.title) > 200:
+            raise VerbError("a title is one line of at most 200 characters")
+        fields["title"] = args.title
+    needs_doc = args.parent is not None or args.variant
+    items = ((_computed_doc(track).get("iterations") or {}).get("items") or []) if needs_doc else []
+    if args.parent is not None:
+        fields["parent"] = _resolve_iteration(args.parent, items, "--parent")
+    if args.variant:
+        if args.parent is not None:
+            pass                                   # a parent already makes it the next generation's next variant
+        elif not items:
+            raise VerbError(f"--variant is another candidate of the newest generation, and {track} has none yet")
+        else:
+            fields["sibling_of"] = items[-1]["key"]
+    if args.action == "add":
+        if args.key:
+            raise VerbError(f"add mints the key; to change one, `vt iteration {track} edit <key>`")
+        if not fields.get("commits"):
+            raise VerbError("say which commits the candidate is: --commits <sha>[,<sha>…]")
+        key, kind = iterations.mint_key(), "added"
+    else:
+        key = args.key
+        declared = iterations.fold_records([s.line for s in read_records(ctx.config).of_type("iteration")])
+        if not key or (track, key) not in declared:
+            raise VerbError(f"no declared iteration {key} on {track} (a commit on main is numbered by vt state itself)")
+        if args.action == "withdraw":
+            if fields:
+                raise VerbError("withdraw takes no fields")
+            fields = {"withdrawn": True}
+        elif not fields:
+            raise VerbError("edit sets at least one of --commits, --branch, --title, --parent, --variant")
+        kind = "edited"
+    line = {"type": "iteration", "track": track, "by": ctx.by(), "kind": kind,
+            "target": {"kind": "iteration", "id": key}, **fields}
+    full, _ = say(line, now=ctx.now)
+    verb = {"add": "declared", "edit": "edited", "withdraw": "withdrew"}[args.action]
+    _emit(full, args, f"{verb} iteration {key} on {track} ({full['id']}): vt state numbers it G<gen>-<variant> and "
+                      "scores it on the runs at its commits")
     return 0
 
 
@@ -1188,6 +1559,46 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("--observed", help="what you observed, stored as typed")
         p.add_argument("--desired", help="how it should be instead (on a positive row: what to keep)")
         p.add_argument("--title", help="add / edit your own row: an optional one-line name")
+        p.add_argument("--became", help="the spec item this row became (PEP 0019), on the same track; '' clears it")
+    elif verb == "spec":
+        p.description = ("A spec item of the track's black box (PEP 0019): a requirement whose verb is its importance "
+                         "(shall: a constraint, pass or fail; should: an objective or a nice-to-have), how it is "
+                         "verified, and where it came from. Its result is computed from what was measured, never typed.")
+        p.prog = "vt spec <track>"
+        p.add_argument("track")
+        p.add_argument("action", choices=SPEC_ACTIONS)
+        p.add_argument("id_arg", nargs="?", metavar="id", help="edit / defer / activate / withdraw: the item's id")
+        p.add_argument("--shall", nargs="?", const=True, metavar="STATEMENT",
+                       help="a constraint; with words, its statement (\"The … shall …\")")
+        p.add_argument("--should", nargs="?", const=True, metavar="STATEMENT",
+                       help="an objective or a nice-to-have; with words, its statement")
+        p.add_argument("--statement", help="the requirement in one sentence, stored as typed")
+        p.add_argument("--verify", choices=("test", "kpi", "analysis", "inspection", "demonstration"))
+        p.add_argument("--feature", help="the feature it belongs to (VT-076): the id prefix, and the Spec tab's group")
+        p.add_argument("--id", help="add: this id instead of the next one minted")
+        p.add_argument("--description", help="the longer description")
+        p.add_argument("--test", action="append", help="a test that verifies it (the spec producer's item id); "
+                       "repeat; an edit replaces the list")
+        p.add_argument("--kpi", help="\"<id> <op> <value>\" (op <, <=, >, >=), \"<id> between <low> <high>\", "
+                       "or \"<id> minimize|maximize\" (a should's objective)")
+        p.add_argument("--source", action="append", help="feedback:<id> | note:<ref> | quote:<words> | paper:<ref> | "
+                       "url:<url>, or JSON; repeat; an edit adds to the list")
+        p.add_argument("--from-feedback", help="a feedback row this came from: a source, and the row's became")
+        p.add_argument("--deferred", action="store_true", help="add it as Future scope (status deferred)")
+    elif verb == "iteration":
+        p.description = ("Declare a candidate of the track's search (PEP 0019): its commits and the candidate it came "
+                         "from. vt state numbers it G<gen>-<variant> and computes its verdict from the runs at its "
+                         "commits; a commit on main with a counted run is an iteration by itself.")
+        p.prog = "vt iteration <track>"
+        p.add_argument("track")
+        p.add_argument("action", choices=ITERATION_ACTIONS)
+        p.add_argument("key", nargs="?", help="edit / withdraw: the declared candidate's key (it-<8 hex>)")
+        p.add_argument("--commits", action="append", help="<sha>[,<sha>…]: the commits the candidate is")
+        p.add_argument("--parent", help="the candidate it came from: an id (G4-1), a commit, or a key")
+        p.add_argument("--variant", action="store_true", help="another candidate of the newest generation (a "
+                       "parallel variant): its generation and parent")
+        p.add_argument("--title")
+        p.add_argument("--branch")
     elif verb == "answer":
         p.description = "Answer a need."
         p.add_argument("track")
@@ -1235,7 +1646,8 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
     return p
 
 
-COMMANDS = {"remember": cmd_remember, "claim": cmd_claim, "feedback": cmd_feedback, "answer": cmd_answer,
+COMMANDS = {"remember": cmd_remember, "claim": cmd_claim, "feedback": cmd_feedback, "spec": cmd_spec,
+            "iteration": cmd_iteration, "answer": cmd_answer,
             "answers": cmd_answers,
             "set": cmd_set, "accept": lambda a, c: _decide("accept", a, c),
             "reject": lambda a, c: _decide("reject", a, c), "ack": cmd_ack, "new": cmd_new, "bind": cmd_bind}
@@ -1261,6 +1673,8 @@ def main_for(verb: str):
 remember_main = main_for("remember")
 claim_main = main_for("claim")
 feedback_main = main_for("feedback")
+spec_main = main_for("spec")
+iteration_main = main_for("iteration")
 answer_main = main_for("answer")
 answers_main = main_for("answers")
 set_main = main_for("set")

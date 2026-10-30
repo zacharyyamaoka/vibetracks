@@ -231,6 +231,8 @@ CORE_VERBS = {
     "claim": ("vibetracks.core.records", "claim_main"),
     # PEP 0018: a row of a track's Feedback table, the same verb the page's act/feedback is
     "feedback": ("vibetracks.core.records", "feedback_main"),
+    # PEP 0019: a candidate of the track's search, declared; vt state numbers it and computes its verdict
+    "iteration": ("vibetracks.core.records", "iteration_main"),
     "remember": ("vibetracks.core.records", "remember_main"),
     "answer": ("vibetracks.core.records", "answer_main"),
     "answers": ("vibetracks.core.records", "answers_main"),
@@ -249,6 +251,9 @@ CORE_VERBS = {
     "logout": ("vibetracks.core.sync", "logout_main"),
     "sync": ("vibetracks.core.sync", "main"),
 }
+#: ``vt spec <track> add|edit|defer|activate|withdraw|list`` (PEP 0019) shares ``spec`` with PEP 0007's runner verbs
+#: (``vt spec run|gaps|tree|brief|backfill``): the runner's verb comes first, a spec item's track comes first.
+SPEC_RUNNER_VERBS = ("run", "gaps", "tree", "brief", "backfill")
 #: ``vt new <space> <id> --title …`` (PEP 0011 §7) shares its name with the Aug 25 ``vibetracks new "<title>"``.
 NEW_FLAGS = ("--title", "--parent", "--goal", "--done-when", "--target", "--json")
 
@@ -256,6 +261,12 @@ NEW_FLAGS = ("--title", "--parent", "--goal", "--done-when", "--target", "--json
 def main(argv: list[str] | None = None, prog: str | None = None) -> None:
     arguments = list(sys.argv[1:] if argv is None else argv)
     prog = prog or Path(sys.argv[0]).stem
+    if arguments[:1] == ["spec"] and len(arguments) >= 3 and arguments[1] not in SPEC_RUNNER_VERBS \
+            and not arguments[1].startswith("-"):
+        from .core.records import SPEC_ACTIONS, spec_main  # noqa: PLC0415
+
+        if arguments[2] in SPEC_ACTIONS:
+            raise SystemExit(spec_main(arguments[1:]))
     if arguments[:1] and arguments[0] in CORE_VERBS:
         import importlib  # noqa: PLC0415
 

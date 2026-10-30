@@ -343,6 +343,53 @@
           "description": "Whole repos: any session in one of them, a catch-all."
         }
       }
+    },
+    "vibe-objective": {
+      "description": "PEP 0019: what the track's iterations are scored on once every shall holds (lexicographic: feasibility first, then this; shalls are never in it). One spec item id (a should with a KPI to minimize or maximize), or {kpis: [{id, weight, direction}]}: one KPI is its value in its own direction; several are the sum of weight × value, a minimized term counted negative, maximized. Absent: the shall % alone. The weights are the most taste-laden numbers in the system, so they are few and shown.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\\.[0-9]{1,4}){1,4}$"
+        },
+        {
+          "type": "object",
+          "required": [
+            "kpis"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kpis": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "weight": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "direction": {
+                    "enum": [
+                      "minimize",
+                      "maximize"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "patternProperties": {

@@ -1,0 +1,84 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-plain",
+ "summary": {
+  "id": "t-plain",
+  "space": "demo",
+  "title": "Plain track",
+  "parent": null,
+  "children": [],
+  "status": null,
+  "priority": 2,
+  "state": {
+   "word": "stale",
+   "label": "Stale",
+   "rule": "stale",
+   "why": "no activity observed (no agent events ingested on this machine yet; vibe-stall-hours 24)"
+  },
+  "health": "red",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": null,
+    "worked_s_24h": null,
+    "worked_s_7d": null,
+    "last_activity": null,
+    "why": "nothing to observe: no vibe-sessions rules and no producer"
+   },
+   "improving": {
+    "word": null,
+    "kpi": null,
+    "from": null,
+    "to": null,
+    "window_d": 7,
+    "why": "no headline KPI"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": null,
+  "destination": {
+   "status": "unset",
+   "goal": null,
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": null,
+   "working": null,
+   "total_7d": null,
+   "why": "no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+  },
+  "last_producer_write": null,
+  "as_of": null,
+  "detail": "tracks/t-plain.json"
+ },
+ "destination": {
+  "goal": null,
+  "due": null,
+  "conditions": []
+ },
+ "kpis": [],
+ "gates": [],
+ "needs": [],
+ "sessions": [],
+ "worked_daily": [],
+ "timeline": [],
+ "memory": [],
+ "claims": [],
+ "spec": null,
+ "refs": {
+  "note": "f/demo/self/tracks/t-plain.md",
+  "readme": null,
+  "kpi": [],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}

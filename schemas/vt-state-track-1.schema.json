@@ -1228,6 +1228,327 @@
         }
       }
     },
+    "spec_items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/spec_item"
+      },
+      "description": "PEP 0019: the track's spec items, each with its computed result, in id order. Present when the track has one."
+    },
+    "spec_score": {
+      "$ref": "#/$defs/spec_score"
+    },
+    "iterations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "best_so_far",
+        "ruler"
+      ],
+      "description": "PEP 0019: the track's candidates in time order, each G<gen>-<variant>, its evaluation under the frozen ruler and its computed verdict (failed: an active shall fails there; kept: feasible and strictly better than the best so far; discarded: feasible, not better or not scored). Present when the track has an active shall, a vibe-objective or a declared candidate.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "gen",
+              "variant",
+              "key",
+              "parent",
+              "t",
+              "commits",
+              "source",
+              "score",
+              "verdict",
+              "why",
+              "best_so_far"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^G[0-9]+-[0-9]+$"
+              },
+              "gen": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "variant": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "key": {
+                "type": "string",
+                "description": "Stable across passes: main:<sha> (a commit on main with a counted run), it-<8 hex> (declared by vt iteration add), <producer folder>#<id> (measured by a producer)."
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The id of the candidate it came from."
+              },
+              "t": {
+                "$ref": "#/$defs/ts"
+              },
+              "commits": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "source": {
+                "type": "string",
+                "description": "main, record, or the producer folder that measured it."
+              },
+              "branch": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "by": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "person": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "agent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "score": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "shall_pct",
+                  "shall_passing",
+                  "shall_total",
+                  "objective",
+                  "kpis"
+                ],
+                "properties": {
+                  "shall_pct": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "shall_passing": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "shall_total": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "objective": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "kpis": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "failing": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "verdict": {
+                "enum": [
+                  "kept",
+                  "discarded",
+                  "failed"
+                ]
+              },
+              "why": {
+                "type": "string"
+              },
+              "best_so_far": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "best_so_far": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "t",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "t": {
+                "$ref": "#/$defs/ts"
+              },
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "holder": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The candidate holding the best so far."
+              },
+              "shall_pct": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "That candidate's shall %."
+              }
+            }
+          },
+          "description": "The step line: after each candidate, the best objective kept so far, the candidate holding it and its shall % (all null before the first kept)."
+        },
+        "ruler": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "objective",
+            "shall",
+            "should",
+            "hash",
+            "frozen_at"
+          ],
+          "properties": {
+            "objective": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "title",
+                "direction",
+                "terms"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "shall_pct",
+                    "kpi",
+                    "weighted",
+                    "spec"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "direction": {
+                  "enum": [
+                    "maximize",
+                    "minimize"
+                  ]
+                },
+                "spec": {
+                  "type": "string"
+                },
+                "terms": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "weight",
+                      "direction"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "weight": {
+                        "type": "number"
+                      },
+                      "direction": {
+                        "enum": [
+                          "maximize",
+                          "minimize"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "shall": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "should": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{12}$"
+            },
+            "frozen_at": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ts"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
     "refs": {
       "type": "object",
       "additionalProperties": false,
@@ -2152,6 +2473,9 @@
         },
         "detail": {
           "$ref": "#/$defs/bundle_ref"
+        },
+        "spec_score": {
+          "$ref": "#/$defs/spec_score"
         }
       }
     },
@@ -2406,6 +2730,319 @@
             "stale",
             "unknown"
           ]
+        }
+      }
+    },
+    "spec_score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shall_total",
+        "shall_passing",
+        "shall_failing",
+        "shall_unverified",
+        "shall_pct",
+        "should_total",
+        "should_passing",
+        "should_failing",
+        "should_objectives",
+        "deferred"
+      ],
+      "description": "PEP 0019: the spec's score now. shall_pct is the active shalls passing on main over all of them, in percent, one decimal (null with none); shoulds never enter it. should_objectives counts the shoulds that are a direction to push (a KPI to minimize or maximize).",
+      "properties": {
+        "shall_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shall_passing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shall_failing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shall_unverified": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shall_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "should_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "should_passing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "should_failing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "should_objectives": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deferred": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "spec_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "statement",
+        "verb",
+        "verify",
+        "status",
+        "sources",
+        "tests",
+        "result",
+        "why",
+        "added"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\\.[0-9]{1,4}){1,4}$"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "verb": {
+          "enum": [
+            "shall",
+            "should"
+          ]
+        },
+        "verify": {
+          "enum": [
+            "test",
+            "kpi",
+            "analysis",
+            "inspection",
+            "demonstration"
+          ]
+        },
+        "status": {
+          "enum": [
+            "active",
+            "deferred"
+          ]
+        },
+        "feature": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "feedback",
+                  "note",
+                  "quote",
+                  "paper",
+                  "url"
+                ]
+              },
+              "ref": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "auto": {
+                "type": "boolean"
+              },
+              "polarity": {
+                "enum": [
+                  "positive",
+                  "negative"
+                ]
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "Where it came from, as declared, then each feedback row (or issue) that became it (auto: true, its id, which way it cut and its title; the row itself is in state.json's issues)."
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "result",
+              "from"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "result": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "not_run"
+                ]
+              },
+              "from": {
+                "enum": [
+                  "item",
+                  "marker"
+                ]
+              },
+              "sha": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "t": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ts"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Its tests, each with its result in the latest counted run on main: the ones it names (from item), then the ones whose @proves marker names it (from marker)."
+        },
+        "kpi": {
+          "type": "object",
+          "required": [
+            "id",
+            "op"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "op": {
+              "enum": [
+                "<",
+                "<=",
+                ">",
+                ">=",
+                "between",
+                "minimize",
+                "maximize"
+              ]
+            },
+            "value": {
+              "type": "number"
+            },
+            "low": {
+              "type": "number"
+            },
+            "high": {
+              "type": "number"
+            },
+            "latest": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "result": {
+          "enum": [
+            "pass",
+            "fail",
+            "unverified",
+            "measured",
+            "deferred"
+          ],
+          "description": "Computed, never claimed: pass or fail from its tests on main or its KPI against its bound; measured for a should's objective (value and direction); unverified when nothing measured it yet; deferred (Future)."
+        },
+        "why": {
+          "type": "string"
+        },
+        "value": {
+          "type": "number"
+        },
+        "direction": {
+          "enum": [
+            "minimize",
+            "maximize"
+          ]
+        },
+        "added": {
+          "$ref": "#/$defs/ts"
+        },
+        "added_by": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "person": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "edited": {
+          "type": "object",
+          "required": [
+            "ts",
+            "by"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ts": {
+              "$ref": "#/$defs/ts"
+            },
+            "by": {
+              "type": "string"
+            }
+          }
+        },
+        "lint": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The requirement attributes a machine can check (singular, the verb as written, a source): notes, never states."
         }
       }
     }

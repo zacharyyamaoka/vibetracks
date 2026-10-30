@@ -18,6 +18,10 @@ meaningless ... A test without the purpose of the test is meaningless as well. Y
 the test." The words live here, beside the test, never in a separate requirements document; the feature tree reads
 them from the run.
 
+A test may also prove one requirement of a track's spec (docs/peps/0019): name the spec item's id, the feature's id with
+its number (``@proves("VT-076.1", purpose=…)``), and the item's result reads this test on main. The feature tree places
+it under VT-076.
+
 A check that guards a reported bug is a *regression check*: it also carries the report, in Zach's words, and where he
 said it (docs/peps/0007, "Bugs"):
 
@@ -40,6 +44,16 @@ from typing import Any, Callable, TypeVar
 
 ATTRIBUTE = "__vibetracks_proves__"
 FEATURE_ID = re.compile(r"^[A-Z][A-Z0-9]*-\d+$")
+#: A spec item's id (docs/peps/0019): ``VT-076.1``, ``VT-076.1.2``, a track's own ``robotdx.3``. The same form as
+#: ``vibetracks.core.spec_items.SPEC_ID`` (a test holds the two equal); written out here so a test module that imports
+#: this marker imports nothing else.
+SPEC_ITEM_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.[0-9]{1,4}){1,4}$")
+
+
+def is_mark_id(value: object) -> bool:
+    """A feature id (``VT-024``) or a spec item id (``VT-076.1``): what a marker may name."""
+
+    return isinstance(value, str) and bool(FEATURE_ID.match(value) or SPEC_ITEM_ID.match(value))
 
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -73,9 +87,10 @@ def proves(*features: str, purpose: str | None = None, bug: str | None = None, r
 
     ``bug`` / ``reported`` / ``source`` make it a regression check for that report."""
 
-    bad = [feature for feature in features if not isinstance(feature, str) or not FEATURE_ID.match(feature)]
+    bad = [feature for feature in features if not is_mark_id(feature)]
     if not features or bad:
-        raise ValueError(f"proves() takes feature ids like 'VT-024', got {list(features)!r}")
+        raise ValueError(f"proves() takes feature ids like 'VT-024' (or spec item ids like 'VT-024.1'), got "
+                         f"{list(features)!r}")
     if not isinstance(purpose, str) or not purpose.strip():
         raise ValueError(f"proves({', '.join(map(repr, features))}) needs purpose=: one sentence on the behaviour "
                          "this test's assertions verify")
@@ -110,4 +125,4 @@ def marks_of(*holders: Any) -> list[tuple]:
     return out
 
 
-__all__ = ["ATTRIBUTE", "FEATURE_ID", "bug_record", "marks_of", "proves"]
+__all__ = ["ATTRIBUTE", "FEATURE_ID", "SPEC_ITEM_ID", "bug_record", "is_mark_id", "marks_of", "proves"]
