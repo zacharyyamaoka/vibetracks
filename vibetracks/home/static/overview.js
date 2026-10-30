@@ -21,9 +21,17 @@
    hero, Leave the layout), or Alt+↑/↓ on a focused row (the keyboard and touch path, as data-ui's kanban does it). A
    header's ⋯: Rename, New sub-group, Delete (empty only); "New group" at the end. Each change writes the note's
    vibe-kpi-layout through act/set, a person's edit (the writer host applies it), against the note's bytes as fetched
-   (`base`). The new order shows at once, marked "Saving…", until the bundle carries it; one save is in flight at a
-   time (a second drag waits for the first to land, then goes with a fresh base), so no edit goes stale behind another.
-   An agent's layout is a proposal (vt set as an agent): it shows above the dashboard with Preview, Accept and Reject.
+   (`base`). The new order shows at once, "Saving…" in the KPIs header, until the bundle carries it; one save is in
+   flight at a time (a second drag waits for the first to land, then goes with a fresh base), so no edit goes stale
+   behind another. An agent's layout is the note's own (PEP 0011 §16: its vt set applies, as a person's does), so there
+   is no proposal to preview, accept or reject; an older bundle's kpi_layout_proposals is said in a title, never drawn.
+
+   STILL WHILE READ (Zach, 2026-10-29: "I don't like how the dashboard kinda like random shifts and moves.. its
+   strange..."): nothing is inserted above the dashboard (the proposal banner and the "Saving…" line pushed it down,
+   and came and went with the bundle); a redraw that changes nothing the dashboard draws leaves it alone, a change of
+   data alone is fed to the panels in place (each <data-views>'s `data`), and only a new arrangement (a variant, a
+   hero added or dropped, V2's groups) loads the dashboard again, its slot held at its height until the panels have
+   drawn (VT.keep.hold). Measured: docs/peps/0014 §9.
 
    VARIANTS (Zach picks; the temporary Prototype drop-down, bottom-right, remembered in this browser): V1 the hero across
    then the grouped rows; V2 a panel of cards per group; V3 the hero left and the rows right, the boundary dragged and
@@ -90,8 +98,7 @@
   O.failed = () => kit.failed;
 
   // ------------------------------------------------------------------ what the dashboard draws
-  const tracks = new Map();        // track id -> {wrap, el, stamp, rows, layout}
-  const previewing = new Map();    // track id -> the record id of the agent's proposal shown instead of the note's
+  const tracks = new Map();        // track id -> {wrap, el, stamp, rows, layout, baseKey, dataKey}
   const pending = new Map();       // track id -> {layout, value, sig, sentSig, sentAt, inflight, dirty, version}
   let version = 0;
   const ids = new WeakMap();
@@ -103,15 +110,33 @@
   function bundleLayout(t, d, doc) {
     return (d && d.file && d.file.kpi_layout) || D().defaultLayout(doc, t);
   }
-  /** What is drawn: an agent's proposal while it is previewed, else the person's own pending order, else the bundle's. */
+  /** What is drawn: the person's own pending order, else the bundle's.
+   *  WHY never an agent's proposal (PEP 0011 §16, amended into PEP 0014 on 2026-10-29): an agent's vt set applies to the
+   *  note as a person's does, and this page's own vt serve refuses act/accept and act/reject for a layout (404 "no record
+   *  … to decide"), so a Preview / Accept / Reject offered for one could never work (Zach, 2026-10-29: "it doesn't even
+   *  work"). An older vt state still writes kpi_layout_proposals into a bundle it shares (Stable ticking the owner
+   *  bundle beside Preview); olderProposals says so in a title. */
   function layoutOf(t, d, doc) {
-    const rec = previewing.get(t.id);
-    const prop = rec && ((d.file.kpi_layout_proposals) || []).find((p) => p.record === rec);
-    if (prop) return { layout: prop.layout, mode: 'preview', proposal: prop };
-    if (rec) previewing.delete(t.id);
     const p = pending.get(t.id);
     if (p) return { layout: p.layout, mode: 'pending' };
     return { layout: bundleLayout(t, d, doc), mode: 'bundle' };
+  }
+  /** Why an older bundle's layout proposals are not drawn, for a title (never a banner: one above the dashboard pushed
+   *  it down, and came and went as Stable's and Preview's passes took turns writing the bundle). '' when there is none.
+   *  Each one's who, age and size, and whether the note's layout is the same arrangement: read from the bundle, never
+   *  guessed (a proposal carries no base, so "the note changed after it" is not claimed). */
+  function olderProposals(d, layout) {
+    const props = ((d && d.file && d.file.kpi_layout_proposals) || []).filter((p) => p && p.layout && Array.isArray(p.layout.groups));
+    return props.map((p) => {
+      const by = p.by || {};
+      const who = [by.agent, by.model].filter(Boolean).join(' · ') || by.person || 'an agent';
+      const n = D().placements(p.layout).filter((x) => !x.other).length;
+      const groups = p.layout.groups.length;
+      const same = D().signature(p.layout) === D().signature(layout);
+      return `Not drawn: a KPI layout ${who} set ${VT.ago ? VT.ago(p.ts) : p.ts} (${groups} group${groups === 1 ? '' : 's'}, ${n} KPI${n === 1 ? '' : 's'}), `
+        + 'which an older vt state lists as a proposal. Nothing waits for an accept: an agent\'s layout is set on the note directly '
+        + `(PEP 0011 §16), and ${same ? 'the note\'s layout is this arrangement' : 'the note\'s own layout, drawn here, is a different one'}.`;
+    }).join('\n');
   }
   O.layoutOf = (t, d) => { const e = VT.kpi && VT.kpi.load(t.id); return e && e.data ? layoutOf(t, d, e.data) : null; };
 
@@ -148,27 +173,29 @@
       return e.status === 404 ? null : '<p class="faint pg-p">Reading the producer\'s KPIs…</p>';
     }
     const doc = e.data;
-    const { layout, mode, proposal } = layoutOf(t, d, doc);
-    const props = (d.file.kpi_layout_proposals || []);
+    const { layout } = layoutOf(t, d, doc);
     const edit = VT.B.can('edit');
-    const banner = props.map((p) => {
-      const who = [(p.by || {}).agent, (p.by || {}).model].filter(Boolean).join(' · ') || (p.by || {}).person || 'an agent';
-      const n = D().placements(p.layout).filter((x) => !x.other).length;
-      const heroTitle = (p.layout.hero || []).map((id) => { const k = (doc.catalog.kpis || []).find((x) => x.id === id); return (k && k.title) || id; }).join(', ');
-      const on = mode === 'preview' && proposal && proposal.record === p.record;
-      const decide = edit ? `<button class="btn small" data-act="propdecide" data-verb="accept" data-track="${esc(t.id)}" data-record="${esc(p.record)}" data-testid="vt-ov-proposal-accept">Accept</button><button class="btn small" data-act="propdecide" data-verb="reject" data-track="${esc(t.id)}" data-record="${esc(p.record)}" data-testid="vt-ov-proposal-reject">Reject</button>` : '';
-      return `<div class="pg-callout pg-proposal ov-prop" data-testid="vt-ov-proposal" data-record="${esc(p.record)}"><span class="pg-cb"><span class="pg-tag prop-tag">proposed</span> a KPI layout: ${esc(p.layout.groups.length)} group${p.layout.groups.length === 1 ? '' : 's'}, ${esc(n)} KPIs${heroTitle ? `, ${esc(heroTitle)} first` : ''} <small class="faint">by ${esc(who)} · ${esc(VT.ago(p.ts))} · changes nothing until a person accepts it</small></span>
-        <span class="pg-propact"><button class="btn small${on ? ' on' : ''}" data-act="ovpreview" data-track="${esc(t.id)}" data-record="${esc(p.record)}" aria-pressed="${on}" data-testid="vt-ov-proposal-preview">${on ? 'Previewing' : 'Preview'}</button>${decide}</span></div>`;
-    }).join('');
-    const p = pending.get(t.id);
-    const state = mode === 'preview' ? '<p class="ov-state" data-testid="vt-ov-state" data-state="preview">Previewing the agent\'s proposed layout: nothing is changed until a person accepts it.</p>'
-      : p ? `<p class="ov-state" data-testid="vt-ov-state" data-state="saving">${p.error ? esc(p.error) : 'Saving the new order to the note… the writer host applies it, then the page shows it.'}</p>` : '';
-    const problems = (layout.problems || []).length ? `<p class="pg-note" data-testid="vt-ov-problems">${(layout.problems || []).map(esc).join(' · ')}</p>` : '';
-    const how = layout.source === 'note' ? 'Arranged by the note\'s vibe-kpi-layout' : layout.source === 'proposal' ? 'Arranged by an agent\'s proposal (not applied)' : 'Arranged as the classic head (the note has no vibe-kpi-layout yet)';
+    // WHY nothing between the header and the dashboard (Zach, 2026-10-29: "I don't like this proposed this appearing
+    // here and pushing down everything"): what is said about the layout sits in the header (O.headState: saving) or
+    // under the dashboard (its problems, an older bundle's proposal), so the dashboard starts at one place whatever the
+    // bundle carries
+    const problems = (layout.problems || []).length ? ` <span data-testid="vt-ov-problems">The layout's problems: ${(layout.problems || []).map(esc).join(' · ')}.</span>` : '';
+    const how = layout.source === 'note' ? 'Arranged by the note\'s vibe-kpi-layout' : 'Arranged as the classic head (the note has no vibe-kpi-layout yet)';
+    const older = olderProposals(d, bundleLayout(t, d, doc));
+    const howHtml = `<span class="ov-how" data-testid="vt-ov-how"${older ? ` data-older="${esc((d.file.kpi_layout_proposals || []).length)}" title="${esc(older)}"` : ''}>${esc(how)}</span>`;
     const gates = (VT.kpi.gateChips && VT.kpi.gateChips(doc)) || '';
     const leg = ((doc.catalog || {}).marks || {}).legend || {};
-    const foot = `<p class="pg-note" data-testid="vt-ov-foot">Computed from the producers' runs, never entered; each number is vt state's latest and its 7-day change. Filled marks: ${esc(leg.filled || 'measured')}; hollow: ${esc(leg.hollow || 'estimates or stand-ins')}. ${esc(how)}${edit ? '; drag a row by its handle to rearrange, or use its ⋯' : ''}. Click a KPI for its drill-down. <span class="faint">Drawn by data-ui.</span></p>`;
-    return `${banner}${state}${problems}<div class="ov-kpis${claims ? ' with-claims' : ''}" data-testid="vt-ov-kpis" data-variant="${esc(P.variant)}" data-source="${esc(layout.source)}"><div class="ov-dash">${VT.keep.slot(KEY(t.id), { mode: 'host', cls: 'ov-slot', testid: 'vt-ov-slot' })}</div>${claims || ''}</div>${gates}${foot}`;
+    const foot = `<p class="pg-note" data-testid="vt-ov-foot">Computed from the producers' runs, never entered; each number is vt state's latest and its 7-day change. Filled marks: ${esc(leg.filled || 'measured')}; hollow: ${esc(leg.hollow || 'estimates or stand-ins')}. ${howHtml}${edit ? '; drag a row by its handle to rearrange, or use its ⋯' : ''}. Click a KPI for its drill-down. <span class="faint">Drawn by data-ui.</span>${problems}</p>`;
+    return `<div class="ov-kpis${claims ? ' with-claims' : ''}" data-testid="vt-ov-kpis" data-variant="${esc(P.variant)}" data-source="${esc(layout.source)}"><div class="ov-dash">${VT.keep.slot(KEY(t.id), { mode: 'host', cls: 'ov-slot', testid: 'vt-ov-slot' })}</div>${claims || ''}</div>${gates}${foot}`;
+  };
+  /** The KPIs header's status, one quiet line at its right end ('' when there is none): "Saving the new order…" while a
+   *  person's drag is on its way to the note, or why it was not saved. WHY in the header: a line above the dashboard
+   *  pushed it down when it came and pulled it up when the bundle carried the order, seconds after the drag. */
+  O.headState = (t) => {
+    const p = t ? pending.get(t.id) : null;
+    if (!p) return '';
+    const text = p.error ? p.error : 'Saving the new order…';
+    return `<span class="ov-hstate" data-testid="vt-ov-state" data-state="saving" role="status" title="${esc(p.error || 'Saving the new order to the note: the writer host applies it, then the page draws the note\'s order.')}">${esc(text)}</span>`;
   };
 
   // ------------------------------------------------------------------ after a render: the dashboard into its kept host
@@ -211,11 +238,54 @@
       st.rows = rows.rows;
       st.mode = mode;
       const base = D().overviewBase(kit.template, layout, P.variant, { split: P.split });
-      st.el.load(base, { kpis, rows });
+      // what the views read besides the datasets: the edit capability (handles, drag), a pending save, and the KPI
+      // document itself (the hero's live chart reads its freshness from it)
+      const reads = [VT.B.can('edit'), pending.has(t.id), idOf(doc)].join('|');
+      st.how = draw(st, KEY(t.id), base, { kpis, rows }, reads);
       st.wrap.dataset.variant = P.variant;
     }
     splitter(st);
   };
+
+  /** Draws the dashboard with as little as changes. WHY (Zach, 2026-10-29: "I don't like how the dashboard kinda like
+   *  random shifts and moves"; measured on ClaudeParty, docs/peps/0014 §9): each new track file or KPI document (every
+   *  push, and a live track's file moves on every pass) loaded the dashboard again; data-ui's load() empties every panel
+   *  and draws them a frame or more later, so for those frames the dashboard was 190 px instead of 3,745 and the page
+   *  under it jumped up and back, twice per push. Now:
+   *    - nothing it draws changed (the arrangement, both datasets, and what the views read besides: `reads`): nothing
+   *      is touched;
+   *    - only the data changed: each panel's <data-views> is handed its dataset (`data`, CONTRACT §6, as dataui.js feeds
+   *      the classic head), which calls the same view's update(): no panel is emptied;
+   *    - the arrangement changed (a variant, the hero added or dropped, V2's groups): load(), the slot held at its height
+   *      until every panel has drawn (data-views-render), then laid out once. */
+  function draw(st, key, base, data, reads) {
+    const baseKey = JSON.stringify(base);
+    const dataKey = `${reads}|${JSON.stringify(data)}`;
+    if (baseKey === st.baseKey && dataKey === st.dataKey) return 'same';
+    const panels = st.el.querySelectorAll('data-views');
+    if (baseKey === st.baseKey && panels.length) {
+      st.dataKey = dataKey;
+      st.el.datasets = data;
+      for (const dv of panels) {
+        const from = (dv.base && dv.base.views && dv.base.views[0] && dv.base.views[0].from) || null;
+        if (from && data[from]) dv.data = data[from];
+      }
+      return 'data';
+    }
+    st.baseKey = baseKey;
+    st.dataKey = dataKey;
+    VT.keep.hold(key, true);
+    st.el.load(base, data);
+    const fresh = [...st.el.querySelectorAll('data-views')];
+    const gen = (st.loads = (st.loads || 0) + 1);
+    const release = () => { if (st.loads === gen) requestAnimationFrame(() => VT.keep.hold(key, false)); };
+    let left = fresh.length;
+    if (!left) release();
+    for (const dv of fresh) dv.addEventListener('data-views-render', () => { if (--left === 0) release(); }, { once: true });
+    // a panel that never says it drew (a view that failed) must not hold the slot for good
+    setTimeout(release, 3000);
+    return 'load';
+  }
 
   // ------------------------------------------------------------------ rearranging: the person's own edit
   /** The resolved-shape layout the rows describe (what the page draws while the note catches up): the hero is the first
@@ -262,12 +332,14 @@
     return true;
   };
   O.rowsOf = (id) => ((tracks.get(id) || {}).rows || []);
-  /** Forgets every pending order and preview (a story mounting a new page; never needed on the page itself). */
-  O.reset = () => { pending.clear(); previewing.clear(); version++; };
-  /** What the dashboard of track `id` was last loaded with: the track file and the layout (a story waits for its own). */
-  O.drawn = (id) => { const st = tracks.get(id); return st && st.stamp ? { file: st.file, layout: st.layout, mode: st.mode, variant: st.wrap.dataset.variant } : null; };
+  /** Forgets every pending order (a story mounting a new page; never needed on the page itself). */
+  O.reset = () => { pending.clear(); version++; };
+  /** What the dashboard of track `id` was last drawn with: the track file and the layout (a story waits for its own),
+   *  and how (`same`: nothing it draws changed, `data`: its panels fed in place, `load`: drawn again), and how many
+   *  loads it has had. */
+  O.drawn = (id) => { const st = tracks.get(id); return st && st.stamp ? { file: st.file, layout: st.layout, mode: st.mode, variant: st.wrap.dataset.variant, how: st.how, loads: st.loads || 0 } : null; };
   O.pending = (id) => pending.get(id) || null;
-  O.canEdit = (id) => !!(VT.B && VT.B.can('edit')) && (tracks.get(id) || {}).mode !== 'preview';
+  O.canEdit = (id) => !!(VT.B && VT.B.can('edit'));
   /** Moves one row (a drop, Alt+↑/↓, a menu item): D().moveRows over the full rows, then arrange. */
   O.move = (id, rowId, target) => { const rows = D().moveRows(O.rowsOf(id).map((r) => Object.assign({}, r)), rowId, target); return rows ? O.arrange(id, rows) : false; };
 
@@ -324,11 +396,6 @@
       if (VT.toast) VT.toast('The new order is not in the note yet (the writer host has not applied it); the page shows the note\'s order.');
     }
   }
-
-  Object.assign(VT.actions = VT.actions || {}, {
-    /** Shows an agent's proposed layout in place of the note's (again: back to the note's). */
-    ovpreview(el) { const id = el.dataset.track, rec = el.dataset.record; if (previewing.get(id) === rec) previewing.delete(id); else previewing.set(id, rec); version++; },
-  });
 
   // ------------------------------------------------------------------ the hero view (data-ui's kpi + chart views)
   /** One <vt-kpi-live> per track and KPI, kept for the page's life. WHY (PEP 0017): a new reading changes the KPI doc, so
@@ -429,13 +496,25 @@
       el.addEventListener('dragover', (ev) => this.dragover(ev));
       el.addEventListener('dragleave', (ev) => { if (!el.contains(ev.relatedTarget)) this.clearDrop(); });
       el.addEventListener('drop', (ev) => this.drop(ev));
-      el.addEventListener('dragend', () => { this.clearDrop(); el.querySelectorAll('.dragging').forEach((x) => x.classList.remove('dragging')); });
+      el.addEventListener('dragend', () => {
+        this.clearDrop(); el.querySelectorAll('.dragging').forEach((x) => x.classList.remove('dragging'));
+        if (dragging && dragging.track === this.track) dragging = null;
+        this.flush();
+      });
     }
     destroy() { this.el.innerHTML = ''; }
+    /** Whether the reader is in the middle of something here: an open ⋯ menu, a title being typed, a row being dragged.
+     *  WHY: a push redraws the rows, which would close the menu, drop the typing or detach the dragged row; the redraw
+     *  waits for it to end (flush). */
+    busy() { return !!this.el.querySelector('.vt-kg-pop, input.vt-kg-rename:not([data-done])') || !!(dragging && dragging.track === this.track); }
+    flush() { if (this.later && !this.busy()) { const input = this.later; this.later = null; this.update(input); } }
     async update(input) {
+      if (this.track && this.busy()) { this.later = input; return; }
+      this.later = null;
       this.input = input;
       const core = kit.core;
       await core.loadView('kpi');            // <data-kpi> and <data-sparkline> (data-ui's own elements)
+      if (this.track && this.busy()) { this.later = input; return; }    // a menu opened meanwhile
       const rows = input.rows;
       const track = this.track = rows.length ? rows[0].track : null;
       const mode = this.mode = input.view && input.view.mode === 'cards' ? 'cards' : 'rows';
@@ -486,7 +565,11 @@
       this.el.dataset.mode = mode;
       this.el.dataset.edit = String(edit);
       this.el.dataset.pending = p ? 'true' : 'false';
+      // the keyboard's place: the row or header that had focus has it again after the redraw, without a scroll
+      const active = document.activeElement;
+      const focusRow = active && this.el.contains(active) && active.closest('[data-row]') ? active.closest('[data-row]').dataset.row : null;
       this.el.innerHTML = `${out.join('')}${add}`;
+      if (focusRow) { const back = this.el.querySelector(`[data-row="${CSS.escape(focusRow)}"]`); if (back && back.tabIndex >= 0) back.focus({ preventScroll: true }); }
       // the cards and sparklines: data-ui's own elements, fed their data from script
       for (const node of this.el.querySelectorAll('[data-spark]')) {
         const r = rows.find((x) => x.id === node.dataset.spark);
@@ -519,7 +602,13 @@
     row(core, r, col, edit) {
       const handle = edit ? `<span class="vt-kg-handle" aria-hidden="true" title="Drag to rearrange">${ICON.grip}</span>` : '';
       const hero = r.hero ? '<span class="vt-kg-hero" title="drawn large at the top (the layout\'s hero)">hero</span>' : '';
-      const name = `<span class="vt-kg-name"><span class="vt-kg-nt" title="${esc(`${r.label}${r.kpi && r.kpi !== r.label ? ` (${r.kpi})` : ''}`)}">${esc(r.label)}</span>${hero}${r.note ? `<small class="vt-kg-note" title="${esc(r.note)}">${esc(r.note)}</small>` : ''}${!r.missing && VT.live ? VT.live.agoHtml(r.fresh, r.value && r.value.asOf ? { t: r.value.asOf, as_of: r.as_of } : null, 'vt-kg-ago') : ''}</span>`;
+      // WHY a row's height never hangs on what it says this pass (Zach, 2026-10-29: "random shifts and moves"): its age
+      // sits on the name's line, never wrapping under it when its text grows ("59 s" to "1 min") or when vt state starts
+      // writing `fresh` (an older vt state's bundle lacks it: eight ClaudeParty rows flipped by 3 px, the page under them
+      // by 24 px, on every pass); the name gives way (ellipsis, the whole name in its title). Its value keeps a second
+      // line whether or not it is today's running value ("today so far", blank otherwise: 15 rows flipped the same way)
+      const ago = r.missing ? '' : (VT.live && VT.live.agoHtml(r.fresh, r.value && r.value.asOf ? { t: r.value.asOf, as_of: r.as_of } : null, 'vt-kg-ago')) || '';
+      const name = `<span class="vt-kg-name"><span class="vt-kg-l1"><span class="vt-kg-nt" title="${esc(`${r.label}${r.kpi && r.kpi !== r.label ? ` (${r.kpi})` : ''}`)}">${esc(r.label)}</span>${hero}${ago}</span>${r.note ? `<small class="vt-kg-note" title="${esc(r.note)}">${esc(r.note)}</small>` : ''}</span>`;
       let value, chg = '', spark = '', target = '';
       if (r.missing) {
         value = `<span class="vt-kg-unk" title="${esc(r.why || '')}" data-testid="vt-kg-missing">not measured yet</span>`;
@@ -528,7 +617,7 @@
         const first = r.lines.find((l) => (l.spark || []).some(num));
         if (first) { r.spark = first.spark.map((y) => ({ y })); spark = `<span class="vt-kg-spark" data-spark="${esc(r.id)}"></span>`; }
       } else {
-        value = `<span class="vt-kg-v">${core.valueHtml(r.value, col)}</span>${r.partial ? `<small class="vt-kg-partial" data-testid="vt-kg-partial" title="the producer's running value for today, not a finished day">today so far${r.as_of && VT.live ? ` · ${esc(VT.live.clock(r.as_of))}` : ''}</small>` : ''}`;
+        value = `<span class="vt-kg-v">${core.valueHtml(r.value, col)}</span>${r.partial ? `<small class="vt-kg-partial" data-testid="vt-kg-partial" title="the producer's running value for today, not a finished day">today so far${r.as_of && VT.live ? ` · ${esc(VT.live.clock(r.as_of))}` : ''}</small>` : '<small class="vt-kg-partial" data-testid="vt-kg-nopartial" aria-hidden="true">&nbsp;</small>'}`;
         const d = delta(core, r);
         chg = d.text ? `<span class="vt-kg-chg ${d.tone}" data-tone="${d.tone}">${esc(d.text)}</span>` : '';
         spark = r.spark && r.spark.length > 1 ? `<span class="vt-kg-spark" data-spark="${esc(r.id)}"></span>` : '';
@@ -607,9 +696,9 @@
       if (!r) return;
       if (kind === 'menu' || kind === 'gmenu' || kind === 'smenu') return this.openMenu(btn, r);
     }
-    closeMenu() { const m = this.el.querySelector('.vt-kg-pop'); if (m) m.remove(); }
+    closeMenu(flush = true) { const m = this.el.querySelector('.vt-kg-pop'); if (m) { m.remove(); if (flush) this.flush(); } }
     openMenu(btn, r) {
-      this.closeMenu();
+      this.closeMenu(false);
       const rows = O.rowsOf(this.track);
       const groups = rows.filter((x) => x.kind === 'group' && !x.other);
       const items = [];
@@ -707,9 +796,11 @@
       let done = false;
       const end = (keep) => {
         if (done) return; done = true;
+        input.dataset.done = '1';          // no longer typing: a redraw that waited (busy) may run
         const value = input.value;
         if (keep && value.trim() && value !== r.label) O.arrange(this.track, O.rowsOf(this.track).map((x) => (x.id === r.id ? Object.assign({}, x, { label: value }) : x)));
-        else if (VT.render) VT.render();
+        else if (input.isConnected) input.replaceWith(label);     // cancelled: the title as it was
+        this.flush();
       };
       input.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); end(true); } else if (ev.key === 'Escape') { ev.preventDefault(); end(false); } });
       input.addEventListener('blur', () => end(true));

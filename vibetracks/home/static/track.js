@@ -280,7 +280,10 @@
     if (!own && !readIn && !claims) return '';
     const landing = own && VT.overview && VT.overview.section ? VT.overview.section(t, d, claims) : null;
     if (landing) {
-      return `<h2 class="pg-h2 bar2">KPIs <span class="faint pg-hs">· computed from runs; the most important first, then each area${readIn ? '; a headline read in a sub-track names it' : ''}${claims ? '; what was claimed, apart' : ''}</span></h2>${readIn}${landing}`;
+      // WHY one line whatever it says (ov-h): the header holds the layout's status ("Saving the new order…"), and a
+      // header that wrapped when it came would move everything under it (Zach, 2026-10-29, "random shifts")
+      const hint = `· computed from runs; the most important first, then each area${readIn ? '; a headline read in a sub-track names it' : ''}${claims ? '; what was claimed, apart' : ''}`;
+      return `<h2 class="pg-h2 bar2 ov-h" data-testid="vt-ov-head">KPIs <span class="faint pg-hs" title="${esc(hint.slice(2))}">${esc(hint)}</span>${VT.overview.headState ? VT.overview.headState(t) : ''}</h2>${readIn}${landing}`;
     }
     const computed = own && VT.kpi && VT.kpi.section ? VT.kpi.section(t, W.vtkmini) : null;
     const head = own ? (computed ? computed.html : '<p class="faint pg-p">Reading the producer\'s KPIs…</p>') : '';

@@ -5,8 +5,12 @@
 - **Amended 2026-10-29 (PEP 0011 §16):** no agent edit is a proposal any more, so wherever this text says an agent's
   layout is a proposal (§2.1, §2.2 `kpi_layout_proposals`, the Proposals banner and its Preview, Accept and Reject),
   read: an agent's `vt set <track> vibe-kpi-layout` is applied to the note like a person's and arrives as `kpi_layout`.
-  vt state writes no `kpi_layout_proposals`; the banner code in `overview.js` stays and shows nothing until a proposal
-  exists. Not yet removed from the page or the stories.
+  vt state writes no `kpi_layout_proposals`. Removed from the page and the stories on 2026-10-29 (§9): an older vt
+  state's proposal is never drawn or offered, its reason a title.
+- **Amended 2026-10-29 (§9, still while read):** nothing is drawn between the KPIs header and the dashboard; a push
+  feeds the dashboard's panels in place instead of loading it again; a KPI row's height never depends on what this pass
+  says. Zach: "I don't like this proposed this appearing here and pushing down everything and it doesn't even work.."
+  and "I don't like how the dashboard kinda like random shifts and moves.. its strange..." 
 - **Source:** Zach, 2026-10-27, on ClaudeParty's Overview (verbatim): "these README's are like really really dense text
   that I cannot read anything at a glance. They should instead be like media rich, using headers, etc. so I can at a
   glance quickly get a sense for what is going on... The overview page should really almost feel like a landing page.
@@ -192,3 +196,48 @@ The drop-down is temporary (P8: one view per pick); it goes with the variants Za
 | G-19 | A text panel with images, media and host-sanitised HTML, or a panel a host fills (the README, verbs) | the README and the parts with verbs follow the dashboard |
 | G-20 | Ordering rows by drag inside and across groups in a stock view (kanban orders by `sort` only) | `vt-kpi-groups`, registered |
 | G-5 | A duration display (minutes as hours) | the drill-in (kpi-chart.js) writes "18.3 h" where the card writes "1,100 min" |
+
+## 9. Still while read (amended 2026-10-29)
+
+**Measured** on ClaudeParty's real bundle, 1400x900, 60 s, the owner bundle swapped five times between Stable's pass
+and Preview's (both tick it: CLAUDE.md, "Open"), each page in headless Chromium: the browser's layout-shift entries
+(CLS) and, per frame, how far each heading, section and KPI row moved. The same five swaps, then each fix added alone:
+
+| reader at | before | + no reload on a push | + no banner | + fixed row height (after) |
+|---|---|---|---|---|
+| the top | CLS 2.41 | 0.10 | 0 | 0, nothing moved |
+| the KPI rows (y 1500) | 0.17 | 0.17 | 0 (rows moved 3-24 px) | 0, nothing moved |
+| the README (y 3900) | 4.99, thrown ~600 px 10 times | 0.14 | 0.09 | 0, nothing moved |
+| Home, Issues, a track's Agents | 0 | 0 | 0 | 0 |
+
+Preview itself, live, before: the top 1.74 over 90 s, the README 5.03 over 80 s, the KPI rows 0.13.
+
+1. **The dashboard loaded again on every push** (CLS 2.31 at the top, 4.85 and every scroll jump in the README). A new
+   track file or KPI document made `O.after` call `<data-dashboard>.load()`, which empties every panel and draws them a
+   frame or more later; `VT.keep` copied the short host into the slot, so for those frames the dashboard was 190 px
+   instead of 3,745 and everything under it jumped up and back, twice per push. Now `draw()` touches nothing when
+   neither the arrangement, the datasets nor what the views read besides (the edit capability, a pending save, the KPI
+   document) changed; feeds each panel's `<data-views>` its dataset (`data`, data-ui CONTRACT §6, as the classic head is
+   fed) when only data changed; and loads only for a new arrangement (a variant, a hero added or dropped, V2's groups),
+   with the slot held at its height (`VT.keep.hold`) until every panel has said `data-views-render`.
+2. **The proposal banner** (0.10 at the top, 0.17 in the rows): 57 px above the dashboard, there when Stable's older vt
+   state wrote the bundle (it still lists an agent's layout edit as a proposal) and gone when Preview's did. Its Accept
+   and Reject could never work: this page's own vt serve refuses both for any record but a track's `added_by` (404 "no
+   record … to decide", §16), and ClaudeParty's proposal was made against bytes the note no longer has (its base
+   68c026d5…, the note f3ffce73…; main's `vt apply`: stale). It is gone; the foot's "Arranged by…" carries the reason in
+   its title. "Saving the new order…" moved from a line above the dashboard to the header's right end (the header
+   stays one line), and the layout's problems to the foot.
+3. **Rows that changed height** (0.09 in the README; rows moved 3-24 px): a row's age wrapped under its name when its
+   text grew or when vt state started writing `fresh`, and "today so far" added a line under the value; Stable's bundle
+   has neither, so eight lines rows and fifteen partial rows flipped on every swap. Now the age sits on the name's line
+   (the name gives way, its whole text in its title) and the value always has its second line, blank when it is not
+   today's running value: rows are 39 px (36 before), the page 2.5 % longer.
+
+**Checks:** `storybook/stories/pages/TrackOverview.stories.js`: `OlderProposal`, `SavingInHeader`, `LiveRedrawStill`,
+`ReloadHeld` measure layout shift and per-frame positions while pushes land. Mutation-tested red, one story each: the
+dashboard loaded on every push, the banner back, "Saving…" back above the dashboard, no caption line, the slot not
+held; the base's behaviour whole turns four red on their measurements alone.
+
+**Not done here:** Stable and Preview still alternate the bundle's content (an older vt has no `issues`, no `fresh`,
+no partial values), so the Issues page empties and refills with each swap without a layout shift; that is the open
+contract change in CLAUDE.md (one bundle per channel), or Stable promoted to the same code.

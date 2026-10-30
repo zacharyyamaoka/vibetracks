@@ -9,6 +9,7 @@
      VT.keep.mount(key, el, {mode})         -> after the render: el goes into key's host (once), the host is shown and
                                                laid over the slot
      VT.keep.place()                        -> re-lay every shown host (resize, layout change)
+     VT.keep.hold(key, on)                  -> while on, key's slot never shrinks (a part rebuilding itself)
      VT.keep.hideAll()                      -> hide every host (a host page that unmounts #vt-home itself)
    mode 'host': the host decides the height and the slot copies it (the pivot sizes itself to its rows);
    mode 'slot': the slot decides the height (CSS) and the host copies it (an iframe fills its slot).
@@ -78,6 +79,12 @@
       style.width = `${Math.round(box.width)}px`;
       if (h.mode === 'slot') { style.height = `${Math.round(box.height)}px`; continue; }
       const height = h.host.offsetHeight;
+      // WHY held parts never shrink (2026-10-29, Zach: "I don't like how the dashboard kinda like random shifts and
+      // moves"): a part that rebuilds itself (data-ui's <data-dashboard>.load() empties its panels, then draws them a
+      // frame or more later) is short for those frames; copied into the slot, everything below it jumped up and back
+      // (3,745 px to 190 px and back on ClaudeParty, a reader in the README thrown 600 px per push). Held, the slot
+      // keeps its height until the part has drawn, then takes the new one in one step.
+      if (h.held && height < h.height) continue;
       if (height && Math.abs(height - h.height) > 1) h.height = height;
       if (h.height && slot.style.height !== `${h.height}px`) slot.style.height = `${h.height}px`;
     }
@@ -99,6 +106,13 @@
       return h.host;
     },
     host: (key) => (hosts.get(key) || {}).host || null,
+    /** Holds key's slot at no less than its height while `on` (a part rebuilding itself); releasing lays it again. */
+    hold(key, on) {
+      const h = hosts.get(key);
+      if (!h || !!h.held === !!on) return;
+      h.held = !!on;
+      if (!on) place();
+    },
     /** Hides every host (a host page that unmounts #vt-home itself, like a story, calls this). */
     hideAll() { for (const h of hosts.values()) away(h.host); },
     place,
