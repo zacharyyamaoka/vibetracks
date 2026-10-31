@@ -182,10 +182,15 @@ in the page's state, because a push redraws the table between a pick and its cli
 `vt feedback mine [--since] [--until] [--limit] [--dry-run]`. Only what a person typed: top-level transcripts, no `isMeta`, no
 sidechain, no `sdk-*` session, harness lines and pasted blocks out. Sonnet through the logged-in CLI, no tools, no settings, no
 saved session. **Never twice:** a message any row names is skipped, withdrawn rows included, on every machine. **Exact words:** a
-quote must be found in the message (only white space may differ), else it is dropped and counted. **No guessed track:** the
-session's join as `vt state` computed it, else `vibe-sessions`, else the `inbox` track; a weak rule the session's own branch
-contradicts goes to the inbox too. The rule that decided is on the row (`link.join`); `vt feedback inbox move <id> --to <track>`
-takes it home, its date with it. A pasted image comes as an attachment. The watermark is this machine's.
+quote must be found in the message (only white space may differ), else it is dropped and counted. **Never the same words
+twice:** a found row whose words (case, white space and punctuation aside; observed, desired or both together) equal, or sit
+whole-word inside, the words of any row on any track, withdrawn ones included, or of a row found earlier in the run, is the
+same moment pasted again: not filed, counted as `duplicates`. The shorter text needs 4 words (`mine.MIN_WORDS`), equality
+included, so "too slow" said twice is two moments; the same idea in other words is a real repeat and is filed. **No guessed
+track:** the classifier is given each track's id, title and first purpose line and names the track the feedback is about (a
+real id only); else the session's join as `vt state` computed it, else `vibe-sessions`, else the `inbox` track; a weak rule the
+session's own branch contradicts goes to the inbox too. The rule that decided is on the row (`link.join`); `vt feedback inbox move <id> --to <track>`
+takes it home, its date with it. A pasted image comes as an attachment. The watermark is this machine's, moves only forward, and stays where it was when a run fails.
 
 ## 8. What was measured
 

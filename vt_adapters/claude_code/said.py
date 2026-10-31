@@ -1,7 +1,7 @@
 """What the person said, for ``vt feedback mine`` (PEP 0020): the one mode of this adapter that reads words.
 
     vt-adapter-claude-code said --since <RFC 3339> [--until <RFC 3339>] [--limit N]    one JSON line per message
-    vt-adapter-claude-code classify [--model sonnet]                                    stdin: {messages: [{n, text}]}
+    vt-adapter-claude-code classify [--model sonnet]            stdin: {messages: [{n, text}], tracks: [{id, title, purpose}]}
 
 Zach, 2026-10-30: "in rpactice it will be much faster for the AI to kinda like mine the feedback from my conversation...
 And so yes the feedback should almost link back to the conversatino transcript right".
@@ -148,19 +148,26 @@ Rules:
   fix, shorten with an ellipsis, join two passages or paraphrase.
 - A message may hold no feedback (usually), or several separate items (one entry each).
 - polarity is "positive" when he likes it, "negative" when he wants it changed.
+- track is the id, copied exactly from <tracks>, of the track the feedback is ABOUT: the product or tool he is reacting to,
+  judged from what he says and not from where he said it (he often reacts to one product while talking to an agent about
+  another). "" when no track fits or you are not sure. Never invent an id.
 - Be strict: when unsure, leave it out. A wrong row costs him more than a missed one."""
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["items"], "properties": {"items": {
     "type": "array", "items": {"type": "object", "additionalProperties": False,
-                               "required": ["n", "polarity", "observed", "desired"], "properties": {
+                               "required": ["n", "polarity", "observed", "desired", "track"], "properties": {
                                    "n": {"type": "integer"}, "polarity": {"enum": ["positive", "negative"]},
-                                   "observed": {"type": "string"}, "desired": {"type": "string"}}}}}}
+                                   "observed": {"type": "string"}, "desired": {"type": "string"},
+                                   "track": {"type": "string"}}}}}}
 
 
-def classify(batch: list[dict], model: str = MODEL, run: Any = subprocess.run) -> list[dict]:
-    """``[{n, polarity, observed, desired}]`` for a batch of ``{n, text}``, by Sonnet through the logged-in CLI."""
+def classify(batch: list[dict], model: str = MODEL, run: Any = subprocess.run, tracks: list[dict] | None = None) -> list[dict]:
+    """``[{n, polarity, observed, desired, track}]`` for a batch of ``{n, text}``, by Sonnet through the logged-in CLI.
+    ``tracks`` is ``[{id, title, purpose}]``: what it may name as the track a piece of feedback is about."""
 
-    prompt = "\n\n".join(f"<message n={m['n']}>\n{m['text']}\n</message>" for m in batch)
+    listed = "\n".join(f"- {t['id']}: {t.get('title', '')}. {t.get('purpose', '')}".rstrip() for t in tracks or [])
+    prompt = "\n\n".join(([f"<tracks>\n{listed}\n</tracks>"] if listed else [])
+                          + [f"<message n={m['n']}>\n{m['text']}\n</message>" for m in batch])
     # WHY a throwaway cwd, no tools, no settings and no saved session: a classification reads words and does nothing else,
     # runs no hook, and leaves no transcript for the next mine to read
     command = ["claude", "-p", "--model", model, "--no-session-persistence", "--tools", "", "--strict-mcp-config",

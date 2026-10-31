@@ -85,6 +85,93 @@ class ExactWordsTest(unittest.TestCase):
         self.assertRegex(mine.row_id("m", "a", ""), r"^fb-[0-9a-f]{8}$")
 
 
+class SameWordsTest(unittest.TestCase):
+    """The dedupe rule, as a table: case, white space and punctuation never make a moment new; other words do."""
+
+    def earlier(self, observed: str = "", desired: str = "") -> mine.Earlier:
+        pool = mine.Earlier()
+        pool.add("fb-00000001", observed, desired)
+        return pool
+
+    def test_case_white_space_and_punctuation_only_is_the_same_moment(self) -> None:
+        pool = self.earlier(observed="The Cad should be shown as a 3D preview not just a link:")
+        for again in ("the cad should be shown as a 3d preview, not just a link!", "  The  CAD should\nbe shown as a 3D preview -- not just a link ",
+                      "THE CAD SHOULD BE SHOWN AS A 3D PREVIEW NOT JUST A LINK"):
+            self.assertEqual(pool.same(again, ""), "fb-00000001", again)
+
+    def test_other_words_are_not(self) -> None:
+        pool = self.earlier(observed="The Cad should be shown as a 3D preview not just a link:")
+        for other in ("The Cad should be shown as a 3D model not just a link", "Show the part in 3D instead of a download link",
+                      "The Cad should be shown as a 3D preview and a link"):
+            self.assertIsNone(pool.same(other, ""), other)
+
+    def test_either_box_and_both_together(self) -> None:
+        both = self.earlier(observed="the price column is hidden on mobile", desired="show the price under the part name")
+        self.assertEqual(both.same("the price column is hidden on mobile", ""), "fb-00000001", "observed alone")
+        self.assertEqual(both.same("", "show the price under the part name"), "fb-00000001", "desired alone")
+        self.assertEqual(both.same("The price column is hidden on mobile.", "Show the price under the part name!"), "fb-00000001")
+        self.assertEqual(both.same("The price column is hidden on mobile. Show the price under the part name!", ""), "fb-00000001",
+                         "the same words typed into one box")
+        small = self.earlier(observed="too slow", desired="fix it now")
+        self.assertEqual(small.same("Too slow, fix it now.", ""), "fb-00000001", "two short boxes make one claim together")
+        self.assertIsNone(small.same("too slow", ""), "and neither alone is enough")
+        only = self.earlier(desired="show the price under the part name")
+        self.assertEqual(only.same("the price column is hidden on mobile", "show the price under the part name"), "fb-00000001",
+                         "a longer row that holds the earlier one's words")
+
+    def test_a_row_inside_a_longer_one_counts_both_ways_round(self) -> None:
+        long_row = "The Cad should be shown as a 3D preview not just a link:"
+        self.assertEqual(self.earlier(observed=long_row).same("not just a link", ""), "fb-00000001")
+        self.assertEqual(self.earlier(observed="not just a link").same(long_row, ""), "fb-00000001")
+
+    def test_a_short_fragment_is_never_enough(self) -> None:
+        # WHY the floor is MIN_WORDS: "too slow" or "looks good" is said about a dozen different things; 4 words is the
+        # shortest real fragment seen ("not just a link") that names one claim
+        self.assertEqual(mine.MIN_WORDS, 4)
+        for fragment in ("not a link", "too slow", "looks good"):
+            self.assertIsNone(self.earlier(observed="The Cad should be shown as a 3D preview not just a link: too slow, looks good").same(fragment, ""), fragment)
+            self.assertIsNone(self.earlier(observed=fragment).same(fragment, ""), "even the identical short words: two moments")
+        self.assertEqual(self.earlier(observed="it is much too slow").same("It is much too slow.", ""), "fb-00000001")
+
+    def test_whole_words_only(self) -> None:
+        self.assertIsNone(self.earlier(observed="we cannot just a linked thing now").same("not just a link", ""))
+        self.assertIsNone(self.earlier(observed="a notable just a linkage here").same("not just a link", ""))
+
+    def test_empty_words_match_nothing(self) -> None:
+        self.assertIsNone(self.earlier(observed="the price column is hidden on mobile").same("", ""))
+        self.assertIsNone(self.earlier().same("the price column is hidden on mobile", ""))
+
+    def test_a_row_found_earlier_in_the_run_is_in_the_pool(self) -> None:
+        pool = mine.Earlier()
+        self.assertIsNone(pool.same("the price column is hidden on mobile", ""))
+        pool.add("fb-00000002", "the price column is hidden on mobile", "")
+        self.assertEqual(pool.same("The price column is hidden on mobile.", ""), "fb-00000002")
+
+
+class ClassifierPromptTest(unittest.TestCase):
+    """The adapter's classify: told the tracks, asked to name one, never trusted to."""
+
+    def test_the_prompt_lists_the_tracks_and_the_schema_has_a_track(self) -> None:
+        seen = {}
+
+        def run(command, **kw):
+            seen["command"], seen["input"] = command, kw["input"]
+            body = {"items": [{"n": 0, "polarity": "negative", "observed": "x", "desired": "", "track": "robotparts"}]}
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"structured_output": body}), stderr="")
+
+        tracks = [{"id": "robotparts", "title": "Robot Parts", "purpose": "The open parts library"}]
+        got = said.classify([{"n": 0, "text": "the search box is off"}], tracks=tracks, run=run)
+        self.assertEqual(got[0]["track"], "robotparts")
+        self.assertIn("robotparts", seen["input"])
+        self.assertIn("Robot Parts", seen["input"])
+        self.assertIn("The open parts library", seen["input"])
+        schema = json.loads(seen["command"][seen["command"].index("--json-schema") + 1])
+        item = schema["properties"]["items"]["items"]
+        self.assertIn("track", item["required"])
+        self.assertIn("track", item["properties"])
+        self.assertIn("track", said.SYSTEM)
+
+
 class Mining(TwoMachines):
     """A real machine and a real ``vt feedback mine``; the adapter is a stand-in with the modes the verb asks for."""
 
@@ -100,7 +187,12 @@ class Mining(TwoMachines):
             if mode == "said":
                 sys.stdout.write(open(home + "/messages.jsonl", encoding="utf-8").read())
             elif mode == "classify":
-                ask = json.load(sys.stdin)["messages"]
+                if os.path.exists(home + "/classify-fails"):
+                    sys.stderr.write("claude -p exit 1: not logged in")
+                    sys.exit(1)
+                body = json.load(sys.stdin)
+                open(os.path.dirname(home) + "/classify-in.json", "w", encoding="utf-8").write(json.dumps(body))
+                ask = body["messages"]
                 table = json.load(open(home + "/classified.json", encoding="utf-8"))
                 print(json.dumps([{{**row, "n": m["n"]}} for m in ask for row in table.get(m["text"], [])]))
             elif mode == "poll":
@@ -208,6 +300,160 @@ class Mining(TwoMachines):
         self.assertFalse(state.exists())
         self.ws.ok("feedback", "mine", "--json")
         self.assertEqual(json.loads(state.read_text())["fake"], "2026-10-30T10:00:00Z")
+
+    # --- the same words, pasted again (dedupe) -------------------------------------------------------------------
+
+    CAD = "The Cad should be shown as a 3D preview not just a link:"
+
+    def found(self, text: str, track: str | None = None, **box) -> dict:
+        row = {"polarity": "negative", "observed": text, "desired": "", **box}
+        return {**row, **({"track": track} if track is not None else {})}
+
+    def hand(self, track: str, **words: str) -> str:
+        """A row filed by hand, as `vt feedback <track> add` does it; returns its id."""
+
+        out = self.ws.ok("feedback", track, "add", *[a for k, v in words.items() for a in (f"--{k}", v)])
+        self.ws.ok("tick")
+        return next(i for i in self.rows() if i in out)
+
+    def test_words_already_filed_by_hand_are_a_duplicate_not_a_row(self) -> None:
+        self.hand("arm", observed="the CAD should be shown as a 3D preview, not just a link!")
+        self.table = {self.CAD: [self.found(self.CAD)]}
+        self.messages(self.said("m-1", self.CAD))
+        for flags in (("--dry-run",), ()):
+            with self.subTest(flags):
+                report = self.mine(*flags)
+                self.assertEqual((report["rows"], report["duplicates"], report["not_exact"]), ([], 1, 0))
+        self.ws.ok("tick")
+        self.assertEqual(len(self.rows()), 1, "nothing was filed")
+
+    def test_a_withdrawn_row_and_a_row_on_another_track_still_count(self) -> None:
+        self.ws.ok("new", "work", "robotparts", "--title", "Robot Parts", "--goal", "A parts catalog")
+        gone = self.hand("arm", observed="the filter column hides the price when narrow")
+        self.ws.ok("feedback", "arm", "withdraw", gone)
+        self.hand("robotparts", desired="search should sit centred above the results grid")
+        self.ws.ok("tick")
+        one, two = "the filter column hides the price when narrow", "Search should sit centred above the results grid."
+        self.table = {one: [self.found(one)], two: [self.found("", desired=two)]}
+        self.messages(self.said("m-1", one), self.said("m-2", two))
+        report = self.mine("--dry-run")
+        self.assertEqual((report["rows"], report["duplicates"]), ([], 2))
+
+    def test_the_same_words_found_in_two_sessions_are_one_row(self) -> None:
+        pasted = f"Look at this: {self.CAD}"
+        self.table = {self.CAD: [self.found(self.CAD)], pasted: [self.found(self.CAD)]}
+        self.messages(self.said("m-1", self.CAD), self.said("m-2", pasted, session="fake:other"))
+        report = self.mine("--dry-run")
+        self.assertEqual((len(report["rows"]), report["duplicates"]), (1, 1))
+        self.assertEqual(report["rows"][0]["link"]["message"], "m-1", "the first one said keeps it")
+        self.ws.ok("tick")
+        self.assertEqual(len(self.rows()), 0, "the dry run filed nothing")
+        report = self.mine()
+        self.assertEqual((len(report["rows"]), report["duplicates"]), (1, 1))
+
+    def test_the_same_idea_in_other_words_is_a_real_repeat_and_is_filed(self) -> None:
+        self.hand("arm", observed="the CAD should be shown as a 3D preview, not just a link!")
+        said_again = "Show a rotatable 3D model of the part right there instead of a download link"
+        self.table = {said_again: [self.found(said_again)]}
+        self.messages(self.said("m-1", said_again))
+        report = self.mine("--dry-run")
+        self.assertEqual((len(report["rows"]), report["duplicates"]), (1, 0))
+
+    def test_a_duplicate_names_the_row_it_matched(self) -> None:
+        rid = self.hand("arm", observed="the CAD should be shown as a 3D preview, not just a link!")
+        self.table = {self.CAD: [self.found(self.CAD)]}
+        self.messages(self.said("m-1", self.CAD))
+        report = self.mine("--dry-run")
+        self.assertEqual(report["duplicate_rows"], [{"message": "m-1", "of": rid, "words": self.CAD}])
+
+    # --- the content decides the track -----------------------------------------------------------------------------
+
+    def parts_track(self) -> None:
+        self.ws.ok("new", "work", "robotparts", "--title", "Robot Parts", "--goal", "A parts catalog")
+        note = self.work / "tracks" / "robotparts.md"
+        note.write_text(note.read_text(encoding="utf-8").replace("# Robot Parts", "# Robot Parts\n\nThe open parts library, a McMaster-style catalog.\nSecond line."), encoding="utf-8")
+
+    def test_the_classifier_is_told_the_tracks(self) -> None:
+        self.parts_track()
+        self.table = {}
+        self.messages(self.said("m-1", "Nothing to see here at all"))
+        self.mine("--dry-run")
+        asked = json.loads((self.base / "classify-in.json").read_text(encoding="utf-8"))
+        tracks = {t["id"]: t for t in asked["tracks"]}
+        self.assertEqual(tracks["robotparts"], {"id": "robotparts", "title": "Robot Parts", "purpose": "The open parts library, a McMaster-style catalog."})
+        self.assertEqual(tracks["arm"]["title"], "Arm tracking")
+        self.assertEqual(tracks["arm"]["purpose"], "Pick one object", "no prose in the note: its goal")
+        self.assertNotIn("inbox", tracks)
+
+    def test_the_track_the_feedback_is_about_beats_the_chat_it_was_said_in(self) -> None:
+        self.parts_track()
+        text = "The search box on the parts page should be centred"
+        self.table = {text: [self.found(text, track="robotparts")]}
+        self.messages(self.said("m-1", text, cwd="/work/arm"))
+        row = self.mine("--dry-run")["rows"][0]
+        self.assertEqual((row["track"], row["link"]["join"]), ("robotparts", "classifier:robotparts"))
+        self.mine()
+        self.ws.ok("tick")
+        self.assertEqual(next(iter(self.rows().values()))["track"], "robotparts")
+
+    def test_a_track_that_does_not_exist_is_never_accepted(self) -> None:
+        text = "The search box on the parts page should be centred"
+        for named in ("robot-parts", "../arm", "Arm", "nope"):
+            with self.subTest(named):
+                self.table = {text: [self.found(text, track=named)]}
+                self.messages(self.said("m-1", text, cwd="/work/arm"))
+                row = self.mine("--dry-run")["rows"][0]
+                self.assertEqual((row["track"], row["link"]["join"]), ("arm", "cwd:/work/arm"), "the session rule")
+        self.table = {text: [self.found(text, track="nope")]}
+        self.messages(self.said("m-1", text, cwd="/somewhere/else"))
+        row = self.mine("--dry-run")["rows"][0]
+        self.assertEqual((row["track"], row["link"]["join"]), ("inbox", "inbox"))
+
+    def test_no_track_named_falls_back_to_the_session_rule_then_the_inbox(self) -> None:
+        text = "The search box on the parts page should be centred"
+        for answer in (self.found(text, track=""), self.found(text)):
+            self.table = {text: [answer]}
+            self.messages(self.said("m-1", text, cwd="/work/arm"))
+            self.assertEqual(self.mine("--dry-run")["rows"][0]["track"], "arm")
+            self.messages(self.said("m-1", text, cwd="/somewhere/else"))
+            self.assertEqual(self.mine("--dry-run")["rows"][0]["track"], "inbox")
+
+    # --- the watermark -------------------------------------------------------------------------------------------
+
+    def test_a_failed_classifier_call_leaves_the_watermark_and_nothing_is_lost(self) -> None:
+        state = self.ws.home / ".vibetracks" / "mine.json"
+        text = "The chart is too loud for me"
+        self.table = {text: [self.found(text)]}
+        self.messages(self.said("m-0", "Nothing to see here at all", at="2026-10-30T09:00:00Z"))
+        self.ws.ok("feedback", "mine", "--json")
+        before = state.read_bytes()
+        self.messages(self.said("m-1", text, at="2026-10-30T11:00:00Z"))
+        (self.ws.home / "classify-fails").write_text("", encoding="utf-8")
+        done = self.ws.vt("feedback", "mine", "--json")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("not logged in", done.stderr)
+        self.assertEqual(state.read_bytes(), before, "the watermark did not move")
+        (self.ws.home / "classify-fails").unlink()
+        report = json.loads(self.ws.ok("feedback", "mine", "--json"))
+        self.assertEqual([r["observed"] for r in report["rows"]], [text], "the next run still sees it")
+
+    def test_the_default_start_is_the_watermark_and_since_overrides_it(self) -> None:
+        self.table = {}
+        self.messages(self.said("m-1", "Nothing to see here at all", at="2026-10-30T09:00:00Z"))
+        self.ws.ok("feedback", "mine", "--json", "--since", "2026-10-01T00:00:00Z")
+        report = json.loads(self.ws.ok("feedback", "mine", "--json"))
+        self.assertEqual(report["agents"]["fake"]["since"], "2026-10-30T09:00:00Z")
+        report = json.loads(self.ws.ok("feedback", "mine", "--json", "--since", "2026-10-02T00:00:00Z"))
+        self.assertEqual(report["agents"]["fake"]["since"], "2026-10-02T00:00:00Z")
+
+    def test_an_older_window_never_moves_the_watermark_back(self) -> None:
+        state = self.ws.home / ".vibetracks" / "mine.json"
+        self.table = {}
+        self.messages(self.said("m-2", "Nothing to see here at all", at="2026-10-30T12:00:00Z"))
+        self.ws.ok("feedback", "mine", "--json")
+        self.messages(self.said("m-1", "Nothing to see here either", at="2026-10-30T09:00:00Z"))
+        self.ws.ok("feedback", "mine", "--json", "--since", "2026-10-01T00:00:00Z", "--until", "2026-10-30T10:00:00Z")
+        self.assertEqual(json.loads(state.read_text())["fake"], "2026-10-30T12:00:00Z")
 
 
 class TranscriptLinkTest(unittest.TestCase):

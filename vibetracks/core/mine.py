@@ -20,9 +20,16 @@ Here: which messages are new, which track each belongs to, that the words are ex
 - **Never the same moment twice.** A message that any row names (``link.message``) is skipped, withdrawn rows included, on
   every machine, whatever the watermark says; a re-run files nothing new. A row's id comes from its message and its
   words, so even a run that dies half way and is run again cannot file one twice.
-- **Never a guessed track.** The session's join as ``vt state`` computed it, else the track's own ``vibe-sessions`` rules on
-  that message's cwd and branch (``activity.join.match``, PEP 0011 §2.4), else the ``inbox`` track, where a person moves
-  the row with ``vt feedback inbox move``. The row says which rule decided (``link.join``).
+- **Never the same words twice.** A person pastes one note into several chats, so the same words turn up in more than one
+  session, and some are already filed by hand. A found row whose words (case, white space and punctuation aside) are the
+  words of any row on any track, withdrawn ones included, or of a row found earlier in this run, is the same moment pasted
+  again: it is not filed and is counted as a duplicate. The same idea in other words is a real repeat and is filed; the
+  repeat suggestions (PEP 0020 §8) deal with it. See :class:`Earlier` for the rule.
+- **Never a guessed track.** The content decides: the classifier is given every track's id, title and the first line of its
+  purpose and names the track the feedback is *about* (a person reacts to Robot Parts while talking to an agent in a
+  Vibe Tracks chat). Only a real track id is taken, else the session's join as ``vt state`` computed it, else the track's
+  own ``vibe-sessions`` rules on that message's cwd and branch (``activity.join.match``, PEP 0011 §2.4), else the ``inbox``
+  track, where a person moves the row with ``vt feedback inbox move``. The row says which rule decided (``link.join``).
 - **His exact words.** Each quote must be found in the message; a classifier's paraphrase is dropped and counted, never
   filed. A row with no quote is dropped too.
 - **A pointer, never a copy.** The row carries ``session`` and ``message`` ids and, when a transcript store is configured,
@@ -33,8 +40,10 @@ Here: which messages are new, which track each belongs to, that the words are ex
 stdin and prints ``{ref, url}``, or ``{}`` when it can't. ``tools/transcript_link.py`` is that command for an Obsidian
 vault of chat exports.
 
-**The watermark** is ``<vt home>/mine.json``, this machine's, moved only by a real run that finished: transcripts live on
-the machine that wrote them. ``--dry-run`` reads, classifies and prints, and writes nothing at all.
+**The watermark** is ``<vt home>/mine.json``, this machine's, moved only by a real run that finished, and only forward: a
+run that fails (the classifier not logged in, a timeout) or looks at an older window leaves it where it was, so nothing
+is lost. Transcripts live on the machine that wrote them. ``--dry-run`` reads, classifies and prints, and writes nothing
+at all.
 """
 
 from __future__ import annotations
@@ -67,6 +76,86 @@ ADAPTER_TIMEOUT_S = 300
 PREVIEW = 400
 #: A box's words, the record schema's bound.
 TEXT_MAX = 2000
+#: The words the shorter of two texts needs before it can make them the same moment (see :class:`Earlier`).
+MIN_WORDS = 4
+#: A track's purpose line in the classifier's prompt: a hint to choose by, never stored.
+PURPOSE_MAX = 300
+
+
+def words_of(text: str) -> str:
+    """``text`` as plain lower-case words: case, white space and punctuation gone, nothing else changed."""
+
+    return re.sub(r"[\W_]+", " ", text.casefold()).strip()
+
+
+class Earlier:
+    """The words already filed on any track, withdrawn rows included, and found earlier in this run: is this the same
+    moment pasted again?
+
+    **The rule.** A row has up to three texts, its observed words, its desired words and the two together. Two rows are the
+    same moment when one text of each is, as :func:`words_of` has it, equal or whole words inside the other, and the shorter
+    has at least :data:`MIN_WORDS` words. So "not just a link" inside "The Cad should be shown as a 3D preview not just a
+    link:" is the same moment, in either order, and so is one box of a row inside both boxes of another.
+
+    WHY a floor of 4 words, and on equality too: a fragment of one to three words ("too slow", "looks good", "not a link")
+    is said about a dozen different things, and filing it twice is cheap while dropping a real moment is a loss nobody sees.
+    Four is the shortest fragment measured on the real sample that still names one claim ("not just a link"). WHY whole
+    words and not characters: "cannot just a linked" is not "not just a link". Words that differ are never merged here, even
+    when the idea is the same: that is a repeat, which a person or the repeat suggestions mark."""
+
+    def __init__(self) -> None:
+        self.rows: list[tuple[str, list[str]]] = []
+
+    @staticmethod
+    def texts(observed: str, desired: str) -> list[str]:
+        mine = [words_of(observed or ""), words_of(desired or "")]
+        both = words_of(f"{observed or ''} {desired or ''}")
+        return [t for t in dict.fromkeys([*mine, both]) if t]
+
+    def add(self, rid: str, observed: str, desired: str) -> None:
+        texts = self.texts(observed, desired)
+        if texts:
+            self.rows.append((rid, texts))
+
+    def same(self, observed: str, desired: str) -> str | None:
+        """The id of the earlier row these words repeat verbatim, or None."""
+
+        ours = self.texts(observed, desired)
+        for rid, theirs in self.rows:
+            if any(self._inside(a, b) for a in ours for b in theirs):
+                return rid
+        return None
+
+    @staticmethod
+    def _inside(a: str, b: str) -> bool:
+        short, long = (a, b) if len(a) <= len(b) else (b, a)
+        return len(short.split()) >= MIN_WORDS and f" {short} " in f" {long} "
+
+
+def earlier_rows(lines: Iterable[dict]) -> Earlier:
+    """Every person's feedback row on every track as it stands (latest words), withdrawn ones too, and every override of a
+    producer's words."""
+
+    from . import issues  # noqa: PLC0415
+
+    pool = Earlier()
+    for book in issues.fold_feedback(lines):
+        for folded in book.values():
+            fields = folded.fields
+            pool.add(folded.id, *(fields[box] if isinstance(fields.get(box), str) else "" for box in ("observed", "desired")))
+    return pool
+
+
+def purpose_line(note: records.Note) -> str:
+    """The first line of a track's purpose: the first prose line of its note, else its goal, as a hint for the classifier."""
+
+    body = re.sub(r"^\ufeff?---\r?\n.*?\r?\n---[ \t]*(?:\r?\n|$)", "", note.text, count=1, flags=re.S)
+    for line in body.splitlines():
+        line = line.strip()
+        if line and not line.startswith(("#", ">", "```", "---", "![[", "|")):
+            return line[:PURPOSE_MAX]
+    goal = note.data.get("vibe-goal")
+    return goal.strip()[:PURPOSE_MAX] if isinstance(goal, str) else ""
 
 
 def exact_span(text: str, quote: str) -> str | None:
@@ -125,11 +214,28 @@ class Tracks:
 
     def __init__(self, config: cfg.Config) -> None:
         notes = records.all_notes(config)
+        self.notes = notes
         self.known = set(notes)
         self.rules = [parse_rules(tid, note.data.get("vibe-sessions")) for tid, note in sorted(notes.items())]
         self.joined = joined_sessions(cfg.local_dir() / "bundle")
 
-    def of(self, message: dict) -> tuple[str, str]:
+    def catalog(self) -> list[dict[str, str]]:
+        """What the classifier is told to choose a track by: id, title and the first line of the purpose, never the inbox
+        (the fallback is not somewhere feedback is about)."""
+
+        out = []
+        for tid, note in sorted(self.notes.items()):
+            title = note.data.get("vibe-title")
+            if tid != INBOX:
+                out.append({"id": tid, "title": title if isinstance(title, str) and title.strip() else tid,
+                            "purpose": purpose_line(note)})
+        return out
+
+    def of(self, message: dict, named: Any = None) -> tuple[str, str]:
+        """``(track, how)``: the track the classifier named if it is a real one, else the session's, else the inbox."""
+
+        if isinstance(named, str) and named in self.known:
+            return named, f"classifier:{named}"
         hit = self.joined.get(message["session"])
         if not (hit and hit[0] in self.known):
             track, join = match(self.rules, branch=message.get("branch"), cwd=message.get("cwd"), title=message.get("title"),
@@ -155,8 +261,11 @@ class Tracks:
 def _adapter(exe: Path, mode: str, *args: str, stdin: str | None = None, timeout: float = ADAPTER_TIMEOUT_S) -> str | None:
     """One adapter mode's stdout, or None when this adapter has no such mode."""
 
-    done = subprocess.run([*ingest.adapter_command(exe, mode), *args], input=stdin, capture_output=True, text=True,
-                          timeout=timeout, env=ingest.adapter_env(exe, dict(os.environ)))
+    try:
+        done = subprocess.run([*ingest.adapter_command(exe, mode), *args], input=stdin, capture_output=True, text=True,
+                              timeout=timeout, env=ingest.adapter_env(exe, dict(os.environ)))
+    except subprocess.TimeoutExpired:
+        raise records.VerbError(f"{exe.name} {mode}: no answer in {timeout:.0f} s") from None
     if done.returncode == 2 and "invalid choice" in (done.stderr or ""):
         return None
     if done.returncode != 0:
@@ -217,7 +326,7 @@ def _images(message: dict, ctx: records.Ctx, note: records.Note | None) -> list[
 
 
 def mine(args: argparse.Namespace, ctx: records.Ctx,
-         ask: Callable[[Path, list[dict]], list[dict]] | None = None) -> dict[str, Any]:
+         ask: Callable[[Path, list[dict], list[dict]], list[dict]] | None = None) -> dict[str, Any]:
     """One pass; returns what it found (and, without ``--dry-run``, filed)."""
 
     state_file = cfg.local_dir() / "mine.json"
@@ -227,10 +336,13 @@ def mine(args: argparse.Namespace, ctx: records.Ctx,
         marks = {}
     now = ctx.now
     report: dict[str, Any] = {"dry_run": bool(args.dry_run), "agents": {}, "messages": 0, "known": 0, "classified": 0,
-                              "found": 0, "not_exact": 0, "rows": [], "skipped_agents": []}
+                              "found": 0, "not_exact": 0, "duplicates": 0, "duplicate_rows": [], "rows": [],
+                              "skipped_agents": []}
     said = records.read_records(ctx.config)
     seen = mined_messages(s.line for s in said.of_type("feedback"))
     tracks = Tracks(ctx.config)
+    catalog = tracks.catalog()
+    earlier = earlier_rows(s.line for s in said.of_type("feedback"))
     command = link_command(ctx.config, args.link_command)
     newest: dict[str, str] = {}
     for agent, exe in sorted(ingest.find_adapters(ctx.config).items()):
@@ -249,24 +361,47 @@ def mine(args: argparse.Namespace, ctx: records.Ctx,
             batch = fresh[start:start + args.batch]
             items = [{"n": start + i, "text": m["text"]} for i, m in enumerate(batch)]
             report["classified"] += len(items)
-            answers = ask(exe, items) if ask else json.loads(
-                _adapter(exe, "classify", stdin=json.dumps({"messages": items}, ensure_ascii=False)) or "[]")
+            answers = ask(exe, items, catalog) if ask else _classified(exe, items, catalog)
             for found in answers:
                 index = found.get("n")
                 if not isinstance(index, int) or not start <= index < start + len(batch):
                     continue
                 report["found"] += 1
-                _one(batch[index - start], found, tracks, command, report, ctx, args)
+                _one(batch[index - start], found, tracks, earlier, command, report, ctx, args)
         if messages:
             newest[agent] = max((m["at"] for m in messages), key=lambda at: rules.parse_ts(at))
     if not args.dry_run and newest:
         cfg.local_dir().mkdir(parents=True, exist_ok=True)
-        state_file.write_text(json.dumps({**marks, **newest}, indent=1) + "\n", encoding="utf-8")
+        # WHY only forward: a run over an older window (--until) must not make the next default look at it again
+        moved = {agent: at for agent, at in newest.items() if not _later(marks.get(agent), at)}
+        state_file.write_text(json.dumps({**marks, **moved}, indent=1) + "\n", encoding="utf-8")
     return report
 
 
-def _one(message: dict, found: dict, tracks: Tracks, command: list[str] | None, report: dict, ctx: records.Ctx,
-         args: argparse.Namespace) -> None:
+def _later(mark: Any, at: str) -> bool:
+    """Is the existing watermark ``mark`` at or after ``at``?"""
+
+    try:
+        return isinstance(mark, str) and rules.parse_ts(mark) >= rules.parse_ts(at)
+    except (ValueError, TypeError):
+        return False
+
+
+def _classified(exe: Path, items: list[dict], catalog: list[dict]) -> list[dict]:
+    """The classifier's answers for a batch; a failed call raises and the run ends before the watermark moves."""
+
+    body = _adapter(exe, "classify", stdin=json.dumps({"messages": items, "tracks": catalog}, ensure_ascii=False))
+    try:
+        answers = json.loads(body or "[]")
+    except ValueError:
+        raise records.VerbError(f"{exe.name} classify: its answer is not JSON: {(body or '')[:200]!r}") from None
+    if not isinstance(answers, list):
+        raise records.VerbError(f"{exe.name} classify: its answer is not a list")
+    return [a for a in answers if isinstance(a, dict)]
+
+
+def _one(message: dict, found: dict, tracks: Tracks, earlier: Earlier, command: list[str] | None, report: dict,
+         ctx: records.Ctx, args: argparse.Namespace) -> None:
     text = message["text"]
     words = {}
     for box in ("observed", "desired"):
@@ -279,13 +414,20 @@ def _one(message: dict, found: dict, tracks: Tracks, command: list[str] | None, 
             words[box] = span[:TEXT_MAX]
     if not words:
         return
-    track, join = tracks.of(message)
+    twin = earlier.same(words.get("observed", ""), words.get("desired", ""))
+    if twin:
+        report["duplicates"] += 1
+        report["duplicate_rows"].append({"message": message["message"], "of": twin,
+                                         "words": words.get("observed") or words.get("desired")})
+        return
+    track, join = tracks.of(message, found.get("track"))
     polarity = "positive" if found.get("polarity") == "positive" else "negative"
     rid = row_id(message["message"], words.get("observed", ""), words.get("desired", ""))
     link = transcript_link(command, message, words.get("observed") or words.get("desired"), join, bool(args.dry_run))
     row = {"id": rid, "track": track, "polarity": polarity, **words, "link": link, "session_title": message.get("title"),
            "preview": text[:PREVIEW], "cwd": message.get("cwd"), "branch": message.get("branch")}
     report["rows"].append(row)
+    earlier.add(rid, words.get("observed", ""), words.get("desired", ""))
     if args.dry_run:
         return
     if track == INBOX:
@@ -325,7 +467,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     verb = "would file" if args.dry_run else "filed"
     print(f"{report['messages']} messages, {report['known']} already mined, {report['classified']} classified: "
-          f"{len(report['rows'])} rows {verb}" + (f", {report['not_exact']} dropped (not his exact words)" if report["not_exact"] else ""))
+          f"{len(report['rows'])} rows {verb}" + (f", {report['duplicates']} duplicates (same words as a row already there)" if report["duplicates"] else "") + (f", {report['not_exact']} dropped (not his exact words)" if report["not_exact"] else ""))
     for row in report["rows"]:
         where = row["link"].get("ref") or row["link"].get("session")
         print(f"  {row['track']}  {row['polarity'][:3]}  {row['id']}  ({row['link']['join']})")
@@ -338,4 +480,4 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-__all__ = ["INBOX", "Tracks", "exact_span", "main", "mine", "mined_messages", "row_id", "transcript_link"]
+__all__ = ["INBOX", "MIN_WORDS", "Earlier", "Tracks", "earlier_rows", "words_of", "exact_span", "main", "mine", "mined_messages", "row_id", "transcript_link"]

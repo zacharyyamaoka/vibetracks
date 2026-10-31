@@ -6,7 +6,7 @@
     vt-adapter-claude-code session-env                       which session this shell is inside, as one JSON line
     vt-adapter-claude-code doctor [--json]                   what this adapter can see on this host
     vt-adapter-claude-code said --since <t> [--until <t>] [--limit N]    a person's own messages, one JSON line each
-    vt-adapter-claude-code classify [--model sonnet]         stdin {messages: [{n, text}]}: the feedback in them
+    vt-adapter-claude-code classify [--model sonnet]         stdin {messages: [{n, text}], tracks: [{id, title, purpose}]}: the feedback in them
 
 Shared options: ``--home`` (repeatable; default every ``~/.claude*``), ``--state-dir`` (default ``$VT_HOME`` or
 ``~/.vibetracks``), ``--host`` (default ``~/.folder-sync/host.json``'s id), ``--now`` (RFC 3339 or epoch seconds, for
@@ -74,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--since", required=True)
     s.add_argument("--until")
     s.add_argument("--limit", type=int)
-    c = sub.add_parser("classify", help="stdin {messages: [{n, text}]}: the feedback in them, as JSON (vt feedback mine)")
+    c = sub.add_parser("classify", help="stdin {messages: [{n, text}], tracks: [{id, title, purpose}]}: the feedback in them, as JSON (vt feedback mine)")
     c.add_argument("--model", default="sonnet")
     return parser
 
@@ -169,7 +169,8 @@ def cmd_said(args: argparse.Namespace) -> int:
 def cmd_classify(args: argparse.Namespace) -> int:
     from .said import classify  # noqa: PLC0415
 
-    print(json.dumps(classify(json.loads(sys.stdin.read())["messages"], args.model), ensure_ascii=False))
+    asked = json.loads(sys.stdin.read())
+    print(json.dumps(classify(asked["messages"], args.model, tracks=asked.get("tracks")), ensure_ascii=False))
     return 0
 
 
