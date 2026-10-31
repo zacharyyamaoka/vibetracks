@@ -445,7 +445,7 @@ export const Became = {
     const el = await sheetDrawn();
     const cellOf = (id, col) => el.querySelector(`tbody tr[data-id="${CSS.escape(id)}"] td[data-col="${col}"]`);
     const heads = [...el.querySelectorAll('thead tr.dv-hleaf th[data-col]')].map((h) => h.dataset.col);
-    await expect(heads).toEqual(['title', 'polarity', 'observed', 'desired', 'why', 'became', 'tracks', 'from', 'added', 'status']);
+    await expect(heads).toEqual(['title', 'polarity', 'observed', 'desired', 'why', 'became', 'tracks', 'tags', 'from', 'added', 'status']);
     for (const x of window.VT.doc.issues.items.filter((i) => i.track === TRACK)) {
       const cell = el.row(x.id).became;
       if (!x.became) { await expect(cell).toBeNull(); continue; }
