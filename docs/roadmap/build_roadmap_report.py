@@ -43,12 +43,12 @@ def _git(*args: str) -> str:
 
 
 # the Dashboard lane commit this branch is built on (the merge base), not that branch's current tip, which may be newer
-DASHBOARD_BASE = _git("rev-parse", "--short", _git("merge-base", "HEAD", "claude/vibetracks-dashboard"))
+DASHBOARD_BASE = _git("rev-parse", "--short", _git("merge-base", "HEAD", "archive/claude/vibetracks-dashboard"))
 RELOAD_FIX = _git("log", "-1", "--format=%h", "--", "clank/src/variants/a/roadmapReload.tsx")  # wires reload() in
 FOCUS_FIX = _git("log", "-1", "--format=%h", "--", "clank/src/roadmap/focus.ts")  # focus.ts and the worded phase
 WRAP_FIX = _git("log", "-S", "overflow-wrap: anywhere", "-1", "--format=%h", "--", "clank/src/variants/a/a.css")  # the Dashboard lane's
 CSS_FIX = _git("log", "--diff-filter=A", "-1", "--format=%h", "--", "clank/src/roadmap/artBadge.ts")  # the cascade + badge + facts fix
-SWITCHER_GONE = _git("log", "-1", "--format=%h", "--grep=retire", "-i", "claude/vibetracks-dashboard")  # B and C retired, pill gone
+SWITCHER_GONE = _git("log", "-1", "--format=%h", "--grep=retire", "-i", "archive/claude/vibetracks-dashboard")  # B and C retired, pill gone
 RECORD_CMD = ("cd ~/vibetracks-roadmap && uv run --no-project --with playwright==1.55.0 python3 docs/roadmap/record_roadmap_widget.py "
               f"--url http://127.0.0.1:4400/ --out {MEDIA}")
 # The desktop preview builds `data:text/html,` + encodeURIComponent(html) and refuses a URL longer than this.
@@ -201,7 +201,7 @@ def landed() -> dict[str, bool]:
     """Whether this branch's HEAD is inside the Dashboard lane's branch or main (measured, never assumed)."""
     def inside(ref: str) -> bool:
         return subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", "HEAD", ref], capture_output=True).returncode == 0
-    return {"claude/vibetracks-dashboard": inside("claude/vibetracks-dashboard"), "main": inside("main")}
+    return {"claude/vibetracks-dashboard": inside("archive/claude/vibetracks-dashboard"), "main": inside("main")}
 
 
 def fixed_in() -> dict[str, list[str]]:
