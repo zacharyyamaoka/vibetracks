@@ -54,6 +54,7 @@ from typing import Any, Iterable
 import yaml
 
 from . import rules, schema
+from . import feedback_notes as fn
 
 FUTURE_SLACK = dt.timedelta(minutes=2)
 DAY_FILE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.jsonl$")
@@ -451,7 +452,7 @@ class Checker:
                 self.report.add("warning", where, "views/ holds only the space's view files, views/<name>.base")
         elif head == "feedback":
             # PEP 0023: the space's feedback notes; a .csv here is the raw file of before, read by nothing
-            if path.suffix not in (".md", ".csv"):
+            if path.suffix not in (".md", ".csv") and fn.TRAIL not in path.parts:
                 self.report.add("warning", where, "feedback/ holds the space's feedback notes, one .md per row")
         elif head == "spec":
             # PEP 0020: each machine's raw file, written by vt and by hand; vt state reports what is wrong with one
