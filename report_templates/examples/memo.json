@@ -1,0 +1,591 @@
+{
+ "meta": {
+  "type": "memo",
+  "title": "Wait or switch when a chat hits its usage limit",
+  "verdict": "Wait only when the resume at the reset is guaranteed (ClaudeParty sends the continue itself), and only if the reset is ≤ 15 min away (≤ 45 min while background work is still running). Otherwise switch now.",
+  "created": "2026-10-27T12:29:00Z",
+  "repo": "claude-hub",
+  "where": "read-only analysis; no code changed",
+  "track": "claudeparty",
+  "author": {
+   "agent": "claude-code",
+   "model": "claude-opus-5-5"
+  },
+  "run": [],
+  "asks": [
+   {
+    "q": "Take option D for the limits branch?",
+    "recommendation": "Yes: WAIT_THRESHOLD_MS = 15 min (was 20) and a new WAIT_THRESHOLD_BUSY_MS = 45 min, both only when the resume is guaranteed; without a guaranteed resume the threshold is 0.",
+    "default": "Nothing changes in the router until you say yes."
+   }
+  ],
+  "links": {
+   "decisions": [
+    "claude-hub:0011"
+   ],
+   "reports": [
+    "/home/bam/claude-hub/reports/wait-vs-switch-2026-10-27.html"
+   ],
+   "commits": []
+  }
+ },
+ "subtype": "decision",
+ "sections": [
+  {
+   "part": "question",
+   "text": "When a chat hits its usage limit, should ClaudeParty wait for the reset or switch it to another account now?"
+  },
+  {
+   "part": "hero",
+   "blocks": [
+    {
+     "kind": "chart",
+     "chart": "stacked",
+     "title": "Where real 5-hour stops fall: minutes until the reset when a chat stopped",
+     "x": [
+      "0–15",
+      "15–30",
+      "30–45",
+      "45–60",
+      "60–75",
+      "75–90",
+      "90–105",
+      "105–120",
+      "120–135",
+      "135–150",
+      "150–165",
+      "165–180",
+      "180–195",
+      "195–210",
+      "210–225",
+      "225–240",
+      "240–255",
+      "255–270",
+      "270–285",
+      "285–300"
+     ],
+     "x_name": "minutes to reset",
+     "x_label": "minutes from the refusal to the reset (15-minute bins)",
+     "series": [
+      {
+       "name": "nothing running in the background",
+       "values": [
+        2,
+        1,
+        3,
+        0,
+        0,
+        1,
+        1,
+        4,
+        0,
+        1,
+        2,
+        1,
+        1,
+        0,
+        0,
+        1,
+        3,
+        1,
+        0,
+        0
+       ]
+      },
+      {
+       "name": "background work running at the refusal",
+       "values": [
+        5,
+        2,
+        6,
+        2,
+        1,
+        0,
+        1,
+        2,
+        3,
+        0,
+        1,
+        6,
+        2,
+        0,
+        1,
+        0,
+        1,
+        4,
+        0,
+        0
+       ]
+      }
+     ],
+     "marks": [
+      {
+       "at": 1,
+       "label": "wait ≤ 15 min if nothing is running"
+      },
+      {
+       "at": 3,
+       "label": "wait ≤ 45 min if background work is running",
+       "row": 1
+      }
+     ],
+     "caption": "7 of 59 stops are within 15 min of their reset, 19 within 45 and 21 within 60. The threshold decides a minority of cases. Whether the resume actually happens decides the rest."
+    }
+   ]
+  },
+  {
+   "part": "recommendation",
+   "blocks": [
+    {
+     "kind": "list",
+     "ordered": true,
+     "items": [
+      "<b>Waiting today is hoping.</b> Nothing reliably restarts a Desktop chat at its reset. Claude Code's <code>autoContinueAtUsageLimit</code> is switched on but has never fired here: 0 of 12,702 transcripts. Its code only runs in an interactive terminal (<code>launchOptions.isInteractive()</code>), and the Desktop runs Claude Code in stream-json mode. The Desktop's own auto-resume only fires for the one chat whose view is open with an empty composer. Across 59 real 5-hour stops it fired 4 times. A stopped chat sat idle for <b>4.6 h on average</b> (median 3.3 h), 2.6 h of it <i>after</i> the limit had already reset. That adds up to 269 agent-hours, 193 of them after the reset.",
+      "<b>Switching is cheap when it works.</b> The copy takes 0.02–4.5 s, the open 2–8 s, and the first answer on the new account comes a median 6 s after its first message, even after re-reading a 900k context. The real costs are the 90 s settle and a move-fault rate of 3 in 14 since 0011.",
+      "<b>Most of the cache cost happens either way.</b> The main thread's prompt cache lives 1 hour (149,932 calls measured; 99 % cold after 1–2 h). The median 5-hour stop is 118 min from its reset, so waiting re-reads the whole context too. A move only adds that cost when the reset is under about an hour away. At the median context (396k tokens) it is $3.17 list-price, which is 0.46 % of a 5-hour window, 0.12 % of a week, or about 4 minutes of one agent's work.",
+      "<b>Subagents: their transcripts transfer, their processes do not.</b> The fork can resume a copied subagent with <code>SendMessage</code>. That worked in 2 moved chats, 4 agents. Background Bash commands, Monitors and parked background agents stay in the old copy's process. At a weekly limit that is harmless, because the old copy is refused for days. At a 5-hour limit the old copy comes back at its reset, and anything still running there wakes it up as a second writer in the same worktree. 37 of 59 5-hour stops had such work running. So: wait for those (≤ 45 min), or fence the old copy before the fork starts."
+     ]
+    },
+    {
+     "kind": "html",
+     "html": "<p class=\"note\">For the limits branch: <code>WAIT_THRESHOLD_MS = 15 min</code> (was 20) and a new <code>WAIT_THRESHOLD_BUSY_MS = 45 min</code>. Both apply to any limit kind, and only when the resume is guaranteed. Without a guaranteed resume the threshold is 0. Weekly limits move as before, because real weekly stops are a median 74 h from their reset (p10 11 h). Details are in <a href=\"#impl\">For the implementing agent</a>.</p>"
+    },
+    {
+     "kind": "kpis",
+     "items": [
+      {
+       "label": "5-hour stops resumed on their own",
+       "value": "4 of 59",
+       "detail": "Desktop auto-resume only; the CLI setting 0"
+      },
+      {
+       "label": "Idle per 5-hour stop, as things are",
+       "value": "4.6 h",
+       "detail": "2.6 h of it after the reset"
+      },
+      {
+       "label": "Minutes to reset at a 5-hour stop",
+       "value": "118",
+       "detail": "median; p10 11, p90 247"
+      },
+      {
+       "label": "Cache re-write a move adds",
+       "value": "0.46 %",
+       "detail": "of the target's 5-hour window (median context)"
+      },
+      {
+       "label": "Stops with background work running",
+       "value": "37 of 59",
+       "detail": "background Bash, Monitors, background agents"
+      }
+     ]
+    },
+    {
+     "kind": "html",
+     "html": "<p class=\"note\">ClaudeParty · 2026-10-27 · measured from every transcript on this box (12,702 files, 28.9 GB, five accounts, Aug 24 – Oct 27), the move journal, the Desktops' plan-usage history and the installed Claude Code 2.1.308 and Desktop code. Read-only; no move was run.</p>"
+    }
+   ]
+  },
+  {
+   "part": "criteria",
+   "intro": "The criteria for Zach's setup, weighted.",
+   "items": [
+    {
+     "name": "Agent idle time",
+     "short": "idle",
+     "weight": 35,
+     "why": "the goal is that no chat hits the limit and stops working"
+    },
+    {
+     "name": "One writer, nothing lost or run twice",
+     "short": "one writer",
+     "weight": 25,
+     "why": ""
+    },
+    {
+     "name": "Zach's attention",
+     "short": "attention",
+     "weight": 20,
+     "why": "his clicks, his focus and the faults he has to fix"
+    },
+    {
+     "name": "Quota",
+     "short": "quota",
+     "weight": 15,
+     "why": "the fleet is quota-bound this week, with bam and ambience at 100 % of the week and personal at 91 %"
+    },
+    {
+     "name": "A rule simple enough to code and predict",
+     "short": "simple",
+     "weight": 5,
+     "why": ""
+    }
+   ]
+  },
+  {
+   "part": "options",
+   "recommended": "D. Wait ≤ 15 min (≤ 45 min with live background work), only with a guaranteed resume; otherwise switch",
+   "items": [
+    {
+     "name": "A. Always wait, as today, with nothing guaranteeing the resume",
+     "scores": [
+      1.0,
+      5.0,
+      1.0,
+      4.0,
+      5.0
+     ]
+    },
+    {
+     "name": "B. Always switch at once",
+     "scores": [
+      5.0,
+      2.0,
+      3.0,
+      3.0,
+      5.0
+     ]
+    },
+    {
+     "name": "C. A fixed 20 min threshold over “wait and hope” (the code today)",
+     "scores": [
+      3.0,
+      3.0,
+      2.0,
+      3.5,
+      5.0
+     ]
+    },
+    {
+     "name": "D. Wait ≤ 15 min (≤ 45 min with live background work), only with a guaranteed resume; otherwise switch",
+     "scores": [
+      4.5,
+      4.5,
+      4.5,
+      4.0,
+      3.5
+     ]
+    }
+   ],
+   "note": "B loses on one writer: a 5-hour move leaves live work to wake the old copy, and 3 of 14 moves since 0011 needed fixing. C loses on idle, because the waits it picks rest on the Desktop's auto-resume, which fired in 4 of 59 stops."
+  },
+  {
+   "part": "evidence",
+   "title": "The question had three assumptions built in",
+   "blocks": [
+    {
+     "kind": "html",
+     "html": "<h3>“Wait” means it continues at the reset</h3><p>It continues only if something sends a message. Here is how the 59 main-thread 5-hour stops actually resumed:</p><div class=\"tablewrap\"><table><tr><th>What resumed it</th><th class=\"n\">stops</th><th class=\"n\">median after reset</th></tr>\n<tr><td>Zach typed into it</td><td class=\"n\">36</td><td class=\"n\">24 min</td></tr>\n<tr><td>Nothing, in that file (abandoned, or forked by hand)</td><td class=\"n\">12</td><td class=\"n\">—</td></tr>\n<tr><td>Another agent messaged it</td><td class=\"n\">7</td><td class=\"n\">109 min</td></tr>\n<tr><td>The Desktop’s own auto-resume</td><td class=\"n\">4</td><td class=\"n\">2 min</td></tr>\n<tr><td>Claude Code’s autoContinueAtUsageLimit</td><td class=\"n\">0</td><td class=\"n\">—</td></tr>\n</table></div><p class=\"note\">Zach typed (often “Try again”) a median 24 min after the reset, and hours later overnight; 20 of the 59 stops came between 23:00 and 07:00. In one chat (09ec7f28, tonight) he typed 8 prompts into it while it was capped. Tonight's chats were resumed by the coordinator's messages, 1 h 49 min after the 3 am reset.</p>"
+    },
+    {
+     "kind": "html",
+     "html": "<h3>“A move re-reads the whole context”</h3><p>So does waiting, past an hour. Measured on every call in every transcript: the share of the prompt read from the cache, by the time since the same conversation's previous call.</p>"
+    },
+    {
+     "kind": "chart",
+     "chart": "line",
+     "title": "Share of calls whose prompt was read from the cache, by time since the previous call",
+     "x": [
+      "<1m",
+      "1–5m",
+      "5–10m",
+      "10–30m",
+      "30–60m",
+      "1–2h",
+      "2–5h",
+      "5–12h",
+      ">12h"
+     ],
+     "x_name": "gap",
+     "x_label": "time since the same conversation's previous call",
+     "fmt": "pct",
+     "y_max": 1,
+     "series": [
+      {
+       "name": "main thread",
+       "values": [
+        1.0,
+        0.988,
+        0.981,
+        0.961,
+        0.928,
+        0.007,
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "name": "subagents",
+       "values": [
+        1.0,
+        0.994,
+        0.207,
+        0.014,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     ],
+     "marks": [
+      {
+       "at": 2,
+       "label": "5 min"
+      },
+      {
+       "at": 5,
+       "label": "1 h"
+      }
+     ],
+     "notes": [
+      {
+       "at": 5.15,
+       "y": 0.55,
+       "text": "main thread: warm up to 1 h"
+      },
+      {
+       "at": 2.75,
+       "y": 0.3,
+       "text": "subagents: 5 min"
+      }
+     ],
+     "caption": "RobotDx tonight, after 4 h 44 min: the first answer wrote 111,803 tokens and read only 40,343, all of which was the shared system prompt."
+    }
+   ]
+  },
+  {
+   "part": "evidence",
+   "title": "The break-even, and how it moves with context size and move reliability",
+   "blocks": [
+    {
+     "kind": "html",
+     "html": "<p>Costs are in minutes of one agent's work. One busy chat, counting its subagents, burns a median <b>$0.74 of list-price usage per active minute</b> (aggregate $0.95; 220 October chats; subagents are 85 % of it). Waiting costs the time to the reset plus about 95 s, the delay the Desktop's auto-resume showed. Switching costs the 90 s settle, about 30 s of mechanics, a fault rate × 45 min stuck, and, only when waiting would have found the cache still warm, the cache re-write converted to minutes:</p>"
+    },
+    {
+     "kind": "code",
+     "text": "wait is worth it while  W ≤ 0.4 min\n                          + 45 min × move-fault rate\n                          + 9.2 min × context in millions of tokens   (only if the cache would still be warm)\nat today's 21 % fault rate:  W ≤ about 10 min + 9 min per 1M tokens"
+    },
+    {
+     "kind": "chart",
+     "chart": "line",
+     "title": "Break-even wait in minutes against context size",
+     "end_labels": true,
+     "x": [
+      "0k",
+      "100k",
+      "200k",
+      "300k",
+      "400k",
+      "500k",
+      "600k",
+      "700k",
+      "800k",
+      "900k",
+      "1000k"
+     ],
+     "x_name": "context",
+     "x_label": "context of the stopped chat (tokens)",
+     "y_max": 25,
+     "series": [
+      {
+       "name": "cache still warm · move faults 21 % (all routes since 0011)",
+       "end_label": "warm · faults 21 % · 19 min",
+       "values": [
+        10.0,
+        11.0,
+        11.9,
+        12.8,
+        13.7,
+        14.6,
+        15.5,
+        16.5,
+        17.4,
+        18.3,
+        19.2
+       ]
+      },
+      {
+       "name": "cache still warm · move faults 8 % (click route)",
+       "end_label": "warm · faults 8 % · 13 min",
+       "values": [
+        4.2,
+        5.1,
+        6.0,
+        6.9,
+        7.8,
+        8.7,
+        9.7,
+        10.6,
+        11.5,
+        12.4,
+        13.3
+       ]
+      },
+      {
+       "name": "cache cold anyway · move faults 21 %",
+       "end_label": "cold · faults 21 % · 10 min",
+       "values": [
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0
+       ]
+      }
+     ],
+     "marks": [
+      {
+       "at": 2.2,
+       "label": "p10 stop 170k"
+      },
+      {
+       "at": 4.46,
+       "label": "p50 stop 396k",
+       "row": 1
+      },
+      {
+       "at": 7.27,
+       "label": "p90 stop 677k"
+      }
+     ],
+     "hlines": [
+      {
+       "y": 15,
+       "label": "recommended 15 min"
+      }
+     ],
+     "caption": "Scaling the threshold with context is not worth the code. Run over the 59 real stops, the formula and the constant 15 min give the same total, 27.4 agent-minutes per stop. The cost curve is flat from 5 to 30 min."
+    },
+    {
+     "kind": "html",
+     "html": "<h3>The policies, run over the same 59 stops</h3><div class=\"tablewrap\"><table>\n<tr><th>Policy</th><th class=\"n\">idle min / stop</th><th class=\"n\">cache $ / stop</th><th class=\"n\">stranded-work min / stop</th><th class=\"n\">total agent-min / stop</th><th class=\"n\">moved</th></tr>\n<tr><td>What happened (wait and hope)</td><td class=\"n\">274</td><td class=\"n\">$3.30</td><td class=\"n\">0</td><td class=\"n\"><b>277</b></td><td class=\"n\">0 %</td></tr>\n<tr><td>Always move at once</td><td class=\"n\">12</td><td class=\"n\">$3.30</td><td class=\"n\">16</td><td class=\"n\"><b>31</b></td><td class=\"n\">100 %</td></tr>\n<tr><td>Wait ≤ 20 min (today’s constant), with a guaranteed resume</td><td class=\"n\">11</td><td class=\"n\">$2.88</td><td class=\"n\">14</td><td class=\"n\"><b>28</b></td><td class=\"n\">88 %</td></tr>\n<tr><td>Wait ≤ 15 min, ≤ 45 min with background work (recommended)</td><td class=\"n\">14</td><td class=\"n\">$2.40</td><td class=\"n\">10</td><td class=\"n\"><b>27</b></td><td class=\"n\">75 %</td></tr>\n<tr><td>Wait ≤ 60 min</td><td class=\"n\">18</td><td class=\"n\">$2.21</td><td class=\"n\">9</td><td class=\"n\"><b>30</b></td><td class=\"n\">64 %</td></tr>\n<tr><td>Always wait, with a guaranteed resume</td><td class=\"n\">122</td><td class=\"n\">$2.21</td><td class=\"n\">0</td><td class=\"n\"><b>125</b></td><td class=\"n\">0 %</td></tr>\n</table></div><p class=\"note\">Assumptions: a 21 % move-fault rate with 45 min stuck per fault; 25 min of stranded or re-run work per move that leaves background work behind; Opus 5.5 prices (1 h cache write $8/MTok, cache read $0.20/MTok); $0.85 per agent-minute. The “what happened” row counts each never-resumed stop as 12 h.</p>"
+    }
+   ]
+  },
+  {
+   "part": "evidence",
+   "title": "Target headroom",
+   "blocks": [
+    {
+     "kind": "html",
+     "html": "<p>The re-write is noise for the target: 0.46 % of a 5-hour window and 0.12 % of a week at the median context, and about 1.1 % / 0.3 % at 900k. Calibrated: a 5-hour window is about $685 of list-price usage and a week about $2,701. These come from hour-by-hour usage % against transcript spend on all five accounts:</p>"
+    },
+    {
+     "kind": "details",
+     "summary": "Calibration per account",
+     "blocks": [
+      {
+       "kind": "html",
+       "html": "<div class=\"tablewrap\"><table><tr><th>account</th><th class=\"n\">$ per 5-hour window</th><th class=\"n\">$ per week</th><th class=\"n\">hour pairs (5h / week)</th></tr><tr><td>personal</td><td class=\"n\">$669</td><td class=\"n\">$2,499</td><td class=\"n\">378 / 502</td></tr>\n<tr><td>ambience</td><td class=\"n\">$796</td><td class=\"n\">$3,394</td><td class=\"n\">690 / 1069</td></tr>\n<tr><td>bam</td><td class=\"n\">$685</td><td class=\"n\">$3,107</td><td class=\"n\">434 / 605</td></tr>\n<tr><td>dfuture</td><td class=\"n\">$729</td><td class=\"n\">$2,701</td><td class=\"n\">195 / 273</td></tr>\n<tr><td>proprotectives</td><td class=\"n\">$566</td><td class=\"n\">$2,110</td><td class=\"n\">289 / 385</td></tr></table></div>"
+      }
+     ]
+    },
+    {
+     "kind": "html",
+     "html": "<p>What matters is whether the target can carry the chat after it lands. One busy chat uses about 0.11–0.14 % of a 5-hour window per minute (7–8 % an hour). When several chats stop together (up to 5 in one window here), each one adds that. Only move to an account whose projected 5-hour use, <i>with the arriving chats' burn added</i>, stays under the existing 90 % guard until its own reset. The router's <code>fiveHourFeasible</code> projects only the target's current burn. Otherwise a move turns one refusal into two. At a weekly limit the existing 90 % weekly margin is enough.</p>"
+    }
+   ]
+  },
+  {
+   "part": "evidence",
+   "title": "Subagents and background work on a move",
+   "blocks": [
+    {
+     "kind": "html",
+     "html": "<div class=\"tablewrap\"><table>\n<tr><th>What</th><th>In the copied files?</th><th>After the move</th><th>Old copy at a weekly limit</th><th>Old copy at a 5-hour limit</th></tr>\n<tr><td>The conversation</td><td>yes, verbatim</td><td>continues in the fork</td><td>refused for days</td><td>refused until its reset, then live again</td></tr>\n<tr><td>Subagent transcripts + <code>.meta.json</code></td><td>yes (<code>placeCompanions</code>)</td><td><b>resumable in the fork</b> by <code>SendMessage(agentId)</code>: “Resuming agent a650852”. Measured in 2 forks, 4 agents; RobotParts ran 30–117 more calls each on personal</td><td>—</td><td>—</td></tr>\n<tr><td>A subagent mid-run</td><td>its transcript</td><td>cannot keep running: it is on the same account and is refused within seconds (367 subagent 5-hour stops recorded)</td><td>stopped</td><td>stopped</td></tr>\n<tr><td>Background agent waiting on its own children</td><td>transcript only</td><td>stays parked in the old process</td><td>its children finish while it is refused: it fails, harmlessly</td><td>children finishing after the reset restart it in the old copy</td></tr>\n<tr><td>Background Bash</td><td>output path only</td><td>keeps running under the old process; the continuation names its output file; its notification reaches only the old copy</td><td>harmless</td><td>finishing after the reset starts a real turn in the old copy</td></tr>\n<tr><td>Monitor</td><td>no</td><td>keeps firing into the old copy</td><td>every event refused</td><td>the first event after the reset wakes the old copy</td></tr>\n<tr><td>Workflow</td><td>its agents' transcripts</td><td>Claude Code 2.1.308 waits for a reset only in an interactive terminal (<code>AXt()</code>), so a Desktop workflow fails at the limit</td><td>fails</td><td>fails</td></tr>\n</table></div>\n<p>Background work at the refusal, across the 59 5-hour stops: background Bash in 24, background agents in 19 (10 of them already stopped by the limit), Workflows in 5, Monitors in 4. Measured run times: background Bash p50 9 min / p90 32 min; background agents p50 20 min / p90 65 min. Most of it ends inside a 45 min wait, in the right copy. No moved chat's old copy has answered after its move yet, 0 of 21. But every move so far was at a weekly limit. The 5-hour case is the one that has not been exercised.</p>\n<p><b>What ClaudeParty should do:</b></p>\n<ul>\n<li>At a 5-hour limit with background work alive, <b>wait</b> when the reset is ≤ 45 min away. The resume happens in place, and <code>SendMessage</code> restarts limit-stopped subagents in the same process. RobotDx did this at 11:49:55 and its builder finished at 11:54:43.</li>\n<li>If it moves at a 5-hour limit anyway, <b>fence the old copy before the fork starts</b>: stop its Monitors, and stop its CLI process once the 15-min background wait ends. 0011 names “a real row shows running twice” as its reopen condition, and 5-hour moves make that likely.</li>\n<li>Change the continuation's subagent line from “re-launch any that did not finish” to “resume each stopped subagent with SendMessage to its id (its transcript was copied); re-launch only those that will not resume”. A resume keeps their work; a re-launch redoes it.</li>\n</ul>"
+    }
+   ]
+  },
+  {
+   "part": "evidence",
+   "title": "Tonight's case, RobotDx (bc1ac6cc on personal)",
+   "blocks": [
+    {
+     "kind": "html",
+     "html": ">\n<div class=\"tablewrap\"><table>\n<tr><th>UTC</th><th>What happened</th></tr>\n<tr><td>06:34:55</td><td>Moved bam → personal by a click (bam at its weekly limit). Copy 4.5 s, open 8 s; the permission mode was not carried; the first turn auto-compacted a 964k context.</td></tr>\n<tr><td>06:39:07</td><td>Background builder <code>a3b02bb…</code> launched; 13 Monitors + 3 background commands of its own.</td></tr>\n<tr><td>07:05:36</td><td>The builder fails: “You've hit your session limit · resets 3am”.</td></tr>\n<tr><td>07:05:37</td><td>The main thread is refused on the turn that delivered that notification. No move was attempted: the journal has nothing after 06:35:06, and the hub's last automatic decision in its log reads “every account is near its limit”. bam and ambience were at 100 % of their week; personal's 5-hour window was full.</td></tr>\n<tr><td>10:00:00</td><td>Reset. Nothing happens: the view wasn't open (no Desktop auto-resume) and the CLI setting is inert here.</td></tr>\n<tr><td>11:49:22</td><td>The coordinator's cross-session message. First answer 11:49:43: 111,803 tokens written / 40,343 read.</td></tr>\n<tr><td>11:49:55 → 11:54:43</td><td>It resumes the builder by <code>SendMessage</code> (“Resuming agent a3b02bb”); the builder finishes in place.</td></tr>\n</table></div>\n<p class=\"note\">Idle 4 h 44 min, 1 h 49 min of it after the reset. No threshold would have helped: no account had room. Only a ClaudeParty-sent continue at 10:01:35 would have. Five chats on personal stopped between 07:02 and 07:18; the coordinator resumed all five at 11:49.</p>"
+    }
+   ]
+  },
+  {
+   "part": "evidence",
+   "title": "Move mechanics, measured (every move since 0011)",
+   "collapsed": true,
+   "blocks": [
+    {
+     "kind": "html",
+     "html": ">\n<div class=\"tablewrap\"><table>\n<tr><th>begin (UTC)</th><th>route</th><th>from → to</th><th class=\"n\">MB</th><th class=\"n\">files</th><th class=\"n\">copy s</th><th class=\"n\">open s</th><th class=\"n\">first answer s</th><th class=\"n\">tokens written</th><th>outcome</th></tr>\n<tr><td>10-21 20:48</td><td>click</td><td>proprotectives → ambience</td><td class=\"n\">20.0</td><td class=\"n\">39</td><td class=\"n\">0.19</td><td class=\"n\">2.3</td><td class=\"n\">18</td><td class=\"n\">767,219</td><td>clean</td></tr>\n<tr><td>10-23 21:13</td><td>click</td><td>proprotectives → ambience</td><td class=\"n\">0.2</td><td class=\"n\">0</td><td class=\"n\">0.02</td><td class=\"n\">2.9</td><td class=\"n\">—</td><td class=\"n\">—</td><td>clean (test chat, never answered)</td></tr>\n<tr><td>10-24 14:07</td><td>click</td><td>ambience → bam</td><td class=\"n\">19.2</td><td class=\"n\">26</td><td class=\"n\">0.10</td><td class=\"n\">1.8</td><td class=\"n\">6</td><td class=\"n\">896,478</td><td>clean</td></tr>\n<tr><td>10-24 18:16</td><td>manual</td><td>ambience → bam</td><td class=\"n\">35.4</td><td class=\"n\">155</td><td class=\"n\">0.94</td><td class=\"n\">3.3</td><td class=\"n\">14</td><td class=\"n\">229,746</td><td>clean</td></tr>\n<tr><td>10-25 19:58</td><td>click</td><td>ambience → bam</td><td class=\"n\">40.9</td><td class=\"n\">290</td><td class=\"n\">1.63</td><td class=\"n\">4.5</td><td class=\"n\">4</td><td class=\"n\">265,380</td><td>clean</td></tr>\n<tr><td>10-26 19:29</td><td>click</td><td>bam → personal</td><td class=\"n\">89.8</td><td class=\"n\">474</td><td class=\"n\">2.00</td><td class=\"n\">4.3</td><td class=\"n\">4</td><td class=\"n\">223,123</td><td>clean; the fork resumed 3 of the old copy’s subagents by SendMessage</td></tr>\n<tr><td>10-26 19:34</td><td>click</td><td>bam → personal</td><td class=\"n\">39.9</td><td class=\"n\">185</td><td class=\"n\">0.64</td><td class=\"n\">3.7</td><td class=\"n\">4</td><td class=\"n\">384,484</td><td>clean</td></tr>\n<tr><td>10-26 19:57</td><td>click</td><td>bam → personal</td><td class=\"n\">42.0</td><td class=\"n\">162</td><td class=\"n\">0.55</td><td class=\"n\">3.8</td><td class=\"n\">8</td><td class=\"n\">725,126</td><td>clean; the old copy was refused 4 more times after the move (weekly, so harmless)</td></tr>\n<tr><td>10-26 20:09</td><td>click</td><td>bam → personal</td><td class=\"n\">66.0</td><td class=\"n\">52</td><td class=\"n\">0.71</td><td class=\"n\">3.6</td><td class=\"n\">24</td><td class=\"n\">693,791</td><td>clean</td></tr>\n<tr><td>10-26 21:04</td><td>click</td><td>bam → personal</td><td class=\"n\">7.9</td><td class=\"n\">24</td><td class=\"n\">0.09</td><td class=\"n\">2.0</td><td class=\"n\">4</td><td class=\"n\">389,857</td><td>clean; the hub typed the continuation, confirmed 19 s after begin</td></tr>\n<tr><td>10-26 21:28</td><td>click</td><td>bam → personal</td><td class=\"n\">26.1</td><td class=\"n\">5</td><td class=\"n\">0.12</td><td class=\"n\">1.9</td><td class=\"n\">5</td><td class=\"n\">394,861</td><td>clean</td></tr>\n<tr><td>10-26 21:34</td><td>auto</td><td>bam → personal</td><td class=\"n\">42.0</td><td class=\"n\">162</td><td class=\"n\">0.49</td><td class=\"n\">—</td><td class=\"n\">—</td><td class=\"n\">—</td><td>fault: imported into the wrong folder; superseded 43 min later</td></tr>\n<tr><td>10-26 21:35</td><td>auto</td><td>bam → personal</td><td class=\"n\">7.9</td><td class=\"n\">24</td><td class=\"n\">0.11</td><td class=\"n\">—</td><td class=\"n\">—</td><td class=\"n\">—</td><td>fault: imported into the wrong folder; superseded 43 min later</td></tr>\n<tr><td>10-27 06:34</td><td>click</td><td>bam → personal</td><td class=\"n\">125.4</td><td class=\"n\">230</td><td class=\"n\">4.53</td><td class=\"n\">8.1</td><td class=\"n\">70</td><td class=\"n\">42,160</td><td>fault: permission mode not carried (acceptEdits); first turn auto-compacted a 964k context</td></tr>\n</table></div>\n<p class=\"note\">“first answer s” counts from the fork's first message to its first answer, so it includes the cold read of 230k–900k tokens. Every journaled move that recorded its limit was at a weekly limit, 17–104 h from the reset. None of the 21 was at a 5-hour limit.</p>"
+    }
+   ]
+  },
+  {
+   "part": "decision",
+   "title": "For the implementing agent (claudeparty/limits-2026-10-27)",
+   "blocks": [
+    {
+     "kind": "code",
+     "text": "// router.js / movePolicy.js (replaces the bare 20-min wait)\nconst WAIT_THRESHOLD_MS      = 15 * 60 * 1000;  // nothing running in the old copy\nconst WAIT_THRESHOLD_BUSY_MS = 45 * 60 * 1000;  // live background work in the old copy (see busy below)\n\nfunction waitOrMove({ resetsAt, now, resumeGuaranteed, busy, target }) {\n  if (!target) return 'wait';            // blocked: still needs ClaudeParty's continue at the reset\n  if (!resumeGuaranteed) return 'move';  // \"wait\" would be \"wait and hope\"\n  if (resetsAt == null) return 'move';\n  return resetsAt - now <= (busy ? WAIT_THRESHOLD_BUSY_MS : WAIT_THRESHOLD_MS) ? 'wait' : 'move';\n}\n// resumeGuaranteed: ClaudeParty's watchdog has this row armed, i.e. it sends the\n//   continue ~90 s after resetsAt over the session's socket and checks that an\n//   answer arrives; or the row is on screen in its Desktop with an empty composer.\n// busy: Bash children alive under the old CLI (moveContinue.shellCommands), or a\n//   background Agent / Monitor with no final task-notification in the transcript.\n// If the watchdog's continue is refused again, or no answer comes within ~3 min:\n//   move now. A blocked row whose continue fails: alert Zach.\n// A 5-hour move with busy work: fence the old copy first (stop its Monitors;\n//   stop its CLI once the 15-min shell wait ends)."
+    },
+    {
+     "kind": "list",
+     "items": [
+      "The same rule for every limit kind: real weekly stops are a median 74 h from the reset, so they move.",
+      "Measure W at decision time, after the settle, against the refusal's own <code>quotaLimits.resetsAt</code>.",
+      "<code>MOVE_ON_SCREEN_WEEKLY</code> / “its Desktop resumes it” (0011 default 3) is right only while the composer is empty and the view stays mounted. In this data that held for 4 of 59 stops. Count it as a guaranteed resume only while ClaudeParty can see the chat on screen."
+     ]
+    },
+    {
+     "kind": "html",
+     "html": "<h3>What would change this</h3>"
+    },
+    {
+     "kind": "list",
+     "items": [
+      "<b>Move faults.</b> If they drop to ≤ 5 %, the break-even falls to about 6–10 min. If they stay above 20 %, keep 15.",
+      "<b>The resume path.</b> If the watchdog cannot send without taking focus or an idle gap, waiting is not guaranteed while Zach is at the keyboard. The coordinator's socket messages tonight needed neither.",
+      "<b>Anthropic's side.</b> If Claude Code's auto-continue starts working in Desktop sessions (the <code>isInteractive</code> gate), the guarantee comes built in. If the main thread's cache TTL drops to 5 min, the warm-cache term goes away and the threshold is about 10 min.",
+      "<b>Fencing.</b> If ClaudeParty can fence an old copy cheaply and safely, the 45 min busy extension can shrink toward 15."
+     ]
+    },
+    {
+     "kind": "html",
+     "html": "<p class=\"note\">Decision record: this narrows docs/peps/0011 default 3 (“at a 5-hour limit its Desktop's own auto-resume is left to continue it”). It is a durable policy fork, so it is worth a PEP when the limits branch merges, not before.</p>"
+    }
+   ]
+  },
+  {
+   "part": "sources",
+   "title": "Method and data",
+   "items": [
+    {
+     "text": "A read-only Python sweep of every <code>~/.claude-*/projects/**/*.jsonl</code> (main transcripts and <code>subagents/</code>). Only records whose <code>sessionId</code> is the file's own session were counted, so a fork's copied history counts once. Refusals are <code>isApiErrorMessage</code> records with their <code>quotaLimits</code>. “Background work running” means a background Agent / Bash / Monitor with no final <code>task-notification</code> before the refusal. Other sources: the move journal (<code>~/.local/state/claude-200x-sidebar/moves.jsonl</code>, 115 lines); usage % from each Desktop's <code>plan-usage-history.json</code> (15-min samples); the CLI gate read from <code>~/.config/Claude-personal/claude-code/2.1.308/…/claude</code> and the Desktop auto-resume from <code>/usr/lib/claude-desktop/resources/ion-dist/assets/v1/cc43287c9-Me-M2ucD.js</code>. 287 weekly “stops” in near-empty forks on ambience are excluded; 34 real weekly stops remain."
+    }
+   ]
+  },
+  {
+   "part": "surface",
+   "done": [
+    "Measured from every transcript on this box (12,702 files, 28.9 GB, five accounts, Aug 24 – Oct 27), the move journal, the Desktops' plan-usage history and the installed Claude Code 2.1.308 and Desktop code. Read-only; no move was run.",
+    "The four options scored against weighted criteria and run over the same 59 real 5-hour stops."
+   ],
+   "left": [
+    "The limits branch (claudeparty/limits-2026-10-27) implements the rule in <b>For the implementing agent</b>.",
+    "A PEP when the limits branch merges: this narrows docs/peps/0011 default 3."
+   ],
+   "not_done": [
+    "Resuming a subagent <i>stopped by a limit</i> across a fork. Observed separately: cross-fork resumes of idle subagents, and the same-process resume of a limit-stopped one. Both use the same mechanism.",
+    "An old copy waking after a 5-hour move. This is inferred: no 5-hour move has happened. The basis is the refusal-per-notification pattern (18 refused notification turns in 09ec7f28 tonight) and the fact that those turns succeed after the reset.",
+    "How usage limits weight cache writes against reads. Calibrated on list price; the five accounts agree within about ±25 %.",
+    "The 45 min stuck per fault. It is taken from the two wrong-folder moves, superseded 43 min later. How the Desktop treats a stopped or killed old CLI was not tested."
+   ]
+  }
+ ]
+}
