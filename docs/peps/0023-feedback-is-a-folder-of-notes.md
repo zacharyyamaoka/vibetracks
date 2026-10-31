@@ -34,9 +34,22 @@ B keeps two truths to reconcile, the thing the vault's own sync and history make
 - **One sheet.** The top-level page is the whole folder, a track's tab that sheet filtered by `tracks`. Withdrawn rows stay in their own view.
 - **The panel is the note**, in Zach's viewer (`vendor/like-obsidian`, the fork in `/home/bam/like_obsidian_md_viewer` built as one bundle), mounted through data-ui's `el.pageRenderer`. Wikilinks resolve against the whole vault, in Obsidian's order (`views/vault.py`).
 
+## What was said first, and what changed it
+
+Zach, 2026-10-31: "If I ever make any edits, we should make it clear. what was essentially like the version control (what did AI do intially and then what did I add or edit, etc.)".
+
+- The first time vt sees a row it writes `<folder>/.captured/<id>.md`, once, read-only. Each write vt makes appends who, when and what to `<id>.jsonl` beside it, with the note's sha256 after the write.
+- **WHY a dot folder beside the notes:** Obsidian does not index it (measured: not in 1.14.5's vault index) and it is no row, and beside the notes it travels with them through the vault's git or a space's sync. A copy in `<vt home>` would not, and a day's edits would have no original on the next machine. The alternatives, a property in the note or a `Captured` section, are what a note must not hold.
+- **An assumption, stated:** an edit in Obsidian has no author. A note that differs from vt's last line reads "edited outside vt, normally Zach in Obsidian"; when vt writes after such an edit, a nameless line records it first, so the two are never read as one.
+- It is computed when a row is opened (`api/feedback/trail`, `vt feedback history <id>`): the panel says who captured it, whether it was edited, and compares the original with now by `difflib`. Nothing of it is written into the note. Git's history stays what it was: this says who, in vt's words; git says everything.
+
+## Home
+
+Zach, 2026-10-31: "feedback should have it's own icon on the side bar, but should be a tab on the home page." Home's tabs are Tracks, first, with Waiting on you, and Feedback, the same flat sheet at `#/feedback`; the sidebar keeps its Feedback row, with its own icon. Each tab is a page of its own, so both addresses stay what they were.
+
 ## A pass is too slow for a save
 
-A full `vt state` takes about 15 s on Zach's data, so a watcher of its own looks at the notes 4 times a second and patches `state.json` with the notes that moved (`feedback_notes.patch_bundle`, the same `row_fields` a pass uses); the pass it wakes computes the rest. **WHY only the notes that moved:** the patch shares a process with the pass, and each file read gives up the GIL to a thread that keeps it for 5 ms, so reading the whole folder took up to 12 s (measured); one read is 1 ms. **WHY its own watcher:** the general one stops for seconds every 10 s to re-read what the notes declare.
+A full `vt state` takes about 15 s on Zach's data, so a child process looks at the notes 4 times a second and vt serve patches `state.json` with the ones that moved (`feedback_notes.patch_bundle`, the same `row_fields` a pass uses); the pass it wakes computes the rest. Measured over a copy of his data with a pass running: file to bundle 0.2-0.4 s, file to row on the page 0.9-1.5 s. **WHY a child process, and only the notes that moved:** each `stat` or read in vt serve gives up the GIL to the pass, which keeps it for 5 ms, so a look at 600 notes took 3 s, reading them 12 s and building a context seconds more: a save took 7 s to show. **WHY not the general watcher:** it stops for seconds every 10 s to re-read what the notes declare.
 
 ## Stage 0: a page must not outlive its kit
 
