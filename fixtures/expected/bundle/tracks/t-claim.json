@@ -310,7 +310,8 @@
    },
    "ts": "2026-10-09T16:00:00Z",
    "evidence": [],
-   "status": "current"
+   "status": "current",
+   "supersedes": "rec-fixture-0002"
   },
   {
    "id": "rec-fixture-0002",

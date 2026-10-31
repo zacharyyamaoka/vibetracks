@@ -1055,9 +1055,12 @@ def detail_of(track: Track, info: dict, summary: dict, conds: list, needs: list[
         mine = [r for r in recs if r["type"] == "memory" and r["track"] == owner]
         superseded = {r["supersedes"] for r in mine if r.get("supersedes")}
         for r in sorted(mine, key=lambda r: r["ts"], reverse=True):
-            memory.append({"id": r["id"], "scope": scope, "track": owner, "kind": r["kind"], "text": r["text"],
-                           "why": r.get("why"), "by": r["by"], "ts": r["ts"], "evidence": r.get("evidence", []),
-                           "status": "superseded" if r["id"] in superseded else "current"})
+            entry = {"id": r["id"], "scope": scope, "track": owner, "kind": r["kind"], "text": r["text"],
+                     "why": r.get("why"), "by": r["by"], "ts": r["ts"], "evidence": r.get("evidence", []),
+                     "status": "superseded" if r["id"] in superseded else "current"}
+            # PEP 0022: what the record says it builds on or replaces, as said, only when it says it
+            entry.update({key: r[key] for key in ("builds_on", "supersedes") if r.get(key)})
+            memory.append(entry)
     claims = []
     for r in sorted((r for r in recs if r["type"] == "claim" and r["track"] == track.id), key=lambda r: r["ts"], reverse=True):
         if r["kind"] == "done":

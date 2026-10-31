@@ -781,6 +781,17 @@
           "evidence": {
             "$ref": "#/$defs/evidence"
           },
+          "builds_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As the record says it (vt remember --builds-on): memory record ids or decision row ids. Absent when the record names none."
+          },
+          "supersedes": {
+            "type": "string",
+            "description": "The memory record this one replaces, as the record says it. Absent when it names none."
+          },
           "status": {
             "enum": [
               "current",
@@ -1545,6 +1556,125 @@
                 }
               ]
             }
+          }
+        }
+      }
+    },
+    "history": {
+      "type": "array",
+      "description": "The decision records in the track note's vibe-history folders (docs/peps/0022): present only when the note declares the key, one row per NNNN*.md file. An edge (builds_on, amends, supersedes) exists only where a record's header states it. Computed by vt state; the History tab only reshapes it (and adds the track's memory lines and reports as rows).",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "ref",
+          "title",
+          "date",
+          "status",
+          "status_text",
+          "track",
+          "builds_on",
+          "amends",
+          "supersedes",
+          "depends_on",
+          "superseded_by",
+          "relations_text",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "<track>:<ref>"
+          },
+          "kind": {
+            "const": "record"
+          },
+          "ref": {
+            "type": "string",
+            "description": "The file name before its first '-' (0011, 0011a)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first ISO day on the Date line, else on the Status line."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Status line's first word, lowercased."
+          },
+          "status_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rest of the Status line, as written."
+          },
+          "track": {
+            "$ref": "#/$defs/id"
+          },
+          "builds_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "amends": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "supersedes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "builds_on + amends + supersedes, deduped in that order: the edges the Tree draws."
+          },
+          "superseded_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The inverse of supersedes."
+          },
+          "relations_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The relation lines as written, for the peek."
+          },
+          "source": {
+            "type": "string",
+            "description": "<repo>/<path>/<file name>: never this host's absolute path."
+          },
+          "url": {
+            "$ref": "#/$defs/bundle_ref",
+            "description": "f/local/<key>/<file name>: the record, served by vt serve on this host."
           }
         }
       }

@@ -937,8 +937,9 @@
       tabs: { tabs, selected: tab, menuOpen: VT.pop === 'pgmore' },
     });
   }
-  // ?tab=sessions (links written before r3) opens Agents.
-  const tabName = (k) => (k === 'sessions' ? 'agents' : k);
+  // ?tab=sessions (links written before r3) opens Agents; ?tab=decisions (before the tab was renamed History, docs/peps/0022) opens History.
+  const TAB_ALIASES = { sessions: 'agents', decisions: 'history' };
+  const tabName = (k) => TAB_ALIASES[k] || k;
   const CUSTOM = /^custom-(\d+)$/;
   /** The note's n-th custom tab (trackDoc.files.tabs) for a tab key "custom-<n>", else null. */
   function customOf(d, k) {
@@ -1014,6 +1015,11 @@
     title: (r) => (VT.findTrack(r.id) || {}).title || 'Track',
     enter(r) {
       if (r.id) VT.markSeen(r.id);
+      // an old link keeps working and the address bar says the new name
+      if (r.query.tab === 'decisions') {
+        r.query.tab = tabName(r.query.tab);
+        try { history.replaceState(null, '', `#/track/${encodeURIComponent(r.id)}?tab=${r.query.tab}`); } catch (e) { /* file:// */ }
+      }
       if (STANDARD.includes(tabName(r.query.tab))) { S.trackTab = tabName(r.query.tab); VT.save(); }
     },
     render(r) {

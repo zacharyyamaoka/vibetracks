@@ -1,0 +1,413 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "vibetracks",
+ "history": [
+  {
+   "id": "vibetracks:0001",
+   "kind": "record",
+   "ref": "0001",
+   "title": "The home is a page beside Clank, over a derived-state document",
+   "date": "2026-10-09",
+   "status": "accepted",
+   "status_text": "accepted for slice B1 (branch `claude/vibetracks-home`); recorded at merge",
+   "track": "vibetracks",
+   "builds_on": [],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [],
+   "superseded_by": [],
+   "relations_text": null,
+   "source": "local/vibetracks/docs/peps/0001-home-surface-and-derived-state.md",
+   "url": "f/local/0123456789abcdef/0001-home-surface-and-derived-state.md"
+  },
+  {
+   "id": "vibetracks:0002",
+   "kind": "record",
+   "ref": "0002",
+   "title": "Claude Code's sidebar language over Codex-model projects (B2)",
+   "date": "2026-10-09",
+   "status": "built",
+   "status_text": "built on `claude/vibetracks-home` (slice B2), not merged",
+   "track": "vibetracks",
+   "builds_on": [],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [],
+   "superseded_by": [],
+   "relations_text": null,
+   "source": "local/vibetracks/docs/peps/0002-claude-sidebar-codex-projects.md",
+   "url": "f/local/0123456789abcdef/0002-claude-sidebar-codex-projects.md"
+  },
+  {
+   "id": "vibetracks:0003",
+   "kind": "record",
+   "ref": "0003",
+   "title": "The home across machines: remote sessions are \"current as of\", never live; the hub serves the home",
+   "date": "2026-10-09",
+   "status": "built",
+   "status_text": "built on `claude/vibetracks-home-r3` (round 3), not merged",
+   "track": "vibetracks",
+   "builds_on": [],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [],
+   "superseded_by": [],
+   "relations_text": null,
+   "source": "local/vibetracks/docs/peps/0003-home-across-machines.md",
+   "url": "f/local/0123456789abcdef/0003-home-across-machines.md"
+  },
+  {
+   "id": "vibetracks:0004",
+   "kind": "record",
+   "ref": "0004",
+   "title": "The Stable/Preview chip on the home comes from the switcher runtime, not from the home",
+   "date": "2026-10-10",
+   "status": "built",
+   "status_text": "built on `claude/vibetracks-sps` (this repo) and `claude/sps-proxied-pages` (`/home/bam/stable_preview_switcher`); not merged",
+   "track": "vibetracks",
+   "builds_on": [],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [],
+   "superseded_by": [],
+   "relations_text": null,
+   "source": "local/vibetracks/docs/peps/0004-sps-chip-on-the-home.md",
+   "url": "f/local/0123456789abcdef/0004-sps-chip-on-the-home.md"
+  },
+  {
+   "id": "vibetracks:0005",
+   "kind": "record",
+   "ref": "0005",
+   "title": "Runs in, KPIs out: computed KPIs, a progress chart that drills down to the evidence, nested tracks",
+   "date": "2026-10-14",
+   "status": "accepted",
+   "status_text": "accepted for the Oct 14 build, on branch `claude/vibetracks-stable-preview-merge-c152e8`, not merged.",
+   "track": "vibetracks",
+   "builds_on": [],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [],
+   "superseded_by": [],
+   "relations_text": null,
+   "source": "local/vibetracks/docs/peps/0005-runs-in-kpis-out.md",
+   "url": "f/local/0123456789abcdef/0005-runs-in-kpis-out.md"
+  },
+  {
+   "id": "vibetracks:0006",
+   "kind": "record",
+   "ref": "0006",
+   "title": "Side peek and breadcrumb, standard and custom tabs, the README, the oracle ceiling, a stock pivot, hover cards",
+   "date": "2026-10-14",
+   "status": "accepted",
+   "status_text": "accepted for the Oct 14 build, on branch `claude/vibetracks-stable-preview-merge-c152e8`, not merged.",
+   "track": "vibetracks",
+   "builds_on": [
+    "vibetracks:0005"
+   ],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [
+    "vibetracks:0005"
+   ],
+   "superseded_by": [],
+   "relations_text": "- **Builds on:** [0005](0005-runs-in-kpis-out.md).",
+   "source": "local/vibetracks/docs/peps/0006-peek-tabs-readme-pivot.md",
+   "url": "f/local/0123456789abcdef/0006-peek-tabs-readme-pivot.md"
+  },
+  {
+   "id": "vibetracks:0007",
+   "kind": "record",
+   "ref": "0007",
+   "title": "The feature tree: features beside the tests that prove them, results computed, one-click re-run",
+   "date": "2026-10-16",
+   "status": "proposed",
+   "status_text": "proposed with the Oct 16 build, on lane `worktree-agent-a1ff18353bea7de4e` (the \"feature tree\" lane), not merged.",
+   "track": "vibetracks",
+   "builds_on": [
+    "vibetracks:0005",
+    "vibetracks:0006"
+   ],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [
+    "vibetracks:0005",
+    "vibetracks:0006"
+   ],
+   "superseded_by": [],
+   "relations_text": "- **Builds on:** [0005](0005-runs-in-kpis-out.md) (the results are a vt-kpi/1 producer), [0006](0006-peek-tabs-readme-pivot.md) (a test opens in the side peek).",
+   "source": "local/vibetracks/docs/peps/0007-feature-tree-computed-spec.md",
+   "url": "f/local/0123456789abcdef/0007-feature-tree-computed-spec.md"
+  },
+  {
+   "id": "vibetracks:0008",
+   "kind": "record",
+   "ref": "0008",
+   "title": "The sidebar is a Notion-style tree, and a project is its top-level row",
+   "date": "2026-10-16",
+   "status": "accepted",
+   "status_text": "accepted 2026-10-16. Zach: \"yes let's start with v1 for now\", merging with the feature tree (0007).",
+   "track": "vibetracks",
+   "builds_on": [
+    "vibetracks:0002",
+    "vibetracks:0005"
+   ],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [
+    "vibetracks:0002",
+    "vibetracks:0005"
+   ],
+   "superseded_by": [
+    "vibetracks:0011"
+   ],
+   "relations_text": "- **Superseded 2026-10-25** by [PEP 0011 §14](0011-file-contracts.md) (Zach: \"lets just have one concept. that of a track.\n  tracks can have children tracks\"): a top-level track is a tree row like any other; there is no project row, page\n  or memory. The Notion row below (one slot for the dot and the chevron) stands; a leaf has no chevron since Oct 25.\n- **Builds on:** [0002](0002-claude-sidebar-codex-projects.md) (Claude Code's sidebar language) and [0005](0005-runs-in-kpis-out.md) (nesting with `vibe-parent`).",
+   "source": "local/vibetracks/docs/peps/0008-sidebar-projects-are-top-level-rows.md",
+   "url": "f/local/0123456789abcdef/0008-sidebar-projects-are-top-level-rows.md"
+  },
+  {
+   "id": "vibetracks:0009",
+   "kind": "record",
+   "ref": "0009",
+   "title": "Process: the tree is the spec; intake fills it",
+   "date": "2026-10-16",
+   "status": "accepted",
+   "status_text": "accepted 2026-10-16. Zach: \"ok let's start with that for now\".",
+   "track": "vibetracks",
+   "builds_on": [
+    "vibetracks:0007"
+   ],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [
+    "vibetracks:0007"
+   ],
+   "superseded_by": [],
+   "relations_text": "- **Builds on:** [0007](0007-feature-tree-computed-spec.md), the feature tree, with its Bugs and \"Views and debug runs\" addenda.",
+   "source": "local/vibetracks/docs/peps/0009-process-the-tree-is-the-spec.md",
+   "url": "f/local/0123456789abcdef/0009-process-the-tree-is-the-spec.md"
+  },
+  {
+   "id": "vibetracks:0010",
+   "kind": "record",
+   "ref": "0010",
+   "title": "Scope: Vibe Tracks defines the file contracts, everything else implements them",
+   "date": "2026-10-20",
+   "status": "accepted",
+   "status_text": "accepted 2026-10-20.",
+   "track": "vibetracks",
+   "builds_on": [
+    "vibetracks:0001",
+    "vibetracks:0005",
+    "vibetracks:0007",
+    "vibetracks:0009"
+   ],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [
+    "vibetracks:0001",
+    "vibetracks:0005",
+    "vibetracks:0007",
+    "vibetracks:0009"
+   ],
+   "superseded_by": [],
+   "relations_text": "- **Builds on:** 0001 (derived state), 0005 (`vt-kpi/1`), 0007 and 0009 (the feature tree and the process).",
+   "source": "local/vibetracks/docs/peps/0010-scope-files-in-state-out.md",
+   "url": "f/local/0123456789abcdef/0010-scope-files-in-state-out.md"
+  },
+  {
+   "id": "vibetracks:0011",
+   "kind": "record",
+   "ref": "0011",
+   "title": "The file contracts: track, event, state; sharing, briefs and memory",
+   "date": "2026-10-20",
+   "status": "proposed",
+   "status_text": "proposed 2026-10-20 (final after the verify pass). It fills in PEP 0010's interface table and corrects one row of it (§3).",
+   "track": "vibetracks",
+   "builds_on": [
+    "vibetracks:0010",
+    "vibetracks:0005",
+    "vibetracks:0006",
+    "vibetracks:0007",
+    "vibetracks:0009",
+    "vibetracks:0008",
+    "vibetracks:0003"
+   ],
+   "amends": [],
+   "supersedes": [
+    "vibetracks:0008"
+   ],
+   "depends_on": [
+    "vibetracks:0010",
+    "vibetracks:0005",
+    "vibetracks:0006",
+    "vibetracks:0007",
+    "vibetracks:0009",
+    "vibetracks:0008",
+    "vibetracks:0003"
+   ],
+   "superseded_by": [],
+   "relations_text": "- **Builds on:**\n  - 0010: the scope;\n  - 0005 and its addenda: `vt-kpi/1`, kept, with five optional fields added;\n  - 0006: tabs, the side peek, the README;\n  - 0007 and 0009: the spec runner; the tree is the spec;\n  - 0008: projects are top-level rows (superseded by §14: a top-level track is a row like any other);\n  - 0003: another machine is \"as of\", never live.",
+   "source": "local/vibetracks/docs/peps/0011-file-contracts.md",
+   "url": "f/local/0123456789abcdef/0011-file-contracts.md"
+  },
+  {
+   "id": "vibetracks:0011a",
+   "kind": "record",
+   "ref": "0011a",
+   "title": "Accounts: each person signs in with Google and sees only what their own machines published",
+   "date": "2026-10-25",
+   "status": "superseded",
+   "status_text": "superseded 2026-10-25 by 0011b; was proposed 2026-10-25, built as a tracer bullet on",
+   "track": "vibetracks",
+   "builds_on": [],
+   "amends": [
+    "vibetracks:0011"
+   ],
+   "supersedes": [],
+   "depends_on": [
+    "vibetracks:0011"
+   ],
+   "superseded_by": [
+    "vibetracks:0011b"
+   ],
+   "relations_text": "> **Superseded 2026-10-25 by [PEP 0011b](0011b-sync.md)** (sync built in). Zach, the same day: \"The sign in shouldn't\n> come from simple hosted files though I think? it should probably be integrated like standalone.. as we don't need the\n> other file aspects of this\". Accounts are now Vibe Tracks' own (Better Auth on this Worker); each person's machines\n> sync their spaces under their own prefix with short-lived keys, and vibetracks.dev reads the exports from there. So\n> `vt publish`, the per-file agent links, the `vt-pack/1` file, `vibetracks/core/account.py`, `worker/account/` and their\n> tests are gone, and `vt login` is the device sign-in. This record stays for its history: the criteria and the hard\n> gate carried over unchanged.\n- **Amends** PEP 0011: §4 (who sees what online), §12 (the addendum it held for accounts), N5 (the `me` share).\n- **Builds on** Simple Hosted Files, Zach's own accounts service (its `SPEC.md` v2.x): Google sign-in, one account\n  across his apps, files private to each account. Its rule: never hand-roll sign-in, tokens or storage next to it.",
+   "source": "local/vibetracks/docs/peps/0011a-accounts.md",
+   "url": "f/local/0123456789abcdef/0011a-accounts.md"
+  },
+  {
+   "id": "vibetracks:0011b",
+   "kind": "record",
+   "ref": "0011b",
+   "title": "Sync is built in: sign in once, and your machines sync",
+   "date": "2026-10-25",
+   "status": "proposed",
+   "status_text": "proposed 2026-10-25, built as a tracer bullet on `claude/vibetracks-0011-sync` (this repo) and",
+   "track": "vibetracks",
+   "builds_on": [],
+   "amends": [
+    "vibetracks:0011"
+   ],
+   "supersedes": [
+    "vibetracks:0011a"
+   ],
+   "depends_on": [
+    "vibetracks:0011",
+    "vibetracks:0011a"
+   ],
+   "superseded_by": [],
+   "relations_text": "- **Supersedes** PEP 0011a (accounts on Simple Hosted Files, per-file agent links, `vt publish`).\n- **Amends** PEP 0011 §3 (folder-sync's ask 3, per-prefix credentials: done), §4 (who syncs a space), §8 (folder-sync is\n  no longer a separate install) and §12 (cloud agents, per-person keys).",
+   "source": "local/vibetracks/docs/peps/0011b-sync.md",
+   "url": "f/local/0123456789abcdef/0011b-sync.md"
+  },
+  {
+   "id": "vibetracks:0012",
+   "kind": "record",
+   "ref": "0012",
+   "title": "Test history: a History view on the Spec tab, a Commits tab on parent tracks, main-green as the headline",
+   "date": "2026-10-25",
+   "status": "proposed",
+   "status_text": "proposed 2026-10-25, built on lanes `vt/vibetracks-test-history-producer` and `-views`; final at merge.",
+   "track": "vibetracks",
+   "builds_on": [],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [],
+   "superseded_by": [],
+   "relations_text": null,
+   "source": "local/vibetracks/docs/peps/0012-test-history.md",
+   "url": "f/local/0123456789abcdef/0012-test-history.md"
+  },
+  {
+   "id": "vibetracks:0013",
+   "kind": "record",
+   "ref": "0013",
+   "title": "Vibe Tracks on data-ui: the dataset and the .base are the contract, the kit is vendored",
+   "date": "2026-10-26",
+   "status": "proposed",
+   "status_text": "proposed 2026-10-26; stage 1 built on lane `claude/vibetracks-dataui` (not merged). Stages 2-4 are plans.",
+   "track": "vibetracks",
+   "builds_on": [
+    "vibetracks:0006",
+    "vibetracks:0011",
+    "vibetracks:0012"
+   ],
+   "amends": [],
+   "supersedes": [],
+   "depends_on": [
+    "vibetracks:0006",
+    "vibetracks:0011",
+    "vibetracks:0012"
+   ],
+   "superseded_by": [],
+   "relations_text": "- **Builds on:** 0006 (tabs, the side peek), 0011 (views only read bundles; P6: nothing computed in a view), 0012 (the\n  Tests group, the history grid). data-ui's own contract: `/home/bam/data-ui/docs/CONTRACT.md` and SPEC.md; its\n  dashboards (PEP 0004 there) and the gallery's four Vibe Tracks cases (`vibetracks-kpis`, `-dashboard`, `-runs`,\n  `-track`), which rebuilt these screens on real data first.",
+   "source": "local/vibetracks/docs/peps/0013-vibetracks-on-data-ui.md",
+   "url": "f/local/0123456789abcdef/0013-vibetracks-on-data-ui.md"
+  }
+ ],
+ "memory": [
+  {
+   "id": "rec-fixture-dec-0003",
+   "scope": "track",
+   "track": "vibetracks",
+   "kind": "gotcha",
+   "text": "A PEP's Status line may wrap: status_text is that line as written, never its continuation",
+   "why": null,
+   "by": {
+    "person": "owner@example.com",
+    "via": "cli"
+   },
+   "ts": "2026-10-27T09:00:00Z",
+   "evidence": [],
+   "status": "current"
+  },
+  {
+   "id": "rec-fixture-dec-0002",
+   "scope": "track",
+   "track": "vibetracks",
+   "kind": "dead_end",
+   "text": "Taking every four-digit number on a relation line as an edge: dates and other repos' PEPs became edges",
+   "why": "the oracle counts 23 declared edges",
+   "by": {
+    "person": "owner@example.com",
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "sid": "claude-code:fixture"
+   },
+   "ts": "2026-10-27T08:00:00Z",
+   "evidence": [],
+   "status": "current",
+   "builds_on": [
+    "rec-fixture-dec-0001"
+   ]
+  },
+  {
+   "id": "rec-fixture-dec-0001",
+   "scope": "track",
+   "track": "vibetracks",
+   "kind": "decision",
+   "text": "An edge exists only where a record's header states it",
+   "why": "Zach: never invent a relationship",
+   "by": {
+    "person": "owner@example.com",
+    "agent": "claude-code",
+    "model": "claude-opus-5-5",
+    "sid": "claude-code:fixture"
+   },
+   "ts": "2026-10-27T07:00:00Z",
+   "evidence": [],
+   "status": "current",
+   "builds_on": [
+    "vibetracks:0013",
+    "vibetracks:0011"
+   ]
+  }
+ ],
+ "refs": {
+  "reports": [
+   "f/local/fedcba9876543210"
+  ],
+  "names": {
+   "f/local/fedcba9876543210": "vibetracks-on-data-ui-2026-10-26.html"
+  }
+ }
+}
