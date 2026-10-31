@@ -84,6 +84,7 @@
   ];
   const WORD = { pass: 'pass', fail: 'fail', unverified: 'unverified', measured: 'measured', deferred: 'future' };
   const shortDay = (t) => String(t || '').slice(0, 10);
+  const CAPITAL = (word) => (word ? word[0].toUpperCase() + word.slice(1) : word);
   /** vt-dataui-feedback/2: one row per feedback row, {type, track, ...}, over a track or the whole folder. The sheet hands this and the
    *  .base file to data-ui and nothing else. Computed words (status, marks) are vt state's and live here, never in a note. */
   function dataset(doc, track, { rows = null, items = null, ago = shortDay } = {}) {
@@ -99,7 +100,7 @@
         polarity: POLARITY[r.polarity] || null, observed: r.observed, desired: r.desired, why: r.why || '', notSure: NOT_SURE.test(said),
         tracks: r.tracks, tags: r.tags, from: r.from, filed_by: r.filed_by, words: r.words, kind: r.kind,
         became: r.became ? { value: r.became, text: `${r.became} · ${r.saving ? 'saving' : r.becameMissing ? 'missing' : (WORD[r.becameResult] || 'unverified')}` } : null,
-        status: { value: r.status, note: r.why_state }, proof: PROOF[r.proof] || r.proof, work: WORK[r.work] || r.work, marks: markWords(r), source: r.source,
+        status: { value: r.status, note: r.why_state }, proof: CAPITAL(PROOF[r.proof] || r.proof), work: CAPITAL(WORK[r.work] || r.work), marks: markWords(r), source: r.source,
         added: { value: r.reported, text: ago(r.reported) }, open: !!r.open,
         repeated: !!(r.repeats || r.repeatOf || (r.suggest && r.suggest.repeat_of)), conflicted: !!((r.conflicts || []).length || (r.suggest && r.suggest.conflicts)),
         withdrawn: false, _readOnly: !!r.saving || r.kind !== 'feedback',
@@ -654,6 +655,12 @@
     if (!t) return;
     const part = parts.get(r && r.name === 'track' ? r.id : ALL);
     if (part) part.el.closePeek();
+    if (r && r.name === 'track' && r.id === t) {
+      r.query = { tab: 'spec', item: id };
+      try { history.replaceState(null, '', `#/track/${encodeURIComponent(r.id)}?tab=spec&item=${encodeURIComponent(id)}`); } catch (e) { /* file:// */ }
+      VT.render();
+      return;
+    }
     location.hash = `#/track/${encodeURIComponent(t)}?tab=spec&item=${encodeURIComponent(id)}`;
   };
   Object.assign(VT.actions, {

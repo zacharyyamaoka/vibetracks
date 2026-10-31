@@ -44,7 +44,7 @@ export const NotMeasured = {
 /** Every icon with its name; `names` and `size` drive the grid. */
 export const EveryIcon = {
   name: 'Every icon',
-  args: { names: ['home', 'review', 'issues', 'plus', 'chev', 'caret', 'display', 'rows', 'table', 'board', 'cards', 'green', 'yellow', 'red', 'none',
+  args: { names: ['home', 'review', 'issues', 'feedback', 'plus', 'chev', 'caret', 'display', 'rows', 'table', 'board', 'cards', 'green', 'yellow', 'red', 'none',
     'open', 'copy', 'menu', 'grid', 'refresh', 'folder', 'gear', 'sun', 'x', 'back', 'clock', 'flag', 'terminal', 'dots', 'pencil', 'user'] },
   argTypes: { names: { control: 'object', description: 'Story only: the icons to lay out (keys of `VT.P`)' }, name: { table: { disable: true } } },
   render: ({ names, size }) => figure(`${names.length} icons at ${size} px`, `<div class="sb-grid" style="grid-template-columns:repeat(auto-fill,minmax(112px,1fr));width:min(720px,100%)">${names.map((n) =>
