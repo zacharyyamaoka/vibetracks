@@ -535,13 +535,14 @@ class AcrossSourcesTest(TwoMachines):
         self.assertEqual((len(report["rows"]), report["duplicates"]), (0, 1), report)
         self.assertEqual(len(self.rows()), 1)
 
-    def test_a_row_from_a_note_files_and_lands_in_the_inbox_with_its_note(self) -> None:
+    def test_a_row_from_a_note_files_with_no_track_and_names_its_note(self) -> None:
         self.typed(self.WORDS)
         report = self.mine()
         self.assertEqual(len(report["rows"]), 1, report)
         self.assertEqual(len(self.rows()), 1)
         row = report["rows"][0]
-        self.assertEqual((row["track"], row["link"]["session"]), ("inbox", "notes:Sources/Daily Notes/Daily Note - Oct 31 2026"))
+        # PEP 0023: no inbox; a row no track claims is just a row
+        self.assertEqual((row["track"], row["link"]["session"]), (None, "notes:Sources/Daily Notes/Daily Note - Oct 31 2026"))
         self.assertEqual(self.mine()["rows"], [], "a re-run files nothing new")
 
     def test_a_tick_polls_the_adapter_and_a_dry_run_after_it_changes_nothing(self) -> None:

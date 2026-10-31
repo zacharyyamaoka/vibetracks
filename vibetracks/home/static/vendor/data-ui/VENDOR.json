@@ -1,12 +1,12 @@
 {
  "repo": "/home/bam/data-ui",
  "ref": "lane/md-pages",
- "commit": "dd12fec74aae171d46eb0b635b66a5a49afc5b96",
+ "commit": "504e1f1192ffe06c55cdb0c3b734bcb89704f772",
  "on_main": false,
- "commit_date": "2026-10-31T16:42:36-07:00",
- "subject": "A list never draws as a one-value select: choosing in it dropped every value but one (§45)",
+ "commit_date": "2026-10-31T16:52:01-07:00",
+ "subject": "The lane's contract section is §46: column resize and nested groups landed as §45",
  "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
- "manifest_sha256": "4a24ec6702f900fd15ec75fad3440704a66187053e557cb55efc89a48d1001db",
+ "manifest_sha256": "92743cd1d80e755ffa2c78013a59732c69517b3d2e2e99a22c42b94c95194c85",
  "files": 155,
  "skipped": {
   "*.map": "source maps: only a debugger asks for them",
