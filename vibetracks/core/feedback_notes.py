@@ -622,6 +622,30 @@ def with_comment(text: str, who: str, words: str, day: str) -> str:
     return set_section(text, "Why", f"{now}\n\n{block}" if now else block)
 
 
+def set_property(text: str, key: str, value: Any) -> str:
+    """One property set, every other byte kept, the way Obsidian writes it: a list two spaces in, ``added`` unquoted.
+
+    WHY: the note is Obsidian's file too, and its next save would rewrite any other style: a diff of nothing in the vault's git."""
+
+    text = edits.replace_frontmatter_entry(text, key, value)
+    match = _FRONT.match(text)
+    if not match:
+        return text
+    lines: list[str] = []
+    inside = False
+    for line in match.group("yaml").splitlines(keepends=True):
+        if re.match(rf"^{re.escape(key)}[ \t]*:", line):
+            inside = True
+            if key == "added":
+                line = line.replace("'", "")
+        elif inside and line.startswith("- "):
+            line = f"  {line}"
+        else:
+            inside = False
+        lines.append(line)
+    return text[:match.start("yaml")] + "".join(lines) + text[match.end("yaml"):]
+
+
 def edit(note: Note, fields: Mapping[str, Any], by_agent: bool = False) -> str:
     """The note's text with ``fields`` set: properties spliced one key at a time, sections one heading at a time; bytes not named
     stay. ``None`` removes a property. Refused: an agent changing words a person wrote."""
@@ -642,7 +666,7 @@ def edit(note: Note, fields: Mapping[str, Any], by_agent: bool = False) -> str:
         if value is None:
             text = _drop_key(text, key)
         elif note.data.get(key) != value:
-            text = edits.replace_frontmatter_entry(text, key, value)
+            text = set_property(text, key, value)
     return text
 
 
@@ -816,9 +840,9 @@ def adopt(config: Any, now: datetime | None = None) -> dict[str, Any]:
             if not problem and (not good or when is None):
                 text = note.text
                 if not good:
-                    text = edits.replace_frontmatter_entry(text, "id", mint_id() if duplicate else note.id)
+                    text = set_property(text, "id", mint_id() if duplicate else note.id)
                 if when is None:
-                    text = edits.replace_frontmatter_entry(text, "added", local_stamp(datetime.fromtimestamp(info.st_mtime, timezone.utc)))
+                    text = set_property(text, "added", local_stamp(datetime.fromtimestamp(info.st_mtime, timezone.utc)))
                 write_atomic(note.path, text)
                 written += 1
                 # WHY the note as found, its id added: what a person made by hand, and from here the trail says what changes it
@@ -835,4 +859,4 @@ def adopt(config: Any, now: datetime | None = None) -> dict[str, Any]:
 __all__ = ["ATTACHMENTS", "NOTE_FIELDS", "TRAIL", "capture", "diff_rows", "digest", "save", "trail_of", "media_view", "patch_bundle", "ref_maker", "row_fields", "view_of", "EMBED", "FROM", "ID", "NOT_SURE", "Note", "PROPERTIES", "Refused", "SECTIONS", "WORDS", "adopt", "attachments_of",
            "clean_title", "compose", "configured_folder", "create", "derived_id", "edit", "embed_of", "find", "folders", "front_text",
            "folder_for", "home_folder", "line_of", "own_path", "link_of", "listed", "local_stamp", "media_names", "mint_id", "notes_in", "obsidian_uri", "parse_added",
-           "read_all", "read_note", "set_section", "split", "vault_of", "with_comment", "write_atomic"]
+           "read_all", "read_note", "set_property", "set_section", "split", "vault_of", "with_comment", "write_atomic"]

@@ -365,5 +365,29 @@ class VaultTest(unittest.TestCase):
         self.assertIsNone(fn.vault_of(Path("/tmp/no/vault/here")))
 
 
+class WritesAsObsidian(unittest.TestCase):
+    """WHY: Obsidian's next save of a note rewrites any other style, a diff of nothing in the vault's git."""
+
+    def _note(self, folder: Path, text: str):
+        path = folder / "a.md"
+        path.write_text(text, encoding="utf-8")
+        return fn.read_note(path)
+
+    def test_a_list_edit_keeps_the_two_space_indent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            note = self._note(Path(tmp), "---\nid: fb-00000001\ntracks:\n  - one\ntags:\n  - keep\n---\n\n# Observed\n\nwords\n")
+            text = fn.edit(note, {"tracks": ["one", "two"]})
+            self.assertIn("tracks:\n  - one\n  - two\ntags:\n  - keep\n", text)
+
+    def test_a_list_added_to_a_note_with_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            note = self._note(Path(tmp), "---\nid: fb-00000001\n---\n\n# Observed\n\nwords\n")
+            self.assertIn("tags:\n  - new\n", fn.edit(note, {"tags": ["new"]}))
+
+    def test_added_stays_unquoted(self):
+        text = fn.set_property("---\nid: fb-00000001\n---\n\nwords\n", "added", "2026-10-31T16:43:01")
+        self.assertIn("added: 2026-10-31T16:43:01\n", text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -117,7 +117,7 @@
       id: 'vt-feedback',
       title: 'Feedback',
       titleProperty: 'title',
-      // WHY in the data too: newest first holds on a view file that names a column that is gone (PEP 0023; data-ui §44)
+      // WHY in the data too: newest first holds on a view file that names a column that is gone (PEP 0023; data-ui §45)
       defaultSort: [{ property: 'added', direction: 'DESC' }],
       properties: {
         title: { type: 'text', displayName: 'Name', readOnly: true },

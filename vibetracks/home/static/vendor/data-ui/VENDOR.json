@@ -1,12 +1,12 @@
 {
  "repo": "/home/bam/data-ui",
  "ref": "lane/md-pages",
- "commit": "f1f616b055870e5c915ef76b9b6d7c77072f5c22",
+ "commit": "dd12fec74aae171d46eb0b635b66a5a49afc5b96",
  "on_main": false,
- "commit_date": "2026-10-31T16:09:20-07:00",
- "subject": "A markdown cell is two-way: compact in the table, grown in place to edit its raw text (CONTRACT §44)",
+ "commit_date": "2026-10-31T16:42:36-07:00",
+ "subject": "A list never draws as a one-value select: choosing in it dropped every value but one (§45)",
  "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
- "manifest_sha256": "018cc36750f599878092333486f93364a1d02c4adae70718ea4ceab918f5543f",
+ "manifest_sha256": "4a24ec6702f900fd15ec75fad3440704a66187053e557cb55efc89a48d1001db",
  "files": 155,
  "skipped": {
   "*.map": "source maps: only a debugger asks for them",

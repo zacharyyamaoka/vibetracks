@@ -30,56 +30,56 @@ views:
   - type: table
     name: Table
     filters: withdrawn != true
-    order: [title, polarity, observed, desired, why, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
     addRow: true
   - type: table
     name: Not sure
     filters: { and: [withdrawn != true, notSure == true] }
-    order: [title, polarity, observed, desired, why, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
     # "Not sure" is literal text in a note's Desired
   - type: table
     name: Negative
     filters: { and: [withdrawn != true, polarity == "−"] }
-    order: [title, polarity, observed, desired, why, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
     addRow: true
   - type: table
     name: Positive
     filters: { and: [withdrawn != true, polarity == "+"] }
-    order: [title, polarity, observed, desired, why, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
     addRow: true
   - type: table
     name: Open
     filters: { and: [withdrawn != true, open == true] }
-    order: [title, polarity, observed, desired, why, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
     addRow: true
   - type: table
     name: Repeats
     filters: { and: [withdrawn != true, repeated == true] }
-    order: [title, polarity, observed, desired, marks, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, marks: 200, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, marks, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, marks: 200, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
     # computed from the words on every pass, never written to a note
   - type: table
     name: Conflicts
     filters: { and: [withdrawn != true, conflicted == true] }
-    order: [title, polarity, observed, desired, marks, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, marks: 200, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, marks, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, marks: 200, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
   - type: table
     name: Unlinked
     filters: { and: [withdrawn != true, became.isEmpty()] }
-    order: [title, polarity, observed, desired, why, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
     addRow: true
   - type: table
@@ -88,14 +88,14 @@ views:
     status: on
     filters: withdrawn != true
     groupBy: { property: became, direction: ASC }
-    order: [title, polarity, observed, desired, why, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
   - type: table
     name: Withdrawn
     filters: withdrawn == true
-    order: [title, polarity, observed, desired, why, became, tracks, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, from: 80, added: 90, status: 120 }
+    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
     sort: [{ property: added, direction: DESC }]
   # The work in progress: one column per work state (PEP 0016). Nothing here moves a row: both states are computed.
   - type: kanban
