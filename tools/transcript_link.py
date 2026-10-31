@@ -18,6 +18,9 @@ It reuses what the vault already has and adds no store and no scheme:
   web page, which can't follow a ``[[link]]``.
 
 ``--dry-run`` (the line's ``dry_run``) writes nothing: it says where the link would land, or ``{}``.
+
+A moment from a note (``session`` ``notes:<path>``, ``vt-adapter-notes``) is a link to the note's heading, ``[[note#heading]]``.
+Nothing is written, dry or not: a person's own notes get no block ids from a machine, and there is nothing to export.
 """
 
 from __future__ import annotations
@@ -32,6 +35,8 @@ from pathlib import Path
 from urllib.parse import quote as percent
 
 BLOCK = re.compile(r" \^([A-Za-z0-9-]+)\s*$")
+HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
+LINK_SYNTAX = re.compile(r"[#|^:%\[\]\\]+")
 
 
 def note_of(chats: Path, native: str) -> Path | None:
@@ -67,6 +72,29 @@ def block_id(message: str, quote: str) -> str:
     return "vt-" + hashlib.sha256(f"{message}\x1f{quote}".encode("utf-8")).hexdigest()[:8]
 
 
+def heading_above(lines: list[str], index: int | None) -> str:
+    """The heading over line ``index`` as a link holds it (the characters a link can't hold become a space), or ''."""
+
+    for line in reversed(lines[:index or 0]):
+        found = HEADING.match(line)
+        if found:
+            return " ".join(LINK_SYNTAX.sub(" ", found.group(1)).split())
+    return ""
+
+
+def note_link(vault: Path, relative: str, quote: str) -> dict[str, str]:
+    """``{ref, url}`` for a paragraph of a note, reading the note and never writing it; ``{}`` when the note is gone."""
+
+    try:
+        lines = (vault / f"{relative}.md").read_text(encoding="utf-8").split("\n")
+    except OSError:
+        return {}
+    head = quote.strip().splitlines()[0][:60].strip() if quote.strip() else ""
+    heading = heading_above(lines, next((i for i, line in enumerate(lines) if head and head in line), None))
+    target = f"{relative}#{heading}" if heading else relative
+    return {"ref": f"[[{target}]]", "url": f"obsidian://open?vault={percent(vault.name, safe='')}&file={percent(target, safe='')}"}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--vault", type=Path, required=True)
@@ -79,6 +107,9 @@ def main(argv: list[str] | None = None) -> int:
     native = str(ask.get("session") or "").split(":", 1)[-1].split("/")[0]
     quote, message, dry = str(ask.get("quote") or ""), str(ask.get("message") or ""), bool(ask.get("dry_run"))
     vault = args.vault.expanduser().resolve()
+    if str(ask.get("session") or "").startswith("notes:"):
+        print(json.dumps(note_link(vault, str(ask["session"]).split(":", 1)[1], quote), ensure_ascii=False))
+        return 0
     chats = vault / args.chats
     note = note_of(chats, native) if native else None
     text = note.read_text(encoding="utf-8") if note else ""

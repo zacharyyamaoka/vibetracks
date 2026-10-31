@@ -613,7 +613,7 @@ class BundledAdapterTest(TempCase):
             os.environ["CODEX_HOME"] = str(machine.home / ".codex")
             machine.init()
             found = ingest.find_adapters()
-            self.assertEqual(sorted(found), ["claude-code", "codex"])
+            self.assertEqual(sorted(found), ["claude-code", "codex", "notes"])
             for name, path in found.items():
                 with self.subTest(name):
                     self.assertTrue(ingest.is_bundled(path), path)

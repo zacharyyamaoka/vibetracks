@@ -393,7 +393,7 @@ def ingest_lock(local: Path) -> Iterator[None]:
 
 
 #: The agents whose adapter ships beside this package (``<package parent>/vt_adapters/<module>``), by agent name.
-BUNDLED = {"claude-code": "claude_code", "codex": "codex"}
+BUNDLED = {"claude-code": "claude_code", "codex": "codex", "notes": "notes"}
 #: The bundled adapters' package folder: a name, never imported (PEP 0011 §8: the core never imports vt_adapters).
 BUNDLED_PACKAGE = "vt_adapters"
 

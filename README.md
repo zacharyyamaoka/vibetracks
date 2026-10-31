@@ -61,7 +61,7 @@ uvx --from <checkout> vibetracks install --from <checkout>
 | Layer | What | Where |
 |---|---|---|
 | Core | the contracts, `vt state`, `vt check`, ingest, apply, export; stdlib Python plus PyYAML; no network, no agent names, no absolute paths, no code of the work it tracks | `vibetracks/core` |
-| Adapters | `vt-adapter-claude-code`, `vt-adapter-codex`: each prints `vt-event/1` lines and a status line | `vt_adapters/` (shipped as console scripts; the core never imports them) |
+| Adapters | `vt-adapter-claude-code`, `vt-adapter-codex`: each prints `vt-event/1` lines and a status line; `vt-adapter-notes`: what a person typed into a vault, for `vt feedback mine` (off until `[feedback.notes] vault` names one) | `vt_adapters/` (shipped as console scripts; the core never imports them) |
 | Views | `vt serve` (the page and its side panel), `vt export`; they read the bundle only, never recompute | `vibetracks/views`, `vibetracks/home/static` |
 | Data | track notes, producer folders, the event log, records, shares | a space, `~/vt/<space>/`, kept in step by folder-sync, never in git |
 

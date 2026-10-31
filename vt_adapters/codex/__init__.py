@@ -7,6 +7,8 @@ speaks the file contracts and nothing else (PEP 0010, "Layers"), so it could liv
     vt-adapter-codex hook         one Codex hook call on stdin -> one spool file; prints nothing (opt-in, N6b)
     vt-adapter-codex session-env  inside a Codex session: which session this is (CODEX_THREAD_ID)
     vt-adapter-codex doctor       what it can see, why sees_all is what it is, and the opt-in hooks.json lines
+    vt-adapter-codex said         a person's own messages in a window, one JSON line each (``vt feedback mine``, said.py)
+    vt-adapter-codex classify     stdin {messages, tracks}: the feedback in them, as JSON (``vt feedback mine``)
 
 **What it reads** (``$CODEX_HOME``, else ``~/.codex``):
 
@@ -20,8 +22,9 @@ speaks the file contracts and nothing else (PEP 0010, "Layers"), so it could liv
 - ``*.jsonl.zst`` (compressed rollouts) are skipped and reported in ``problem``: reading them needs zstd, which the
   stdlib doesn't have.
 
-**What it never emits** (PEP 0011 §2.3 "Metadata only"): prompts, assistant text, reasoning, tool input or output,
-commands, error message text, account or user ids. A canary test plants strings in every one of those fields.
+**What it never emits** to ``vt ingest`` (PEP 0011 §2.3 "Metadata only"): prompts, assistant text, reasoning, tool input or output,
+commands, error message text, account or user ids. A canary test plants strings in every one of those fields. ``said``
+prints a person's words to the process that asked, as Claude's does, and sends them nowhere.
 
 **Liveness.** Codex's logs say nothing about whether a process is running, and Codex records no approval requests in
 them. So without hooks the status line says ``sees_all: false`` with empty ``open`` and ``unsure`` lists: every Codex

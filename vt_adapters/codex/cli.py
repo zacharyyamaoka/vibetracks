@@ -1,4 +1,5 @@
-"""The four modes of ``vt-adapter-codex`` (PEP 0011 §2.7): poll, hook, session-env, doctor."""
+"""The four modes of ``vt-adapter-codex`` (PEP 0011 §2.7): poll, hook, session-env, doctor; and the two that only
+``vt feedback mine`` runs (PEP 0020, said.py): said, classify."""
 
 from __future__ import annotations
 
@@ -149,6 +150,26 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_said(args: argparse.Namespace) -> int:
+    from .said import said  # noqa: PLC0415
+
+    since = parse_ts(args.since)
+    if since is None:
+        raise SystemExit(f"--since {args.since!r} is not an RFC 3339 time with an offset")
+    until = _now(args.until or args.now)
+    for message in said(_homes(args), since, until, args.limit):
+        print(json.dumps(message, ensure_ascii=False))
+    return 0
+
+
+def cmd_classify(args: argparse.Namespace) -> int:
+    from .said import classify  # noqa: PLC0415
+
+    asked = json.loads(sys.stdin.read())
+    print(json.dumps(classify(asked["messages"], args.model, tracks=asked.get("tracks")), ensure_ascii=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vt-adapter-codex", description=__doc__)
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -174,6 +195,15 @@ def build_parser() -> argparse.ArgumentParser:
     common(p_doc)
     p_doc.add_argument("--json", action="store_true")
     p_doc.set_defaults(func=cmd_doctor)
+    p_said = sub.add_parser("said", help="a person's own messages in a window, one JSON line each (vt feedback mine)")
+    common(p_said)
+    p_said.add_argument("--since", required=True)
+    p_said.add_argument("--until")
+    p_said.add_argument("--limit", type=int)
+    p_said.set_defaults(func=cmd_said)
+    p_classify = sub.add_parser("classify", help="stdin {messages: [{n, text}], tracks: [{id, title, purpose}]}: the feedback in them, as JSON (vt feedback mine)")
+    p_classify.add_argument("--model", default="sonnet")
+    p_classify.set_defaults(func=cmd_classify)
     return parser
 
 

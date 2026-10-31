@@ -21,6 +21,7 @@ vt = "vibetracks.cli:vt_main"
 vibetracks = "vibetracks.cli:vibetracks_main"
 vt-adapter-claude-code = "vt_adapters.claude_code.cli:main"
 vt-adapter-codex = "vt_adapters.codex.cli:main"
+vt-adapter-notes = "vt_adapters.notes.cli:main"
 
 # WHY a windowless twin: Windows' Task Scheduler runs `vt service run` at logon, and a console script would open a
 # console window on every logon and keep it there; a GUI script runs under pythonw, writes its output to

@@ -238,7 +238,8 @@ class WheelTest(unittest.TestCase):
                 current[key] = value
         self.assertEqual(sections["console_scripts"], {
             "vt": "vibetracks.cli:vt_main", "vibetracks": "vibetracks.cli:vibetracks_main",
-            "vt-adapter-claude-code": "vt_adapters.claude_code.cli:main", "vt-adapter-codex": "vt_adapters.codex.cli:main"})
+            "vt-adapter-claude-code": "vt_adapters.claude_code.cli:main", "vt-adapter-codex": "vt_adapters.codex.cli:main",
+            "vt-adapter-notes": "vt_adapters.notes.cli:main"})
         self.assertEqual(sections["gui_scripts"], {"vtw": "vibetracks.install.service:windowless_main"})
         import importlib  # noqa: PLC0415
 
