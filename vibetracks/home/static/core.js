@@ -82,6 +82,38 @@
   if (!seen.__first) { seen.__first = Date.now(); try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (e) { /* ok */ } }
 
   // ------------------------------------------------------------------ small helpers
+  // ------------------------------------------------------------------ the vendored kits (PEP 0023, Stage 0)
+  /* Zach's Preview window stayed open 27 hours, across a vendor update, holding the old data-ui.js; its first table view then linked the
+     new views/table.js against it: "does not provide an export named 'fmtClock'". So a page loads a kit at a path that names its build
+     (vibetracks/home/vendor.py): one build, one module namespace, and a chunk of another build is a clean 410, never a broken link. */
+  const metaOf = (name) => { const el = typeof document !== 'undefined' && document.querySelector(`meta[name="${name}"]`); return el ? el.getAttribute('content') : null; };
+  const pinned = (lib, version) => new URL(version ? `vendor/${lib}@${version}/` : `vendor/${lib}/`, document.baseURI).href;
+  VT.kitBase = () => window.VT_KIT_BASE || pinned('data-ui', metaOf('vt-kit'));
+  VT.viewerBase = () => window.VT_VIEWER_BASE || pinned('like-obsidian', metaOf('vt-viewer'));
+  let kitAsked = 0;
+  /** After a vendor update an open page is on a build the server no longer has: reload it, at a calm moment. Asked on a route change and
+   *  with each bundle read. WHY a reload and not a word on the page: the state is in the link and the files, and Zach's windows stay open
+   *  for days. Never mid-typing, and at most once per build, so a server that cannot agree never loops the page. */
+  VT.checkKit = async () => {
+    const mine = metaOf('vt-kit');
+    if (!mine || Date.now() - kitAsked < 3000) return false;
+    kitAsked = Date.now();
+    let now;
+    try {
+      const r = await fetch('vendor/data-ui/VENDOR.json', { cache: 'no-cache' });
+      if (!r.ok) return false;
+      now = String((await r.json()).manifest_sha256 || '').slice(0, 12);
+    } catch (e) { return false; }
+    if (!now || now === mine) return false;
+    const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('input, textarea, select, [contenteditable]');
+    let tried = null;
+    try { tried = sessionStorage.getItem('vt-kit-reload'); } catch (e) { /* private window */ }
+    if (typing || tried === now) return false;
+    try { sessionStorage.setItem('vt-kit-reload', now); } catch (e) { /* private window */ }
+    location.reload();
+    return true;
+  };
+
   VT.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const P = {
     home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>', review: '<path d="M4 12l5 5L20 6"/>',

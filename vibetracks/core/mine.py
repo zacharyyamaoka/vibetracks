@@ -28,8 +28,8 @@ Here: which messages are new, which track each belongs to, that the words are ex
 - **Never a guessed track.** The content decides: the classifier is given every track's id, title and the first line of its
   purpose and names the track the feedback is *about* (a person reacts to Robot Parts while talking to an agent in a
   Vibe Tracks chat). Only a real track id is taken, else the session's join as ``vt state`` computed it, else the track's
-  own ``vibe-sessions`` rules on that message's cwd and branch (``activity.join.match``, PEP 0011 §2.4), else the ``inbox``
-  track, where a person moves the row with ``vt feedback inbox move``. The row says which rule decided (``link.join``).
+  own ``vibe-sessions`` rules on that message's cwd and branch (``activity.join.match``, PEP 0011 §2.4), else no track at all:
+  an untagged row is just a row (PEP 0023). The report says which rule decided.
 - **His exact words.** Each quote must be found in the message; a classifier's paraphrase is dropped and counted, never
   filed. A row with no quote is dropped too.
 - **A pointer, never a copy.** The row carries ``session`` and ``message`` ids and, when a transcript store is configured,
@@ -50,7 +50,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import contextlib
 import hashlib
 import io
 import json
@@ -64,10 +63,9 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from ..activity.join import match, parse_rules
-from . import attachments, ingest, records, rules
+from . import attachments, feedback_notes, ingest, records, rules
 from . import config as cfg
 
-INBOX = "inbox"
 #: The first run with no watermark and no --since looks this far back.
 FIRST_LOOK = timedelta(days=1)
 DEFAULT_LIMIT = 200
@@ -132,13 +130,15 @@ class Earlier:
         return len(short.split()) >= MIN_WORDS and f" {short} " in f" {long} "
 
 
-def earlier_rows(lines: Iterable[dict]) -> Earlier:
-    """Every person's feedback row on every track as it stands (latest words), withdrawn ones too, and every override of a
-    producer's words."""
+def earlier_rows(lines: Iterable[dict], notes: Iterable[Any] = ()) -> Earlier:
+    """Every note in the registry as it stands, withdrawn ones too, and every feedback record: an override of a producer's words,
+    and any row not migrated yet."""
 
     from . import issues  # noqa: PLC0415
 
     pool = Earlier()
+    for note in notes:
+        pool.add(note.id, note.sections.get("Observed", ""), note.sections.get("Desired", ""))
     for book in issues.fold_feedback(lines):
         for folded in book.values():
             fields = folded.fields
@@ -178,10 +178,11 @@ def row_id(message: str, observed: str, desired: str) -> str:
     return "fb-" + hashlib.sha256("\x1f".join((message, observed, desired)).encode("utf-8")).hexdigest()[:8]
 
 
-def mined_messages(lines: Iterable[dict]) -> set[str]:
-    """Every message a row already names, in any state: never mined again."""
+def mined_messages(lines: Iterable[dict], notes: Iterable[Any] = ()) -> set[str]:
+    """Every message a row already names, in any state: never mined again. A note names it in ``reacting_to``, ``<session>#<message>``."""
 
-    seen = set()
+    seen = {note.data["reacting_to"].rsplit("#", 1)[1] for note in notes
+            if isinstance(note.data.get("reacting_to"), str) and "#" in note.data["reacting_to"]}
     for line in lines:
         link = line.get("link") if line.get("type") == "feedback" else None
         if isinstance(link, dict) and isinstance(link.get("message"), str):
@@ -220,19 +221,17 @@ class Tracks:
         self.joined = joined_sessions(cfg.local_dir() / "bundle")
 
     def catalog(self) -> list[dict[str, str]]:
-        """What the classifier is told to choose a track by: id, title and the first line of the purpose, never the inbox
-        (the fallback is not somewhere feedback is about)."""
+        """What the classifier is told to choose a track by: id, title and the first line of the purpose."""
 
         out = []
         for tid, note in sorted(self.notes.items()):
             title = note.data.get("vibe-title")
-            if tid != INBOX:
-                out.append({"id": tid, "title": title if isinstance(title, str) and title.strip() else tid,
-                            "purpose": purpose_line(note)})
+            out.append({"id": tid, "title": title if isinstance(title, str) and title.strip() else tid,
+                        "purpose": purpose_line(note)})
         return out
 
-    def of(self, message: dict, named: Any = None) -> tuple[str, str]:
-        """``(track, how)``: the track the classifier named if it is a real one, else the session's, else the inbox."""
+    def of(self, message: dict, named: Any = None) -> tuple[str | None, str]:
+        """``(track, how)``: the track the classifier named if it is a real one, else the session's, else none."""
 
         if isinstance(named, str) and named in self.known:
             return named, f"classifier:{named}"
@@ -242,11 +241,11 @@ class Tracks:
                                 known=self.known)
             hit = (track, f"{join['by']}:{join['value']}") if track else None
         if hit is None:
-            return INBOX, "inbox"
+            return None, "no rule"
         return self.checked(hit, message)
 
-    def checked(self, hit: tuple[str, str], message: dict) -> tuple[str, str]:
-        """A weak rule that the session's own branch contradicts is not an answer: two signals disagree, so the inbox.
+    def checked(self, hit: tuple[str, str], message: dict) -> tuple[str | None, str]:
+        """A weak rule that the session's own branch contradicts is not an answer: two signals disagree, so no track.
         WHY (measured on PEP 0020's sample): a worktree of the vault named ``claude/robotparts-…`` joined the vault's track
         by ``cwd``, and 9 of its 11 rows were about another product. A bind or a branch rule is a decision and stands."""
 
@@ -255,7 +254,7 @@ class Tracks:
             return hit
         branch = str(message.get("branch") or "")
         named = sorted(t for t in self.known if t != track and len(t) > 3 and t in branch)
-        return (INBOX, f"inbox: {how}, but the branch says {named[0]}"[:200]) if named else hit
+        return (None, f"no track: {how}, but the branch says {named[0]}"[:200]) if named else hit
 
 
 def _adapter(exe: Path, mode: str, *args: str, stdin: str | None = None, timeout: float = ADAPTER_TIMEOUT_S) -> str | None:
@@ -300,26 +299,13 @@ def transcript_link(command: list[str] | None, message: dict, quote: str, join: 
     return link
 
 
-def ensure_inbox(ctx: records.Ctx) -> None:
-    """The inbox is a track like any other (PEP 0011 §14: one concept), made the first time a row needs it."""
-
-    if records.find_note(INBOX, ctx.config) is None:
-        # WHY quiet: what this verb prints is its own report (--json is read by machines)
-        with contextlib.redirect_stdout(io.StringIO()):
-            made = records.run("new", [str(ctx.config.home), INBOX, "--title", "Inbox"])
-        if made != 0:
-            raise records.VerbError("could not make the inbox track")
-
-
-def _images(message: dict, ctx: records.Ctx, note: records.Note | None) -> list[str]:
-    """The pictures pasted in the message, stored once in the track's space: "a picture is worth 100% words"."""
+def _images(message: dict, root: Path) -> list[str]:
+    """The pictures pasted in the message, stored once beside the notes: "a picture is worth 100% words"."""
 
     out: list[str] = []
     for image in message.get("images") or []:
         try:
-            data = base64.b64decode(image.get("data") or "", validate=True)
-            if note is not None:
-                out.append(attachments.store(note.space.root, io.BytesIO(data))[0])
+            out.append(attachments.store(root, io.BytesIO(base64.b64decode(image.get("data") or "", validate=True)))[0])
         except (ValueError, attachments.Refused):
             continue
     return list(dict.fromkeys(out))
@@ -339,10 +325,12 @@ def mine(args: argparse.Namespace, ctx: records.Ctx,
                               "found": 0, "not_exact": 0, "duplicates": 0, "duplicate_rows": [], "rows": [],
                               "skipped_agents": []}
     said = records.read_records(ctx.config)
-    seen = mined_messages(s.line for s in said.of_type("feedback"))
+    notes = feedback_notes.read_all(feedback_notes.configured_folder(ctx.config),
+                                    {name: Path(entry.path) for name, entry in ctx.config.spaces.items()})
+    seen = mined_messages((s.line for s in said.of_type("feedback")), notes)
     tracks = Tracks(ctx.config)
     catalog = tracks.catalog()
-    earlier = earlier_rows(s.line for s in said.of_type("feedback"))
+    earlier = earlier_rows((s.line for s in said.of_type("feedback")), notes)
     command = link_command(ctx.config, args.link_command)
     newest: dict[str, str] = {}
     for agent, exe in sorted(ingest.find_adapters(ctx.config).items()):
@@ -430,19 +418,21 @@ def _one(message: dict, found: dict, tracks: Tracks, earlier: Earlier, command: 
     earlier.add(rid, words.get("observed", ""), words.get("desired", ""))
     if args.dry_run:
         return
-    if track == INBOX:
-        ensure_inbox(ctx)
-    note = records.find_note(track, ctx.config)
-    media = _images(message, ctx, note)
-    line = {"type": "feedback", "track": track, "by": ctx.by("mine"), "kind": "filed", "target": {"kind": "issue", "id": rid},
-            "polarity": polarity, **words, "link": link, "said_at": link["at"], **({"observed_media": media} if media else {})}
-    records.say(line, now=ctx.now)
+    by = ctx.by("mine")
+    folder = feedback_notes.home_folder(ctx.config)
+    embeds = [feedback_notes.embed_of(name) for name in _images(message, folder.parent)]
+    observed = "\n\n".join(part for part in [words.get("observed", ""), *embeds] if part)
+    props = {"polarity": polarity, "added": feedback_notes.local_stamp(rules.parse_ts(link["at"])), "from": records.person_name(by),
+             "filed_by": by["agent"] if isinstance(by.get("agent"), str) else "vt feedback mine", "words": "exact",
+             "tracks": [track] if track else [], "source": link.get("ref") or link.get("url"),
+             "reacting_to": f"{message['session']}#{message['message']}", "model": message.get("model")}
+    feedback_notes.create(folder, props, {"Observed": observed, "Desired": words.get("desired", ""), "Why": ""}, ctx.now, rid=rid)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vt feedback mine", description="Find feedback in what you said to your agents and "
                                      "file it as rows: your exact words, each row linked to that point in the transcript, "
-                                     "never the same moment twice, never a guessed track (no rule: the inbox track).")
+                                     "never the same moment twice, never a guessed track (no rule: no track).")
     parser.add_argument("--since", help="from this time (RFC 3339); default: where the last run stopped, else a day ago")
     parser.add_argument("--until", help="up to this time (RFC 3339); default: now")
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="at most this many messages per agent, the newest")
@@ -470,7 +460,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{len(report['rows'])} rows {verb}" + (f", {report['duplicates']} duplicates (same words as a row already there)" if report["duplicates"] else "") + (f", {report['not_exact']} dropped (not his exact words)" if report["not_exact"] else ""))
     for row in report["rows"]:
         where = row["link"].get("ref") or row["link"].get("session")
-        print(f"  {row['track']}  {row['polarity'][:3]}  {row['id']}  ({row['link']['join']})")
+        print(f"  {row['track'] or '(no track)'}  {row['polarity'][:3]}  {row['id']}  ({row['link']['join']})")
         for box in ("observed", "desired"):
             if row.get(box):
                 print(f"    {box}: {row[box][:160]}")
@@ -480,4 +470,4 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-__all__ = ["INBOX", "MIN_WORDS", "Earlier", "Tracks", "earlier_rows", "words_of", "exact_span", "main", "mine", "mined_messages", "row_id", "transcript_link"]
+__all__ = ["MIN_WORDS", "Earlier", "Tracks", "earlier_rows", "words_of", "exact_span", "main", "mine", "mined_messages", "row_id", "transcript_link"]

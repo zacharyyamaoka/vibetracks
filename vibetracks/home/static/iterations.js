@@ -299,7 +299,7 @@
   };
 
   // ------------------------------------------------------------------ the Iterations tab
-  const KIT = () => window.VT_KIT_BASE || new URL('vendor/data-ui/', document.baseURI).href;
+  const KIT = () => VT.kitBase();
   const kit = { promise: null, core: null, failed: null, ready: false };
   function load() {
     if (kit.promise) return kit.promise;

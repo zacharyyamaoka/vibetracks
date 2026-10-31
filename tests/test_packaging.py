@@ -214,7 +214,8 @@ class WheelTest(unittest.TestCase):
         # from the copy so a re-vendor that adds or drops a view bundle does not need this number edited
         dataui = len([p for p in (static / "vendor" / "data-ui").rglob("*") if p.is_file() and "__pycache__" not in p.parts])
         self.assertGreater(dataui, 5)
-        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]), 23 + dataui)
+        viewer = len([p for p in (static / "vendor" / "like-obsidian").rglob("*") if p.is_file()])
+        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]), 23 + dataui + viewer)
         for path in static.iterdir():
             if path.is_file():
                 self.assertIn(f"vibetracks/home/static/{path.name}", self.names)

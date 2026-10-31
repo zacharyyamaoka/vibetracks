@@ -328,7 +328,7 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual(self.items["BB-010.1"]["sources"], [
             {"kind": "quote", "text": "I want this concept of Iteration", "ref": "Daily Note Oct 29"},
             {"kind": "feedback", "ref": "fb-0000b002", "auto": True, "polarity": "positive",
-             "title": "Seeing every candidate as a dot is great"}])
+             "title": "2026-10-07 Seeing every candidate as a dot is great"}])
         self.assertEqual(self.items["BB-010.2"]["sources"], [{"kind": "feedback", "ref": "fb-0000b001"}],
                          "a source said and a row that became it are one entry")
         self.assertEqual(self.items["BB-010.3"]["sources"][-1]["ref"], "chart:slow-draw", "a producer's row too")
@@ -507,22 +507,26 @@ class ActTest(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.server = Server(Path(folder.name), spaces=[f"demo={FIX / 'spaces' / 'demo'}"])
+        # WHY a copy: an edit of a feedback row writes its note (PEP 0023)
+        self.space = Path(folder.name) / "demo"
+        shutil.copytree(FIX / "spaces" / "demo", self.space)
+        self.server = Server(Path(folder.name), spaces=[f"demo={self.space}"])
         self.addCleanup(self.server.close)
         shutil.rmtree(self.server.bundle)
         shutil.copytree(BUNDLE, self.server.bundle)
 
     def test_became_alone_on_a_row_and_on_a_producers_row(self) -> None:
-        for payload, kind in (({"track": "t-chart", "id": "fb-0000b004", "became": "BB-030.2"}, "filed"),
-                              ({"track": "t-chart", "id": "chart:slow-draw", "became": None}, "override"),
-                              ({"track": "t-chart", "polarity": "negative", "observed": "x", "desired": "y",
-                                "became": "BB-010.5"}, "filed")):
-            with self.subTest(payload=payload):
-                status, body = self.server.act("feedback", payload)
-                self.assertEqual(status, 202, body)
-                record = next(r for r in self.server.spooled() if r["id"] == body["record"])
-                self.assertEqual((record["kind"], record["became"]), (kind, payload["became"]))
-                self.assertEqual(schema.validator("vt-record-1").errors(record), [])
+        note = next(p for p in (self.space / "feedback").glob("*.md") if "id: fb-0000b004\n" in p.read_text(encoding="utf-8"))
+        status, body = self.server.act("feedback", {"track": "t-chart", "id": "fb-0000b004", "became": "BB-030.2"})
+        self.assertEqual(status, 202, body)
+        self.assertIn("became: BB-030.2\n", note.read_text(encoding="utf-8"))
+        status, body = self.server.act("feedback", {"track": "t-chart", "polarity": "negative", "observed": "x", "desired": "y"})
+        self.assertEqual(status, 202, body)
+        status, body = self.server.act("feedback", {"track": "t-chart", "id": "chart:slow-draw", "became": None})
+        self.assertEqual(status, 202, body)
+        record = next(r for r in self.server.spooled() if r["id"] == body["record"])
+        self.assertEqual((record["kind"], record["became"]), ("override", None))
+        self.assertEqual(schema.validator("vt-record-1").errors(record), [])
 
     def test_refused(self) -> None:
         for payload, want in (({"track": "t-chart", "id": "fb-0000b004", "became": "BB-040.2"}, 404),
@@ -585,12 +589,11 @@ class CliTest(TwoMachines):
         self.assertEqual(self.ws.json("spec", "arm", "withdraw", "ARM-001.2")["withdrawn"], True)
         fb = self.ws.json("feedback", "arm", "add", "--negative", "--observed", "It overshoots", "--desired", "Stop dead")
         rid = fb["target"]["id"]
-        became = self.ws.json("feedback", "arm", "edit", rid, "--became", "ARM-001.1")
-        self.assertEqual((became["became"], set(became) & {"observed", "desired"}), ("ARM-001.1", set()))
-        both = self.ws.json("spec", "arm", "add", "--shall", "The arm shall hold 1 kg", "--verify", "test",
-                            "--from-feedback", rid)
-        self.assertEqual((both["spec"]["sources"], both["feedback"]["became"]),
-                         ([{"kind": "feedback", "ref": rid}], both["spec"]["target"]["id"]))
+        self.ws.json("feedback", "arm", "edit", rid, "--became", "ARM-001.1")
+        self.assertIn("became: ARM-001.1\n", Path(fb["path"]).read_text(encoding="utf-8"))
+        both = self.ws.json("spec", "arm", "add", "--shall", "The arm shall hold 1 kg", "--verify", "test", "--from-feedback", rid)
+        self.assertEqual(both["sources"], [{"kind": "feedback", "ref": rid}])
+        self.assertIn(f"became: {both['target']['id']}\n", Path(fb["path"]).read_text(encoding="utf-8"))
         for bad in (("spec", "arm", "add", "--verify", "test", "--source", "quote:x"),                    # no statement
                     ("spec", "arm", "add", "--shall", "x", "--source", "quote:x"),                        # no method
                     ("spec", "arm", "add", "--shall", "The arm shall x", "--verify", "test"),             # no source

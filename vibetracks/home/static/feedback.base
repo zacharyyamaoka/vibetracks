@@ -1,62 +1,86 @@
-# Vibe Tracks · the Feedback tab (docs/peps/0021). A plain file: edit it by hand or drag on the page, and each shows up in the other.
+# Vibe Tracks · the feedback sheet (docs/peps/0021, 0023). A plain file: edit it by hand or drag on the page, and each shows up in the other.
 #
-# The page hands data-ui one dataset (static/feedback.js, dataset()) and this file; nothing else decides how the sheet looks.
-# Rows are {type, track, ...}, so one dataset shape can later hold spec, iterations and references; these views are the ones of
-# type feedback, on the track being looked at. Every view leaves out a withdrawn row (it is off the list, and Withdrawn is the way back).
+# The page hands data-ui one dataset (static/feedback.js, dataset()) and this file; nothing else decides how the sheet looks. Each row is a
+# Markdown note in the feedback folder, or a producer's row; on the top-level page the sheet holds them all, on a track's tab the ones
+# tagged with it. Observed, Desired and Why are data-ui's markdown cells: a summary, and a click edits the raw text.
 # sharedColumns: a width or a column moved in one view moves in all of them. defaultView (the page writes it): the view picked last.
 filters: type == "feedback"
 sharedColumns: true
 open: { mode: side, splitAt: 1000 }
 properties:
+  title: { displayName: Name }
   polarity: { displayName: ± }
-  observed: { displayName: Observed }
-  desired: { displayName: Desired }
+  observed: { displayName: Observed, type: markdown }
+  desired: { displayName: Desired, type: markdown }
+  why: { displayName: Why, type: markdown }
+  tracks: { displayName: Tracks, type: multi_select }
+  tags: { displayName: Tags, type: multi_select }
+  from: { displayName: From }
+  filed_by: { displayName: Filed by }
+  words: { displayName: Words }
   became: { displayName: Became }
   status: { displayName: Status }
-  marks: { displayName: Marks }
+  marks: { displayName: Repeats and conflicts }
   source: { displayName: Source }
-  filed: { displayName: Filed }
+  added: { displayName: Added }
+  kind: { displayName: Kind }
+  proof: { displayName: Proof }
+  work: { displayName: Work }
 views:
   - type: table
     name: Table
     filters: withdrawn != true
-    order: [polarity, observed, desired, became, status, marks, source, filed]
-    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
-    sort: [{ property: filed, direction: DESC }]
+    order: [title, polarity, observed, desired, why, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
     addRow: true
+  - type: table
+    name: Not sure
+    filters: { and: [withdrawn != true, notSure == true] }
+    order: [title, polarity, observed, desired, why, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
+    # "Not sure" is literal text in a note's Desired
   - type: table
     name: Negative
     filters: { and: [withdrawn != true, polarity == "−"] }
-    order: [polarity, observed, desired, became, status, marks, source, filed]
-    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
-    sort: [{ property: filed, direction: DESC }]
+    order: [title, polarity, observed, desired, why, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
     addRow: true
   - type: table
     name: Positive
     filters: { and: [withdrawn != true, polarity == "+"] }
-    order: [polarity, observed, desired, became, status, marks, source, filed]
-    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
-    sort: [{ property: filed, direction: DESC }]
+    order: [title, polarity, observed, desired, why, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
     addRow: true
   - type: table
     name: Open
     filters: { and: [withdrawn != true, open == true] }
-    order: [polarity, observed, desired, became, status, marks, source, filed]
-    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
-    sort: [{ property: filed, direction: DESC }]
+    order: [title, polarity, observed, desired, why, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
     addRow: true
   - type: table
-    name: Repeated
+    name: Repeats
     filters: { and: [withdrawn != true, repeated == true] }
-    order: [polarity, observed, desired, became, status, marks, source, filed]
-    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
-    sort: [{ property: filed, direction: DESC }]
+    order: [title, polarity, observed, desired, marks, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, marks: 200, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
+    # computed from the words on every pass, never written to a note
+  - type: table
+    name: Conflicts
+    filters: { and: [withdrawn != true, conflicted == true] }
+    order: [title, polarity, observed, desired, marks, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, marks: 200, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
   - type: table
     name: Unlinked
     filters: { and: [withdrawn != true, became.isEmpty()] }
-    order: [polarity, observed, desired, became, status, marks, source, filed]
-    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
-    sort: [{ property: filed, direction: DESC }]
+    order: [title, polarity, observed, desired, why, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
     addRow: true
   - type: table
     name: By spec item
@@ -64,11 +88,21 @@ views:
     status: on
     filters: withdrawn != true
     groupBy: { property: became, direction: ASC }
-    order: [polarity, observed, desired, became, status, marks, source, filed]
-    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
-    sort: [{ property: filed, direction: DESC }]
+    order: [title, polarity, observed, desired, why, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
   - type: table
     name: Withdrawn
     filters: withdrawn == true
-    order: [polarity, observed, desired, became, status, marks, source, filed]
-    columnSize: { polarity: 44, observed: 240, desired: 240, became: 100, status: 120, marks: 100, source: 90, filed: 70 }
+    order: [title, polarity, observed, desired, why, tracks, from, added, status]
+    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, tracks: 120, from: 80, added: 90, status: 120 }
+    sort: [{ property: added, direction: DESC }]
+  # The work in progress: one column per work state (PEP 0016). Nothing here moves a row: both states are computed.
+  - type: kanban
+    name: Board
+    filters: withdrawn != true
+    groupBy: { property: work }
+    groupOrder: [Ready, Claimed, In progress, In review, Done]
+    order: [title, proof, kind, from]
+    display: { proof: badge, kind: badge }
+    columnWidth: 200

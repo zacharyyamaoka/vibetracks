@@ -5,8 +5,10 @@
     act/accept  {track, record}                             -> an ``accept`` record        (edit)
     act/reject  {track, record}                             -> a ``reject`` record         (edit)
     act/set     {track, key, value, base?}                  -> an ``edit`` record          (rename for vibe-title, else edit)
-    act/feedback {track, id?, polarity?, observed?, desired?, observed_media?, desired_media?, link?, withdrawn?, became?,
-                  to?}                                      -> a ``feedback`` record       (edit; PEP 0018, 0019, 0020)
+    act/feedback {track?, id?, polarity?, observed?, desired?, why?, link?, tracks?, tags?, from?, words?, withdrawn?, became?}
+                                                            -> a feedback note, written (edit; PEP 0023); a producer's row: a
+                                                               ``feedback`` override record
+    act/note    {id, text, rev}                             -> a feedback note's whole text (edit; PEP 0023; the side panel)
     act/relation {track, kind: repeat|conflict, a, b, clear?, why?}
                                                             -> a ``relation`` record       (edit; PEP 0020)
     act/spec    {track, action: add|edit|defer|activate|withdraw, id?, verb?, statement?, verify?, feature?, description?,
@@ -54,12 +56,11 @@ from typing import Any, Mapping
 from ..core import schema, viewfiles
 from .config import ServeConfig
 
-VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback", "relation", "spec", "base", "iteration")
+VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback", "note", "relation", "spec", "base", "iteration")
 RECORD_VERBS = {"set": "edit", "answer": "answer", "accept": "accept", "reject": "reject", "ack": "ack",
                 "feedback": "feedback", "relation": "relation", "spec": "spec", "iteration": "iteration"}
 #: What act/feedback takes, and what the CLI's flags must match (tests/test_parity.py holds the two together).
-FEEDBACK_KEYS = ("track", "id", "polarity", "observed", "desired", "observed_media", "desired_media", "link", "withdrawn",
-                 "became", "to")
+FEEDBACK_KEYS = ("track", "id", "polarity", "observed", "desired", "why", "link", "tracks", "tags", "from", "words", "withdrawn", "became")
 SPEC_KEYS = ("track", "action", "id", "verb", "statement", "verify", "feature", "description", "tests", "kpi", "sources",
              "from_feedback", "deferred", "new_id")
 ITERATION_KEYS = ("track", "action", "key", "commits", "branch", "title", "parent", "variant")
@@ -71,8 +72,10 @@ ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,60}$")
 ADAPTER_PREFIX = "vt-adapter-"
 #: A title is one line, stored exactly as typed (never trimmed: truthful rendering), and this long at most.
 TITLE_MAX = 200
-#: Observed and desired, each stored exactly as typed (the record schema's own bound).
+#: Observed and desired on an override of a producer's row, each stored exactly as typed (the record schema's own bound).
 FEEDBACK_TEXT_MAX = 2000
+#: A note's text, or one of its sections. WHY a bound at all: it is one POST.
+NOTE_MAX = 512 * 1024
 
 
 class ActError(Exception):
@@ -93,7 +96,7 @@ def capability_for(verb: str, payload: Mapping[str, Any]) -> str:
 
     if verb == "set":
         return "rename" if payload.get("key") == "vibe-title" else "edit"
-    if verb in ("accept", "reject", "feedback", "relation", "spec", "iteration", "base"):
+    if verb in ("accept", "reject", "feedback", "note", "relation", "spec", "iteration", "base"):
         return "edit"
     if verb == "ack":
         of = payload.get("of")
@@ -329,8 +332,10 @@ def write_base(config: ServeConfig, payload: Mapping[str, Any], state: Mapping[s
     """``act/base`` (PEP 0021): the page's change to a view file: a column dragged, a view picked. WHY no record: the file is not a
     log of anyone's words, it is how this desk looks at them; a person edits the same text by hand, and the file is the truth."""
 
-    _only(payload, {"track", "name", "text"})
-    root = attachment_root(config, payload, state)
+    _only(payload, {"track", "space", "name", "text"})
+    # PEP 0023: the top-level sheet belongs to no track, so it names the space whose file it reads
+    named = config.spaces.get(payload["space"]) if isinstance(payload.get("space"), str) else None
+    root = named.path if named else attachment_root(config, payload, state)
     try:
         path = viewfiles.write(root, str(payload.get("name")), payload.get("text"))
     except viewfiles.Refused as error:
@@ -412,8 +417,6 @@ def build_records(config: ServeConfig, verb: str, payload: Mapping[str, Any], st
         return spec_records(config, payload, state, track_doc, by)
     if verb == "iteration":
         return [iteration_record(config, payload, state, track_doc, by)]
-    if verb == "feedback" and "to" in payload:
-        return move_records(config, payload, state, by)
     return [build_record(config, verb, payload, state, track_doc, by)]
 
 
@@ -473,11 +476,19 @@ def spec_records(config: ServeConfig, payload: Mapping[str, Any], state: Mapping
     out = [_record(config, "spec", track, by, kind=plan["kind"], target={"kind": "spec", "id": plan["id"]}, **plan["fields"])]
     if row:
         rows = ((state.get("issues") or {}).get("items") or []) if isinstance(state, Mapping) else []
-        found = next((x for x in rows if x.get("track") == track and x.get("id") == row), None)
+        found = next((x for x in rows if x.get("id") == row and track in (x.get("track"), *(x.get("tracks") or ()))), None)
         if found is None:
             raise ActError(404, f"no feedback or issue {row!r} on {track!r} in this bundle")
-        kind = "filed" if found.get("filed_as") == "person" else "override"
-        out.append(_record(config, "feedback", track, by, kind=kind, target={"kind": "issue", "id": row}, became=plan["id"]))
+        if found.get("filed_as") == "person":
+            # PEP 0023: a note says it itself, as soon as every record of this write is checked
+            from ..core import feedback_notes as fn  # noqa: PLC0415
+
+            note = fn.find(*notes_paths(config), row, _file_of(state, row))
+            if note is None:
+                raise ActError(404, f"no feedback note {row!r} here")
+            fn.write_atomic(note.path, fn.edit(note, {"became": plan["id"]}))
+        else:
+            out.append(_record(config, "feedback", track, by, kind="override", target={"kind": "issue", "id": row}, became=plan["id"]))
     return out
 
 
@@ -534,41 +545,179 @@ def relation_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track:
     return {k: v for k, v in line.items() if k not in ("type", "track", "by")}
 
 
-def move_records(config: ServeConfig, payload: Mapping[str, Any], state: Mapping[str, Any], by: dict[str, Any]) -> list[dict]:
-    """PEP 0020: a person's row moved to another track: what ``vt feedback move`` says (``records.move_lines``)."""
+def notes_paths(config: ServeConfig) -> tuple[Path | None, dict[str, Path]]:
+    return config.feedback_folder, {name: entry.path for name, entry in config.spaces.items()}
 
-    from ..core import issues, records  # noqa: PLC0415
 
-    track = _track_of(payload, state)["id"]
-    _only(payload, {"track", "id", "to"})
-    to = _track_of({"track": payload.get("to")}, state)["id"]
+def notes_folder(config: ServeConfig, state: Mapping[str, Any] | None = None, track: Any = None) -> Path:
+    """Where a new note lands: ``[feedback] folder``, else the space of its track, else the home space's own."""
+
+    from ..core import feedback_notes as fn  # noqa: PLC0415
+
+    if config.feedback_folder is not None:
+        return Path(config.feedback_folder)
+    space = next((t.get("space") for t in (state or {}).get("tracks") or [] if isinstance(t, dict) and t.get("id") == track), None) if track else None
+    entry = config.spaces.get(space or config.home_space or "") or next(iter(config.spaces.values()), None)
+    if entry is None:
+        raise ActError(404, "no space is configured on this machine")
+    return entry.path / fn.FOLDER
+
+
+def vault_context(config: ServeConfig) -> tuple[Path | None, list[Path], dict[str, str] | None]:
+    """(the root links resolve in, the note folders, the vault): the vault, or the folder above the notes with no vault."""
+
+    from ..core import feedback_notes as fn  # noqa: PLC0415
+
+    try:
+        home = notes_folder(config)
+    except ActError:
+        return None, [], None
+    where = fn.vault_of(home, config)
+    root = Path(where["root"]) if where else home.parent
+    folders = [f for f in fn.folders(*notes_paths(config)) if root in f.parents]
+    return root, folders, where
+
+
+def attachment_view(root: Path, name: str, spaces: Mapping[str, Path]) -> dict[str, Any]:
+    """What the page needs of a file it just stored: where it is, and how a note embeds it."""
+
+    from ..core import attachments, feedback_notes as fn  # noqa: PLC0415
+    from ..core.state import local_key  # noqa: PLC0415
+
+    return {"name": name, "kind": attachments.kind_of(name), "ref": fn.ref_maker(spaces, local_key)(Path(root) / attachments.FOLDER / name),
+            "embed": fn.embed_of(name)}
+
+
+def _text_field(payload: Mapping[str, Any], name: str) -> str:
+    value = payload[name]
+    if not isinstance(value, str) or len(value.encode("utf-8")) > NOTE_MAX:
+        raise ActError(400, f"{name} must be text of at most {NOTE_MAX // 1024} KB")
+    return value
+
+
+def _spec_known(config: ServeConfig, tracks: list[str], sid: str) -> bool:
+    for track in tracks:
+        try:
+            doc = json.loads((config.bundle / "tracks" / f"{track}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if any(isinstance(x, dict) and x.get("id") == sid for x in doc.get("spec_items") or []):
+            return True
+    return False
+
+
+def _file_of(state: Mapping[str, Any], rid: Any) -> str | None:
+    """A note's name as the bundle last said it: one read instead of the whole folder, on a server a pass is keeping busy."""
+
+    block = state.get("issues") or {}
+    return next((x["note"].get("file") for x in [*(block.get("items") or ()), *(block.get("withdrawn") or ())] if x.get("id") == rid and x.get("note")), None)
+
+
+def write_feedback(config: ServeConfig, payload: Mapping[str, Any], state: Mapping[str, Any], by: Mapping[str, Any]) -> dict[str, Any] | None:
+    """PEP 0023: act/feedback on a note: a new row (no ``id``), or an edit, withdraw or restore of one, written to its file at once.
+    None when the id is no note's: a producer's row, whose edit stays an override record. Refused: a new row that says nothing; a
+    track or a spec item this machine does not know. Text is stored as typed."""
+
+    from ..core import feedback_notes as fn, issues, records, spec_items  # noqa: PLC0415
+
+    _only(payload, set(FEEDBACK_KEYS))
     rid = payload.get("id")
-    if to == track:
-        raise ActError(400, "the row is on that track already")
-    mine, _ = issues.fold_feedback(_fold(config, "feedback"))
-    row = mine.get((track, rid))
-    if row is None or row.fields.get("withdrawn") is True:
-        raise ActError(404, f"no row of your own {rid!r} on {track!r}: a producer's row stays with its producer")
-    return [_record(config, "feedback", line["track"], by, **{k: v for k, v in line.items() if k not in ("type", "track", "by")})
-            for line in records.move_lines(track, to, rid, row, by)]
+    note = None
+    if rid is not None:
+        if not isinstance(rid, str) or not issues.ID.match(rid):
+            raise ActError(400, "id must be the row's issue id")
+        note = fn.find(*notes_paths(config), rid, _file_of(state, rid))
+        if note is None:
+            if issues.FEEDBACK_ID.match(rid):
+                raise ActError(404, f"no feedback note {rid!r} here")
+            return None
+    known = {t.get("id") for t in state.get("tracks") or [] if isinstance(t, dict)}
+    fields: dict[str, Any] = {}
+    if "polarity" in payload:
+        if payload["polarity"] not in (*issues.POLARITIES, None):
+            raise ActError(400, "polarity must be 'positive' or 'negative'")
+        fields["polarity"] = payload["polarity"]
+    for name in ("observed", "desired", "why"):
+        if name in payload:
+            fields[name] = _text_field(payload, name)
+    for name in ("tracks", "tags"):
+        if name in payload:
+            value = payload[name]
+            if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+                raise ActError(400, f"{name} must be a list of words")
+            fields[name] = list(dict.fromkeys(x.strip() for x in value if x.strip()))
+    for name in ("from", "words"):
+        if name in payload:
+            if not isinstance(payload[name], str):
+                raise ActError(400, f"{name} must be text")
+            fields[name] = payload[name]
+    if "words" in fields and fields["words"] not in fn.WORDS:
+        raise ActError(400, "words must be 'exact' or 'ai'")
+    for name in fields.get("tracks") or ():
+        if name not in known:
+            raise ActError(404, f"no track {name!r} in this bundle")
+    if "link" in payload:
+        if payload["link"] is not None and not isinstance(payload["link"], str):
+            raise ActError(400, "link must be text: a URL or a [[note#^block]]; null clears it")
+        fields["source"] = (payload["link"] or "").strip() or None
+    if "became" in payload:
+        became = payload["became"]
+        if became is not None and (not isinstance(became, str) or not spec_items.SPEC_ID.match(became)):
+            raise ActError(400, "became must be a spec item's id (VT-076.1), or null to clear it")
+        where = [t for t in [payload.get("track"), *(note.tracks if note else ())] if isinstance(t, str)]
+        if became is not None and not _spec_known(config, where, became):
+            raise ActError(404, f"no spec item {became!r} on {', '.join(where) or 'this row'} in this bundle")
+        fields["became"] = became
+    if "withdrawn" in payload:
+        if not isinstance(payload["withdrawn"], bool):
+            raise ActError(400, "withdrawn must be true or false")
+        if note is None:
+            raise ActError(400, "withdrawn is for a row that exists: send its id")
+        fields["withdrawn"] = True if payload["withdrawn"] else None
+    if note is None:
+        track = payload.get("track")
+        if track is not None and track not in known:
+            raise ActError(404, f"no track {track!r} in this bundle")
+        if not fn.says_something(fields.get("observed", ""), fields.get("desired", "")):
+            raise ActError(400, "say what was observed or what is desired; both boxes empty says nothing")
+        name = records.person_name(by)
+        props = {"polarity": fields.get("polarity"), "from": fields.get("from") or name, "filed_by": name,
+                 "words": fields.get("words") or "exact", "tracks": fields.get("tracks", [track] if track else []), "tags": fields.get("tags") or None,
+                 "source": fields.get("source")}
+        made = fn.create(notes_folder(config, state, track), props, {"Observed": fields.get("observed", ""), "Desired": fields.get("desired", ""),
+                                                       "Why": fields.get("why", "")}, datetime.now(timezone.utc))
+        return {"ok": True, "issue": made.id, "file": made.path.name, "type": "feedback", "by": dict(by)}
+    fn.write_atomic(fn.own_path(note), fn.edit(note, {**fields, **({"tags": fields["tags"] or None} if "tags" in fields else {})}))
+    return {"ok": True, "issue": note.id, "file": note.path.name, "type": "feedback", "by": dict(by)}
+
+
+def write_note(config: ServeConfig, payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
+    """PEP 0023: the side panel's edit, the note's whole text. ``rev`` is the sha256 of the text it started from: a file that changed
+    since is never overwritten (409, with what it holds now), so an Obsidian save a moment ago survives."""
+
+    from ..core import feedback_notes as fn  # noqa: PLC0415
+
+    _only(payload, {"id", "text", "rev"})
+    note = fn.find(*notes_paths(config), str(payload.get("id")), _file_of(state, payload.get("id")))
+    if note is None:
+        raise ActError(404, f"no feedback note {payload.get('id')!r} here")
+    text = _text_field(payload, "text")
+    now = hashlib.sha256(note.text.encode("utf-8")).hexdigest()
+    if payload.get("rev") != now:
+        raise ActError(409, "this note changed on disk since it was opened", text=note.text, rev=now)
+    fn.write_atomic(fn.own_path(note), text)
+    return {"ok": True, "issue": note.id, "rev": hashlib.sha256(text.encode("utf-8")).hexdigest()}
 
 
 def feedback_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track: str,
                     track_doc: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """A feedback record's fields (PEP 0018, 0020): a new row of the person's own (no ``id``: one is minted, ``fb-<8
-    hex>``), an edit of one (its ``id``), or an override of a producer's row (that row's id: no title, no withdraw).
+    """An override record's fields (PEP 0018): a person's edit of a producer's row, by its id. A note's row never comes here
+    (:func:`write_feedback`). Refused: an id the bundle does not show on this track, a withdraw (the producer owns the row), and a
+    row that would say nothing. Text is stored as typed. ``became`` changes no words, so it may be sent alone."""
 
-    Two plain boxes: each holds words and any number of attachments, both are optional, and a row needs something in at
-    least one (Zach, 2026-10-30: "just two empty multi media boxes"). Refused: a row that would say nothing, an
-    attachment this space does not hold, an id the bundle does not show on this track, and a withdraw of a producer's row
-    (the producer owns it). Text is stored as typed; polarity left out is negative (PEP 0018 §3.1).
+    from ..core import issues, records, spec_items  # noqa: PLC0415
 
-    ``became`` (PEP 0019) names the spec item the row became, one this bundle shows on the same track (null clears it);
-    it changes no words, so it may be sent alone."""
-
-    from ..core import attachments, issues, records, spec_items  # noqa: PLC0415
-
-    _only(payload, set(FEEDBACK_KEYS) - {"to"})
+    _only(payload, set(FEEDBACK_KEYS))
     fields: dict[str, Any] = {}
     if "polarity" in payload:
         if payload["polarity"] not in issues.POLARITIES:
@@ -579,62 +728,34 @@ def feedback_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track:
             if not isinstance(payload[name], str) or len(payload[name]) > FEEDBACK_TEXT_MAX:
                 raise ActError(400, f"{name} must be text of at most {FEEDBACK_TEXT_MAX} characters")
             fields[name] = payload[name]
-    for name in ("observed_media", "desired_media"):
-        if name in payload:
-            value = payload[name]
-            if not isinstance(value, list) or not all(isinstance(n, str) and attachments.NAME.match(n) for n in value):
-                raise ActError(400, f"{name} must be a list of attachment names (what act/attach answered)")
-            fields[name] = list(dict.fromkeys(value))
     if "link" in payload:
         if payload["link"] is not None and not isinstance(payload["link"], str):
             raise ActError(400, "link must be text: a URL or a [[note#^block]]; null clears it")
         fields["link"] = records.parse_link(payload["link"] or "")
-    if "withdrawn" in payload and not isinstance(payload["withdrawn"], bool):
-        raise ActError(400, "withdrawn must be true or false")
     if "became" in payload:
         became = payload["became"]
         if became is not None and (not isinstance(became, str) or not spec_items.SPEC_ID.match(became)):
             raise ActError(400, "became must be a spec item's id (VT-076.1), or null to clear it")
-        if became is not None:
-            if not any(isinstance(x, dict) and x.get("id") == became for x in (track_doc or {}).get("spec_items") or []):
-                raise ActError(404, f"no spec item {became!r} on {track!r} in this bundle")
+        if became is not None and not any(isinstance(x, dict) and x.get("id") == became for x in (track_doc or {}).get("spec_items") or []):
+            raise ActError(404, f"no spec item {became!r} on {track!r} in this bundle")
         fields["became"] = became
     rid = payload.get("id")
-    if rid is None:
-        if "withdrawn" in payload:
-            raise ActError(400, "withdrawn is for a row that exists: send its id")
-        current: dict[str, Any] = {}
-        kind, rid = "filed", issues.mint_feedback_id()
-    else:
-        if not isinstance(rid, str) or not issues.ID.match(rid):
-            raise ActError(400, "id must be the row's issue id")
-        items = ((state.get("issues") or {}).get("items") or []) if isinstance(state, Mapping) else []
-        row = next((x for x in items if isinstance(x, dict) and x.get("track") == track and x.get("id") == rid), None)
-        if row is None and payload.get("withdrawn") is False:
-            # PEP 0020: a withdrawn row is off the bundle's list, and this is the way back
-            rid_ok = any(x.get("id") == rid and x.get("track") == track for x in (state.get("issues") or {}).get("withdrawn") or [])
-            if rid_ok:
-                return {"kind": "filed", "target": {"kind": "issue", "id": rid}, "withdrawn": False}
-        if row is None:
-            raise ActError(404, f"no feedback or issue {rid!r} on {track!r} in this bundle")
-        kind = "filed" if row.get("filed_as") == "person" else "override"
-        if kind == "override" and "withdrawn" in payload:
-            raise ActError(409, f"{rid!r} is its producer's row: it can be edited here, never withdrawn")
-        if payload.get("withdrawn") is True:
-            fields["withdrawn"] = True
-            return {"kind": kind, "target": {"kind": "issue", "id": rid}, **fields}
-        if set(fields) <= {"became", "link", "polarity"} and fields:
-            # WHY alone: which way it cuts, the spec item it became or where it came from changes none of its words
-            return {"kind": kind, "target": {"kind": "issue", "id": rid}, **fields}
-        if "withdrawn" in payload:
-            fields["withdrawn"] = False
-        current = {"observed": row.get("observed") if isinstance(row.get("observed"), str) else "",
-                   "desired": row.get("desired") if isinstance(row.get("desired"), str) else "",
-                   **{box: [m["name"] for m in row.get(box) or [] if isinstance(m, dict)]
-                      for box in ("observed_media", "desired_media")}}
-    if not issues.says_something({**current, **fields}):
-        raise ActError(400, "say what was observed or what is desired, or attach something; both boxes empty says nothing")
-    return {"kind": kind, "target": {"kind": "issue", "id": rid}, **fields}
+    if not isinstance(rid, str) or not issues.ID.match(rid):
+        raise ActError(400, "id must be the row's issue id")
+    items = ((state.get("issues") or {}).get("items") or []) if isinstance(state, Mapping) else []
+    row = next((x for x in items if isinstance(x, dict) and x.get("track") == track and x.get("id") == rid), None)
+    if row is None:
+        raise ActError(404, f"no feedback or issue {rid!r} on {track!r} in this bundle")
+    if "withdrawn" in payload:
+        raise ActError(409, f"{rid!r} is its producer's row: it can be edited here, never withdrawn")
+    if not fields:
+        raise ActError(400, "say what to change")
+    if set(fields) > {"became", "link", "polarity"}:
+        words = {"observed": row.get("observed") if isinstance(row.get("observed"), str) else "",
+                 "desired": row.get("desired") if isinstance(row.get("desired"), str) else "", **fields}
+        if not issues.says_something({**words, **{box: [m["name"] for m in row.get(box) or [] if isinstance(m, dict)] for box in ("observed_media", "desired_media")}}):
+            raise ActError(400, "say what was observed or what is desired; both boxes empty says nothing")
+    return {"kind": "override", "target": {"kind": "issue", "id": rid}, **fields}
 
 
 # ------------------------------------------------------------------------------------------------ runs

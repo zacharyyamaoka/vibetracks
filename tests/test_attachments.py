@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from vibetracks.core import attachments, schema
+from vibetracks.core import attachments, feedback_notes as fn, schema
 from vibetracks.views import refs
 
 from .test_core_records import TwoMachines
@@ -98,6 +98,33 @@ class Routes(unittest.TestCase):
         status, _, raw = self.server.request("POST", f"/act/attach?track={track}", body, headers)
         return status, json.loads(raw or b"{}")
 
+    def test_a_row_holds_a_picture_as_an_embed_in_its_words(self) -> None:
+        status, body = self.attach(PNG)
+        self.assertEqual((status, body["embed"]), (201, f"![[../attachments/{NAME}]]"))
+        status, said = self.server.act("feedback", {"track": "t-shop", "observed": body["embed"]})
+        self.assertEqual(status, 202, said)
+        note = next(p for p in (self.space / "feedback").glob("*.md") if said["issue"] in p.read_text(encoding="utf-8"))
+        self.assertIn(body["embed"], note.read_text(encoding="utf-8"))
+        self.assertEqual(self.server.act("feedback", {"track": "t-shop", "observed": " ", "desired": ""})[0], 400)
+        self.assertEqual(self.server.act("feedback", {"track": "t-shop", "observed_media": [NAME]})[0], 400)
+
+    def test_a_withdrawn_row_comes_back(self) -> None:
+        note = next(p for p in (self.space / "feedback").glob("*.md") if "id: fb-0000a004\n" in p.read_text(encoding="utf-8"))
+        self.assertIn("withdrawn: true", note.read_text(encoding="utf-8"))
+        status, body = self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a004", "withdrawn": False})
+        self.assertEqual(status, 202, body)
+        self.assertNotIn("withdrawn", note.read_text(encoding="utf-8"))
+
+    def test_a_row_is_on_the_tracks_its_note_says(self) -> None:
+        note = next(p for p in (self.space / "feedback").glob("*.md") if "id: fb-0000a002\n" in p.read_text(encoding="utf-8"))
+        status, body = self.server.act("feedback", {"id": "fb-0000a002", "tracks": []})
+        self.assertEqual(status, 202, body)
+        self.assertEqual(fn.read_note(note).tracks, [], "none is fine: an untagged row is just a row")
+        self.assertEqual(self.server.act("feedback", {"id": "fb-0000a002", "tracks": ["t-shop"]})[0], 202)
+        self.assertEqual(fn.read_note(note).tracks, ["t-shop"])
+        self.assertEqual(self.server.act("feedback", {"id": "fb-0000a002", "tracks": ["nope"]})[0], 404)
+        self.assertEqual(self.server.act("feedback", {"track": "t-shop", "id": "checkout:one-click-pay", "withdrawn": True})[0], 409)
+
     def test_a_file_is_stored_once_and_served_by_its_ref(self) -> None:
         status, body = self.attach(PNG)
         self.assertEqual((status, body["name"], body["kind"]), (201, NAME, "image"))
@@ -110,7 +137,6 @@ class Routes(unittest.TestCase):
     def test_refused(self) -> None:
         self.assertEqual(self.attach(SVG)[0], 415)
         self.assertEqual(self.attach(b"")[0], 415)
-        self.assertEqual(self.attach(PNG, track="nope")[0], 404)
         self.assertEqual(self.attach(PNG, token="no")[0], 403)
         self.assertEqual(self.attach(PNG, origin="no")[0], 403)
         self.assertFalse(list((self.space / "attachments").glob("*.svg")))
@@ -119,24 +145,6 @@ class Routes(unittest.TestCase):
         config = self.server.config
         with self.assertRaises(refs.Refused):
             refs.space_file(config, "demo/self/attachments/..%2F..%2Fspace.yaml")
-
-    def test_act_feedback_takes_boxes_of_names(self) -> None:
-        status, body = self.server.act("feedback", {"track": "t-shop", "observed_media": [NAME]})
-        self.assertEqual(status, 202, body)
-        line = self.server.spooled()[-1]
-        self.assertEqual((line["observed_media"], "polarity" in line), ([NAME], False), "no polarity: absent is negative")
-        self.assertEqual(schema.validator("vt-record-1").errors(line), [])
-        status, _ = self.server.act("feedback", {"track": "t-shop", "observed_media": ["../../etc/passwd"]})
-        self.assertEqual(status, 400)
-        status, said = self.server.act("feedback", {"track": "t-shop", "observed": " ", "desired": ""})
-        self.assertEqual((status, "both boxes empty" in said["error"]), (400, True))
-        status, _ = self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a007", "observed_media": []})
-        self.assertEqual(status, 400, "that would leave the row saying nothing")
-
-    def test_a_withdrawn_row_comes_back(self) -> None:
-        status, body = self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a004", "withdrawn": False})
-        self.assertEqual(status, 202, body)
-        self.assertIs(self.server.spooled()[-1]["withdrawn"], False)
 
     def test_act_relation(self) -> None:
         status, body = self.server.act("relation", {"track": "t-shop", "kind": "repeat", "a": "fb-0000a003", "b": "fb-0000a001"})
@@ -148,34 +156,10 @@ class Routes(unittest.TestCase):
         self.assertEqual(self.server.act("relation", {"track": "t-shop", "kind": "same", "a": "fb-0000a003", "b": "fb-0000a001"})[0], 400)
         self.assertEqual(self.server.act("relation", {"track": "t-shop", "kind": "repeat", "a": "fb-0000a001", "b": "fb-0000a001"})[0], 400)
 
-    def test_a_row_moves_to_another_track_with_its_words_and_its_date(self) -> None:
-        state = json.loads((self.server.bundle / "state.json").read_text(encoding="utf-8"))
-        state["tracks"].append({**state["tracks"][0], "id": "t-other"})
-        (self.server.bundle / "state.json").write_text(json.dumps(state), encoding="utf-8")
-        status, body = self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a002", "to": "t-other"})
-        self.assertEqual(status, 202, body)
-        lines = {line["track"]: line for line in self.server.spooled()}
-        self.assertEqual((lines["t-other"]["observed"], lines["t-other"]["moved_from"], lines["t-other"]["said_at"]),
-                         ("The receipt email arrives within seconds.", "t-shop", "2026-10-09T13:00:00Z"))
-        self.assertEqual((lines["t-shop"]["withdrawn"], lines["t-shop"]["moved_to"]), (True, "t-other"))
-        for line in lines.values():
-            self.assertEqual(schema.validator("vt-record-1").errors(line), [])
-        self.assertEqual(self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a002", "to": "t-shop"})[0], 400)
-        self.assertEqual(self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a002", "to": "nope"})[0], 404)
-        self.assertEqual(self.server.act("feedback", {"track": "t-shop", "id": "checkout:one-click-pay", "to": "t-other"})[0], 404)
-
     def test_the_sign_of_a_producers_row_with_a_title_alone(self) -> None:
         status, body = self.server.act("feedback", {"track": "t-shop", "id": "cart:total-rounds-down", "polarity": "positive"})
         self.assertEqual(status, 202, body)
         self.assertEqual(self.server.spooled()[-1]["kind"], "override")
-
-    def test_act_feedback_a_producers_row_can_hold_media(self) -> None:
-        status, body = self.server.act("feedback", {"track": "t-shop", "id": "onboarding:too-many-steps", "desired_media": [NAME]})
-        self.assertEqual(status, 202, body)
-        line = self.server.spooled()[-1]
-        self.assertEqual(line["kind"], "override")
-        self.assertEqual(schema.validator("vt-record-1").errors(line), [])
-
 
 class EndToEnd(TwoMachines):
     def test_the_cli_attaches_and_the_same_file_in_two_rows_is_one(self) -> None:
@@ -183,18 +167,21 @@ class EndToEnd(TwoMachines):
         image.write_bytes(PNG)
         first = self.ws.json("feedback", "arm", "add", "--observed-media", str(image))
         second = self.ws.json("feedback", "arm", "add", "--observed", "Words too.", "--desired-media", str(image))
-        self.assertEqual((first["observed_media"], second["desired_media"]), ([NAME], [NAME]))
+        embed = f"![[../attachments/{NAME}]]"
+        self.assertIn(embed, Path(first["path"]).read_text(encoding="utf-8"))
+        self.assertIn(f"# Desired\n\n{embed}\n", Path(second["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(Path(first["path"]).parent, self.work / "feedback")
         self.assertEqual([p.name for p in (self.work / "attachments").iterdir()], [NAME])
-        cleared = self.ws.json("feedback", "arm", "edit", second["target"]["id"], "--desired-media", "")
-        self.assertEqual(cleared["desired_media"], [])
+        self.ws.json("feedback", "arm", "edit", second["id"], "--desired-media", "")
+        self.assertNotIn(embed, Path(second["path"]).read_text(encoding="utf-8"))
         self.assertEqual(self.ws.vt("feedback", "arm", "add", "--observed-media", str(self.base / "nope.png")).returncode, 1)
         self.ws.ok("tick")
         check = self.ws.vt("check", "--strict", str(self.work))
         self.assertEqual(check.returncode, 0, check.stdout)
         doc = json.loads((self.ws.home / ".vibetracks" / "bundle" / "state.json").read_text(encoding="utf-8"))
         rows = {x["id"]: x for x in doc["issues"]["items"]}
-        self.assertEqual(rows[first["target"]["id"]]["observed_media"][0]["ref"], f"f/work/self/attachments/{NAME}")
-        self.assertEqual(rows[first["target"]["id"]]["title"], "An attachment")
+        self.assertEqual(rows[first["id"]]["observed_media"][0]["ref"], f"f/work/self/attachments/{NAME}")
+        self.assertRegex(rows[first["id"]]["title"], r"^\d{4}-\d\d-\d\d fb-[0-9a-f]{8}$", "a note of pictures alone is named by its id")
 
     def test_a_peers_row_shows_its_picture_when_its_file_arrives(self) -> None:
         image = self.base / "shot.png"

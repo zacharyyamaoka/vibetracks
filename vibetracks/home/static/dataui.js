@@ -511,7 +511,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // WHY the vendor mount (vibetracks/home/vendor.py), not static/: data-ui.js loads views/<type>.js beside itself,
   // so its folder layout must be kept; static/ serves one level only
-  const KIT = 'vendor/data-ui/';
+  const KIT = () => VT.kitBase();
   const BASE_URL = 'static/track-kpis.base';
   const state = { kit: null, failed: null, baseText: null, base: null };
   /** Loads the vendored kit and the .base once; a failure is kept, and the classic head draws instead (said on the page). */
@@ -519,12 +519,12 @@
     if (state.kit) return state.kit;
     if (!document.querySelector('link[data-dui-css]')) {
       const link = document.createElement('link');
-      link.rel = 'stylesheet'; link.href = `${KIT}data-ui.css`; link.dataset.duiCss = '';
+      link.rel = 'stylesheet'; link.href = `${KIT()}data-ui.css`; link.dataset.duiCss = '';
       document.head.appendChild(link);
     }
     state.kit = Promise.all([
-      import(/* @vite-ignore */ new URL(`${KIT}data-ui.js`, document.baseURI).href),
-      import(/* @vite-ignore */ new URL(`${KIT}views/kpi.js`, document.baseURI).href),
+      import(/* @vite-ignore */ new URL(`${KIT()}data-ui.js`, document.baseURI).href),
+      import(/* @vite-ignore */ new URL(`${KIT()}views/kpi.js`, document.baseURI).href),
       fetch(BASE_URL, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`${BASE_URL}: HTTP ${r.status}`); return r.text(); }),
     ]).then(([kit, , text]) => {
       state.baseText = text;

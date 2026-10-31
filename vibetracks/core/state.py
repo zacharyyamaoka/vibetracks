@@ -52,7 +52,7 @@ from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, match, parse_rules
-from . import attachments, blackbox, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items, viewfiles
+from . import feedback_notes, attachments, blackbox, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items, viewfiles
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 from .decisions import read_records
 
@@ -115,6 +115,10 @@ class Context:
     #: WHY not UTC days: tonight's work in Vancouver was labelled tomorrow ("Wed 21") on the Activity tab (C-06).
     #: Fixtures pin UTC.
     tz: str = "UTC"
+    #: PEP 0023: ``[feedback] folder``, where this machine's feedback notes are (None: each space's own feedback/ folder)
+    feedback_folder: Path | None = None
+    #: the Obsidian vault those notes lie in, {name, root}: where a row's "Open in Obsidian" goes (None: nowhere)
+    vault: dict[str, str] | None = None
     #: problems found while building the context (an unknown config.toml tz), reported in state.json
     problems: list[dict[str, str]] = field(default_factory=list)
 
@@ -212,7 +216,19 @@ def load_context(config: Path | None = None, now: datetime | None = None) -> Con
     tz, problem = _tz_of(data)
     return Context(now=now or datetime.now(UTC), host=host, host_name=name, person=data.get("person"),
                    vt=_vt_version(), home=data.get("home"), spaces=spaces, local_dir=path.parent, repos=repos, tz=tz,
-                   problems=[{"where": "config.toml", "what": problem}] if problem else [])
+                   **_feedback_of(data), problems=[{"where": "config.toml", "what": problem}] if problem else [])
+
+
+def _feedback_of(data: dict) -> dict[str, Any]:
+    """config.toml's ``[feedback]``: where the notes are, and the vault they lie in (PEP 0023)."""
+
+    named = (data.get("feedback") or {}).get("folder") if isinstance(data.get("feedback"), dict) else None
+    if not isinstance(named, str) or not named:
+        return {}
+    folder = Path(os.path.expanduser(named))
+    vault = (data.get("feedback") or {}).get("vault")
+    found = feedback_notes.vault_of(folder)
+    return {"feedback_folder": folder, "vault": {**found, "name": vault} if found and isinstance(vault, str) and vault else found}
 
 
 def context_of(config: Any, now: datetime) -> Context:
@@ -227,7 +243,7 @@ def context_of(config: Any, now: datetime) -> Context:
     tz, problem = _tz_of(config.data)
     return Context(now=now, host=host["id"], host_name=host.get("name") or None, person=config.person,
                    vt=_vt_version(), home=config.home, spaces=spaces, local_dir=config.path.parent,
-                   repos={repo: str(path) for repo, path in config.repos.items()}, tz=tz,
+                   repos={repo: str(path) for repo, path in config.repos.items()}, tz=tz, **_feedback_of(config.data),
                    problems=[{"where": "config.toml", "what": problem}] if problem else [])
 
 
@@ -1707,22 +1723,29 @@ class State:
         """Every issue line, the latest per id within a track: its producer folders' issues.jsonl and bugs.jsonl, then
         the core's built-in ones (a stale producer)."""
 
-        # PEP 0018: a person's feedback rows and their overrides of a producer's rows, from the records
-        mine, overrides = issues.fold_feedback(self.records)
-        out = []
+        # PEP 0023: a person's and a mined row is a note; only an override of a producer's row is still a record
+        _, overrides = issues.fold_feedback(self.records)
+        out: list[tuple[Track | None, dict]] = []
         for tid in sorted(self.tracks):
             track = self.tracks[tid]
             lines = [{**line, "folder": folder["ref"]} for folder in [*track.folders, *track.spec_extra]
                      for line in folder.get("issues") or []]
             lines = issues.latest(lines) + self.stale_issues(track)
             out += [(track, issues.apply_override(line, overrides.get((tid, line["id"])))) for line in lines]
-            # WHY a producer's id wins over a person's: vt mints fb-<8 hex>, and one id is one issue
-            taken = {line["id"] for line in lines}
-            for key in sorted(k for k in mine if k[0] == tid and k[1] not in taken):
-                line = issues.feedback_line(mine[key])
-                if line is not None:
-                    out.append((track, line))
+        # WHY a producer's id wins over a note's: one id is one issue
+        taken = {line["id"] for _, line in out}
+        for note in self.notes:
+            if not note.withdrawn and note.id not in taken:
+                line = feedback_notes.line_of(note, self.zone)
+                out.append((self.note_track(note, line), line))
         return out
+
+    def note_track(self, note: Any, line: dict) -> Track | None:
+        """The track a note's proof and work are kept on: the one its ``became`` names, else the first of its ``tracks`` that
+        exists. None for an untagged row, which is just a row."""
+
+        known = [self.tracks[t] for t in note.tracks if t in self.tracks]
+        return next((t for t in known if self.became_item(t, line) is not None), known[0] if known else None)
 
     def proof_row(self, track: Track, line: dict) -> tuple[issues.Proof, list[dict], list[dict], dict]:
         """(the proof, the tests with their results on main, the spec items, the why and notes) of one issue."""
@@ -1798,7 +1821,7 @@ class State:
         """(the spec item a row became, its block), or None when the row names none or one this track does not have."""
 
         sid = line.get("became")
-        if not isinstance(sid, str) or not sid:
+        if track is None or not isinstance(sid, str) or not sid:
             return None
         block = self.blackbox.get(track.id) or {}
         item = (block.get("index") or {}).get(sid)
@@ -1833,7 +1856,7 @@ class State:
         filed = self.filed()
         if not filed:
             return []
-        proofs = {(track.id, line["id"]): (track, line, *self.proof_row(track, line)) for track, line in filed}
+        proofs = {(track.id if track else None, line["id"]): (track, line, *self.proof_row(track, line)) for track, line in filed}
         targets = lambda r: (r.get("target") or {}).get("kind") == "issue"  # noqa: E731
         leases = [r for r in self.records if r["type"] == "claim" and r.get("kind") in ("lease", "release") and targets(r)]
         dones = [r for r in self.records if r["type"] == "claim" and r.get("kind") == "done" and targets(r)]
@@ -1861,7 +1884,7 @@ class State:
             work = issues.work_of(slot, proof, done, self.now, issues.LEASE_TTL_S)
             if slot and slot.events:
                 work["history"] = slot.events[-10:]
-            row = {"id": line["id"], "track": track.id, "folder": line.get("folder"), "kind": line["kind"],
+            row = {"id": line["id"], "track": track.id if track else None, "folder": line.get("folder"), "kind": line["kind"],
                    "title": line["title"].strip(), "severity": line.get("severity") if line.get("severity") in
                    ("blocking", "degraded", "cosmetic") else "degraded",
                    "reported": rules.as_written(line["reported"]) if _parse_or_none(line.get("reported")) else rules.as_written(line["t"]),
@@ -1881,25 +1904,30 @@ class State:
             for name in ("observed", "desired"):
                 if isinstance(line.get(name), str):
                     row[name] = line[name]
-            if line["_schema"] == "person":
-                row["filed_by"] = issues.who_of(line["_by"])
+            note = line.get("_note")
+            if note is not None:
+                # PEP 0023: what a note says, the one definition vt serve's quick patch uses too
+                row.update(feedback_notes.row_fields(note, self.zone, self.ctx.vault, self.note_ref))
+            if isinstance(line.get("links"), list):
+                # /rate and any producer: where its own note is; a row links to it and never copies it
+                row["links"] = [x for x in line["links"] if isinstance(x, dict) and isinstance(x.get("url"), str)]
             # PEP 0020: what each box holds, by ref (one file in the space; only when there is some), and where it came from
             for box in ("observed_media", "desired_media"):
                 names = issues.media_of(line, box)
-                if names:
+                if names and note is None:
                     row[box] = [attachments.view(track.space, self.space_root(track), name) for name in names]
             if isinstance(line.get("link"), dict):
                 row["link"] = line["link"]
             if isinstance(line.get("became"), str) and line["became"]:
                 # PEP 0019: the spec item it became, and that item's result now (missing: no such item on this track)
-                found = self.became_item(track, line)
+                found = self.became_item(track, line) if track else None
                 row["became"] = ({"id": found[0]["id"], "result": found[0]["result"], "statement": found[0]["statement"]}
                                  if found else {"id": line["became"], "result": None, "missing": True})
             edited = line.get("_edited") or line.get("_override")
             if edited:
                 row["edited"] = {"ts": rules.as_written(edited["ts"]), "by": issues.who_of(edited["by"])["name"]}
             rows.append(row)
-        rows.sort(key=lambda r: (issues.PROOF_RANK.get(r["proof"]["state"], 9), parse(r["reported"]), r["track"], r["id"]))
+        rows.sort(key=lambda r: (issues.PROOF_RANK.get(r["proof"]["state"], 9), parse(r["reported"]), r["track"] or "", r["id"]))
         return rows
 
     def marked(self) -> dict[str, Any]:
@@ -1910,10 +1938,10 @@ class State:
         earliest live member; a mark naming something withdrawn stays in the records and shows nothing."""
 
         marks = relations.fold(self.records)
-        said_tracks = {r.get("track") for r in self.records if r["type"] in ("feedback", "relation")}
+        said_tracks = {r.get("track") for r in self.records if r["type"] == "relation"} | {t for n in self.notes for t in n.tracks}
         rates: dict[str, dict] = {}
         for tid in sorted(self.tracks):
-            rows = [x for x in self.issues if x["track"] == tid]
+            rows = [x for x in self.issues if x["track"] == tid or tid in (x.get("tracks") or ())]
             block = self.blackbox.get(tid) or {}
             items = list(block.get("items") or [])
             feedback_when = {x["id"]: parse(x["reported"]) for x in rows}
@@ -1939,25 +1967,24 @@ class State:
                     if mark.why:
                         entry["why"] = mark.why
                     everything[one][1].setdefault("conflicts", []).append(entry)
-            said = [relations.Said(x["id"], "feedback", _said_words(x), feedback_when[x["id"]], x.get("polarity"))
-                    for x in rows if x["kind"] == "feedback"]
-            said += [relations.Said(x["id"], "spec", x["statement"], spec_when[x["id"]]) for x in items]
-            decided = {(k, a, b) for (t, k, a, b) in marks if t == tid}
-            for rid, entry in relations.suggest(said, lambda k, a, b: (k, *relations.pair(a, b)) in decided).items():
-                everything[rid][1]["suggest"] = entry
             if tid in said_tracks:
                 told = [(x["id"], feedback_when[x["id"]]) for x in rows if x["kind"] == "feedback"]
                 rates[tid] = relations.repeat_rate(told, repeated & {rid for rid, _ in told}, self.now)
-        mine, _ = issues.fold_feedback(self.records)
-        #: what the raw files and the track files read, once a pass: (this host's own file edits, the rows, the spec items)
-        self.folded = (rawfile.last_by_file(self.records, self.ctx.host), mine, spec_items.fold(self.records)[0])
+        # PEP 0023: repeats and conflicts are a view computed over the whole registry, any track or none, and never written to a note
+        everything = {x["id"]: x for x in self.issues} | {x["id"]: x for block in self.blackbox.values() for x in block.get("items") or []}
+        said = [relations.Said(x["id"], "feedback", _said_words(x), parse(x["reported"]), x.get("polarity")) for x in self.issues if x["kind"] == "feedback"]
+        said += [relations.Said(x["id"], "spec", x["statement"], parse(x["added"])) for block in self.blackbox.values() for x in block.get("items") or []]
+        decided = {(k, a, b) for (t, k, a, b) in marks}
+        for rid, entry in relations.suggest(said, lambda k, a, b: (k, *relations.pair(a, b)) in decided).items():
+            everything[rid]["suggest"] = entry
+        #: what the raw file and the track files read, once a pass: (this host's own file edits, the spec items)
+        self.folded = (rawfile.last_by_file(self.records, self.ctx.host), spec_items.fold(self.records)[0])
         gone = []
-        for (tid, rid), row in sorted(mine.items()):
-            if tid in self.tracks and row.fields.get("withdrawn") is True:
-                f = row.fields
-                entry = {"id": rid, "track": tid, "withdrawn_at": rules.as_written(row.last["ts"])}
-                entry.update({k: f[k] for k in ("observed", "desired", "polarity", "moved_to") if isinstance(f.get(k), str)})
-                gone.append(entry)
+        for note in self.notes:
+            if note.withdrawn:
+                fields = feedback_notes.row_fields(note, self.zone, self.ctx.vault, self.note_ref)
+                gone.append({"id": note.id, "track": next(iter(note.tracks), None), **{k: v for k, v in fields.items() if k in
+                             ("title", "tracks", "tags", "reported", "note", "observed", "desired", "why", "polarity", "from", "words", "filed_by")}})
         return {"repeat_rate": rates, "withdrawn": gone}
 
     def space_root(self, track: Track) -> Path:
@@ -2326,6 +2353,10 @@ class State:
         # second tied on ts and the random id decided which one stood; within a second, read order is the order said.
         records = sorted(self.reader.records, key=lambda r: parse(r["ts"]))
         self.records = records
+        # PEP 0023: the feedback registry, read once a pass
+        roots = {space.name: space.path for space in self.ctx.spaces}
+        self.notes = feedback_notes.read_all(self.ctx.feedback_folder, roots)
+        self.note_ref = feedback_notes.ref_maker(roots, local_key)
         # WHY an agent's answer, ack, accept and reject count as a person's (PEP 0011 §16; Zach, 2026-10-26: "Agents
         # should be able to do everything a human can do"): each record's ``by`` still says who made it
         self.answered = {(r["of"].get("track"), r["of"].get("id")) for r in records if r["type"] == "answer"}
@@ -2678,20 +2709,16 @@ class State:
         """PEP 0020: where the track's raw files are on this machine, and what is wrong with each, naming the line. Only
         when there is a file, so a bundle over a space with none is byte for byte what it was."""
 
-        own, mine, items = self.folded
+        own, items = self.folded
         known = {rid: item for (t, rid), item in items.items() if t == track.id}
-        rows = [x for x in self.issues if x["track"] == track.id]
         block = self.blackbox.get(track.id) or {}
-        tables = ((rawfile.FEEDBACK, rawfile.current_of(rawfile.FEEDBACK, track.id, {"issues": {"items": rows}}, {}),
-                   {x["id"] for x in rows if x.get("filed_as") == "person"},
-                   {rid for (t, rid), row in mine.items() if t == track.id and row.fields.get("withdrawn") is True}),
-                  (rawfile.SPEC, rawfile.current_of(rawfile.SPEC, track.id, {}, {"spec_items": block.get("items") or []}),
+        tables = ((rawfile.SPEC, rawfile.current_of(rawfile.SPEC, track.id, {}, {"spec_items": block.get("items") or []}),
                    {x["id"] for x in block.get("items") or []},
-                   {rid for rid, item in known.items() if item.fields.get("withdrawn") is True}))
+                   {rid for rid, item in known.items() if item.fields.get("withdrawn") is True}),)
         out = {}
         for index, (table, current, deletable, gone) in enumerate(tables):
             found = rawfile.report(track.space, self.space_root(track), table, track.id, current, deletable,
-                                   lambda rid: (track.id, rid) in own, known, gone, tables[1 - index][1])
+                                   lambda rid: (track.id, rid) in own, known, gone, {x["id"] for x in self.issues if x["track"] == track.id})
             if found is None:
                 continue
             out[table.name] = found
@@ -2702,7 +2729,7 @@ class State:
     def detail(self, track: Track, info: dict, summary: dict) -> dict:
         data, now = track.data, self.now
         raw = self.raw_files(track)
-        spec_gone = [{"id": rid, "statement": item.fields.get("statement") or ""} for (tid, rid), item in sorted(self.folded[2].items())
+        spec_gone = [{"id": rid, "statement": item.fields.get("statement") or ""} for (tid, rid), item in sorted(self.folded[1].items())
                      if tid == track.id and item.fields.get("withdrawn") is True]
         group_rank = {g: i for i, g in enumerate(rules.NEED_GROUPS)}
         need_rows = []
@@ -2877,7 +2904,7 @@ class State:
             group = self.need_group(track, need)
             return ("agrees" if group in ("answered", "done", "defaulted") else "disagrees", f"need {name} is {group}")
         if kind == "issue":
-            row = next((r for r in getattr(self, "issues", []) if r["track"] == track.id and r["id"] == name), None)
+            row = next((r for r in getattr(self, "issues", []) if r["id"] == name and track.id in (r["track"], *(r.get("tracks") or ()))), None)
             if row is None:
                 return "unchecked", f"no issue {name} on this track"
             return ("agrees" if row["proof"]["state"] in ("green", "closed") else "disagrees",
@@ -3397,6 +3424,12 @@ def local_roots(ctx: Context) -> dict[str, LocalRoot]:
         for entry in folders if isinstance(folders, list) else [folders] if folders is not None else []:
             if isinstance(entry, dict) and isinstance(entry.get("repo"), str):
                 st.local_root(track, entry, "dir", "vibe-history")
+    # PEP 0023: the feedback notes and their attachments: the page reads a note's raw text, and the watcher follows it, as any local folder
+    for folder in feedback_notes.folders(ctx.feedback_folder, {space.name: space.path for space in ctx.spaces}):
+        for root in (folder, feedback_notes.attachments_of(folder)):
+            if root.is_dir():
+                real = os.path.realpath(root)
+                st.roots.setdefault(local_key(real), {"path": real, "kind": "dir", "tracks": set()})
     return {key: LocalRoot(key, held["path"], held["kind"], tuple(sorted(held["tracks"])))
             for key, held in sorted(st.roots.items())}
 

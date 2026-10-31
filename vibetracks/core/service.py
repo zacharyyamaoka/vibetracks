@@ -88,15 +88,42 @@ def _raw(work: str, config: cfg.Config, now: datetime) -> dict[str, Any] | None:
     """One raw-file step (PEP 0020), a row only when it did something or failed. WHY it never stops a pass: a person's
     file must not hold back everything else vt keeps current."""
 
-    from . import rawfile  # noqa: PLC0415
+    from . import feedback_notes, rawfile  # noqa: PLC0415
 
     try:
-        detail = getattr(rawfile, work)(config, now)
+        detail = getattr(feedback_notes if work == "adopt" else rawfile, work)(config, now)
     except Exception as exc:  # noqa: BLE001 - the file stays as it is; the next pass looks again
         return {"step": work, "status": "failed", "text": f"{type(exc).__name__}: {exc}"}
     if detail.get("failed"):
         return {"step": work, "status": "failed", "text": "; ".join(detail["failed"])[:300]}
     return {"step": work, "status": "done", "detail": detail} if detail.get("said") or detail.get("written") else None
+
+
+#: The notes that moved lately, path -> when: a pass read them before they moved, so what it wrote must not stand over them.
+_moved_notes: dict[str, float] = {}
+MOVED_KEEP_S = 180.0
+
+
+def quick_notes(config: cfg.Config, paths: list[str] | None = None) -> bool:
+    """These feedback notes, onto the owner bundle, now (``feedback_notes.patch_bundle``). True when the bundle changed. Called with none
+    after a pass: the ones that moved lately. Never stops a pass."""
+
+    from . import feedback_notes as fn, state  # noqa: PLC0415
+
+    now = time.monotonic()
+    for path in paths or ():
+        _moved_notes[path] = now
+    for path, at in list(_moved_notes.items()):
+        if now - at > MOVED_KEEP_S:
+            del _moved_notes[path]
+    if not _moved_notes:
+        return False
+    try:
+        ctx = state.context_of(config, _now())
+        ref = fn.ref_maker({s.name: s.path for s in ctx.spaces}, state.local_key)
+        return fn.patch_bundle(cfg.local_dir() / "bundle", paths or list(_moved_notes), ctx.vault, state.zone(ctx.tz) or timezone.utc, ref)
+    except Exception:  # noqa: BLE001 - the next full pass says what is wrong
+        return False
 
 
 def tick(config: cfg.Config | None = None, now: datetime | None = None) -> list[dict[str, Any]]:
@@ -105,19 +132,23 @@ def tick(config: cfg.Config | None = None, now: datetime | None = None) -> list[
 
     config = config or cfg.read_config()
     now = now or _now()
-    rows = [row for row in [_raw("absorb", config, now)] if row]
+    rows = [row for row in [_raw("adopt", config, now), _raw("absorb", config, now)] if row]
     rows.append(_ingest_step(config, now, flush=True)[0])
     for step, module, lane in STEPS:
         rows.append(run_step(step, module, lane, config, now))
         if step == "state":
             rows += [row for row in [_raw("project", config, now)] if row]
+            # PEP 0023: a pass takes seconds; a note saved meanwhile must not read as undone
+            quick_notes(config)
     return rows
 
 
 def _say(rows: list[dict[str, Any]]) -> str:
     parts = []
     for row in rows:
-        if row["status"] == "done" and row["step"] == "absorb":
+        if row["status"] == "done" and row["step"] == "adopt":
+            parts.append(f"feedback notes: {row['detail']['written']} given an id")
+        elif row["status"] == "done" and row["step"] == "absorb":
             parts.append(f"raw files: {row['detail']['said']} record(s)")
         elif row["status"] == "done" and row["step"] == "project":
             parts.append(f"raw files: {row['detail']['written']} written")
@@ -253,7 +284,7 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
         changed = False
         if "files" in steps:
             # WHY before ingest: what a hand edit says is drained, applied and computed in this same pass
-            rows += [row for row in [_raw("absorb", config, now)] if row]
+            rows += [row for row in [_raw("adopt", config, now), _raw("absorb", config, now)] if row]
         if "ingest" in steps:
             row, changed = _ingest_step(config, now, flush=False)
             rows.append(row)
@@ -265,6 +296,7 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
                         rows.append(run_step(step, found[0], found[1], config, now))
                 if "files" in steps:
                     rows += [row for row in [_raw("project", config, now)] if row]
+                    quick_notes(config)   # PEP 0023: a pass takes seconds; a note saved meanwhile must not read as undone
                 last_state = started
             found = _module("export")
             if "export" in steps and found and (last_export is None or started - last_export >= EXPORT_EVERY_S):

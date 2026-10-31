@@ -4,11 +4,10 @@
    feedback from reality." and "Bugs are actually like little presents! I want to make them first class." The framing is
    kaizen: issues accumulate and are improved slowly, so the page leads with how many are solved.
 
-   #/issues: every issue state.json carries (vt state's `issues`: the producers' vt-issue/1 and vt-bug/1 lines, and the
-   ones vt state filed itself for a stale producer), as ONE list with switchable views, the way Notion and Linear do it
-   (Zach: "the board I think is a nice view but remember that is just one of such views you could also see it as a table
-   type thing"): data-ui's own view tabs over Table and Board (static/issues.base), one stock <data-views> over one
-   dataset, vt-dataui-issues/1, built here from the bundle:
+   #/feedback (#/issues still opens it): the whole registry, Zach 2026-10-31: "this top level feedback is basically like the entire
+   feedback folder organize from most recent to olders". Since PEP 0023 its sheet is static/feedback.js's, every note and every
+   producer's row in one <data-views>, with its Table and its Board (static/feedback.base). This file keeps the page's head, and
+   vt-dataui-issues/1, the proof and work words a consumer of the older shape reads:
 
      id, issue, title, kind, track (its title), track_id, proof (Unguarded | Red | Green · watching | Closed |
      Regressed), proof_state, proof_why, work (Ready | Claimed | In progress | In review | Done), work_state, work_why,
@@ -116,82 +115,14 @@
 
   // ================================================================== the page (a browser only)
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  // WHY settable: the page reaches data-ui through vt serve's /vendor mount, a story through Storybook's static dirs
-  const KIT = () => window.VT_KIT_BASE || new URL('vendor/data-ui/', document.baseURI).href;
-  const BASE = () => window.VT_ISSUES_BASE || new URL('static/issues.base', document.baseURI).href;
   const SLOT = 'issues:list';
-  const VIEWS = ['Table', 'Board'];
-  const STORE = 'vt-issues';
-  const P = { view: 'Table' };
-  try { Object.assign(P, JSON.parse(localStorage.getItem(STORE) || '{}') || {}); } catch (e) { /* private window */ }
-  if (!VIEWS.includes(P.view)) P.view = 'Table';
-  const savePrefs = () => { try { localStorage.setItem(STORE, JSON.stringify(P)); } catch (e) { /* this page only */ } };
-  I.prefs = P;
-
-  const kit = { promise: null, core: null, base: null, text: null, failed: null, ready: false };
-  function load() {
-    if (kit.promise) return kit.promise;
-    if (!document.querySelector('link[data-dui-css]')) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet'; link.href = `${KIT()}data-ui.css`; link.dataset.duiCss = '';
-      document.head.appendChild(link);
-    }
-    kit.promise = Promise.all([
-      import(/* @vite-ignore */ `${KIT()}data-ui.js`),
-      fetch(BASE(), { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`issues.base: HTTP ${r.status}`); return r.text(); }),
-    ]).then(([core, text]) => {
-      kit.core = core; kit.text = text; kit.base = core.parseBase(text); kit.ready = true;
-      if (VT.render) VT.render();
-    }).catch((err) => {
-      kit.failed = err && err.message ? err.message : String(err);
-      if (VT.render) VT.render();
-    });
-    return kit.promise;
-  }
-  I.load = load;
-  I.ready = () => kit.ready;
-  I.failed = () => kit.failed;
-
-  const part = { el: null, fed: null, data: null };
-  /** The list's <data-views>, made once and kept (VT.keep): the page re-renders whole every 10 s, and a view's open
-   *  peek, scroll and the viewer's filters must survive it. Fed a new dataset only when state.json's issues changed. */
-  function mount(tries = 0) {
-    if (!kit.ready || !VT.keep) return;
-    if (!document.querySelector(`[data-keep-slot="${CSS.escape(SLOT)}"]`)) {
-      // WHY a few frames: a host may render the page before it attaches it (a story's root); the slot then appears
-      if (tries < 30 && VT.route && VT.route.name === 'issues') requestAnimationFrame(() => mount(tries + 1));
-      return;
-    }
-    if (!part.el) {
-      const el = document.createElement('data-views');
-      el.id = 'vt-issues-views';
-      // data-ui's own view tabs (the vendored pin's widget header: Table | Board), its search, sort, filter and
-      // properties; no-url because the page's hash is Vibe Tracks' router
-      el.setAttribute('no-url', '');
-      el.setAttribute('frame', 'flush');
-      el.setAttribute('view', P.view);
-      el.className = 'vt-issues-views';
-      el.dataset.testid = 'vt-issues-views';
-      el.baseText = kit.text;
-      el.base = kit.base;
-      el.addEventListener('data-views-change', (ev) => {
-        const name = ev.detail && ev.detail.name;
-        if (VIEWS.includes(name) && name !== P.view) { P.view = name; savePrefs(); }
-      });
-      part.el = el;
-    }
-    const block = VT.doc && VT.doc.issues;
-    if (part.fed !== block) { part.data = issuesDataset(VT.doc); part.el.data = part.data; part.fed = block; }
-    const host = VT.keep.mount(SLOT, part.el, { mode: 'slot' });
-    host.dataset.testid = 'vt-issues-host';
-  }
-  /** Forgets the kept list (a host that mounts the page many times in one window, like a story, starts clean). */
-  I.reset = () => {
-    if (part.el && part.el.parentNode) part.el.parentNode.removeChild(part.el);
-    part.el = null; part.fed = null; part.data = null;
-  };
-  I.element = () => part.el;
-  I.data = () => part.data;
+  // PEP 0023: this page is the feedback sheet over the whole folder, newest first: static/feedback.js holds the sheet, as a track's tab does
+  const F = () => VT.feedback;
+  I.ready = () => F().ready();
+  I.failed = () => F().failed();
+  I.reset = () => {};
+  I.element = () => F().element(null);
+  I.data = () => (F().element(null) ? F().element(null).data : null);
 
   /** The page's head: how many are solved (the kaizen count), then what stands open, every number vt state's. */
   VT.ui.issuesHead = ({ counts = null } = {}) => {
@@ -216,13 +147,13 @@
       }
       h += VT.ui.issuesHead({ counts: block.counts });
       h += `<p class="sub" data-testid="vt-issues-sub">Yours, and from reality, every state computed: the proof from main's counted runs of each issue's test, the work from one agent's lease, renewed only by its observed activity. ${esc(VT.B && VT.B.freshness ? VT.B.freshness() : '')}</p>`;
-      load();
-      if (kit.failed) {
-        return `${h}<p class="pg-note" data-testid="vt-issues-kit-error">The views could not load (${esc(kit.failed)}).</p></div>`;
+      F().load();
+      if (F().failed()) {
+        return `${h}<p class="pg-note" data-testid="vt-issues-kit-error">The views could not load (${esc(F().failed())}).</p></div>`;
       }
       h += VT.keep ? VT.keep.slot(SLOT, { mode: 'slot', cls: 'iss-slot', testid: 'vt-issues-slot' }) : '';
       return `${h}</div>`;
     },
-    after() { mount(); },
+    after() { F().mountAll(SLOT); },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

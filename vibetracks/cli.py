@@ -272,6 +272,11 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
         from .core.mine import main as mine_main  # noqa: PLC0415
 
         raise SystemExit(mine_main(arguments[2:]))
+    if arguments[:2] == ["feedback", "migrate"]:
+        # PEP 0023: once, across tracks: the rows records hold, as notes
+        from .core.feedback_migrate import main as migrate_main  # noqa: PLC0415
+
+        raise SystemExit(migrate_main(arguments[2:]))
     if arguments[:1] and arguments[0] in CORE_VERBS:
         import importlib  # noqa: PLC0415
 

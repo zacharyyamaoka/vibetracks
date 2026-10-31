@@ -78,7 +78,7 @@ measured: the state word, the KPIs and the headline come from events, live files
   producers/<name>/               vt-kpi/1 (+ needs.jsonl), written by the work's own code
   events/<host>/<day>.jsonl       vt-event/1, written by `vt ingest` on that host
   records/<host>/<day>.jsonl      vt-record/1: answers, claims, memory, feedback, spec items, what syncs
-  feedback/<track>.csv            each machine's raw file of a track's Feedback tab: edit it by hand (PEP 0020)
+  feedback/*.md                   one Markdown note per row of the feedback registry, unless config names a folder (PEP 0023)
   spec/<track>.csv                the same for its spec items
   attachments/<hash>.<ext>        images and video, stored once, rows name them
   shares/<id>.yaml  exports/<id>/ view-only shares and their exports
@@ -100,8 +100,8 @@ Every contract is a JSON Schema in [`schemas/`](schemas/); `vt check` validates 
 
 `vt <command> --help` says what each takes. Every verb works the same for an agent as for a person (PEP 0011 §16):
 vt stamps who ran it, and the record and the page say "by agent" where it was one. **Principle #1** (PEP 0020): every write
-has a CLI verb and a page control, and a track's feedback and spec are plain CSV files a person can edit with no tool;
-a hand edit reaches the page within a tick, and a bad one is named by its line, never lost.
+has a CLI verb and a page control; a row of feedback is a Markdown note (PEP 0023) and a spec item a line in a plain CSV file, both
+a person can edit with no tool; a hand edit reaches the page within a tick, and a bad one is named, never lost.
 
 ## The page
 

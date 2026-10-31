@@ -68,6 +68,7 @@ The second track ``t-plain`` has none of it: its track file carries no spec_item
 from __future__ import annotations
 
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -291,8 +292,12 @@ def main() -> None:
     write(spec_folder / "runs_table.jsonl", jsonl(runs))
     for run_id, rows in items.items():
         write(spec_folder / "items" / f"{run_id}.jsonl", jsonl(rows))
+    # PEP 0023: a person's row is a note; an override of a producer's row stays a record
+    sys.path.insert(0, str(HERE.parent))
+    from feedback_notes_fixture import write_notes  # noqa: PLC0415
+
     by_day: dict[str, list[dict]] = {}
-    for line in records():
+    for line in write_notes(records(), SPACE / "feedback"):
         by_day.setdefault(line["ts"][:10], []).append(line)
     for day, lines in sorted(by_day.items()):
         write(SPACE / "records" / HOST / f"{day}.jsonl", jsonl(lines))

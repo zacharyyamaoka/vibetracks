@@ -19,10 +19,14 @@ import unittest
 from pathlib import Path
 
 from vibetracks.core import rawfile
-from vibetracks.core.rawfile import FEEDBACK, compare, parse, render, rev_of, stamp_of
+from vibetracks.core.rawfile import Table, compare, parse, render, rev_of, stamp_of
 
 from .test_core_records import TwoMachines
 
+#: A table of the shape the raw file's rules are about: its compare, render and fingerprints are generic. PEP 0023: feedback left the raw
+#: file for one note per row, and these rules stay for what it holds.
+FEEDBACK = Table("feedback", ("id", "polarity", "observed", "observed_media", "desired", "desired_media", "repeat_of", "conflicts", "became", "link",
+                              "filed", "status"), frozenset(("filed", "status")), frozenset(("polarity",)))
 CELLS = {"id": "fb-00000001", "polarity": "negative", "observed": "slow", "observed_media": "", "desired": "fast",
          "desired_media": "", "repeat_of": "", "conflicts": "", "became": "", "link": "", "filed": "2026-10-09T12:00:00Z",
          "status": "unguarded · ready"}
@@ -92,11 +96,27 @@ CASES = [
 ]
 
 
+def check_row(module, row, rid):
+    """What a table's own check says of a row's values: these cases are about how compare holds a row a check refuses."""
+
+    cells = {**(ROWS.get(rid) or {} if rid else {}), **row.cells}
+    bad = module._check_marks(cells, ROWS, ())
+    if bad:
+        return bad
+    if cells.get("polarity", "").strip().lower() not in ("positive", "pos", "+", "good", "negative", "neg", "-", "−", "bad", ""):
+        return f"polarity {cells['polarity']!r} is not positive or negative"
+    if not any((cells.get(c) or "").strip() for c in ("observed", "desired", "observed_media", "desired_media")):
+        return "this row says nothing: put something in observed or desired" if rid is None else "this row would say nothing: to take it off the list, delete its line"
+    for name in ("observed", "desired"):
+        if len(cells.get(name) or "") > 2000:
+            return f"{name} holds {len(cells[name])} characters; a box holds at most 2000"
+    return None
+
+
 def run_case(module, raw: bytes):
-    table = module.FEEDBACK
+    table = FEEDBACK
     parsed = module.parse(raw, table)
-    folder = Path(tempfile.gettempdir())
-    check = lambda row, rid: module._check_feedback(row, rid, ROWS, folder)  # noqa: E731
+    check = lambda row, rid: check_row(module, row, rid)  # noqa: E731
     return module.compare(table, parsed, ROWS, ROWS, check=check)
 
 
@@ -227,9 +247,7 @@ class HandEditEndToEnd(TwoMachines):
 
     def setUp(self) -> None:
         super().setUp()
-        self.ws.ok("feedback", "arm", "add", "--negative", "--observed", "It is slow.", "--desired", "Fast.")
         self.ws.ok("tick")
-        self.file = self.work / "feedback" / "arm.csv"
 
     def state(self, machine=None):
         machine = machine or self.ws
@@ -246,146 +264,6 @@ class HandEditEndToEnd(TwoMachines):
         text = self.file.read_text(encoding="utf-8-sig")
         self.assertIn(old, text)
         self.file.write_text(text.replace(old, new), encoding="utf-8")
-
-    def test_the_file_exists_with_the_row_and_the_page_shows_a_hand_edit(self) -> None:
-        self.assertIn("It is slow.", self.file.read_text(encoding="utf-8"))
-        self.assertEqual(self.ws.ok("feedback", "arm", "file").strip(), str(self.file))
-        self.ws.ok("tick")                                  # the file is written after state: the next pass reports it
-        self.assertEqual(self.doc()["raw_files"]["feedback"]["path"], str(self.file))
-        self.replace("Fast.", "Under one second.")
-        self.ws.ok("tick")
-        row = next(iter(self.rows().values()))
-        self.assertEqual(row["desired"], "Under one second.")
-        self.assertEqual(row["observed"], "It is slow.")
-        said = [r for r in self.ws.records(self.work) if r["type"] == "feedback"][-1]
-        self.assertEqual(said["by"]["via"], "file")
-        self.assertEqual(said["desired"], "Under one second.")
-        self.assertNotIn("observed", said, "only the cell that changed")
-        self.assertNotIn("problems", self.doc()["raw_files"]["feedback"])
-        before = self.file.read_bytes()
-        self.ws.ok("tick")
-        self.assertEqual(self.file.read_bytes(), before, "a second pass changes nothing")
-        self.assertEqual(len([r for r in self.ws.records(self.work) if r["type"] == "feedback"]), 2, "one edit, one record")
-
-    def test_a_new_row_typed_by_hand_is_filed_once_and_gets_its_id(self) -> None:
-        with self.file.open("a", encoding="utf-8") as handle:
-            handle.write(",positive,I like the new header,,,,,,,,,,\n")
-        self.ws.ok("tick")
-        self.ws.ok("tick")
-        rows = [x for x in self.rows().values() if x.get("observed") == "I like the new header"]
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["polarity"], "positive")
-        self.assertIn(rows[0]["id"], self.file.read_text(encoding="utf-8"))
-
-    def test_a_deleted_line_is_withdrawn_and_a_restore_brings_it_back(self) -> None:
-        rid = next(iter(self.rows()))
-        lines = self.file.read_text(encoding="utf-8-sig").splitlines(keepends=True)
-        self.file.write_text("".join(line for line in lines if rid not in line), encoding="utf-8")
-        self.ws.ok("tick")
-        self.assertEqual(self.rows(), {})
-        self.assertNotIn(rid, self.file.read_text(encoding="utf-8"))
-        self.assertEqual([r for r in self.ws.records(self.work) if r.get("withdrawn") is True][0]["target"]["id"], rid)
-        self.ws.ok("feedback", "arm", "restore", rid)
-        self.ws.ok("tick")
-        self.assertIn(rid, self.rows())
-        self.assertIn(rid, self.file.read_text(encoding="utf-8"))
-
-    def test_a_bad_edit_names_the_line_and_loses_nothing(self) -> None:
-        rid = next(iter(self.rows()))
-        self.replace("It is slow.", '"never closed')
-        broken = self.file.read_bytes()
-        self.ws.ok("tick")
-        doc = self.doc()
-        problem = doc["raw_files"]["feedback"]["problems"][0]
-        self.assertEqual(problem["line"], 2)
-        self.assertIn("double quote", problem["what"])
-        self.assertTrue(any(p["where"] == "feedback/arm.csv:2" for p in doc["problems"]))
-        self.assertTrue(any(p.get("where") == "feedback/arm.csv:2" for p in self.state()["problems"]))
-        self.assertEqual(self.file.read_bytes(), broken, "the person's file stays as they left it")
-        self.assertEqual(self.rows()[rid]["observed"], "It is slow.", "the last good row stands")
-        self.replace('"never closed', "Now fine")
-        self.ws.ok("tick")
-        self.assertEqual(self.rows()[rid]["observed"], "Now fine")
-        self.assertNotIn("problems", self.doc()["raw_files"]["feedback"])
-
-    def test_the_file_deleted_is_written_again_nothing_withdrawn(self) -> None:
-        rid = next(iter(self.rows()))
-        self.file.unlink()
-        self.ws.ok("tick")
-        self.assertIn(rid, self.file.read_text(encoding="utf-8"))
-        self.assertEqual([r for r in self.ws.records(self.work) if r.get("withdrawn") is True], [])
-
-    def test_a_repeat_typed_against_a_row_that_does_not_exist_is_named(self) -> None:
-        rid = next(iter(self.rows()))
-        lines = self.file.read_text(encoding="utf-8-sig").split("\n")
-        cells = next(csv.reader([lines[1]]))
-        cells[FEEDBACK.columns.index("repeat_of")] = "fb-99999999"
-        buffer = io.StringIO()
-        csv.writer(buffer, lineterminator="").writerow(cells)
-        lines[1] = buffer.getvalue()
-        self.file.write_text("\n".join(lines), encoding="utf-8")
-        typed = self.file.read_bytes()
-        self.ws.ok("tick")
-        problem = self.doc()["raw_files"]["feedback"]["problems"][0]
-        self.assertEqual(problem["line"], 2)
-        self.assertIn("fb-99999999", problem["what"])
-        self.assertEqual(self.file.read_bytes(), typed, "the typing stays until it is fixed")
-        self.assertNotIn("repeat_of", self.rows()[rid])
-
-    def test_a_cell_only_tidied_does_not_hold_the_file_back(self) -> None:
-        """A cell that says what the rows already say, in another form, makes no record, and the next write tidies it."""
-
-        self.ws.ok("feedback", "arm", "add", "--observed", "Slow again.")
-        self.ws.ok("tick")
-        first, second = sorted(self.rows().values(), key=lambda x: (x["reported"], x["id"]))
-        self.ws.ok("feedback", "arm", "repeat", second["id"], "--of", first["id"])
-        self.ws.ok("tick")
-        anchor = next(x for x in self.rows().values() if "repeats" in x)
-        later = next(x for x in self.rows().values() if "repeat_of" in x)
-        table = list(csv.reader(io.StringIO(self.file.read_text(encoding="utf-8-sig"))))
-        at = FEEDBACK.columns.index("repeat_of")
-        for row in table[1:]:
-            if row[0] == anchor["id"]:
-                row[at] = later["id"]               # the group said from the other end: true, and nothing new
-        buffer = io.StringIO()
-        csv.writer(buffer, lineterminator="\n").writerows(table)
-        self.file.write_text(buffer.getvalue(), encoding="utf-8")
-        said = len(self.ws.records(self.work))
-        self.ws.ok("feedback", "arm", "add", "--observed", "A third row.")
-        self.ws.ok("tick")
-        text = self.file.read_text(encoding="utf-8")
-        self.assertIn("A third row.", text, "the file was not held back by a cell that needed no record")
-        again = list(csv.reader(io.StringIO(text.removeprefix("\ufeff"))))
-        self.assertEqual(next(r for r in again[1:] if r[0] == anchor["id"])[at], "")
-        self.assertEqual(len(self.ws.records(self.work)), said + 1, "the one record is the new row")
-
-    def test_a_cell_can_attach_a_file_by_its_path(self) -> None:
-        image = self.base / "shot.png"
-        image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"pixels")
-        rid = next(iter(self.rows()))
-        self.replace("It is slow.,,", f"It is slow.,{image},")
-        self.ws.ok("tick")
-        media = self.rows()[rid]["observed_media"]
-        self.assertEqual(media[0]["kind"], "image")
-        self.assertTrue(media[0]["ref"].startswith("f/work/self/attachments/"))
-        self.assertEqual(len(list((self.work / "attachments").glob("*.png"))), 1)
-        self.assertNotIn(str(image), self.file.read_text(encoding="utf-8"), "the cell now names the stored file")
-        self.assertIn(media[0]["name"], self.file.read_text(encoding="utf-8"))
-
-    def test_both_machines_converge_on_their_own_files(self) -> None:
-        """The laptop has its own file; an edit there is records, and the desktop's file shows it after sync."""
-
-        rid = next(iter(self.rows()))
-        self.sync()
-        self.laptop.ok("tick")
-        theirs = self.lap_work / "feedback" / "arm.csv"
-        self.assertIn("It is slow.", theirs.read_text(encoding="utf-8"))
-        theirs.write_text(theirs.read_text(encoding="utf-8-sig").replace("Fast.", "From the laptop."), encoding="utf-8")
-        self.laptop.ok("tick")
-        self.sync()
-        self.ws.ok("tick")
-        self.assertEqual(self.rows()[rid]["desired"], "From the laptop.")
-        self.assertIn("From the laptop.", self.file.read_text(encoding="utf-8"))
 
     def test_a_spec_item_by_hand(self) -> None:
         self.ws.ok("spec", "arm", "add", "--shall", "The arm shall pick.", "--verify", "test", "--source", "quote:pick it")
@@ -423,46 +301,6 @@ class HandEditEndToEnd(TwoMachines):
         self.ws.ok("spec", "arm", "activate", "arm.2")
         self.ws.ok("tick")
         self.assertIn("The arm should sing.", spec.read_text(encoding="utf-8"))
-
-    def test_a_spreadsheet_holding_the_file_open(self) -> None:
-        """Its edits are read at each save; a new row waits for it to close (it would never see the id); nothing is
-        rewritten under it."""
-
-        lock = self.file.parent / f".~lock.{self.file.name}#"
-        lock.write_text("someone", encoding="utf-8")
-        self.replace("Fast.", "Saved once.")
-        with self.file.open("a", encoding="utf-8") as handle:
-            handle.write(",,A new row in the open sheet\n")
-        self.ws.ok("tick")
-        rows = self.rows()
-        self.assertEqual([x["desired"] for x in rows.values()], ["Saved once."], "the edit is taken, the new row waits")
-        held = self.file.read_bytes()
-        self.ws.ok("tick")
-        self.assertEqual(self.file.read_bytes(), held)
-        lock.unlink()
-        self.ws.ok("tick")
-        self.assertEqual(sorted(x["observed"] for x in self.rows().values()), ["A new row in the open sheet", "It is slow."])
-
-    def test_a_repeat_and_a_conflict_typed_in_cells(self) -> None:
-        self.ws.ok("feedback", "arm", "add", "--observed", "Slow again.")
-        self.ws.ok("tick")
-        first, second = sorted(self.rows().values(), key=lambda x: x["reported"])
-        text = self.file.read_text(encoding="utf-8-sig")
-        lines = text.split("\n")
-        index = next(i for i, line in enumerate(lines) if second["id"] in line)
-        cells = next(csv.reader([lines[index]]))
-        at = FEEDBACK.columns.index("repeat_of")
-        cells[at] = first["id"]
-        buffer = io.StringIO()
-        csv.writer(buffer, lineterminator="").writerow(cells)
-        lines[index] = buffer.getvalue()
-        self.file.write_text("\n".join(lines), encoding="utf-8")
-        self.ws.ok("tick")
-        rows = self.rows()
-        self.assertEqual(rows[second["id"]]["repeat_of"], first["id"])
-        self.assertEqual(rows[first["id"]]["repeats"]["count"], 2)
-        self.assertEqual(self.state()["issues"]["repeat_rate"]["arm"]["repeats"], 1)
-
 
 if __name__ == "__main__":
     unittest.main()

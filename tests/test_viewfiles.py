@@ -19,7 +19,7 @@ from .test_vt_serve import Server
 REPO = Path(act.__file__).resolve().parents[2]
 BUNDLE = REPO / "storybook" / "fixtures" / "bundle-iterations"
 FIXTURE = REPO / "fixtures" / "iterations" / "spaces" / "demo"
-VIEWS = ["Table", "Negative", "Positive", "Open", "Repeated", "Unlinked", "By spec item", "Withdrawn"]
+VIEWS = ["Table", "Not sure", "Negative", "Positive", "Open", "Repeats", "Conflicts", "Unlinked", "By spec item", "Withdrawn", "Board"]
 
 
 class ViewFilesTest(unittest.TestCase):
@@ -33,8 +33,10 @@ class ViewFilesTest(unittest.TestCase):
         self.assertEqual([v["name"] for v in doc["views"]], VIEWS)
         self.assertEqual(doc["filters"], 'type == "feedback"')
         self.assertTrue(doc["sharedColumns"])
-        self.assertEqual(doc["views"][0]["order"][:3], ["polarity", "observed", "desired"])
-        self.assertEqual(doc["views"][6]["groupBy"]["property"], "became")
+        self.assertEqual(doc["views"][0]["order"][:4], ["title", "polarity", "observed", "desired"])
+        self.assertEqual(doc["views"][0]["sort"], [{"property": "added", "direction": "DESC"}])
+        self.assertEqual(doc["views"][8]["groupBy"]["property"], "became")
+        self.assertEqual(doc["properties"]["observed"]["type"], "markdown")
 
     def test_seed_writes_once_and_a_person_s_file_stays(self) -> None:
         self.assertEqual(viewfiles.seed(self.root), 1)

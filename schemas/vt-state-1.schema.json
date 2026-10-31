@@ -162,7 +162,15 @@
                 "type": "string"
               },
               "track": {
-                "$ref": "#/$defs/id"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The track the row's proof and work are kept on. PEP 0023: null for a note with no track, which is just a row."
               },
               "folder": {
                 "type": [
@@ -776,6 +784,85 @@
                     }
                   }
                 }
+              },
+              "tracks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "PEP 0023: a note's tracks, as written; a row shows on each."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "PEP 0023: a note's tags, as written."
+              },
+              "why": {
+                "type": "string",
+                "description": "PEP 0023: a note's Why section."
+              },
+              "from": {
+                "type": "string",
+                "description": "PEP 0023: this property of the note, as written."
+              },
+              "words": {
+                "type": "string",
+                "description": "PEP 0023: this property of the note, as written."
+              },
+              "reacting_to": {
+                "type": "string",
+                "description": "PEP 0023: this property of the note, as written."
+              },
+              "model": {
+                "type": "string",
+                "description": "PEP 0023: this property of the note, as written."
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "PEP 0023: what is wrong with the note, in words; the note stays as it is."
+              },
+              "note": {
+                "type": "object",
+                "required": [
+                  "ref",
+                  "file"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  }
+                },
+                "description": "PEP 0023: the row's Markdown note: a ref to its raw text, its name, and obsidian://open when it lies in a vault."
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "url"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "description": "A producer's links to its own note: /rate's. A row links to it and never copies it."
               }
             }
           }
@@ -883,12 +970,11 @@
         },
         "withdrawn": {
           "type": "array",
-          "description": "PEP 0020: rows taken off the list, so they can be put back.",
+          "description": "PEP 0023: the notes that say withdrawn: true, so they can be put back.",
           "items": {
             "type": "object",
             "required": [
-              "id",
-              "track"
+              "id"
             ],
             "additionalProperties": false,
             "properties": {
@@ -896,7 +982,10 @@
                 "type": "string"
               },
               "track": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "observed": {
                 "type": "string"
@@ -912,6 +1001,80 @@
               },
               "moved_to": {
                 "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "tracks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "as written"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "as written"
+              },
+              "reported": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "words": {
+                "type": "string"
+              },
+              "note": {
+                "type": "object",
+                "required": [
+                  "ref",
+                  "file"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  }
+                },
+                "description": "PEP 0023: the row's Markdown note: a ref to its raw text, its name, and obsidian://open when it lies in a vault."
+              },
+              "filed_by": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "person": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "agent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "description": "filed_as person: who filed the row."
               }
             }
           }

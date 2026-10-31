@@ -49,7 +49,7 @@
   const D = () => VT.dui || {};
   const num = (v) => typeof v === 'number' && isFinite(v);
   // WHY settable: the page reaches data-ui through vt serve's /vendor mount, a story through Storybook's static dirs
-  const KIT = () => window.VT_KIT_BASE || new URL('vendor/data-ui/', document.baseURI).href;
+  const KIT = () => VT.kitBase();
   const BASE = () => window.VT_OVERVIEW_BASE || new URL('static/track-overview.base', document.baseURI).href;
   const KEY = (id) => `ov:${id}`;
   const SAVE_WAIT_MS = 60000;     // a save the bundle has not carried by then is said, and the note's order shown

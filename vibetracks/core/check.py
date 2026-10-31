@@ -449,7 +449,11 @@ class Checker:
             # PEP 0021: each machine's view files
             if path.suffix != ".base":
                 self.report.add("warning", where, "views/ holds only the space's view files, views/<name>.base")
-        elif head in ("feedback", "spec"):
+        elif head == "feedback":
+            # PEP 0023: the space's feedback notes; a .csv here is the raw file of before, read by nothing
+            if path.suffix not in (".md", ".csv"):
+                self.report.add("warning", where, "feedback/ holds the space's feedback notes, one .md per row")
+        elif head == "spec":
             # PEP 0020: each machine's raw file, written by vt and by hand; vt state reports what is wrong with one
             if path.suffix != ".csv":
                 self.report.add("warning", where, f"{head}/ holds only each track's raw file, {head}/<track>.csv")

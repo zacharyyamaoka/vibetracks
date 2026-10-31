@@ -128,7 +128,7 @@ class TwoMachines(unittest.TestCase):
         """What folder-sync does: each machine's own files into the other's hosts/<machine>/ (never the reverse)."""
 
         theirs = self.lap_work / "hosts" / self.ws.host
-        for item in ("space.yaml", "tracks", f"records/{self.ws.host}", f"events/{self.ws.host}"):
+        for item in ("space.yaml", "tracks", "feedback", f"records/{self.ws.host}", f"events/{self.ws.host}"):
             source = self.work / item
             if source.is_file():
                 (theirs / item).parent.mkdir(parents=True, exist_ok=True)

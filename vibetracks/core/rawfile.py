@@ -4,8 +4,9 @@ WHY (Zach, 2026-10-30): "Principle #1 please ensure that as a human I can do eve
 can do everything the human can do. that means like I do get full control of the file... In that sense like I like excel
 how raw bones it is but then also I can be as hands off as I want."
 
-    <space>/feedback/<track>.csv      every row of the track's Feedback tab
     <space>/spec/<track>.csv          every spec item of the track
+
+PEP 0023: feedback rows left this file for one Markdown note each (``core/feedback_notes.py``); a spec item is still a line here.
 
 **The file is the face, the records are the journal.** Each machine keeps its own copy of the file at its own root and
 writes it; ``vt-record/1`` lines stay what syncs (PEP 0011's one writer per file, PEP 0011b). So a hand edit on any
@@ -57,8 +58,6 @@ GONE_HELD = 3
 #: What a spreadsheet leaves beside a file it holds open (LibreOffice, Excel). WHY it matters: an open spreadsheet never
 #: sees vt's ids, so a new row is left until it closes, and the file is not rewritten under it.
 LOCKS = (".~lock.{name}#", "~${name}")
-POLARITY_WORDS = {"positive": "positive", "pos": "positive", "+": "positive", "good": "positive",
-                  "negative": "negative", "neg": "negative", "-": "negative", "−": "negative", "bad": "negative", "": ""}
 
 
 @dataclass(frozen=True)
@@ -77,11 +76,9 @@ class Table:
         return [*self.columns, f"{REV} {stamp_of(ids)}"]
 
 
-FEEDBACK = Table("feedback", ("id", "polarity", "observed", "observed_media", "desired", "desired_media", "repeat_of",
-                              "conflicts", "became", "link", "filed", "status"), frozenset(("filed", "status")), frozenset(("polarity",)))
 SPEC = Table("spec", ("id", "verb", "statement", "verify", "status", "feature", "description", "tests", "kpi", "sources",
                       "repeat_of", "conflicts", "result", "why"), frozenset(("result", "why")), frozenset(("status", "verb", "verify")))
-TABLES = (FEEDBACK, SPEC)
+TABLES = (SPEC,)
 
 
 def path_of(space_root: Path, table: Table, track: str) -> Path:
@@ -321,31 +318,6 @@ def render(table: Table, current: Mapping[str, Mapping[str, str]], parsed: Parse
 # ---------------------------------------------------------------- cells from the bundle
 
 
-def names(media: Iterable[Any]) -> str:
-    return " ".join(m["name"] if isinstance(m, dict) else str(m) for m in media or [])
-
-
-def link_cell(link: Any) -> str:
-    return str(link.get("ref") or link.get("url") or "") if isinstance(link, dict) else ""
-
-
-def feedback_cells(item: Mapping[str, Any]) -> dict[str, str]:
-    """One row as the file shows it: what the page shows, cell for cell. A producer's row with no observed says what it
-    saw in its title, as on the page."""
-
-    observed = item.get("observed")
-    if not isinstance(observed, str):
-        observed = "" if item.get("filed_as") == "person" else str(item.get("title") or "")
-    became = item.get("became") if isinstance(item.get("became"), dict) else {}
-    proof, work = (item.get("proof") or {}).get("state", ""), (item.get("work") or {}).get("state", "")
-    return {"id": item["id"], "polarity": item.get("polarity") or "negative", "observed": observed,
-            "observed_media": names(item.get("observed_media")), "desired": str(item.get("desired") or ""),
-            "desired_media": names(item.get("desired_media")), "repeat_of": str(item.get("repeat_of") or ""),
-            "conflicts": " ".join(sorted(c["id"] for c in item.get("conflicts") or [])),
-            "became": str(became.get("id") or ""), "link": link_cell(item.get("link")), "filed": str(item.get("reported") or ""),
-            "status": f"{proof} · {work}"}
-
-
 def source_cell(source: Mapping[str, Any]) -> str:
     """A spec source as ``vt spec --source`` takes it, so a cell reads and types the same way."""
 
@@ -380,29 +352,10 @@ def spec_cells(item: Mapping[str, Any]) -> dict[str, str]:
 def current_of(table: Table, track: str, state: Mapping[str, Any], doc: Mapping[str, Any]) -> dict[str, dict[str, str]]:
     """``{id: cells}`` for one track from the bundle, filed order first (a new row lands last)."""
 
-    if table is FEEDBACK:
-        rows = [x for x in (state.get("issues") or {}).get("items") or [] if x.get("track") == track]
-        rows.sort(key=lambda x: (str(x.get("reported")), x["id"]))
-        return {x["id"]: feedback_cells(x) for x in rows}
     return {x["id"]: spec_cells(x) for x in doc.get("spec_items") or []}
 
 
 # ---------------------------------------------------------------- values
-
-
-def media_tokens(cell: str) -> list[str]:
-    """The names or paths in a media cell: one per line, or several names on a line."""
-
-    from . import attachments  # noqa: PLC0415
-
-    out: list[str] = []
-    for line in cell.splitlines():
-        words = line.split()
-        if words and all(attachments.NAME.match(w) for w in words):
-            out += words
-        elif line.strip():
-            out.append(line.strip())
-    return out
 
 
 def _check_marks(cells: Mapping[str, str], current: Mapping[str, Any], others: Iterable[str]) -> str | None:
@@ -412,42 +365,6 @@ def _check_marks(cells: Mapping[str, str], current: Mapping[str, Any], others: I
     for word in [(cells.get("repeat_of") or "").strip(), *(cells.get("conflicts") or "").split()]:
         if word and word not in known:
             return f"no row or spec item {word} on this track"
-    return None
-
-
-def _check_feedback(row: Row, rid: str | None, current: Mapping[str, Mapping[str, str]], folder: Path,
-                    others: Iterable[str] = ()) -> str | None:
-    """What is wrong with a feedback row's values, or None."""
-
-    from . import attachments  # noqa: PLC0415
-    from .spec_items import SPEC_ID  # noqa: PLC0415
-
-    cells = {**(current.get(rid) or {} if rid else {}), **row.cells}
-    bad = _check_marks(cells, current, others)
-    if bad:
-        return bad
-    if cells.get("polarity", "").strip().lower() not in POLARITY_WORDS:
-        return f"polarity {cells['polarity']!r} is not positive or negative"
-    says = any((cells.get(c) or "").strip() for c in ("observed", "desired", "observed_media", "desired_media"))
-    if not says:
-        return ("this row says nothing: put something in observed or desired" if rid is None
-                else "this row would say nothing: to take it off the list, delete its line")
-    for name in ("observed", "desired"):
-        if len(cells.get(name) or "") > 2000:
-            return f"{name} holds {len(cells[name])} characters; a box holds at most 2000"
-    for name in ("observed_media", "desired_media"):
-        for token in media_tokens(cells.get(name) or ""):
-            if attachments.NAME.match(token):
-                continue
-            path = Path(token).expanduser()
-            path = path if path.is_absolute() else folder / path
-            if not path.is_file():
-                return f"{name}: no attachment or file {token!r}"
-            with open(path, "rb") as stream:
-                if attachments.sniff(stream.read(attachments.SNIFF_BYTES)) is None:
-                    return f"{name}: {token!r} is not an image or a video"
-    if (cells.get("became") or "") and not SPEC_ID.match(cells["became"].strip()):
-        return f"became {cells['became']!r} is not a spec item's id"
     return None
 
 
@@ -510,8 +427,6 @@ def report(space: str, space_root: Path, table: Table, track: str, current: Mapp
 
 def _checker(table: Table, track: str, current: Mapping[str, Mapping[str, str]], folder: Path,
              items: Mapping[str, Any] | None, others: Iterable[str]) -> Callable[[Row, str | None], str | None]:
-    if table is FEEDBACK:
-        return lambda row, rid: _check_feedback(row, rid, current, folder, others)
     return lambda row, rid: _check_spec(row, rid, items or {}, track, others)
 
 
@@ -661,7 +576,6 @@ def _absorb_file(config: Any, state: Mapping[str, Any], root: Path, track: str, 
         return 0, False, False
     parsed = parse(raw, table)
     space_root = path.parents[1]
-    _stored_media(table, parsed, space_root, path.parent)
     doc = _doc(root, track)
     current = current_of(table, track, state, doc)
     first = compare(table, parsed, current, current)
@@ -673,14 +587,13 @@ def _absorb_file(config: Any, state: Mapping[str, Any], root: Path, track: str, 
     lines = [s.line for s in said.records]
     mine, overrides = issues.fold_feedback(lines)
     items, _ = spec_items.fold(lines)
-    current = _overlaid(table, track, current, mine, overrides, items)
+    current = _overlaid(track, current, items)
     own = last_by_file(lines, cfg.this_host_or_none())
     person = {rid for (t, rid), row in mine.items() if t == track and row.fields.get("withdrawn") is not True}
-    gone_ok = (person & set(current)) if table is FEEDBACK else set(current)
-    withdrawn = {rid for (t, rid), row in mine.items() if t == track and row.fields.get("withdrawn") is True} \
-        if table is FEEDBACK else {rid for (t, rid), item in items.items() if t == track and item.fields.get("withdrawn") is True}
+    gone_ok = set(current)
+    withdrawn = {rid for (t, rid), item in items.items() if t == track and item.fields.get("withdrawn") is True}
     known = {rid: item for (t, rid), item in items.items() if t == track}
-    others = current_of(SPEC if table is FEEDBACK else FEEDBACK, track, state, doc)
+    others = {x["id"] for x in (state.get("issues") or {}).get("items") or [] if track in (x.get("track"), *(x.get("tracks") or ()))}
     diff = compare(table, parsed, current, gone_ok, lambda rid: (track, rid) in own,
                    _checker(table, track, current, path.parent, known, others), withdrawn)
     by = rec.stamp(config, None, "file")
@@ -708,29 +621,10 @@ def _absorb_file(config: Any, state: Mapping[str, Any], root: Path, track: str, 
     return count, not deferred, not deferred and not diff.problems
 
 
-def _overlaid(table: Table, track: str, current: dict[str, dict[str, str]], mine: Mapping, overrides: Mapping,
-              items: Mapping) -> dict[str, dict[str, str]]:
+def _overlaid(track: str, current: dict[str, dict[str, str]], items: Mapping) -> dict[str, dict[str, str]]:
     """``current`` with what the records say that the bundle does not yet: a second process, or a pass before state."""
 
     out = {rid: dict(cells) for rid, cells in current.items()}
-    if table is FEEDBACK:
-        for book in (mine, overrides):
-            for (t, rid), row in book.items():
-                if t != track:
-                    continue
-                if row.fields.get("withdrawn") is True:
-                    out.pop(rid, None)
-                    continue
-                cells = out.setdefault(rid, {"id": rid, "polarity": "negative"})
-                cells.update({k: row.fields[k] for k in ("polarity", "observed", "desired") if isinstance(row.fields.get(k), str)})
-                for box in ("observed_media", "desired_media"):
-                    if isinstance(row.fields.get(box), list):
-                        cells[box] = names(row.fields[box])
-                if "became" in row.fields:
-                    cells["became"] = row.fields["became"] or ""
-                if "link" in row.fields:
-                    cells["link"] = link_cell(row.fields["link"])
-        return out
     for (t, rid), item in items.items():
         if t != track or rid not in out:
             continue
@@ -740,41 +634,6 @@ def _overlaid(table: Table, track: str, current: dict[str, dict[str, str]], mine
             continue
         out[rid].update({k: f[k] for k in ("verb", "statement", "verify", "status", "description", "feature") if isinstance(f.get(k), str)})
     return out
-
-
-def _media(cell: str, space_root: Path, folder: Path) -> list[str]:
-    from . import attachments  # noqa: PLC0415
-
-    out: list[str] = []
-    for token in media_tokens(cell):
-        if attachments.NAME.match(token):
-            out.append(token)
-            continue
-        path = Path(token).expanduser()
-        out.append(attachments.store_path(space_root, path if path.is_absolute() else folder / path))
-    return list(dict.fromkeys(out))
-
-
-def _stored_media(table: Table, parsed: Parsed, space_root: Path, folder: Path) -> None:
-    """A file path typed into a media cell, stored once and replaced by the stored file's name: from here on the cell
-    says what every other row says. WHY before comparing, on both sides of state: a path is never what the rows say."""
-
-    if table is not FEEDBACK:
-        return
-    for row in parsed.rows:
-        for name in ("observed_media", "desired_media"):
-            cell = row.cells.get(name) or ""
-            if cell.strip() and any(not _is_name(t) for t in media_tokens(cell)):
-                try:
-                    row.cells[name] = " ".join(_media(cell, space_root, folder))
-                except (OSError, ValueError):
-                    continue                        # the check names it
-
-
-def _is_name(token: str) -> bool:
-    from . import attachments  # noqa: PLC0415
-
-    return bool(attachments.NAME.match(token))
 
 
 def _fill_ids(path: Path, raw: bytes, filled: Mapping[int, str]) -> None:
@@ -813,31 +672,12 @@ def _edit_lines(table: Table, track: str, rid: str, changed: Mapping[str, str], 
     from . import records as rec  # noqa: PLC0415
 
     out: list[dict] = []
-    fields: dict[str, Any] = {}
     for column, value in changed.items():
         if column == "repeat_of":
             have = _marks_of(lines, track, rid, "repeat")
             out += _relation_lines(track, rid, "repeat", have, {value.strip()} if value.strip() else set(), by)
         elif column == "conflicts":
             out += _relation_lines(track, rid, "conflict", _marks_of(lines, track, rid, "conflict"), set(value.split()), by)
-        elif table is FEEDBACK:
-            if column == "polarity":
-                word = POLARITY_WORDS[value.strip().lower()]
-                if word:
-                    fields["polarity"] = word
-            elif column in ("observed", "desired"):
-                fields[column] = value
-            elif column in ("observed_media", "desired_media"):
-                fields[column] = _media(value, space_root, folder)
-            elif column == "became":
-                fields["became"] = value.strip() or None
-            elif column == "link":
-                fields["link"] = rec.parse_link(value)
-    if table is FEEDBACK:
-        if fields:
-            out.insert(0, {"type": "feedback", "track": track, "by": by, "kind": "filed" if rid in person else "override",
-                           "target": {"kind": "issue", "id": rid}, **fields})
-        return out
     spec_changed = {k: v for k, v in changed.items() if k not in ("repeat_of", "conflicts")}
     if spec_inputs(spec_changed, rid):
         plan = rec.spec_plan(track, "edit", spec_inputs(spec_changed, rid), known, by_id=rid, replace_sources=True)
@@ -851,31 +691,6 @@ def _new_lines(table: Table, track: str, row: Row, by: dict, space_root: Path, f
     from . import records as rec  # noqa: PLC0415
 
     cells = row.cells
-    if table is FEEDBACK:
-        # WHY from the words and the day: a save that repeats, or a second vt serve, gives the same id, so one row is
-        # filed once; the same words on another day are a repeat to see, not a save to swallow
-        seed = "\x1f".join((track, now.strftime("%Y-%m-%d"), *(cells.get(c, "") for c in FEEDBACK.editable)))
-        rid = "fb-" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:8]
-        if (track, rid) in filed:
-            return []
-        word = POLARITY_WORDS[cells.get("polarity", "").strip().lower()]
-        fields: dict[str, Any] = {"polarity": word} if word else {}
-        for name in ("observed", "desired"):
-            if cells.get(name, "").strip():
-                fields[name] = cells[name]
-        for name in ("observed_media", "desired_media"):
-            media = _media(cells.get(name, ""), space_root, folder)
-            if media:
-                fields[name] = media
-        link = rec.parse_link(cells.get("link", ""))
-        if link:
-            fields["link"] = link
-        out = [{"type": "feedback", "track": track, "by": by, "kind": "filed", "target": {"kind": "issue", "id": rid}, **fields}]
-        if cells.get("repeat_of", "").strip():
-            out += _relation_lines(track, rid, "repeat", set(), {cells["repeat_of"].strip()}, by)
-        if cells.get("conflicts", "").strip():
-            out += _relation_lines(track, rid, "conflict", set(), set(cells["conflicts"].split()), by)
-        return out
     # WHY: the id is the next number, so a second save (or a second vt serve) before the file is rewritten must find the
     # first one by its words, never mint another
     if any(item.fields.get("statement") == cells.get("statement") for item in known.values()):
@@ -886,8 +701,7 @@ def _new_lines(table: Table, track: str, row: Row, by: dict, space_root: Path, f
 
 
 def _gone_line(table: Table, track: str, rid: str, by: dict) -> dict:
-    kind, target = ("filed", "issue") if table is FEEDBACK else ("edited", "spec")
-    return {"type": table.name, "track": track, "by": by, "kind": kind, "target": {"kind": target, "id": rid}, "withdrawn": True}
+    return {"type": table.name, "track": track, "by": by, "kind": "edited", "target": {"kind": "spec", "id": rid}, "withdrawn": True}
 
 
 def project(config: Any, now: datetime | None = None) -> dict[str, Any]:
@@ -918,9 +732,7 @@ def project(config: Any, now: datetime | None = None) -> dict[str, Any]:
                 written += _write(path, render(table, current))
                 continue
             parsed = parse(old, table)
-            _stored_media(table, parsed, space_root, path.parent)
-            deletable = {x["id"] for x in (state.get("issues") or {}).get("items") or []
-                         if x.get("track") == track and x.get("filed_as") == "person"} if table is FEEDBACK else set(current)
+            deletable = set(current)
             diff = compare(table, parsed, current, deletable)
             try:
                 info = os.stat(path)
@@ -935,6 +747,6 @@ def project(config: Any, now: datetime | None = None) -> dict[str, Any]:
     return {"written": written}
 
 
-__all__ = ["FEEDBACK", "SPEC", "TABLES", "Diff", "Parsed", "Row", "Table", "absorb", "compare", "current_of",
-           "feedback_cells", "held_open", "is_own", "last_by_file", "parse", "path_of", "project", "render", "report",
+__all__ = ["SPEC", "TABLES", "Diff", "Parsed", "Row", "Table", "absorb", "compare", "current_of",
+           "held_open", "is_own", "last_by_file", "parse", "path_of", "project", "render", "report",
            "rev_of", "spec_cells", "stamp_of"]

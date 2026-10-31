@@ -52,6 +52,16 @@ class ServeConfig:
     home_space: str | None = None
     #: repo id -> this host's checkout (config.toml ``[repos]``): where a note's ``{repo, path}`` ref resolves here
     repos: dict[str, str] = field(default_factory=dict)
+    #: PEP 0023: config.toml ``[feedback] folder`` and ``vault``
+    feedback_folder: Path | None = None
+    vault_name: str | None = None
+
+    def section(self, name: str) -> dict:
+        """What ``core.feedback_notes`` asks a config for."""
+
+        if name != "feedback":
+            return {}
+        return {**({"folder": str(self.feedback_folder)} if self.feedback_folder else {}), **({"vault": self.vault_name} if self.vault_name else {})}
 
     def note_path(self, space: str, track: str) -> Path | None:
         """The pinned writer's copy of ``tracks/<track>.md`` in ``space`` (PEP 0011 §1, "Reading"), or None."""
@@ -138,7 +148,12 @@ def load(*, home: Path | None = None, bundle: str | None = None, spool: str | No
     who = person if person is not None else data.get("person")
     if who is not None and (not isinstance(who, str) or not EMAIL.match(who)):
         raise ConfigError(f"the person must be an email, not {who!r}")
+    feedback = data.get("feedback") if isinstance(data.get("feedback"), dict) else {}
+    # WHY no folder under --space: those flags serve a chosen set of spaces, and each space's own feedback/ is read anyway
+    folder = feedback.get("folder") if isinstance(feedback.get("folder"), str) and not spaces else None
     return ServeConfig(
+        feedback_folder=Path(os.path.expanduser(folder)) if folder else None,
+        vault_name=feedback.get("vault") if isinstance(feedback.get("vault"), str) else None,
         bundle=Path(bundle).expanduser().resolve() if bundle else home / "bundle",
         spool=Path(spool).expanduser().resolve() if spool else home / "spool",
         vt_home=home,

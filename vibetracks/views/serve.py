@@ -51,7 +51,7 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /__sps/*                     the Stable / Preview chip and its API, only while the release-channels runtime runs
                                  this server as Preview or a lane (release_channels.py; a 404 otherwise)
 
-POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack, feedback, spec, iteration, relation, base (act.py). Each needs ALL of: a loopback Host (a DNS
+POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack, feedback, note, spec, iteration, relation, base (act.py). Each needs ALL of: a loopback Host (a DNS
 rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
 bundle's capability for that verb. Each writes one spool file or starts or stops a declared suite, nothing else.
 POST /act/signin is the one more: the same four checks, the owner bundle only (a share's page signs nobody in), 409
@@ -195,6 +195,7 @@ class Server(ThreadingHTTPServer):
     ticker: Ticker | None = None
     hub: live.Hub | None = None
     watcher: live.Watcher | None = None
+    notes_watcher: live.NotesWatch | None = None
 
     def server_close(self) -> None:
         # the open event streams end first, so their threads are not left waiting on a closed server
@@ -202,6 +203,8 @@ class Server(ThreadingHTTPServer):
             self.hub.close()
         if self.watcher is not None:
             self.watcher.close()
+        if self.notes_watcher is not None:
+            self.notes_watcher.close()
         try:
             super().server_close()
         finally:
@@ -246,6 +249,7 @@ class Served:
         #: the served bundle's version and its event streams (live.py); the watcher only while this launch ticks
         self.hub: live.Hub | None = None
         self.watcher: live.Watcher | None = None
+        self.notes_watcher: live.NotesWatch | None = None
         #: why this launch has no tick (/health's ``tick.last`` when it is off)
         self.tick_off = "off"
         #: whether the tick's state step writes the bundle this launch serves (``<vt home>/bundle``)
@@ -304,8 +308,15 @@ class Served:
 
     def index(self) -> bytes:
         html = INDEX.read_text(encoding="utf-8")
+        from ..home import vendor  # noqa: PLC0415
+
         meta = (f'<meta name="vt-token" content="{self.token}">\n'
                 '<meta name="vt-serve" content="1">\n')
+        # PEP 0023: the builds this page loads: every lazy chunk of a kit comes from the same version, or not at all
+        for name, lib in (("vt-kit", "data-ui"), ("vt-viewer", "like-obsidian")):
+            version = vendor.version_of(lib)
+            if version:
+                meta += f'<meta name="{name}" content="{version}">\n'
         # WHY right after <meta charset>: the page's first script reads it before anything is fetched
         page = re.sub(r'(<meta charset="utf-8">\n)', lambda m: m.group(1) + meta, html, count=1).encode("utf-8")
         # Preview or an agent's lane: the channel chip (release_channels.py)
@@ -422,6 +433,8 @@ def make_handler(served: Served):
             if path.startswith("/vendor/"):
                 from ..home import vendor  # noqa: PLC0415
                 return self._mount(vendor.handle("GET", path[len("/vendor"):], query, self.headers), head)
+            if path in ("/api/vault/resolve", "/api/vault/file"):
+                return self._vault(path.rsplit("/", 1)[1], query, head)
             if path.startswith("/font/"):
                 from ..home import api  # noqa: PLC0415 - the font lookup stays where it is (lane D trims FONT_DIRS)
                 return self._mount(api._font(path[len("/font/"):]), head)
@@ -499,6 +512,23 @@ def make_handler(served: Served):
                 pass  # the page went away
             finally:
                 hub.leave()
+
+        def _vault(self, what: str, query: Mapping[str, list[str]], head: bool) -> None:
+            """PEP 0023: a note's links and embeds, against the whole vault (views/vault.py). The owner's page only."""
+
+            from . import vault  # noqa: PLC0415
+
+            if not served.owner():
+                return self._json(404, {"error": "a share has no vault"})
+            root, folders, where = act.vault_context(config)
+            if root is None:
+                return self._json(404, {"error": "no feedback folder here"})
+            if what == "resolve":
+                return self._json(200, vault.answer(root, folders, query, where))
+            found = vault.file_of(root, folders, query)
+            if found is None:
+                return self._json(404, {"error": "no such file in the vault"})
+            self._send(200, found[0].read_bytes(), {"Content-Type": found[1], "Cache-Control": "no-cache"}, head)
 
         def _frame(self, name: str, data: Any) -> None:
             self.wfile.write(f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode("utf-8"))
@@ -654,6 +684,14 @@ def make_handler(served: Served):
                     return self._json(202, act.stop(payload, state))
                 if verb == "base":
                     return self._json(202, act.write_base(config, payload, state))
+                if verb == "note":
+                    return self._json(202, act.write_note(config, payload, state))
+                if verb == "feedback":
+                    # PEP 0023: a row is a note, so this write is the file; a producer's row falls through to its override record
+                    by = act.stamp(config, served.session_names, via="page")
+                    wrote = act.write_feedback(config, payload, state, by)
+                    if wrote is not None:
+                        return self._json(202, wrote)
                 track = payload.get("track") if isinstance(payload.get("track"), str) else ""
                 track_doc = served.read_json(f"tracks/{track}.json") if act.TRACK_ID.match(track or "") else None
                 by = act.stamp(config, served.session_names, via="page")
@@ -690,13 +728,14 @@ def make_handler(served: Served):
                 return self._json(413, {"error": f"an attachment is at most {attachments.MAX_BYTES // (1024 * 1024)} MB"},
                                   close=True)
             try:
-                root = act.attachment_root(config, {"track": track}, state)
+                # PEP 0023: one attachments folder, beside the notes
+                root = act.notes_folder(config, state, track).parent
                 name, size = attachments.store(root, _Limited(self.rfile, length))
             except act.ActError as error:
                 return self._json(error.status, {"error": str(error)}, close=True)
             except attachments.Refused as error:
                 return self._json(415, {"error": str(error)}, close=True)
-            view = attachments.view(act.space_of({"track": track}, state), root, name)
+            view = act.attachment_view(root, name, act.notes_paths(config)[1])
             return self._json(201, {"ok": True, **view, "size": size})
 
         def _signin(self) -> None:
@@ -846,7 +885,22 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
             echo(f"[vt serve] note: the tick writes {target}; this launch serves {config.bundle}")
         served.ticker = server.ticker = Ticker(echo=echo, after=served.hub.check).start()
         served.watcher = server.watcher = live.Watcher(served.ticker.wake).start()
+        served.notes_watcher = server.notes_watcher = _notes_watcher(config, served)
     return server, served
+
+
+def _notes_watcher(config: ServeConfig, served: Served) -> live.NotesWatch:
+    """PEP 0023: a saved feedback note reaches the page in about a second: this patches the bundle with the notes that moved, at once, and the
+    full pass it wakes computes the rest (a pass takes seconds on a real machine)."""
+
+    from ..core import config as core_config, feedback_notes, service  # noqa: PLC0415
+
+    def moved(paths: list[str]) -> None:
+        if service.quick_notes(core_config.read_config(), paths):
+            served.hub.check()
+        served.ticker.wake.set()
+    folders = list(feedback_notes.folders(config.feedback_folder, {n: e.path for n, e in config.spaces.items()}))
+    return live.NotesWatch(folders, moved).start()
 
 
 def build_parser() -> argparse.ArgumentParser:

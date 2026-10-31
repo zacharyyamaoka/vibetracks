@@ -129,7 +129,7 @@
   // ================================================================== the page (a browser only)
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // WHY the vendor mount, as dataui.js: data-ui.js loads views/<type>.js beside itself, so its layout must be kept
-  const KIT = 'vendor/data-ui/';
+  const KIT = () => VT.kitBase();
   const BASE_URL = 'static/track-history.base';
   const state = { kit: null, failed: null, ready: false, baseText: null, base: null };
   /** Loads the vendored kit, its table and graph views and the .base, once. WHY its own loader beside dataui.js's: the
@@ -139,10 +139,10 @@
     if (state.kit) return state.kit;
     if (!document.querySelector('link[data-dui-css]')) {
       const link = document.createElement('link');
-      link.rel = 'stylesheet'; link.href = `${KIT}data-ui.css`; link.dataset.duiCss = '';
+      link.rel = 'stylesheet'; link.href = `${KIT()}data-ui.css`; link.dataset.duiCss = '';
       document.head.appendChild(link);
     }
-    const at = (p) => new URL(`${KIT}${p}`, document.baseURI).href;
+    const at = (p) => new URL(`${KIT()}${p}`, document.baseURI).href;
     state.kit = Promise.all([
       import(at('data-ui.js')), import(at('views/table.js')), import(at('views/graph.js')),
       fetch(BASE_URL, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`${BASE_URL}: HTTP ${r.status}`); return r.text(); }),

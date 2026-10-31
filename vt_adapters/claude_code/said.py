@@ -46,6 +46,9 @@ INJECTED = (re.compile(r"<system-reminder>.*?</system-reminder>", re.S), re.comp
 MIN_CHARS = 12
 
 
+MODEL_OF = re.compile(r'"model":\s*"([^"]+)"')
+
+
 def _text_of(content: Any) -> tuple[str, list[dict]]:
     """(the message's text, its images): a tool result in a user line is the harness's, never the person's."""
 
@@ -77,6 +80,7 @@ def person_words(text: str) -> str:
 def messages(path: str, since: float, until: float) -> Iterator[dict]:
     """One transcript's messages by the person in the window, in the order said."""
 
+    model = None
     title = None
     try:
         handle = open(path, "r", encoding="utf-8", errors="replace")
@@ -90,6 +94,11 @@ def messages(path: str, since: float, until: float) -> Iterator[dict]:
                     title = json.loads(line).get("aiTitle") or title
                 except ValueError:
                     pass
+                continue
+            if '"type":"assistant"' in line or '"type": "assistant"' in line:
+                # PEP 0023: the model a person is reacting to: the session's latest answer before what they said
+                hit = MODEL_OF.search(line)
+                model = hit.group(1) if hit else model
                 continue
             if '"type":"user"' not in line and '"type": "user"' not in line:
                 continue
@@ -110,7 +119,7 @@ def messages(path: str, since: float, until: float) -> Iterator[dict]:
             if len(words) < MIN_CHARS:
                 continue
             found.append({"uuid": row["uuid"], "at": row["timestamp"], "cwd": row.get("cwd"), "branch": row.get("gitBranch"),
-                          "native": row.get("sessionId"), "text": words, "images": images})
+                          "native": row.get("sessionId"), "text": words, "images": images, "model": model})
     for item in found:
         yield {**item, "title": title}
 

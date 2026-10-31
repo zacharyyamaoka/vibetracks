@@ -5,16 +5,14 @@
     vt claim <track> done "<text>" --target gate:<id> | "kpi:<id> >= 3" | test:<id> | feature:<id> | need:<id>
     vt claim <track> audit ["<text>"] --verdict pass|fail|mixed|blocked [--file <ref>] [--effort xhigh]
     vt claim <track> note "<text>"
-    vt feedback <track> add [--positive|--negative] [--observed "…"] [--desired "…"] [--title "…"]
+    vt feedback [<track>] add [--positive|--negative] [--observed "…"] [--desired "…"] [--why "…"] [--tracks a,b] [--tags x,y]
                 [--observed-media <file> …] [--desired-media <file> …] [--link <where it came from>]
-    vt feedback <track> edit <id> [the same; an edit replaces a box's list, '' empties it]
-    vt feedback <track> withdraw <id> | restore <id>       a person's row; a producer's row is edited, never withdrawn
-    vt feedback <track> move <id> --to <track>             a person's row, its words and its date with it (PEP 0020)
-    vt feedback <track> edit <id> --became VT-076.1        the spec item the row became (PEP 0019; '' clears it)
-    vt feedback <track> repeat <id> --of <id> [--clear]    says the same as an earlier row (PEP 0020)
-    vt feedback <track> conflict <id> --with <id> [--clear]   two rows, or a row and a spec item, pull apart
-    vt feedback <track> file                               prints the path of the track's raw file
+    vt feedback edit <id> [the same; --comment "…" adds an agent's words in an [!ai] callout]
+    vt feedback withdraw <id> | restore <id>               the note says so; a producer's row is edited, never withdrawn
+    vt feedback edit <id> --became VT-076.1                the spec item the row became (PEP 0019; '' clears it)
+    vt feedback file [<id>]                                prints the folder, or the note's path (PEP 0023)
     vt feedback mine [--since …] [--dry-run]               finds feedback in what the person said (core/mine.py)
+    vt feedback migrate --to <folder> [--dry-run]          the rows records hold, as notes (core/feedback_migrate.py)
     vt spec <track> add --shall|--should "<statement>" --verify test|kpi|analysis|inspection|demonstration
                 [--feature VT-076] [--id VT-076.3] [--test <id> …] [--kpi "<id> <op> <value>"] [--description …]
                 --source feedback:<id> | note:<ref> | quote:<words> | paper:<ref> | url:<url> … [--from-feedback <id>]
@@ -60,7 +58,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 import yaml
 
@@ -860,110 +858,170 @@ def _mark(args: argparse.Namespace, ctx: Ctx, track: str, other: str | None) -> 
     return 0
 
 
+def person_name(by: Mapping[str, Any]) -> str:
+    """What ``filed_by`` and ``from`` call a person: the name before the @, as a name is written."""
+
+    who = by.get("person") if isinstance(by.get("person"), str) else ""
+    return who.split("@")[0].capitalize() or "Someone"
+
+
+def filer_of(by: Mapping[str, Any]) -> str:
+    return by["agent"] if isinstance(by.get("agent"), str) and by["agent"] else person_name(by)
+
+
+def split_list(text: str | None) -> list[str] | None:
+    return None if text is None else [word.strip() for word in text.split(",") if word.strip()]
+
+
+def _feedback_paths(ctx: Ctx) -> tuple[Path | None, dict[str, Path]]:
+    from . import feedback_notes as fn  # noqa: PLC0415
+
+    return fn.configured_folder(ctx.config), {name: Path(entry.path) for name, entry in ctx.config.spaces.items()}
+
+
+def _with_media(words: str, values: list[str] | None, folder: Path) -> str:
+    """A box's words with these files embedded at their end, stored once beside the notes. An edit replaces what the box embeds."""
+
+    from . import attachments, feedback_notes as fn  # noqa: PLC0415
+
+    if values is None:
+        return words
+    kept = "\n".join(line for line in words.splitlines() if not fn.EMBED.fullmatch(line.strip())).strip()
+    names = []
+    for value in values:
+        if value:
+            try:
+                names.append(value if attachments.NAME.match(value) else attachments.store_path(Path(folder).parent, Path(value)))
+            except attachments.Refused as exc:
+                raise VerbError(f"{value}: {exc}") from exc
+    return "\n\n".join([part for part in [kept, *(fn.embed_of(n) for n in dict.fromkeys(names))] if part])
+
+
+def _said(note: Any) -> dict[str, Any]:
+    return {"id": note.id, "target": {"kind": "issue", "id": note.id}, "path": str(note.path)}
+
+
+def feedback_arguments(args: argparse.Namespace) -> None:
+    """``vt feedback add …`` names no track; ``vt feedback <track> add …`` tags the new row with one. WHY both: the registry is
+    flat, so a row needs no track and an id is enough to find one."""
+
+    if args.track in FEEDBACK_ACTIONS and (args.action is None or args.action not in FEEDBACK_ACTIONS):
+        args.track, args.action, args.id = None, args.track, args.action
+    if args.action not in FEEDBACK_ACTIONS:
+        raise VerbError(f"say what to do: {', '.join(FEEDBACK_ACTIONS)}")
+
+
 def cmd_feedback(args: argparse.Namespace, ctx: Ctx) -> int:
-    """PEP 0018: a row of the track's Feedback table, filed or edited the way the page does it (act/feedback), so an
-    agent can file one too. PEP 0020: each box holds words and any number of images and video, both boxes are optional,
-    and a row needs something in at least one ("just two empty multi media boxes"; "very oftena picture is worth 100%
-    words"). An edit that names a box's media replaces its list."""
+    """PEP 0023: a row is a note in the registry, written here the way the page writes it (act/feedback), so an agent can file one
+    too. A producer's row is edited by its own id, as an override record over its line. An agent's words go in an ``[!ai]`` callout
+    beside a person's, and an agent never rewrites a person's exact words."""
 
-    from . import issues, rawfile  # noqa: PLC0415
+    from . import feedback_notes as fn, issues  # noqa: PLC0415
 
-    note = require_note(args.track, ctx.config)
-    args.verb_name = "feedback"
+    feedback_arguments(args)
+    configured, spaces = _feedback_paths(ctx)
+    by = ctx.by()
+    is_agent = isinstance(by.get("agent"), str)
     if args.action == "file":
-        return _raw_path(note, rawfile.FEEDBACK, args)
-    if args.action in ("repeat", "conflict"):
-        args.mark_id = args.id
-        return _mark(args, ctx, note.track, args.of if args.action == "repeat" else args.other)
+        if args.id:
+            note = fn.find(configured, spaces, args.id)
+            if note is None:
+                raise VerbError(f"no feedback note {args.id}")
+            print(note.path)
+        else:
+            print(fn.home_folder(ctx.config))
+        return 0
+    track = require_note(args.track, ctx.config).track if args.track else None
+    tracks = split_list(args.tracks)
+    for name in tracks or ():
+        require_note(name, ctx.config)
     fields: dict[str, Any] = {}
     if args.polarity:
         fields["polarity"] = args.polarity
-    for name in ("observed", "desired"):
-        value = getattr(args, name)
-        if value is not None:
-            fields[name] = value
-    for name in ("observed_media", "desired_media"):
-        media = _attach(getattr(args, name), note, ctx)
-        if media is not None:
-            fields[name] = media
-    if args.link is not None:
-        fields["link"] = parse_link(args.link)
-    if args.title is not None:
-        if args.action != "add" and not issues.FEEDBACK_ID.match(args.id or ""):
-            raise VerbError("--title names a row of your own; a producer's row keeps its producer's title")
-        fields["title"] = args.title
-    if args.became is not None:
-        # PEP 0019: the spec item the row became, on the same track ('' clears it); its proof then follows that item
-        fields["became"] = _became(note.track, args.became, ctx)
+    for name in ("observed", "desired", "why"):
+        if getattr(args, name) is not None:
+            fields[name] = getattr(args, name)
+    folder = fn.folder_for(ctx.config, require_note(args.track, ctx.config).space.root if args.track else None)
     if args.action == "add":
         if args.id:
-            raise VerbError("add makes a new row (its id is minted); to change one, `vt feedback <track> edit <id>`")
-        if not issues.says_something(fields):
-            raise VerbError("say what you observed (--observed) or how it should be (--desired), or attach something "
-                            "(--observed-media, --desired-media); both boxes empty says nothing")
-        kind, rid = "filed", issues.mint_feedback_id()
+            raise VerbError("add makes a new row (its id is minted); to change one, `vt feedback edit <id>`")
+        if args.comment:
+            raise VerbError("--comment goes on a row that exists: `vt feedback edit <id> --comment \"…\"`")
+        observed = _with_media(fields.get("observed") or "", args.observed_media, folder)
+        desired = _with_media(fields.get("desired") or "", args.desired_media, folder)
+        if not fn.says_something(observed, desired):
+            raise VerbError("say what you observed (--observed) or how it should be (--desired, 'Not sure' is an answer), or attach "
+                            "something (--observed-media, --desired-media); both boxes empty says nothing")
+        props = {"polarity": fields.get("polarity"), "from": args.from_person or ("AI" if is_agent else person_name(by)),
+                 "filed_by": filer_of(by), "words": args.words or ("ai" if is_agent else "exact"),
+                 "tracks": tracks if tracks is not None else ([track] if track else []), "tags": split_list(args.tags) or None,
+                 "source": args.link or None, "reacting_to": by.get("sid"), "model": by.get("model")}
+        if args.became:
+            props["became"] = _became(track or (tracks or [""])[0], args.became, ctx)
+        note = fn.create(folder, props, {"Observed": observed, "Desired": desired, "Why": fields.get("why") or ""}, ctx.now)
+        _emit(_said(note), args, f"filed feedback {note.id}: {note.path}")
+        return 0
+    if not args.id or not issues.ID.match(args.id):
+        raise VerbError(f"{args.action} names the row: `vt feedback {args.action} <id>`")
+    note = fn.find(configured, spaces, args.id)
+    if note is None:
+        return _override(args, ctx, track, fields, by)
+    if args.action in ("withdraw", "restore"):
+        if fields or args.comment:
+            raise VerbError(f"{args.action} takes no fields; to change the row, `edit` it")
+        fields = {"withdrawn": True if args.action == "withdraw" else None}
     else:
-        if not args.id or not issues.ID.match(args.id):
-            raise VerbError(f"{args.action} names the row: `vt feedback {note.track} {args.action} <id>`")
-        rid = args.id
-        kind = "filed" if issues.FEEDBACK_ID.match(rid) else "override"
-        if kind == "filed":
-            mine, _ = issues.fold_feedback([s.line for s in read_records(ctx.config).of_type("feedback")])
-            row = mine.get((note.track, rid))
-            if row is None:
-                raise VerbError(f"no feedback {rid} on {note.track} (yours start fb-; a producer's row is edited by its id)")
-            current = row.fields
-        else:
-            current = {}
-        if args.action in ("withdraw", "restore", "move"):
-            if kind == "override":
-                raise VerbError(f"{rid} is its producer's row: edit it (--desired, --observed), it is never withdrawn")
-            if fields:
-                raise VerbError(f"{args.action} takes no fields; to change the row, `edit` it")
-            if args.action == "move":
-                return _move(note, rid, current, row, args, ctx)
-            fields = {"withdrawn": args.action == "withdraw"}
-        else:
-            if not fields:
-                raise VerbError("edit sets at least one of --positive/--negative, --observed, --desired, --observed-media, "
-                                "--desired-media, --link, --became")
-            after = {**current, **fields}
-            if fields.keys() <= {"became", "link"}:
-                pass                                       # naming where it came from or went changes no words
-            elif kind == "filed" or {"observed", "desired"} <= set(fields):
-                if not issues.says_something(after):
-                    raise VerbError("both boxes would be empty; withdraw the row instead")
-    line = {"type": "feedback", "track": note.track, "by": ctx.by(), "kind": kind,
-            "target": {"kind": "issue", "id": rid}, **fields}
-    full, _ = say(line, now=ctx.now)
-    verb = {"add": "filed", "edit": "edited", "withdraw": "withdrew", "restore": "restored"}[args.action]
-    _emit(full, args, f"{verb} feedback {rid} on {note.track} ({full['id']}): it shows in the track's Feedback tab")
+        for box, media, name in (("observed", args.observed_media, "Observed"), ("desired", args.desired_media, "Desired")):
+            if media is not None:
+                fields[box] = _with_media(fields.get(box, note.sections.get(name, "")), media, folder)
+        if args.link is not None:
+            fields["source"] = args.link or None
+        if tracks is not None:
+            fields["tracks"] = tracks
+        if args.tags is not None:
+            fields["tags"] = split_list(args.tags) or None
+        if args.became is not None:
+            where = [t for t in [track, *note.tracks] if t]
+            fields["became"] = (_became(where[0], args.became, ctx) if where else args.became) or None
+        if args.words is not None:
+            fields["words"] = args.words
+        if args.from_person is not None:
+            fields["from"] = args.from_person
+        if not fields and not args.comment:
+            raise VerbError("edit sets at least one of --positive/--negative, --observed, --desired, --why, --tracks, --tags, --link, "
+                            "--became, --comment")
+    try:
+        text = fn.edit(note, fields, by_agent=is_agent)
+    except fn.Refused as exc:
+        raise VerbError(str(exc)) from exc
+    if args.comment:
+        text = fn.with_comment(text, filer_of(by), args.comment, ctx.now.date().isoformat())
+    path = fn.own_path(note)
+    fn.write_atomic(path, text)
+    verb = {"edit": "edited", "withdraw": "withdrew", "restore": "restored"}[args.action]
+    _emit(_said(note), args, f"{verb} feedback {note.id}: {path}")
     return 0
 
 
-def move_lines(track: str, to: str, rid: str, row: Any, by: dict) -> list[dict]:
-    """A row moved to another track: the same id and words filed there, its date with it, and withdrawn here. WHY two
-    records and no rewrite: records are never rewritten, and a mined row waiting in the inbox is moved exactly like this."""
+def _override(args: argparse.Namespace, ctx: Ctx, track: str | None, fields: dict[str, Any], by: dict) -> int:
+    """A producer's row: an override record over its line, its file stays the producer's."""
 
     from . import issues  # noqa: PLC0415
 
-    words = {k: row.fields[k] for k in issues.FEEDBACK_FIELDS if k in row.fields and k not in ("withdrawn", "moved_to", "said_at")}
-    said = row.fields.get("said_at") if isinstance(row.fields.get("said_at"), str) else row.first["ts"]
-    return [{"type": "feedback", "track": to, "by": by, "kind": "filed", "target": {"kind": "issue", "id": rid},
-             **words, "said_at": said, "moved_from": track, "withdrawn": False},
-            {"type": "feedback", "track": track, "by": by, "kind": "filed", "target": {"kind": "issue", "id": rid},
-             "withdrawn": True, "moved_to": to}]
-
-
-def _move(note: Note, rid: str, current: dict, row: Any, args: argparse.Namespace, ctx: Ctx) -> int:
-    to = args.to
-    if not to or to == note.track:
-        raise VerbError(f"say where it goes: `vt feedback {note.track} move {rid} --to <another track>`")
-    target = require_note(to, ctx.config)
-    first, second = move_lines(note.track, target.track, rid, row, ctx.by())
-    full, _ = say(first, now=ctx.now)
-    say(second, now=ctx.now)
-    _emit(full, args, f"moved feedback {rid} from {note.track} to {target.track} ({full['id']})")
+    if issues.FEEDBACK_ID.match(args.id) or not track:
+        raise VerbError(f"no feedback note {args.id}" + ("" if track else "; a producer's row is edited as `vt feedback <track> edit <id>`"))
+    if args.action != "edit":
+        raise VerbError(f"{args.id} is its producer's row: edit it (--desired, --observed), it is never withdrawn")
+    if args.link is not None:
+        fields["link"] = parse_link(args.link)
+    if args.became is not None:
+        fields["became"] = _became(track, args.became, ctx)
+    fields.pop("why", None)
+    if not fields:
+        raise VerbError("edit sets at least one of --positive/--negative, --observed, --desired, --link, --became")
+    line = {"type": "feedback", "track": track, "by": by, "kind": "override", "target": {"kind": "issue", "id": args.id}, **fields}
+    full, _ = say(line, now=ctx.now)
+    _emit(full, args, f"edited feedback {args.id} on {track} ({full['id']}): it shows in the track's Feedback tab")
     return 0
 
 
@@ -997,7 +1055,7 @@ def _became(track: str, value: str, ctx: Ctx) -> str | None:
 
 # ------------------------------------------------------------------------------------------------ spec items (PEP 0019)
 
-FEEDBACK_ACTIONS = ("add", "edit", "withdraw", "restore", "move", "repeat", "conflict", "file")
+FEEDBACK_ACTIONS = ("add", "edit", "withdraw", "restore", "file")
 SPEC_ACTIONS = ("add", "edit", "defer", "activate", "withdraw", "list", "repeat", "conflict", "file")
 ITERATION_ACTIONS = ("add", "edit", "withdraw", "list")
 
@@ -1063,21 +1121,20 @@ def _spec_state(track: str, ctx: Ctx) -> tuple[dict, list[str]]:
     return mine, list(mine)
 
 
-def _feedback_became(track: str, row: str, sid: str, ctx: Ctx) -> dict:
-    """The feedback record that says row ``row`` became ``sid`` (``--from-feedback``): an edit of a person's own row,
-    or an override of a producer's."""
+def _feedback_became(track: str, row: str, sid: str, ctx: Ctx) -> tuple[Any, dict | None]:
+    """Says row ``row`` became ``sid`` (``--from-feedback``): (the note to set it on, or the override record of a producer's row)."""
 
-    from . import issues  # noqa: PLC0415
+    from . import feedback_notes as fn, issues  # noqa: PLC0415
 
     if not issues.ID.match(row):
         raise VerbError(f"--from-feedback {row!r}: a feedback row's id (fb-<8 hex>, or a producer's issue id)")
-    kind = "filed" if issues.FEEDBACK_ID.match(row) else "override"
-    if kind == "filed":
-        mine, _ = issues.fold_feedback([s.line for s in read_records(ctx.config).of_type("feedback")])
-        if (track, row) not in mine:
-            raise VerbError(f"no feedback {row} on {track} (`vt feedback {track} add` files one)")
-    return {"type": "feedback", "track": track, "by": ctx.by(), "kind": kind, "target": {"kind": "issue", "id": row},
-            "became": sid}
+    configured, spaces = _feedback_paths(ctx)
+    note = fn.find(configured, spaces, row)
+    if note is not None:
+        return note, None
+    if issues.FEEDBACK_ID.match(row):
+        raise VerbError(f"no feedback {row} (`vt feedback add` files one)")
+    return None, {"type": "feedback", "track": track, "by": ctx.by(), "kind": "override", "target": {"kind": "issue", "id": row}, "became": sid}
 
 
 def spec_plan(track: str, action: str, inputs: dict[str, Any], items: dict[str, Any], *, by_id: str | None = None,
@@ -1226,16 +1283,20 @@ def cmd_spec(args: argparse.Namespace, ctx: Ctx) -> int:
     line = {"type": "spec", "track": track, "by": ctx.by(), "kind": plan["kind"], "target": {"kind": "spec", "id": sid},
             **plan["fields"]}
     # WHY the row's record is made (and checked) before anything is said: an unknown row refuses both, never half
-    became = _feedback_became(track, args.from_feedback, sid, ctx) if args.from_feedback else None
+    note, became = _feedback_became(track, args.from_feedback, sid, ctx) if args.from_feedback else (None, None)
     full, _ = say(line, now=ctx.now)
     said = [full]
     if became is not None:
         linked, _ = say(became, now=ctx.now)
         said.append(linked)
+    if note is not None:
+        from . import feedback_notes as fn  # noqa: PLC0415
+
+        fn.write_atomic(note.path, fn.edit(note, {"became": sid}))
     words = {"add": "added", "edit": "edited", "defer": "deferred", "activate": "activated", "withdraw": "withdrew"}
     text = f"{words[args.action]} spec item {sid} on {track} ({full['id']})"
     if args.from_feedback:
-        text += f"; feedback {args.from_feedback} became it ({said[1]['id']})"
+        text += f"; feedback {args.from_feedback} became it"
     _emit(full if len(said) == 1 else {"spec": full, "feedback": said[1]}, args, text + ": it shows in the track's Spec tab")
     return 0
 
@@ -1730,30 +1791,32 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("--effort", help="audit: the judge's effort (xhigh …)")
         p.add_argument("--evidence", action="append")
     elif verb == "feedback":
-        p.description = ("File or edit a row of a track's Feedback table (PEP 0018, 0020): two boxes, Observed and "
-                         "Desired, each words and any number of images or video. Your own rows have ids fb-<8 hex>; a "
-                         "producer's row is edited by its own id (an override folded over the producer's line) and never "
-                         "withdrawn. Mark a row a repeat of an earlier one or in conflict with another row or spec item. "
-                         "`vt feedback <track> file` prints the track's raw file: edit it by hand, it is the same data. "
-                         "`vt feedback mine` finds feedback in what you said to your agents.")
-        p.add_argument("track")
-        p.add_argument("action", choices=FEEDBACK_ACTIONS)
-        p.add_argument("id", nargs="?", help="edit / withdraw / restore / move / repeat / conflict: the row's id")
+        p.description = ("File or edit a row of the feedback registry (PEP 0023): one Markdown note per row, with Observed, Desired and "
+                         "Why sections. Tracks are tags: `vt feedback add` files a row with none, `vt feedback <track> add` tags it. An id "
+                         "finds a row: `vt feedback edit <id>`. A producer's row is edited as `vt feedback <track> edit <id>` (an override "
+                         "folded over its line) and never withdrawn. `vt feedback file` prints the folder: edit the notes by hand or in "
+                         "Obsidian, they are the same data. `vt feedback mine` finds feedback in what you said to your agents.")
+        p.add_argument("track", nargs="?", help="a track to tag a new row with, or the action")
+        p.add_argument("action", nargs="?", help=", ".join(FEEDBACK_ACTIONS))
+        p.add_argument("id", nargs="?", help="edit / withdraw / restore / file: the row's id")
         way = p.add_mutually_exclusive_group()
         way.add_argument("--positive", dest="polarity", action="store_const", const="positive",
                          help="I really like how that was")
         way.add_argument("--negative", dest="polarity", action="store_const", const="negative",
                          help="something to change")
-        p.add_argument("--observed", help="the Observed box's words, stored as typed")
-        p.add_argument("--desired", help="the Desired box's words: how it should be (on a positive row: what to keep)")
-        p.add_argument("--observed-media", action="append", metavar="FILE", help="an image or video for the Observed box, "
-                       "stored once in the space; repeat; an edit replaces the box's list, '' empties it")
-        p.add_argument("--desired-media", action="append", metavar="FILE", help="the same for the Desired box")
+        p.add_argument("--observed", help="the Observed section's words, stored as typed")
+        p.add_argument("--desired", help="the Desired section's words: how it should be; 'Not sure' is an answer")
+        p.add_argument("--why", help="the Why section's words")
+        p.add_argument("--observed-media", action="append", metavar="FILE", help="an image or video for Observed, stored once beside "
+                       "the notes and embedded; repeat; an edit replaces what the section embeds, '' empties it")
+        p.add_argument("--desired-media", action="append", metavar="FILE", help="the same for Desired")
+        p.add_argument("--tracks", help="the row's tracks, comma separated; none is fine")
+        p.add_argument("--tags", help="the row's tags, comma separated")
+        p.add_argument("--from", dest="from_person", help="whose feedback it is: a name, Customer or AI")
+        p.add_argument("--words", choices=("exact", "ai"), help="exact: a person's own words; ai: an agent's")
+        p.add_argument("--comment", help="edit: an agent's commentary, added in an [!ai] callout under Why")
         p.add_argument("--link", help="where the row came from: a URL or a [[note#^block]]; '' clears it")
-        p.add_argument("--to", help="move: the track the row goes to")
-        _marks(p)
-        p.add_argument("--title", help="add / edit your own row: an optional one-line name")
-        p.add_argument("--became", help="the spec item this row became (PEP 0019), on the same track; '' clears it")
+        p.add_argument("--became", help="the spec item this row became (PEP 0019); '' clears it")
     elif verb == "spec":
         p.description = ("A spec item of the track's black box (PEP 0019): a requirement whose verb is its importance "
                          "(shall: a constraint, pass or fail; should: an objective or a nice-to-have), how it is "

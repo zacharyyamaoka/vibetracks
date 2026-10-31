@@ -15,6 +15,7 @@ every one.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -179,20 +180,21 @@ class MutationTest(unittest.TestCase):
 
 #: fixtures/feedback/make_feedback.py's table: id -> (filed_as, polarity or None when the line says none, observed,
 #: desired, filed by, edited) for the rows it adds; the issues fixture's other rows keep their PEP 0016 states.
+EMBED = "![[../attachments/" + hashlib.sha256(bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000" "1f15c4890000000d49444154789c6360f8cf00000301010018dd8db00000000049454e44ae426082")).hexdigest()[:32] + ".png]]"
 ROWS = {
     "checkout:one-click-pay": ("vt-issue/1", "positive", "Paying with a saved card took one tap and under a second.",
                                "Keep it at one tap and under a second.", None, None),
     "onboarding:too-many-steps": ("vt-issue/1", None, "Onboarding asks for seven steps before the first screen.",
                                   "Three steps at most: email, password, done.", None, "owner"),
-    "fb-0000a001": ("person", "negative", "The checkout button sits below the fold on a phone.", "", "owner", None),
-    "fb-0000a002": ("person", "positive", "The receipt email arrives within seconds.", "Keep it that fast.", "owner", "owner"),
+    "fb-0000a001": ("person", "negative", "The checkout button sits below the fold on a phone.", "", "Owner", None),
+    "fb-0000a002": ("person", "positive", "The receipt email arrives within seconds.", f"Keep it that fast.\n\n{EMBED}", "Owner", None),
     "fb-0000a003": ("person", "negative", "Error messages say “Something went wrong”.",
-                    "Name what failed, and the one thing to try next.", "owner", "owner"),
+                    "Name what failed, and the one thing to try next.", "Owner", None),
     # PEP 0020: a row found in a transcript, and a row of pictures alone
-    "fb-0000a006": ("person", "negative", "The checkout button is below the fold on my phone again", "", "owner", None),
-    "fb-0000a007": ("person", "negative", "", "", "owner", None),
-    "fb-0000a005": ("person", "negative", "Search results jump when their images load.",
-                    "Reserve each image's box so nothing moves.", "claude-code · claude-opus-5-5", "claude-code · claude-opus-5-5"),
+    "fb-0000a006": ("person", "negative", "The checkout button is below the fold on my phone again", "", "vt feedback mine", None),
+    "fb-0000a007": ("person", None, EMBED, "", "Owner", None),
+    "fb-0000a005": ("person", "negative", f"Search results jump when their images load.\n\n{EMBED}",
+                    "Reserve each image's box so nothing moves.", "claude-code", None),
 }
 
 
@@ -209,16 +211,16 @@ class FixtureTest(unittest.TestCase):
                for i, r in self.rows.items() if i in ROWS or r["filed_as"] == "person"}
         self.assertEqual(got, ROWS)
 
-    def test_a_withdrawn_row_is_off_the_list_and_its_records_stay(self) -> None:
+    def test_a_withdrawn_row_is_off_the_list_and_its_note_stays(self) -> None:
         self.assertNotIn("fb-0000a004", self.rows)
-        timeline = self.result["tracks"]["t-shop"]["timeline"]
-        self.assertIn({"ts": "2026-10-09T16:45:00Z", "kind": "feedback", "text": "feedback · withdrawn · fb-0000a004"}, timeline)
+        self.assertEqual([x["id"] for x in self.block["withdrawn"]], ["fb-0000a004"])
+        self.assertTrue(any("id: fb-0000a004\n" in p.read_text(encoding="utf-8") for p in (FIX / "spaces" / "demo" / "feedback").glob("*.md")))
 
     def test_a_persons_row_is_an_issue_like_any_other(self) -> None:
         row = self.rows["fb-0000a001"]
         self.assertEqual((row["kind"], row["proof"]["state"], row["work"]["state"], row["reported"], row["title"]),
                          ("feedback", "unguarded", "ready", "2026-10-09T12:00:00Z",
-                          "The checkout button sits below the fold on a phone."))
+                          "2026-10-09 The checkout button sits below the fold on a phone"))
         counts = self.block["counts"]
         self.assertEqual((counts["total"], counts["solved"], counts["kinds"]["feedback"]), (15, 1, 8))
 
@@ -315,8 +317,10 @@ class ActTest(unittest.TestCase):
         self.server = self.start()
 
     def start(self, capabilities: dict | None = None) -> Server:
-        server = Server(self.root / str(len(list(self.root.iterdir()))), capabilities,
-                        spaces=[f"demo={FIX / 'spaces' / 'demo'}"])
+        # WHY a copy: a write lands in the row's note (PEP 0023)
+        self.space = self.root / f"space-{len(list(self.root.iterdir()))}"
+        shutil.copytree(FIX / "spaces" / "demo", self.space)
+        server = Server(self.root / f"server-{len(list(self.root.iterdir()))}", capabilities, spaces=[f"demo={self.space}"])
         self.addCleanup(server.close)
         shutil.rmtree(server.bundle)
         shutil.copytree(BUNDLE, server.bundle)
@@ -326,40 +330,58 @@ class ActTest(unittest.TestCase):
             (server.bundle / "bundle.json").write_text(json.dumps(data), encoding="utf-8")
         return server
 
-    def test_a_new_row_is_one_valid_record_with_a_minted_id(self) -> None:
-        status, body = self.server.act("feedback", {"track": "t-shop", "polarity": "negative", "observed": "  slow ",
-                                                    "desired": "fast"})
-        self.assertEqual(status, 202, body)
-        [record] = self.server.spooled()
-        self.assertEqual(schema.validator("vt-record-1").errors(record), [])
-        self.assertEqual((record["type"], record["kind"], record["polarity"], record["observed"], record["desired"]),
-                         ("feedback", "filed", "negative", "  slow ", "fast"), "stored as typed, never trimmed")
-        self.assertTrue(issues.FEEDBACK_ID.match(record["target"]["id"]))
-        self.assertEqual((body["issue"], record["by"]), (record["target"]["id"], {"person": "owner@example.com", "via": "page"}))
+    def note(self, rid: str) -> Path:
+        return next(p for p in (self.space / "feedback").glob("*.md") if f"id: {rid}\n" in p.read_text(encoding="utf-8"))
 
-    def test_an_edit_an_override_and_a_withdraw(self) -> None:
-        cases = [({"track": "t-shop", "id": "fb-0000a001", "desired": "Keep it in view"}, "filed", {"desired": "Keep it in view"}),
-                 ({"track": "t-shop", "id": "checkout:one-click-pay", "desired": "Keep it"}, "override", {"desired": "Keep it"}),
-                 ({"track": "t-shop", "id": "fb-0000a002", "polarity": "negative"}, "filed", {"polarity": "negative"}),
-                 ({"track": "t-shop", "id": "fb-0000a002", "withdrawn": True}, "filed", {"withdrawn": True})]
-        for payload, kind, fields in cases:
-            with self.subTest(payload=payload):
-                status, body = self.server.act("feedback", payload)
-                self.assertEqual(status, 202, body)
-                record = next(r for r in self.server.spooled() if r["id"] == body["record"])
-                self.assertEqual((record["kind"], record["target"]["id"]), (kind, payload["id"]))
-                self.assertEqual({k: record[k] for k in fields}, fields)
-                self.assertEqual(schema.validator("vt-record-1").errors(record), [])
+    def test_a_new_row_is_a_new_note_with_a_minted_id(self) -> None:
+        status, body = self.server.act("feedback", {"track": "t-shop", "polarity": "negative", "observed": "  slow ", "desired": "fast"})
+        self.assertEqual(status, 202, body)
+        self.assertEqual(self.server.spooled(), [], "the file is the write: no record")
+        self.assertTrue(issues.FEEDBACK_ID.match(body["issue"]))
+        text = self.note(body["issue"]).read_text(encoding="utf-8")
+        self.assertIn("polarity: negative\n", text)
+        self.assertIn("from: Owner\nfiled_by: Owner\nwords: exact\ntracks:\n  - t-shop\n", text)
+        self.assertIn("# Observed\n\n  slow\n\n# Desired\n\nfast\n\n# Why\n", text)
+
+    def test_an_edit_lands_in_the_note_and_touches_nothing_else(self) -> None:
+        path = self.note("fb-0000a001")
+        before = path.read_text(encoding="utf-8")
+        status, body = self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a001", "desired": "Keep it in view"})
+        self.assertEqual(status, 202, body)
+        self.assertEqual(path.read_text(encoding="utf-8"), before.replace("# Desired\n", "# Desired\n\nKeep it in view\n", 1))
+        status, body = self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a002", "polarity": "negative"})
+        self.assertEqual(status, 202, body)
+        self.assertIn("polarity: negative", self.note("fb-0000a002").read_text(encoding="utf-8"))
+        self.assertEqual(self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a002", "withdrawn": True})[0], 202)
+        self.assertIn("withdrawn: true", self.note("fb-0000a002").read_text(encoding="utf-8"))
+        self.assertEqual(self.server.spooled(), [])
+
+    def test_a_producers_row_stays_its_producers_an_override_is_a_record(self) -> None:
+        status, body = self.server.act("feedback", {"track": "t-shop", "id": "checkout:one-click-pay", "desired": "Keep it"})
+        self.assertEqual(status, 202, body)
+        record = next(r for r in self.server.spooled() if r["id"] == body["record"])
+        self.assertEqual((record["kind"], record["target"]["id"], record["desired"]), ("override", "checkout:one-click-pay", "Keep it"))
+        self.assertEqual(schema.validator("vt-record-1").errors(record), [])
+
+    def test_the_panel_saves_a_whole_note_only_over_what_it_read(self) -> None:
+        path = self.note("fb-0000a001")
+        text = path.read_text(encoding="utf-8")
+        rev = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        status, body = self.server.act("note", {"id": "fb-0000a001", "text": text + "\nMore.\n", "rev": rev})
+        self.assertEqual(status, 202, body)
+        self.assertEqual(body["rev"], hashlib.sha256((text + "\nMore.\n").encode("utf-8")).hexdigest())
+        status, body = self.server.act("note", {"id": "fb-0000a001", "text": "an old copy", "rev": rev})
+        self.assertEqual(status, 409, "a save over a file that moved is refused")
+        self.assertIn("More.", body["text"], "and it hands back what the file holds")
+        self.assertIn("More.", path.read_text(encoding="utf-8"))
+        self.assertEqual(self.server.act("note", {"id": "fb-0000ffff", "text": "x", "rev": rev})[0], 404)
 
     def test_refused(self) -> None:
         cases = [({"track": "t-shop", "polarity": "negative", "observed": "", "desired": "  "}, 400, "both boxes empty"),
                  ({"track": "t-shop", "polarity": "meh", "observed": "x"}, 400, "polarity"),
                  ({"track": "t-shop", "polarity": "negative", "observed": "x", "cmd": "rm"}, 400, "unknown"),
-                 ({"track": "t-shop", "polarity": "negative", "observed": "x" * 2001}, 400, "2000"),
                  ({"track": "t-shop", "id": "fb-0000ffff", "desired": "x"}, 404, "no feedback"),
-                 ({"track": "t-shop", "id": "fb-0000a004", "desired": "x"}, 404, "no feedback"),
                  ({"track": "nope", "polarity": "negative", "observed": "x"}, 404, "no track"),
-                 ({"track": "t-shop", "id": "fb-0000a001", "observed": ""}, 400, "both boxes empty"),
                  ({"track": "t-shop", "id": "checkout:one-click-pay", "withdrawn": True}, 409, "never withdrawn"),
                  ({"track": "t-shop", "polarity": "negative", "observed": "x", "withdrawn": True}, 400, "withdrawn")]
         for payload, want, words in cases:
@@ -388,26 +410,29 @@ class ActTest(unittest.TestCase):
 
 class CliTest(TwoMachines):
     def test_add_edit_withdraw_and_vt_state_shows_it(self) -> None:
-        added = self.ws.json("feedback", "arm", "add", "--negative", "--observed", "The arm overshoots", "--desired",
-                             "Stop within 2 mm", agent="s-1")
-        rid = added["target"]["id"]
+        added = self.ws.json("feedback", "arm", "add", "--negative", "--observed", "The arm overshoots", "--desired", "Stop within 2 mm", agent="s-1")
+        rid = added["id"]
         self.assertTrue(issues.FEEDBACK_ID.match(rid))
-        self.assertEqual((added["type"], added["kind"], added["polarity"], added["by"]["sid"]),
-                         ("feedback", "filed", "negative", "fake:s-1"))
+        note = Path(added["path"])
+        self.assertEqual(note.parent, self.work / "feedback")
+        text = note.read_text(encoding="utf-8")
+        self.assertIn("polarity: negative\n", text)
+        self.assertIn("from: AI\nfiled_by: fake\nwords: ai\ntracks:\n  - arm\n", text, "an agent's own words are marked so")
+        self.assertIn("reacting_to: \"fake:s-1\"\n", text)
         positive = self.ws.json("feedback", "arm", "add", "--positive", "--observed", "Homing is quick", "--desired", "")
-        edited = self.ws.json("feedback", "arm", "edit", rid, "--desired", "Stop within 1 mm")
-        self.assertEqual((edited["kind"], edited["target"]["id"], edited["desired"]), ("filed", rid, "Stop within 1 mm"))
-        self.assertNotIn("observed", edited, "an edit carries only what it sets")
+        self.assertIn("from: ", Path(positive["path"]).read_text(encoding="utf-8"))
+        loose = self.ws.json("feedback", "add", "--observed", "No track at all")
+        self.assertIn("tracks: []\n", Path(loose["path"]).read_text(encoding="utf-8"), "an untagged row is just a row")
+        self.ws.json("feedback", "edit", rid, "--desired", "Stop within 1 mm")
+        self.assertIn("# Desired\n\nStop within 1 mm\n", note.read_text(encoding="utf-8"))
         override = self.ws.json("feedback", "arm", "edit", "grasp:slip", "--desired", "Never slip")
         self.assertEqual(override["kind"], "override")
-        gone = self.ws.json("feedback", "arm", "withdraw", positive["target"]["id"])
-        self.assertEqual(gone["withdrawn"], True)
+        self.ws.json("feedback", "withdraw", positive["id"])
+        self.assertIn("withdrawn: true", Path(positive["path"]).read_text(encoding="utf-8"))
         for bad in (("feedback", "arm", "add", "--negative", "--observed", "", "--desired", " "),
-                    ("feedback", "arm", "edit", "fb-0000ffff", "--desired", "x"),         # not a row of mine
-                    ("feedback", "arm", "edit", rid),                                       # nothing to set
-                    ("feedback", "arm", "edit", rid, "--observed", "", "--desired", ""),
-                    ("feedback", "arm", "withdraw", "grasp:slip"),                          # a producer's row
-                    ("feedback", "arm", "edit", "grasp:slip", "--title", "x"),
+                    ("feedback", "edit", "fb-0000ffff", "--desired", "x"),          # not a row of mine
+                    ("feedback", "edit", rid),                                      # nothing to set
+                    ("feedback", "arm", "withdraw", "grasp:slip"),                  # a producer's row
                     ("feedback", "nope", "add", "--negative", "--observed", "x")):
             with self.subTest(bad=bad):
                 self.assertEqual(self.ws.vt(*bad).returncode, 1, self.ws.vt(*bad).stderr)
@@ -416,10 +441,22 @@ class CliTest(TwoMachines):
         self.assertEqual(check.returncode, 0, check.stdout)
         doc = json.loads(self.ws.ok("state", "--json"))
         rows = {r["id"]: r for r in (doc.get("issues") or {}).get("items", [])}
-        self.assertEqual(sorted(rows), [rid], "the withdrawn row is off the list; an override of no row adds none")
+        self.assertEqual(sorted(rows), sorted([rid, loose["id"]]), "the withdrawn row is off the list; an override of no row adds none")
         row = rows[rid]
-        self.assertEqual((row["filed_as"], row["polarity"], row["observed"], row["desired"], row["filed_by"]["agent"]),
-                         ("person", "negative", "The arm overshoots", "Stop within 1 mm", "fake"))
+        self.assertEqual((row["filed_as"], row["polarity"], row["observed"], row["desired"], row["filed_by"]["name"], row["track"], row["tracks"]),
+                         ("person", "negative", "The arm overshoots", "Stop within 1 mm", "fake", "arm", ["arm"]))
+        self.assertIsNone(rows[loose["id"]]["track"])
+        self.assertEqual([x["id"] for x in doc["issues"]["withdrawn"]], [positive["id"]])
+
+    def test_an_agent_comments_beside_his_words_and_never_rewrites_them(self) -> None:
+        added = self.ws.json("feedback", "arm", "add", "--observed", "His exact words", "--words", "exact", agent="s-1")
+        note = Path(added["path"])
+        self.assertEqual(self.ws.vt("feedback", "edit", added["id"], "--observed", "Tidier words", agent="s-1").returncode, 1)
+        self.assertIn("His exact words", note.read_text(encoding="utf-8"))
+        self.ws.json("feedback", "edit", added["id"], "--comment", "Looks like a repeat.", agent="s-1")
+        text = note.read_text(encoding="utf-8")
+        self.assertRegex(text, r"# Why\n\n> \[!ai\] fake, \d{4}-\d\d-\d\d\n> Looks like a repeat\.\n$")
+        self.assertIn("His exact words", text)
 
 
 # ---------------------------------------------------------------- the page's seam
@@ -444,13 +481,13 @@ class PageSeamTest(unittest.TestCase):
         reported = [r["reported"] for r in rows]
         self.assertEqual(reported, sorted(reported, reverse=True))
         self.assertEqual(rows[0]["id"], "fb-0000a007")
-        self.assertEqual(node("m.openNegatives(m.rowsOf(doc, 't-shop'))", self.state, "feedback.js"), 12)
+        self.assertEqual(node("m.openNegatives(m.rowsOf(doc, 't-shop'))", self.state, "feedback.js"), 11, "a note that says no polarity is not called negative")
         by = {r["id"]: r for r in rows}
         self.assertEqual(by["fb-0000a001"]["status"], "unguarded · ready")
         self.assertEqual(by["cart:total-rounds-down"]["status"], "closed · done")
         self.assertEqual((by["cart:total-rounds-down"]["observed"], by["cart:total-rounds-down"]["observedIsTitle"]),
                          ("The cart total drops the cents", True), "a producer's line with no observed shows its title")
-        self.assertEqual(by["fb-0000a005"]["source"], "claude-code · claude-opus-5-5")
+        self.assertEqual(by["fb-0000a005"]["source"], "claude-code")
         self.assertEqual(by["stale-producers-nightly"]["source"], "vt state")
         self.assertEqual(node("m.rowsOf(doc, 't-shop').filter((r) => r.polarity === 'positive').map((r) => r.id)", self.state, "feedback.js"),
                          ["fb-0000a002", "checkout:one-click-pay"])

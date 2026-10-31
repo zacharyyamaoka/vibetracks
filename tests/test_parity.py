@@ -118,7 +118,10 @@ class RoutesTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
-        self.server = Server(root, {"edit": True}, spaces=[f"demo={FIXTURE}"])
+        # WHY a copy: an edit of a feedback row writes its note (PEP 0023)
+        self.space = root / "demo"
+        shutil.copytree(FIXTURE, self.space)
+        self.server = Server(root, {"edit": True}, spaces=[f"demo={self.space}"])
         self.addCleanup(self.server.close)
         shutil.rmtree(self.server.bundle)
         shutil.copytree(BUNDLE, self.server.bundle)
@@ -155,11 +158,11 @@ class RoutesTest(unittest.TestCase):
     def test_an_item_from_a_row_says_both_facts(self) -> None:
         status, body = self.spec(action="add", verb="shall", statement="The chart shall draw.", verify="test", from_feedback="fb-0000b004")
         self.assertEqual(status, 202, body)
-        kinds = [line["type"] for line in self.server.spooled()]
-        self.assertEqual(sorted(kinds), ["feedback", "spec"])
         said = {line["type"]: line for line in self.server.spooled()}
-        self.assertEqual(said["feedback"]["became"], said["spec"]["target"]["id"])
+        self.assertEqual(sorted(said), ["spec"], "a person's row is a note: the row says it became the item in its own file")
         self.assertIn({"kind": "feedback", "ref": "fb-0000b004"}, said["spec"]["sources"])
+        note = next(p for p in (self.space / "feedback").glob("*.md") if "id: fb-0000b004\n" in p.read_text(encoding="utf-8"))
+        self.assertIn(f"became: {said['spec']['target']['id']}\n", note.read_text(encoding="utf-8"))
 
     def test_defer_activate_withdraw(self) -> None:
         item = next(x["id"] for x in json.loads((BUNDLE / "tracks" / "t-chart.json").read_text(encoding="utf-8"))["spec_items"])

@@ -143,34 +143,9 @@
    "text": "repeat · fb-0000a006 · fb-0000a001"
   },
   {
-   "ts": "2026-10-09T17:35:00Z",
-   "kind": "feedback",
-   "text": "feedback · attached · fb-0000a007"
-  },
-  {
-   "ts": "2026-10-09T17:30:00Z",
-   "kind": "feedback",
-   "text": "negative · The checkout button is below the fold on my phone again · fb-0000a006"
-  },
-  {
    "ts": "2026-10-09T17:30:00Z",
    "kind": "claim",
    "text": "Leased issue export:csv-missing-header"
-  },
-  {
-   "ts": "2026-10-09T17:25:00Z",
-   "kind": "feedback",
-   "text": "feedback · attached · fb-0000a005"
-  },
-  {
-   "ts": "2026-10-09T17:20:00Z",
-   "kind": "feedback",
-   "text": "feedback · attached · fb-0000a002"
-  },
-  {
-   "ts": "2026-10-09T17:10:00Z",
-   "kind": "feedback",
-   "text": "negative · Search results jump when their images load. · fb-0000a005"
   },
   {
    "ts": "2026-10-09T17:00:00Z",
@@ -183,11 +158,6 @@
    "text": "Leased issue login:timeout-on-slow-network"
   },
   {
-   "ts": "2026-10-09T16:45:00Z",
-   "kind": "feedback",
-   "text": "feedback · withdrawn · fb-0000a004"
-  },
-  {
    "ts": "2026-10-09T16:30:00Z",
    "kind": "claim",
    "text": "Leased issue login:timeout-on-slow-network"
@@ -196,16 +166,6 @@
    "ts": "2026-10-09T16:00:00Z",
    "kind": "kpi",
    "text": "checkout_errors = 2"
-  },
-  {
-   "ts": "2026-10-09T16:00:00Z",
-   "kind": "feedback",
-   "text": "negative · The coupon field accepts spaces. · fb-0000a004"
-  },
-  {
-   "ts": "2026-10-09T15:30:00Z",
-   "kind": "feedback",
-   "text": "feedback · Name what failed, and the one thing to try next. · fb-0000a003"
   },
   {
    "ts": "2026-10-09T15:00:00Z",
@@ -223,29 +183,14 @@
    "text": "checkout_errors = 3"
   },
   {
-   "ts": "2026-10-09T14:00:00Z",
-   "kind": "feedback",
-   "text": "negative · Error messages say “Something went wrong”. · fb-0000a003"
-  },
-  {
    "ts": "2026-10-09T13:00:00Z",
    "kind": "kpi",
    "text": "checkout_errors = 1"
   },
   {
-   "ts": "2026-10-09T13:00:00Z",
-   "kind": "feedback",
-   "text": "positive · The receipt email arrives within seconds. · fb-0000a002"
-  },
-  {
    "ts": "2026-10-09T12:00:00Z",
    "kind": "kpi",
    "text": "checkout_errors = 4"
-  },
-  {
-   "ts": "2026-10-09T12:00:00Z",
-   "kind": "feedback",
-   "text": "negative · The checkout button sits below the fold on a phone. · fb-0000a001"
   },
   {
    "ts": "2026-10-09T11:30:00Z",

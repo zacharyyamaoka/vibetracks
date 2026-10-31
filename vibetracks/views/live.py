@@ -25,6 +25,8 @@ output: watching them would wake the tick with its own writes, pass after pass).
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -34,6 +36,8 @@ from typing import Any, Callable, Iterable
 from ..core import rawfile
 
 WATCH_S = 1.0
+#: The feedback notes' own look (PEP 0023): a saved note reaches the page in about a second
+NOTES_S = 0.25
 SETTLE_S = 0.15
 SETTLE_MAX_S = 1.0
 ROOTS_EVERY_S = 10.0
@@ -193,6 +197,75 @@ class Watcher:
     def health(self) -> dict[str, Any]:
         return {"files": self.files, "roots": len(self.roots), "changes": self.changes,
                 "last_change": self.last_change, "capped": self.files >= MAX_FILES}
+
+
+#: A child process's whole program: the look at the feedback folders, each change a line, a blank line after each look that found any,
+#: gone when vt serve is (its stdin closes). Stdlib, no imports of vt, -S: a few milliseconds of startup and no module of ours to keep in step.
+NOTES_LOOK = r"""
+import os, sys, threading, time
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
+pause, folders = float(sys.argv[1]), sys.argv[2:]
+def look():
+    out = {}
+    for folder in folders:
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name.endswith(".md") and not entry.name.startswith("."):
+                try:
+                    info = entry.stat()
+                except OSError:
+                    continue
+                out[entry.path] = (info.st_size, info.st_mtime_ns, info.st_ino)
+    return out
+seen = look()
+while True:
+    time.sleep(pause)
+    now = look()
+    moved = [p for p in set(now) | set(seen) if now.get(p) != seen.get(p)]
+    seen = now
+    if moved:
+        sys.stdout.write("".join(p + "\n" for p in moved) + "\n")
+        sys.stdout.flush()
+"""
+
+
+class NotesWatch:
+    """The feedback folders, looked at 4 times a second by a process of its own (PEP 0023). WHY a process: each ``stat`` gives up the GIL
+    to the pass running beside it, which keeps it for 5 ms, so a look at 600 notes took up to 3 s in vt serve's own process, measured, and
+    a saved note took 7 s to reach the page; in a child it takes a millisecond. ``moved(paths)`` runs on this thread."""
+
+    def __init__(self, folders: list[Path], moved: Callable[[list[str]], None], interval: float = NOTES_S) -> None:
+        self.moved = moved
+        self.proc = subprocess.Popen([sys.executable, "-S", "-c", NOTES_LOOK, str(interval), *map(str, folders)], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+        self.thread = threading.Thread(target=self._run, name="vt-serve-notes", daemon=True)
+
+    def start(self) -> "NotesWatch":
+        self.thread.start()
+        return self
+
+    def _run(self) -> None:
+        batch: list[str] = []
+        for line in self.proc.stdout:
+            path = line.rstrip("\n")
+            if path:
+                batch.append(path)
+                continue
+            try:
+                self.moved(batch)
+            except Exception:  # noqa: BLE001 - the full pass reads the same files and says what is wrong
+                pass
+            batch = []
+
+    def close(self) -> None:
+        try:
+            self.proc.stdin.close()
+            self.proc.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            self.proc.kill()
 
 
 class Hub:

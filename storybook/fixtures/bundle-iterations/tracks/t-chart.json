@@ -205,16 +205,6 @@
    "text": "test run unit (release): 4 passed, 0 failed"
   },
   {
-   "ts": "2026-10-07T12:30:00Z",
-   "kind": "feedback",
-   "text": "negative · The demo video plays with sound · fb-0000b004"
-  },
-  {
-   "ts": "2026-10-07T12:00:00Z",
-   "kind": "feedback",
-   "text": "positive · Seeing every candidate as a dot is great · fb-0000b002"
-  },
-  {
    "ts": "2026-10-07T10:00:00Z",
    "kind": "spec",
    "text": "spec · withdrawn · BB-040.2"
@@ -223,11 +213,6 @@
    "ts": "2026-10-07T09:30:00Z",
    "kind": "kpi",
    "text": "chart_ms = 230"
-  },
-  {
-   "ts": "2026-10-07T09:30:00Z",
-   "kind": "feedback",
-   "text": "negative · The chart cannot be printed · fb-0000b003"
   },
   {
    "ts": "2026-10-07T09:00:00Z",
@@ -268,16 +253,6 @@
    "ts": "2026-10-04T13:00:00Z",
    "kind": "spec",
    "text": "spec · added · BB-010.2 · The score chart shall name its score on the y axis"
-  },
-  {
-   "ts": "2026-10-04T13:00:00Z",
-   "kind": "feedback",
-   "text": "feedback · became BB-010.2 · fb-0000b001"
-  },
-  {
-   "ts": "2026-10-04T12:00:00Z",
-   "kind": "feedback",
-   "text": "negative · The score chart's y axis says nothing · fb-0000b001"
   },
   {
    "ts": "2026-10-04T09:30:00Z",
@@ -389,7 +364,7 @@
      "ref": "fb-0000b002",
      "auto": true,
      "polarity": "positive",
-     "title": "Seeing every candidate as a dot is great"
+     "title": "2026-10-07 Seeing every candidate as a dot is great"
     }
    ],
    "tests": [

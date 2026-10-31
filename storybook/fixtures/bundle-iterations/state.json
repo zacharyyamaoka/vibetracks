@@ -167,7 +167,7 @@
     "track": "t-chart",
     "folder": null,
     "kind": "feedback",
-    "title": "The chart cannot be printed",
+    "title": "2026-10-07 The chart cannot be printed",
     "severity": "degraded",
     "reported": "2026-10-07T09:30:00Z",
     "last_seen": null,
@@ -196,11 +196,22 @@
     "polarity": "negative",
     "observed": "The chart cannot be printed",
     "desired": "A print view",
+    "why": "",
+    "tracks": [
+     "t-chart"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-07 The chart cannot be printed.md",
+     "file": "2026-10-07 The chart cannot be printed.md"
+    },
     "filed_by": {
-     "name": "owner",
-     "person": "owner@example.com",
+     "name": "Owner",
+     "person": null,
      "agent": null
     },
+    "from": "Owner",
+    "words": "exact",
     "became": {
      "id": "BB-040.2",
      "result": null,
@@ -212,7 +223,7 @@
     "track": "t-chart",
     "folder": null,
     "kind": "feedback",
-    "title": "The demo video plays with sound",
+    "title": "2026-10-07 The demo video plays with sound",
     "severity": "degraded",
     "reported": "2026-10-07T12:30:00Z",
     "last_seen": null,
@@ -241,11 +252,22 @@
     "polarity": "negative",
     "observed": "The demo video plays with sound",
     "desired": "Muted, looping",
+    "why": "",
+    "tracks": [
+     "t-chart"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-07 The demo video plays with sound.md",
+     "file": "2026-10-07 The demo video plays with sound.md"
+    },
     "filed_by": {
-     "name": "owner",
-     "person": "owner@example.com",
+     "name": "Owner",
+     "person": null,
      "agent": null
-    }
+    },
+    "from": "Owner",
+    "words": "exact"
    },
    {
     "id": "chart:slow-draw",
@@ -299,7 +321,7 @@
     "track": "t-chart",
     "folder": null,
     "kind": "feedback",
-    "title": "Seeing every candidate as a dot is great",
+    "title": "2026-10-07 Seeing every candidate as a dot is great",
     "severity": "degraded",
     "reported": "2026-10-07T12:00:00Z",
     "last_seen": null,
@@ -344,11 +366,22 @@
     "polarity": "positive",
     "observed": "Seeing every candidate as a dot is great",
     "desired": "Keep one dot per iteration",
+    "why": "",
+    "tracks": [
+     "t-chart"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-07 Seeing every candidate as a dot is great.md",
+     "file": "2026-10-07 Seeing every candidate as a dot is great.md"
+    },
     "filed_by": {
-     "name": "owner",
-     "person": "owner@example.com",
+     "name": "Owner",
+     "person": null,
      "agent": null
     },
+    "from": "Owner",
+    "words": "exact",
     "became": {
      "id": "BB-010.1",
      "result": "pass",
@@ -360,7 +393,7 @@
     "track": "t-chart",
     "folder": null,
     "kind": "feedback",
-    "title": "The score chart's y axis says nothing",
+    "title": "2026-10-04 The score chart's y axis says nothing",
     "severity": "degraded",
     "reported": "2026-10-04T12:00:00Z",
     "last_seen": null,
@@ -403,19 +436,26 @@
     "polarity": "negative",
     "observed": "The score chart's y axis says nothing",
     "desired": "Label the y axis with what the score is",
+    "why": "",
+    "tracks": [
+     "t-chart"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-04 The score chart's y axis says nothing.md",
+     "file": "2026-10-04 The score chart's y axis says nothing.md"
+    },
     "filed_by": {
-     "name": "owner",
-     "person": "owner@example.com",
+     "name": "Owner",
+     "person": null,
      "agent": null
     },
+    "from": "Owner",
+    "words": "exact",
     "became": {
      "id": "BB-010.2",
      "result": "pass",
      "statement": "The score chart shall name its score on the y axis"
-    },
-    "edited": {
-     "ts": "2026-10-04T13:00:00Z",
-     "by": "owner"
     }
    }
   ],

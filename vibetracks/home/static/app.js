@@ -80,6 +80,7 @@
     }
     mountPanel();
     VT.render();
+    VT.checkKit();
     if (again) { const next = again === true; again = false; refresh(next); }
     return changed;
   }

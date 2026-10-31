@@ -240,12 +240,11 @@ class Mining(TwoMachines):
         rows = self.rows()
         row = next(iter(rows.values()))
         self.assertEqual((row["track"], row["observed"], row["desired"]), ("arm", "The chart is too loud.", "Make it calm."))
-        self.assertEqual(row["link"]["message"], "m-1")
-        self.assertEqual(row["link"]["session"], f"fake:{SID}")
-        self.assertEqual(row["link"]["join"], "cwd:/work/arm")
+        self.assertEqual(row["reacting_to"], f"fake:{SID}#m-1")
+        self.assertEqual(report["rows"][0]["link"]["join"], "cwd:/work/arm")
+        self.assertEqual(row["words"], "exact")
         self.assertEqual(row["reported"], "2026-10-30T10:00:00Z", "the row is dated when it was said")
-        said_records = [r for r in self.ws.records(self.work) if r["type"] == "feedback"]
-        self.assertEqual(said_records[0]["by"]["via"], "mine")
+        self.assertEqual([r for r in self.ws.records(self.work) if r["type"] == "feedback"], [], "the note is the row: no record")
         again = self.mine()
         self.assertEqual((again["known"], again["rows"]), (1, []), "a re-run files nothing")
         self.ws.ok("tick")
@@ -267,21 +266,15 @@ class Mining(TwoMachines):
         report = self.mine()
         self.assertEqual((report["rows"], report["not_exact"]), ([], 1))
 
-    def test_no_rule_no_guess_the_inbox(self) -> None:
+    def test_no_rule_no_guess_an_untagged_row_is_just_a_row(self) -> None:
         self.table = {"This other thing is broken": [{"polarity": "negative", "observed": "This other thing is broken", "desired": ""}]}
         self.messages(self.said("m-2", "This other thing is broken", cwd="/somewhere/else"))
         report = self.mine("--dry-run")
-        self.assertEqual((report["rows"][0]["track"], report["rows"][0]["link"]["join"]), ("inbox", "inbox"))
+        self.assertEqual((report["rows"][0]["track"], report["rows"][0]["link"]["join"]), (None, "no rule"))
         self.mine()
         self.ws.ok("tick")
-        rows = self.rows()
-        row = next(iter(rows.values()))
-        self.assertEqual(row["track"], "inbox")
-        self.ws.ok("feedback", "inbox", "move", row["id"], "--to", "arm")
-        self.ws.ok("tick")
-        moved = next(iter(self.rows().values()))
-        self.assertEqual((moved["track"], moved["id"], moved["reported"], moved["observed"]),
-                         ("arm", row["id"], row["reported"], "This other thing is broken"), "its words and its date move with it")
+        row = next(iter(self.rows().values()))
+        self.assertEqual((row["track"], row["tracks"]), (None, []))
 
     def test_a_link_command_gives_the_row_its_place(self) -> None:
         self.table = {"The chart is too loud": [{"polarity": "negative", "observed": "The chart is too loud", "desired": ""}]}
@@ -407,16 +400,16 @@ class Mining(TwoMachines):
         self.table = {text: [self.found(text, track="nope")]}
         self.messages(self.said("m-1", text, cwd="/somewhere/else"))
         row = self.mine("--dry-run")["rows"][0]
-        self.assertEqual((row["track"], row["link"]["join"]), ("inbox", "inbox"))
+        self.assertEqual((row["track"], row["link"]["join"]), (None, "no rule"))
 
-    def test_no_track_named_falls_back_to_the_session_rule_then_the_inbox(self) -> None:
+    def test_no_track_named_falls_back_to_the_session_rule_then_to_none(self) -> None:
         text = "The search box on the parts page should be centred"
         for answer in (self.found(text, track=""), self.found(text)):
             self.table = {text: [answer]}
             self.messages(self.said("m-1", text, cwd="/work/arm"))
             self.assertEqual(self.mine("--dry-run")["rows"][0]["track"], "arm")
             self.messages(self.said("m-1", text, cwd="/somewhere/else"))
-            self.assertEqual(self.mine("--dry-run")["rows"][0]["track"], "inbox")
+            self.assertIsNone(self.mine("--dry-run")["rows"][0]["track"])
 
     # --- the watermark -------------------------------------------------------------------------------------------
 
@@ -518,9 +511,9 @@ class DisagreeingSignalsTest(unittest.TestCase):
         tracks.known = {"brain", "robotparts"}
         return tracks
 
-    def test_a_cwd_the_branch_contradicts_is_the_inbox(self) -> None:
+    def test_a_cwd_the_branch_contradicts_is_no_track(self) -> None:
         track, how = self.tracks().checked(("brain", "cwd:/vault"), {"branch": "claude/robotparts-data-ui-1a73c8"})
-        self.assertEqual(track, "inbox")
+        self.assertIsNone(track)
         self.assertIn("robotparts", how)
 
     def test_a_branch_rule_or_a_bind_stands(self) -> None:

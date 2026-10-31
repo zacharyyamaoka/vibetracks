@@ -6,7 +6,8 @@ everything the human can do."
 ``tests/test_parity.py`` reads this table against the code in both directions, so a new verb without its other half fails
 the gate: each CLI action and flag (argparse itself), each ``act/*`` route and body key (``views/act.py``), and each
 ``data-act`` in the three tabs (``home/static/``). A row names the page's control (its ``data-act``), the route, and the CLI
-action. The third surface, the raw file (``core/rawfile.py``), takes the same fields per column: ``RAW_FILE`` says which.
+action. The third surface is the file itself: a feedback row's note (``core/feedback_notes.py``, PEP 0023) and a spec item's line in
+the raw file (``core/rawfile.py``). ``RAW_FILE`` says how each action is written there.
 
 **An exception is a decision, written here with its reason**, never a hole the test skips.
 """
@@ -19,9 +20,6 @@ WRITES = (
     ("feedback", "edit", "feedback", "acceptEdit"),
     ("feedback", "withdraw", "feedback", "fbwithdraw"),
     ("feedback", "restore", "feedback", "fbrestore"),
-    ("feedback", "move", "feedback", "fbmove"),
-    ("feedback", "repeat", "relation", "fbmarksave"),
-    ("feedback", "conflict", "relation", "fbmarksave"),
     ("spec", "add", "spec", "rqsave"),
     ("spec", "edit", "spec", "rqsave"),
     ("spec", "defer", "spec", "rqstatus"),
@@ -43,6 +41,9 @@ EXCEPTIONS = {
                           "on purpose. What it files is ordinary rows, with every page action.",
 }
 
+#: PEP 0023: ``act/note``, the side panel's save of a note's whole text. No CLI verb, on purpose: the note IS the agent's half.
+NOTE_FILES = {"feedback": "<feedback folder>/<note>.md"}
+
 #: PEP 0021: ``act/base``, the page's write of a space's view file (a column dragged, a view picked). No CLI verb, on purpose: the file
 #: IS the agent's half (``<space>/views/feedback.base``, plain text, read back on the next tick), and a verb would be a second way
 #: to say what a text edit says.
@@ -52,20 +53,20 @@ VIEW_FILES = {"feedback": "views/feedback.base"}
 #: folds, forms opening), and the controls of a field of a verb in :data:`WRITES` (a row's ±, link and became are `edit`).
 #: A new ``data-act`` must be added here or to :data:`WRITES`: that is the check.
 PAGE_ONLY = frozenset(("""
-    fbbecame fbjump fbbecamesave fbnewspec fbmark copy fblink fbunbecame
+    fbbecame fbjump fbbecamesave fbnewspec copy fbunbecame
     specview specpart specfold specopen specrun rqorder rqfeedback rqjump rqnew rqedit rqcancel rqmarkopen rqmark
     itopen itmetric itfilter itnew itcancel itedit
 """).split())
 
-#: act/feedback's body key -> the CLI flag that says the same. The raw file's column has the key's own name.
-FEEDBACK_FIELDS = {"polarity": "--positive", "observed": "--observed", "desired": "--desired",
-                   "observed_media": "--observed-media", "desired_media": "--desired-media", "link": "--link",
-                   "became": "--became", "to": "--to", "id": "id", "track": "track", "withdrawn": "action"}
+#: act/feedback's body key -> the CLI flag that says the same. Each is a property or a section of the note.
+FEEDBACK_FIELDS = {"polarity": "--positive", "observed": "--observed", "desired": "--desired", "why": "--why", "link": "--link",
+                   "became": "--became", "tracks": "--tracks", "tags": "--tags", "from": "--from", "words": "--words", "id": "id",
+                   "track": "track", "withdrawn": "action"}
 #: CLI flags with no body key, and why.
-FEEDBACK_CLI_ONLY = {"--title": "a one-line name of a row, from PEP 0018; the page shows a row's words, so it has no use for one",
-                     "--negative": "--positive's other half: polarity", "--of": "a mark: act/relation's b",
-                     "--with": "a mark: act/relation's b", "--clear": "a mark: act/relation's clear",
-                     "--why": "a mark: act/relation's why", "--json": "how a verb prints"}
+FEEDBACK_CLI_ONLY = {"--negative": "--positive's other half: polarity",
+                     "--observed-media": "a file stored beside the notes and embedded; the page does this with act/attach and the words",
+                     "--desired-media": "the same", "--comment": "an agent's words in an [!ai] callout, beside a person's: a person just writes in the note",
+                     "--json": "how a verb prints"}
 SPEC_FIELDS = {"track": "track", "action": "action", "id": "id_arg", "verb": "--shall", "statement": "--statement",
                "verify": "--verify", "feature": "--feature", "description": "--description", "tests": "--test",
                "kpi": "--kpi", "sources": "--source", "from_feedback": "--from-feedback", "deferred": "--deferred",
@@ -77,11 +78,9 @@ ITERATION_FIELDS = {"track": "track", "action": "action", "key": "key", "commits
 ITERATION_CLI_ONLY = {"--json": "how a verb prints"}
 
 #: What the raw file can't do, on purpose: an action that is not a cell.
-RAW_FILE = {"feedback": {"withdraw": "delete the line", "add": "a line with no id", "edit": "a cell", "repeat": "repeat_of",
-                         "conflict": "conflicts", "restore": "not in the file: a withdrawn row is off it (vt feedback restore)",
-                         "move": "not in the file: one file per track (vt feedback move)"},
+RAW_FILE = {"feedback": {"add": "a new note in the folder", "edit": "the note", "withdraw": "withdrawn: true", "restore": "withdrawn off"},
             "spec": {"add": "a line with no id", "edit": "a cell", "defer": "status", "activate": "status", "withdraw": "delete the line",
                      "repeat": "repeat_of", "conflict": "conflicts"}}
 
-__all__ = ["VIEW_FILES", "EXCEPTIONS", "FEEDBACK_CLI_ONLY", "FEEDBACK_FIELDS", "ITERATION_CLI_ONLY", "ITERATION_FIELDS", "PAGE_ONLY", "RAW_FILE",
+__all__ = ["NOTE_FILES", "VIEW_FILES", "EXCEPTIONS", "FEEDBACK_CLI_ONLY", "FEEDBACK_FIELDS", "ITERATION_CLI_ONLY", "ITERATION_FIELDS", "PAGE_ONLY", "RAW_FILE",
            "READS", "SPEC_CLI_ONLY", "SPEC_FIELDS", "WRITES"]

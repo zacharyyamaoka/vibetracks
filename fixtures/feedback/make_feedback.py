@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import sys
 import shutil
 from pathlib import Path
 
@@ -109,8 +110,12 @@ def main() -> None:
             path.rename(path.with_name(path.name.replace("t-app", TRACK)))
     with (SPACE / "producers" / "app" / "issues.jsonl").open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(PRODUCER, ensure_ascii=False) + "\n")
+    # PEP 0023: a person's and a mined row is a note; an override of a producer's row and a mark stay records
+    sys.path.insert(0, str(HERE.parent))
+    from feedback_notes_fixture import write_notes  # noqa: PLC0415
+
     with (SPACE / "records" / HOST / "2026-10-09.jsonl").open("a", encoding="utf-8", newline="\n") as handle:
-        for line in RECORDS:
+        for line in write_notes(RECORDS, SPACE / "feedback"):
             handle.write(json.dumps(line, ensure_ascii=False) + "\n")
     (SPACE / "attachments").mkdir()
     (SPACE / "attachments" / ATTACHMENT).write_bytes(PNG)

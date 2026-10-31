@@ -378,7 +378,7 @@
     "track": "t-shop",
     "folder": null,
     "kind": "feedback",
-    "title": "The checkout button sits below the fold on a phone.",
+    "title": "2026-10-09 The checkout button sits below the fold on a phone",
     "severity": "degraded",
     "reported": "2026-10-09T12:00:00Z",
     "last_seen": null,
@@ -407,11 +407,22 @@
     "polarity": "negative",
     "observed": "The checkout button sits below the fold on a phone.",
     "desired": "",
+    "why": "",
+    "tracks": [
+     "t-shop"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-09 The checkout button sits below the fold on a phone.md",
+     "file": "2026-10-09 The checkout button sits below the fold on a phone.md"
+    },
     "filed_by": {
-     "name": "owner",
-     "person": "owner@example.com",
+     "name": "Owner",
+     "person": null,
      "agent": null
     },
+    "from": "Owner",
+    "words": "exact",
     "repeats": {
      "count": 2,
      "dates": [
@@ -429,7 +440,7 @@
     "track": "t-shop",
     "folder": null,
     "kind": "feedback",
-    "title": "The receipt email arrives within seconds.",
+    "title": "2026-10-09 The receipt email arrives within seconds",
     "severity": "degraded",
     "reported": "2026-10-09T13:00:00Z",
     "last_seen": null,
@@ -457,12 +468,23 @@
     },
     "polarity": "positive",
     "observed": "The receipt email arrives within seconds.",
-    "desired": "Keep it that fast.",
+    "desired": "Keep it that fast.\n\n![[../attachments/7c36483b937f722bc8a8052eb61978bc.png]]",
+    "why": "",
+    "tracks": [
+     "t-shop"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-09 The receipt email arrives within seconds.md",
+     "file": "2026-10-09 The receipt email arrives within seconds.md"
+    },
     "filed_by": {
-     "name": "owner",
-     "person": "owner@example.com",
+     "name": "Owner",
+     "person": null,
      "agent": null
     },
+    "from": "Owner",
+    "words": "exact",
     "desired_media": [
      {
       "name": "7c36483b937f722bc8a8052eb61978bc.png",
@@ -470,15 +492,11 @@
       "ref": "f/demo/self/attachments/7c36483b937f722bc8a8052eb61978bc.png"
      }
     ],
-    "edited": {
-     "ts": "2026-10-09T17:20:00Z",
-     "by": "owner"
-    },
     "conflicts": [
      {
       "id": "fb-0000a007",
       "kind": "feedback",
-      "text": "An attachment",
+      "text": "![[../attachments/7c36483b937f722bc8a8052eb61978bc.png]]",
       "by": "owner",
       "why": "fast or thorough"
      }
@@ -542,7 +560,7 @@
     "track": "t-shop",
     "folder": null,
     "kind": "feedback",
-    "title": "Error messages say “Something went wrong”.",
+    "title": "2026-10-09 Error messages say “Something went wrong”",
     "severity": "degraded",
     "reported": "2026-10-09T14:00:00Z",
     "last_seen": null,
@@ -571,22 +589,29 @@
     "polarity": "negative",
     "observed": "Error messages say “Something went wrong”.",
     "desired": "Name what failed, and the one thing to try next.",
+    "why": "",
+    "tracks": [
+     "t-shop"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-09 Error messages say “Something went wrong”.md",
+     "file": "2026-10-09 Error messages say “Something went wrong”.md"
+    },
     "filed_by": {
-     "name": "owner",
-     "person": "owner@example.com",
+     "name": "Owner",
+     "person": null,
      "agent": null
     },
-    "edited": {
-     "ts": "2026-10-09T15:30:00Z",
-     "by": "owner"
-    }
+    "from": "Owner",
+    "words": "exact"
    },
    {
     "id": "fb-0000a006",
     "track": "t-shop",
     "folder": null,
     "kind": "feedback",
-    "title": "The checkout button is below the fold on my phone again",
+    "title": "2026-10-09 The checkout button is below the fold on my phone again",
     "severity": "degraded",
     "reported": "2026-10-09T17:05:00Z",
     "last_seen": null,
@@ -615,19 +640,26 @@
     "polarity": "negative",
     "observed": "The checkout button is below the fold on my phone again",
     "desired": "",
+    "why": "",
+    "tracks": [
+     "t-shop"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-09 The checkout button is below the fold on my phone again.md",
+     "file": "2026-10-09 The checkout button is below the fold on my phone again.md"
+    },
     "filed_by": {
-     "name": "owner",
-     "person": "owner@example.com",
+     "name": "vt feedback mine",
+     "person": null,
      "agent": null
     },
+    "from": "Owner",
+    "words": "exact",
+    "reacting_to": "claude-code:aaaa1111-0000-4000-8000-000000000001#bbbb2222-0000-4000-8000-000000000001",
     "link": {
-     "kind": "transcript",
-     "ref": "[[2026-10-09 — aaaa1111 (CHAT)#^vt-0a1b2c3d]]",
-     "url": "obsidian://open?vault=demo&file=Chats%2F2026-10-09%20%E2%80%94%20aaaa1111%20%28CHAT%29%23%5Evt-0a1b2c3d",
-     "session": "claude-code:aaaa1111-0000-4000-8000-000000000001",
-     "message": "bbbb2222-0000-4000-8000-000000000001",
-     "at": "2026-10-09T17:05:00Z",
-     "join": "branch:vt/shop-*"
+     "kind": "note",
+     "ref": "[[2026-10-09 — aaaa1111 (CHAT)#^vt-0a1b2c3d]]"
     },
     "repeat_of": "fb-0000a001"
    },
@@ -636,7 +668,7 @@
     "track": "t-shop",
     "folder": null,
     "kind": "feedback",
-    "title": "Search results jump when their images load.",
+    "title": "2026-10-09 Search results jump when their images load",
     "severity": "degraded",
     "reported": "2026-10-09T17:10:00Z",
     "last_seen": null,
@@ -663,31 +695,39 @@
      "lease": null
     },
     "polarity": "negative",
-    "observed": "Search results jump when their images load.",
+    "observed": "Search results jump when their images load.\n\n![[../attachments/7c36483b937f722bc8a8052eb61978bc.png]]",
     "desired": "Reserve each image's box so nothing moves.",
-    "filed_by": {
-     "name": "claude-code · claude-opus-5-5",
-     "person": "owner@example.com",
-     "agent": "claude-code"
+    "why": "",
+    "tracks": [
+     "t-shop"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-09 Search results jump when their images load.md",
+     "file": "2026-10-09 Search results jump when their images load.md"
     },
+    "filed_by": {
+     "name": "claude-code",
+     "person": null,
+     "agent": null
+    },
+    "from": "Owner",
+    "words": "ai",
+    "reacting_to": "claude-code:aaaa1111-0000-4000-8000-000000000001",
     "observed_media": [
      {
       "name": "7c36483b937f722bc8a8052eb61978bc.png",
       "kind": "image",
       "ref": "f/demo/self/attachments/7c36483b937f722bc8a8052eb61978bc.png"
      }
-    ],
-    "edited": {
-     "ts": "2026-10-09T17:25:00Z",
-     "by": "claude-code · claude-opus-5-5"
-    }
+    ]
    },
    {
     "id": "fb-0000a007",
     "track": "t-shop",
     "folder": null,
     "kind": "feedback",
-    "title": "An attachment",
+    "title": "2026-10-09 fb-0000a007",
     "severity": "degraded",
     "reported": "2026-10-09T17:35:00Z",
     "last_seen": null,
@@ -713,14 +753,24 @@
      "holder": null,
      "lease": null
     },
-    "polarity": "negative",
-    "observed": "",
+    "observed": "![[../attachments/7c36483b937f722bc8a8052eb61978bc.png]]",
     "desired": "",
+    "why": "",
+    "tracks": [
+     "t-shop"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-09 fb-0000a007.md",
+     "file": "2026-10-09 fb-0000a007.md"
+    },
     "filed_by": {
-     "name": "owner",
-     "person": "owner@example.com",
+     "name": "Owner",
+     "person": null,
      "agent": null
     },
+    "from": "Owner",
+    "words": "exact",
     "observed_media": [
      {
       "name": "7c36483b937f722bc8a8052eb61978bc.png",
@@ -732,7 +782,7 @@
      {
       "id": "fb-0000a002",
       "kind": "feedback",
-      "text": "The receipt email arrives within seconds. · Keep it that fast.",
+      "text": "The receipt email arrives within seconds. · Keep it that fast.\n\n![[../attachments/7c36483b937f722bc8a8052eb61978bc.png]]",
       "by": "owner",
       "why": "fast or thorough"
      }
@@ -930,10 +980,27 @@
    {
     "id": "fb-0000a004",
     "track": "t-shop",
-    "withdrawn_at": "2026-10-09T16:45:00Z",
+    "title": "2026-10-09 The coupon field accepts spaces",
+    "reported": "2026-10-09T16:00:00Z",
     "observed": "The coupon field accepts spaces.",
     "desired": "Refuse a code with spaces and say why.",
-    "polarity": "negative"
+    "why": "",
+    "tracks": [
+     "t-shop"
+    ],
+    "tags": [],
+    "note": {
+     "ref": "f/demo/self/feedback/2026-10-09 The coupon field accepts spaces.md",
+     "file": "2026-10-09 The coupon field accepts spaces.md"
+    },
+    "filed_by": {
+     "name": "claude-code",
+     "person": null,
+     "agent": null
+    },
+    "polarity": "negative",
+    "from": "Owner",
+    "words": "ai"
    }
   ]
  }
