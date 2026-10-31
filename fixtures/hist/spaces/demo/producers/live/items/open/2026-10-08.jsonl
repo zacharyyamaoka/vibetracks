@@ -1,0 +1,3 @@
+{"item_id": "2026-10-08-0", "t": "2026-10-08T16:30:00Z", "latency_ms": 640, "success": true, "failure_mode": null, "facets": {"profile": "alpha"}}
+{"item_id": "2026-10-08-1", "t": "2026-10-08T16:30:00Z", "latency_ms": 900, "success": true, "failure_mode": null, "facets": {"profile": "alpha"}}
+{"item_id": "2026-10-08-2", "t": "2026-10-08T16:30:00Z", "latency_ms": 2400, "success": true, "failure_mode": null, "facets": {"profile": "alpha"}}

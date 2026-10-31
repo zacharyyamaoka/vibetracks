@@ -93,6 +93,23 @@ DEPRECATED_KEYS = {
 }
 
 
+def hist_problem(hist: dict) -> str | None:
+    """What a point's ``hist`` cannot mean, or None: the shape the schema cannot say (edges that do not ascend, one
+    count fewer than edges). WHY here and in the page both: a producer hears it from vt check before a chart draws
+    bars against the wrong bins."""
+
+    edges, counts = hist.get("edges"), hist.get("counts")
+    if not isinstance(edges, list) or not isinstance(counts, list):
+        return "edges and counts are lists"
+    if any(isinstance(e, bool) or not isinstance(e, (int, float)) for e in edges):
+        return "every edge is a number"
+    if any(b <= a for a, b in zip(edges, edges[1:])):
+        return "edges ascend"
+    if len(counts) != len(edges) - 1:
+        return f"{len(edges)} edges make {len(edges) - 1} bins, not {len(counts)}"
+    return None
+
+
 def legacy_parent(named: Any, track: str | None, titles: dict[str, Any]) -> tuple[str | None, str]:
     """The parent a deprecated ``vibe-project`` value names among one space's tracks (``titles``: id -> vibe-title):
     the track whose id it is, else whose title it is (case and spacing aside), else whose id its slug is. Returns
@@ -634,6 +651,10 @@ class Checker:
             if name == "vt-kpi-point-1" and line.get("status") in UNMEASURED and line.get("value") == 0 \
                     and not isinstance(line.get("value"), bool):
                 self.report.add("error", where_line, f"an unmeasured point ({line['status']}) carries value null, never 0")
+            if name == "vt-kpi-point-1" and isinstance(line.get("hist"), dict):
+                why = hist_problem(line["hist"])
+                if why:
+                    self.report.add("error" if mode == "strict" else "warning", where_line, f"hist: {why}")
             if name == "vt-need-1" and isinstance(line.get("ask"), str) and "\n" in line["ask"]:
                 self.report.add("error", where_line, "ask is one line; the full question goes in question_md")
             if name == "vt-run-1":

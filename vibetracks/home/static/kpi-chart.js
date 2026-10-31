@@ -1691,6 +1691,10 @@
     return h && Array.isArray(h.edges) && Array.isArray(h.counts) && h.counts.length && h.edges.length === h.counts.length + 1
       && h.edges.every(num) && h.counts.every(num) ? h : null;
   };
+  /** The point whose `hist` a point's page draws: its own, else a sibling's at the same time. WHY: a lines KPI carries
+   *  it on one line's point (ClaudeParty's live timings, on p50), and a p95 point has the same samples behind it. */
+  const histPoint = (doc, p) => (!p ? null : histOf(p) ? p
+    : ((doc && doc.series) || []).find((q) => q && q.kpi === p.kpi && q.t === p.t && !isRef(q) && histOf(q)) || null);
   /** A local calendar day "2026-10-03" as a Date at local noon (new Date("2026-10-03") is UTC midnight: the day before
    *  west of Greenwich). */
   const localDay = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : null; };
@@ -2182,10 +2186,11 @@
       else if (seg.type === 'run') host.innerHTML = this._runView(seg.id);
       else if (seg.type === 'item') host.innerHTML = this._itemView(this.stack[this.stack.length - 2].id, seg.id);
       else host.innerHTML = `<div class="banner">Unknown drill level "${esc(seg.type)}".</div>`;
-      // a point that carries its own histogram (`hist`) draws it under its card
+      // a point with a histogram (`hist`, its own or a sibling's at the same time) draws it under its card
       const p = seg.type === 'point' ? this._pointOf(seg.id) : null;
-      const hh = p && histOf(p) ? host.querySelector('[data-testid="vtk-hist"]') : null;
-      this._ec('phist', hh, hh ? histOption(p.hist, K.byId(this.doc)[p.kpi] || { id: p.kpi, title: p.kpi }, theme(this)) : null);
+      const shown = histPoint(this.doc, p);
+      const hh = shown ? host.querySelector('[data-testid="vtk-hist"]') : null;
+      this._ec('phist', hh, hh ? histOption(shown.hist, K.byId(this.doc)[p.kpi] || { id: p.kpi, title: p.kpi }, theme(this)) : null);
       if (seg.type === 'point' && this.state.by) this._break(this._pointOf(seg.id) ? this._pointOf(seg.id).source.run_ids : [], host.querySelector('.vtk-break'));
     }
     _pointOf(id) {
@@ -2213,7 +2218,7 @@
         .concat(countsFor(kpi, p) ? [] : [['counted', `<span class="faint">no: its role is ${esc(lab.role || 'none')}, the headline counts ${esc(kpi.headline_role)} only</span>`]])
         .map(([k, v]) => `<span class="faint">${k}</span><span>${v}</span>`).join('');
       const head = `<div class="vtk-card" data-testid="vtk-point"><div class="vtk-dd-title"><h2>${esc(kpi.title || kpi.id)} · ${esc(when(p.t))}</h2></div>
-        <div class="pg-kvl vtk-kv">${kv}</div><p class="vtk-formula-line">${this._formula(kpi, ids)}</p></div>${histOf(p) ? histBlock(p, kpi, 'Its distribution') : ''}`;
+        <div class="pg-kvl vtk-kv">${kv}</div><p class="vtk-formula-line">${this._formula(kpi, ids)}</p></div>${histPoint(this.doc, p) ? histBlock(histPoint(this.doc, p), kpi, 'Its distribution') : ''}`;
       if (kpi.group === 'Tests') {
         // WHY not runs (round 5): a Tests point is computed over the test history window, not over runs this page lists
         // (the spec runs stay out of the KPI refs, so the Results tab stays clean); it names that window's newest commit

@@ -1,0 +1,300 @@
+{
+ "schema": "vt-state-track/1",
+ "id": "t-speed",
+ "summary": {
+  "id": "t-speed",
+  "space": "demo",
+  "title": "Speed, measured and in use",
+  "parent": null,
+  "children": [],
+  "status": null,
+  "priority": 1,
+  "state": {
+   "word": "idle",
+   "label": "Idle",
+   "rule": "idle",
+   "why": "last activity at 2026-10-05 10:00Z (a producer write) · nothing open · past the 15-min gap, inside vibe-stall-hours 200"
+  },
+  "health": "green",
+  "rollup": null,
+  "answer": {
+   "moving": {
+    "word": "still",
+    "worked_s_24h": null,
+    "worked_s_7d": null,
+    "last_activity": "2026-10-05T10:00:00Z",
+    "why": "no producer write in 24 h (last at 2026-10-05 10:00Z) · no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+   },
+   "improving": {
+    "word": "improving",
+    "kpi": "build_s",
+    "from": 412.0,
+    "to": 380.0,
+    "window_d": 7,
+    "why": "412 → 380 over 7 d"
+   },
+   "waiting": {
+    "count": 0,
+    "blocking": 0,
+    "live": 0,
+    "oldest": null,
+    "why": "nothing waiting on you"
+   }
+  },
+  "headline": {
+   "kpi": "build_s",
+   "title": "Build time",
+   "value": 380.0,
+   "unit": "s",
+   "status": "measured",
+   "t": "2026-10-05T10:00:00Z",
+   "delta_7d": -32.0,
+   "direction": "lower",
+   "target": null,
+   "format": null
+  },
+  "destination": {
+   "status": "unset",
+   "goal": null,
+   "due": null,
+   "met": 0,
+   "of": 0
+  },
+  "sessions": {
+   "live": null,
+   "working": null,
+   "total_7d": null,
+   "why": "no agent events ingested on this machine yet (vt serve or vt tick ingests)"
+  },
+  "last_producer_write": "2026-10-05T10:00:00Z",
+  "as_of": "2026-10-05T10:00:00Z",
+  "detail": "tracks/t-speed.json"
+ },
+ "destination": {
+  "goal": null,
+  "due": null,
+  "conditions": []
+ },
+ "kpis": [
+  {
+   "id": "open_ms",
+   "title": "Open a chat",
+   "level": 0,
+   "unit": "ms",
+   "direction": "lower",
+   "folder": "producers/live",
+   "latest": null,
+   "best": null,
+   "change": null,
+   "trend": null,
+   "target": null,
+   "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-09T18:50:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   },
+   "slices": {
+    "stat": [
+     {
+      "value": "p50",
+      "kpi_value": 480,
+      "n_runs": 12
+     },
+     {
+      "value": "p95",
+      "kpi_value": 2400,
+      "n_runs": 12
+     }
+    ]
+   },
+   "lines_by": "stat",
+   "lines": [
+    {
+     "value": "p50",
+     "latest": {
+      "t": "2026-10-09T18:50:00Z",
+      "value": 480,
+      "status": "measured",
+      "n": 12,
+      "runs": 3
+     },
+     "best": 480,
+     "change": 0,
+     "trend": "flat",
+     "why": "480 → 480 over 7 d",
+     "points": [
+      {
+       "t": "2026-10-07T17:00:00Z",
+       "value": 480,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-08T16:30:00Z",
+       "value": 480,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-09T18:50:00Z",
+       "value": 480,
+       "status": "measured"
+      }
+     ]
+    },
+    {
+     "value": "p95",
+     "latest": {
+      "t": "2026-10-09T18:50:00Z",
+      "value": 2400,
+      "status": "measured",
+      "n": 12,
+      "runs": 3
+     },
+     "best": 900,
+     "change": 1500,
+     "trend": "worse",
+     "why": "900 → 2400 over 7 d",
+     "points": [
+      {
+       "t": "2026-10-07T17:00:00Z",
+       "value": 900,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-08T16:30:00Z",
+       "value": 2400,
+       "status": "measured"
+      },
+      {
+       "t": "2026-10-09T18:50:00Z",
+       "value": 2400,
+       "status": "measured"
+      }
+     ]
+    }
+   ],
+   "group": "Live timings"
+  },
+  {
+   "id": "open_ms_p50",
+   "title": "Open a chat, p50",
+   "level": 2,
+   "unit": "ms",
+   "direction": "lower",
+   "folder": "producers/live",
+   "latest": {
+    "t": "2026-10-09T18:50:00Z",
+    "value": 480,
+    "status": "measured",
+    "n": 12,
+    "runs": 3
+   },
+   "best": 480,
+   "change": 0,
+   "trend": "flat",
+   "target": null,
+   "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-09T18:50:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   },
+   "group": "Live timings"
+  },
+  {
+   "id": "build_s",
+   "title": "Build time",
+   "level": 0,
+   "unit": "s",
+   "direction": "lower",
+   "folder": "producers/bench",
+   "latest": {
+    "t": "2026-10-05T10:00:00Z",
+    "value": 380.0,
+    "status": "measured",
+    "n": 1,
+    "runs": 1
+   },
+   "best": 380.0,
+   "change": -32.0,
+   "trend": "improving",
+   "target": null,
+   "headline_role": null,
+   "fresh": {
+    "last_write": "2026-10-05T10:00:00Z",
+    "cadence_s": null,
+    "state": "unknown"
+   }
+  }
+ ],
+ "gates": [],
+ "needs": [],
+ "sessions": [],
+ "worked_daily": [],
+ "timeline": [
+  {
+   "ts": "2026-10-05T10:00:00Z",
+   "kind": "run",
+   "text": "producer run build.2026-10-05 in producers/bench"
+  },
+  {
+   "ts": "2026-10-05T10:00:00Z",
+   "kind": "kpi",
+   "text": "build_s = 380"
+  },
+  {
+   "ts": "2026-10-01T10:00:00Z",
+   "kind": "run",
+   "text": "producer run build.2026-10-01 in producers/bench"
+  },
+  {
+   "ts": "2026-10-01T10:00:00Z",
+   "kind": "kpi",
+   "text": "build_s = 412"
+  }
+ ],
+ "memory": [],
+ "claims": [],
+ "spec": null,
+ "producers": [
+  {
+   "folder": "producers/live",
+   "title": "Live timings (fixture)",
+   "last_write": "2026-10-09T18:50:00Z",
+   "cadence_s": null,
+   "expect": null,
+   "freshness": "unknown"
+  },
+  {
+   "folder": "producers/bench",
+   "title": "Build bench (fixture)",
+   "last_write": "2026-10-05T10:00:00Z",
+   "cadence_s": null,
+   "expect": null,
+   "freshness": "unknown"
+  }
+ ],
+ "refs": {
+  "note": "f/demo/self/tracks/t-speed.md",
+  "readme": null,
+  "kpi": [
+   {
+    "folder": "producers/live",
+    "catalog": "f/demo/self/producers/live/kpi_catalog.json",
+    "series": "f/demo/self/producers/live/kpi_series.jsonl",
+    "runs": "f/demo/self/producers/live/runs_table.jsonl",
+    "local_only": false
+   },
+   {
+    "folder": "producers/bench",
+    "catalog": "f/demo/self/producers/bench/kpi_catalog.json",
+    "series": "f/demo/self/producers/bench/kpi_series.jsonl",
+    "runs": "f/demo/self/producers/bench/runs_table.jsonl",
+    "local_only": false
+   }
+  ],
+  "tabs": [],
+  "reports": []
+ },
+ "problems": []
+}
