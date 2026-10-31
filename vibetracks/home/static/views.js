@@ -405,6 +405,17 @@
       <hr><div class="lab">Display properties</div>
       <div class="props">${COLS.map(([k, l]) => `<button class="${S.props[k] ? 'on' : ''}" data-act="prop" data-id="${k}">${l}</button>`).join('')}</div></div>`;
   }
+  /** Home's two tabs, Zach 2026-10-31: "feedback should have it's own icon on the side bar, but should be a tab on the home page." Each is a
+   *  page of its own, so #/ and #/feedback stay what they were and a kept sheet keeps its place; the page's title is the tab that is on. */
+  VT.ui.homeTabs = (on) => {
+    const open = (((VT.doc && VT.doc.issues) || {}).counts || {}).open;
+    const count = open ? `<span class="home-tab-n">${esc(open)}</span>` : '';
+    const tab = (id, words, href, extra = '') => (id === on
+      ? `<h1 role="tab" aria-selected="true" data-testid="vt-home-tab-${id}">${words}</h1>`
+      : `<a role="tab" aria-selected="false" class="home-tab" href="${href}" data-testid="vt-home-tab-${id}">${words}${extra}</a>`);
+    return `<div class="home-tabs" role="tablist" aria-label="Home">${tab('tracks', 'Tracks', '#/')}${tab('feedback', 'Feedback', '#/feedback', count)}</div>`;
+  };
+
   VT.page('home', {
     title: () => 'Tracks',
     render(r) {
@@ -413,7 +424,7 @@
       // PEP 0017: "live" only while vt serve's stream is up; otherwise how long ago the page last read the bundle
       const fresh = VT.push ? VT.push.html() : '';
       const problems = Array.isArray(d.problems) ? d.problems : [];
-      return `<div class="page wide" data-testid="vt-home-page" data-view="${esc(S.view)}"><div class="crumb">Home</div><h1>Tracks</h1><p class="sub">${summary()}</p>
+      return `<div class="page wide" data-testid="vt-home-page" data-view="${esc(S.view)}"><div class="crumb">Home</div>${VT.ui.homeTabs('tracks')}<p class="sub">${summary()}</p>
         ${VT.error ? `<div class="banner">Last refresh failed (${esc(VT.error)}); showing the bundle read ${esc(VT.ago(new Date(VT.fetchedAt).toISOString()))}.</div>` : ''}
         ${VT.ui.decisionsStrip({ rows: decisionRows() })}
         <div class="bar">${[['active', 'Active'], ['done', 'Done'], ['all', 'All tracks']].map(([k, l]) => `<button class="pill ${S.tabset === k ? 'on' : ''}" data-act="tabset" data-id="${k}">${l}</button>`).join('')}

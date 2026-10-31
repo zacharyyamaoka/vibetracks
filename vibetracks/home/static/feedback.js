@@ -308,6 +308,20 @@
     const lines = [`kind: ${r.kind}`, `status: ${r.status}`, `source: ${JSON.stringify(r.source || '')}`];
     return `---\n${lines.join('\n')}\n---\n\n# Observed\n\n${r.observed || ''}\n\n# Desired\n\n${r.desired || ''}\n`;
   }
+  /** Zach: "what did AI do intially and then what did I add or edit": who said it first, and what changed it, quiet above the note. All of
+   *  it is computed as the panel opens; none of it is in the note. An edit in Obsidian has no author: the line says so, and says who that
+   *  normally is, because that is an assumption. */
+  function trailHtml(trail, open) {
+    if (!trail || !trail.captured) return '';
+    const first = trail.captured;
+    const words = trail.words === 'ai' ? ` · ${esc(first.by)}'s words` : '';
+    const names = [...new Set((trail.edits || []).filter((e) => e.by).map((e) => e.by))];
+    const edited = [...(names.length ? [`edited by ${names.join(', ')}`] : []), ...(trail.outside || (trail.edits || []).some((e) => !e.by) ? ['edited outside vt, normally Zach in Obsidian'] : [])];
+    const say = `<span>Captured by ${esc(first.by)} · ${esc(shortDay(first.at))}${words}${edited.length ? ` · ${esc(edited.join(', '))}` : ''}</span>`;
+    const compare = trail.changed ? ` <button type="button" class="fb-compare" data-act="fbcompare" data-testid="vt-fb-compare" aria-expanded="${open ? 'true' : 'false'}">${open ? 'Hide' : 'Compare with the original'}</button>` : '';
+    const rows = open && trail.diff ? `<div class="fb-diff" data-testid="vt-fb-diff">${trail.diff.map((d) => `<div class="fb-diff-${esc(d.op)}">${esc(d.text) || ' '}</div>`).join('')}</div>` : '';
+    return `${say}${compare}${rows}`;
+  }
   /** data-ui's el.pageRenderer: the note in the side panel. Saves as you type, and a file saved elsewhere comes in unless you are mid-edit. */
   function notePage(host, { row }) {
     const box = document.createElement('div');
@@ -316,7 +330,10 @@
     const bar = document.createElement('div');
     bar.className = 'fb-note-bar';
     bar.hidden = true;
-    host.append(bar, box);
+    const told = document.createElement('div');
+    told.className = 'fb-trail';
+    told.dataset.testid = 'vt-fb-trail';
+    host.append(bar, told, box);
     const state = { view: null, rev: null, dirty: false, timer: 0, gone: false, note: null, lastUpdate: 0 };
     const r = findRow(row.id) || null;
     state.note = r ? r.note : null;
@@ -388,7 +405,18 @@
       });
       followTheme();
     };
-    mount().catch((err) => { say(`<span class="warn">This note could not be read: ${esc(err && err.message ? err.message : String(err))}</span>`); });
+    const tell = async () => {
+      if (!state.note) return;
+      const r2 = await fetch(`api/feedback/trail?id=${encodeURIComponent(row.id)}`, { cache: 'no-cache' }).catch(() => null);
+      const trail = r2 && r2.ok ? await r2.json() : null;
+      if (!state.gone) told.innerHTML = trailHtml(trail, state.open);
+    };
+    told.addEventListener('click', (ev) => {
+      if (!ev.target.closest('[data-act="fbcompare"]')) return;
+      state.open = !state.open;
+      tell();
+    });
+    mount().then(tell).catch((err) => { say(`<span class="warn">This note could not be read: ${esc(err && err.message ? err.message : String(err))}</span>`); });
     return {
       /** The bundle moved: a save elsewhere comes in, unless this panel holds words of its own. */
       async update() {
@@ -396,6 +424,7 @@
         const now = findRow(row.id);
         if (now && now.note) state.note = now.note;
         const held = await call(async () => ({ ok: true, body: await store.read(state.note) }));
+        tell();
         if (state.gone || !held.ok || state.dirty || held.body.rev === state.rev) return;
         state.view.setDoc(held.body.text);
         state.rev = held.body.rev;

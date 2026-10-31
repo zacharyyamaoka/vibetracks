@@ -141,7 +141,8 @@
     title: () => 'Feedback',
     render() {
       const block = VT.doc && VT.doc.issues;
-      let h = `<div class="page wide iss-page" data-testid="vt-issues"><div class="crumb"><a href="#/">Home</a> / Feedback</div><h1>Feedback</h1>`;
+      // Zach, 2026-10-31: "should be a tab on the home page": Home's second tab; #/feedback is its address
+      let h = `<div class="page wide iss-page" data-testid="vt-issues"><div class="crumb"><a href="#/">Home</a></div>${VT.ui.homeTabs('feedback')}`;
       if (!block || !(block.items || []).length) {
         return `${h}<p class="sub" data-testid="vt-issues-empty">No feedback yet. Write some on a track's Feedback tab; a producer files an issue in its <code>issues.jsonl</code> (vt-issue/1), and vt state files one by itself when a producer stops keeping its declared pace.</p></div>`;
       }

@@ -426,7 +426,7 @@ def _one(message: dict, found: dict, tracks: Tracks, earlier: Earlier, command: 
              "filed_by": by["agent"] if isinstance(by.get("agent"), str) else "vt feedback mine", "words": "exact",
              "tracks": [track] if track else [], "source": link.get("ref") or link.get("url"),
              "reacting_to": f"{message['session']}#{message['message']}", "model": message.get("model")}
-    feedback_notes.create(folder, props, {"Observed": observed, "Desired": words.get("desired", ""), "Why": ""}, ctx.now, rid=rid)
+    feedback_notes.create(folder, props, {"Observed": observed, "Desired": words.get("desired", ""), "Why": ""}, ctx.now, rid=rid, via="mine")
 
 
 def build_parser() -> argparse.ArgumentParser:

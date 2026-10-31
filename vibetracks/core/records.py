@@ -11,6 +11,7 @@
     vt feedback withdraw <id> | restore <id>               the note says so; a producer's row is edited, never withdrawn
     vt feedback edit <id> --became VT-076.1                the spec item the row became (PEP 0019; '' clears it)
     vt feedback file [<id>]                                prints the folder, or the note's path (PEP 0023)
+    vt feedback history <id>                               who said it first and what changed it (PEP 0023)
     vt feedback mine [--since …] [--dry-run]               finds feedback in what the person said (core/mine.py)
     vt feedback migrate --to <folder> [--dry-run]          the rows records hold, as notes (core/feedback_migrate.py)
     vt spec <track> add --shall|--should "<statement>" --verify test|kpi|analysis|inspection|demonstration
@@ -931,6 +932,19 @@ def cmd_feedback(args: argparse.Namespace, ctx: Ctx) -> int:
         else:
             print(fn.home_folder(ctx.config))
         return 0
+    if args.action == "history":
+        note = fn.find(configured, spaces, args.id) if args.id else None
+        if note is None:
+            raise VerbError(f"no feedback note {args.id}: `vt feedback history <id>`")
+        trail = fn.trail_of(note)
+        if getattr(args, "json", False):
+            print(json.dumps(trail, ensure_ascii=False, indent=1))
+            return 0
+        for entry in [*filter(None, [trail["captured"]]), *trail["edits"]]:
+            print(f"{entry.get('at')}  {entry.get('by') or 'outside vt'} ({entry.get('via')}): {', '.join(entry.get('what') or [])}")
+        if trail["outside"]:
+            print("the note changed outside vt since: no author, normally the person in Obsidian")
+        return 0
     track = require_note(args.track, ctx.config).track if args.track else None
     tracks = split_list(args.tracks)
     for name in tracks or ():
@@ -958,7 +972,7 @@ def cmd_feedback(args: argparse.Namespace, ctx: Ctx) -> int:
                  "source": args.link or None, "reacting_to": by.get("sid"), "model": by.get("model")}
         if args.became:
             props["became"] = _became(track or (tracks or [""])[0], args.became, ctx)
-        note = fn.create(folder, props, {"Observed": observed, "Desired": desired, "Why": fields.get("why") or ""}, ctx.now)
+        note = fn.create(folder, props, {"Observed": observed, "Desired": desired, "Why": fields.get("why") or ""}, ctx.now, via="cli")
         _emit(_said(note), args, f"filed feedback {note.id}: {note.path}")
         return 0
     if not args.id or not issues.ID.match(args.id):
@@ -996,8 +1010,7 @@ def cmd_feedback(args: argparse.Namespace, ctx: Ctx) -> int:
         raise VerbError(str(exc)) from exc
     if args.comment:
         text = fn.with_comment(text, filer_of(by), args.comment, ctx.now.date().isoformat())
-    path = fn.own_path(note)
-    fn.write_atomic(path, text)
+    path = fn.save(note, text, filer_of(by), "cli", [*fields, *(["comment"] if args.comment else [])], ctx.now)
     verb = {"edit": "edited", "withdraw": "withdrew", "restore": "restored"}[args.action]
     _emit(_said(note), args, f"{verb} feedback {note.id}: {path}")
     return 0
@@ -1055,7 +1068,7 @@ def _became(track: str, value: str, ctx: Ctx) -> str | None:
 
 # ------------------------------------------------------------------------------------------------ spec items (PEP 0019)
 
-FEEDBACK_ACTIONS = ("add", "edit", "withdraw", "restore", "file")
+FEEDBACK_ACTIONS = ("add", "edit", "withdraw", "restore", "file", "history")
 SPEC_ACTIONS = ("add", "edit", "defer", "activate", "withdraw", "list", "repeat", "conflict", "file")
 ITERATION_ACTIONS = ("add", "edit", "withdraw", "list")
 
@@ -1292,7 +1305,7 @@ def cmd_spec(args: argparse.Namespace, ctx: Ctx) -> int:
     if note is not None:
         from . import feedback_notes as fn  # noqa: PLC0415
 
-        fn.write_atomic(note.path, fn.edit(note, {"became": sid}))
+        fn.save(note, fn.edit(note, {"became": sid}), filer_of(ctx.by()), "cli", ["became"], ctx.now)
     words = {"add": "added", "edit": "edited", "defer": "deferred", "activate": "activated", "withdraw": "withdrew"}
     text = f"{words[args.action]} spec item {sid} on {track} ({full['id']})"
     if args.from_feedback:

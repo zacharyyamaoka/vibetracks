@@ -56,3 +56,12 @@ data-views .dv-peek.dv-peek-hosted { background: #1c1c1c; }
 .fb-note .cm-scroller { overflow: visible; }
 .fb-note-bar { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 12.5px; }
 .fb-state { color: var(--mut, inherit); }
+
+/* Zach: "what did AI do intially and then what did I add or edit": quiet, above the note, computed as it opens */
+.fb-trail { font-size: 12px; color: var(--mut, inherit); opacity: .8; padding: 2px 0 6px; line-height: 1.5; }
+.fb-trail:empty { display: none; }
+.fb-compare { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.fb-compare:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.fb-diff { margin-top: 8px; padding: 8px; border-radius: 6px; background: rgb(127 127 127 / .08); font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; opacity: 1; }
+.fb-diff-gone { background: rgb(220 70 70 / .16); text-decoration: line-through; }
+.fb-diff-new { background: rgb(70 180 110 / .16); }

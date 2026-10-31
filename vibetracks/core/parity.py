@@ -33,7 +33,7 @@ WRITES = (
 )
 
 #: CLI actions that only read: no write, so no half is missing.
-READS = {"feedback": ("file",), "spec": ("list", "file"), "iteration": ("list",)}
+READS = {"feedback": ("file", "history"), "spec": ("list", "file"), "iteration": ("list",)}
 
 #: A write with one half, on purpose. The page shows each result as ordinary rows.
 EXCEPTIONS = {
@@ -53,7 +53,7 @@ VIEW_FILES = {"feedback": "views/feedback.base"}
 #: folds, forms opening), and the controls of a field of a verb in :data:`WRITES` (a row's ±, link and became are `edit`).
 #: A new ``data-act`` must be added here or to :data:`WRITES`: that is the check.
 PAGE_ONLY = frozenset(("""
-    fbbecame fbjump fbbecamesave fbnewspec copy fbunbecame
+    fbbecame fbjump fbbecamesave fbnewspec copy fbunbecame fbcompare
     specview specpart specfold specopen specrun rqorder rqfeedback rqjump rqnew rqedit rqcancel rqmarkopen rqmark
     itopen itmetric itfilter itnew itcancel itedit
 """).split())

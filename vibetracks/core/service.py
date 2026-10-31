@@ -104,24 +104,27 @@ _moved_notes: dict[str, float] = {}
 MOVED_KEEP_S = 180.0
 
 
-def quick_notes(config: cfg.Config, paths: list[str] | None = None) -> bool:
-    """These feedback notes, onto the owner bundle, now (``feedback_notes.patch_bundle``). True when the bundle changed. Called with none
-    after a pass: the ones that moved lately. Never stops a pass."""
-
-    from . import feedback_notes as fn, state  # noqa: PLC0415
-
+def remember_notes(paths: list[str]) -> None:
     now = time.monotonic()
-    for path in paths or ():
+    for path in paths:
         _moved_notes[path] = now
     for path, at in list(_moved_notes.items()):
         if now - at > MOVED_KEEP_S:
             del _moved_notes[path]
+
+
+def quick_notes(config: cfg.Config) -> bool:
+    """After a pass: the feedback notes that moved lately, over what it read before they moved (``feedback_notes.patch_bundle``). Never stops a pass."""
+
+    from . import feedback_notes as fn, state  # noqa: PLC0415
+
+    remember_notes([])
     if not _moved_notes:
         return False
     try:
         ctx = state.context_of(config, _now())
         ref = fn.ref_maker({s.name: s.path for s in ctx.spaces}, state.local_key)
-        return fn.patch_bundle(cfg.local_dir() / "bundle", paths or list(_moved_notes), ctx.vault, state.zone(ctx.tz) or timezone.utc, ref)
+        return fn.patch_bundle(cfg.local_dir() / "bundle", list(_moved_notes), ctx.vault, state.zone(ctx.tz) or timezone.utc, ref)
     except Exception:  # noqa: BLE001 - the next full pass says what is wrong
         return False
 

@@ -486,7 +486,7 @@ def spec_records(config: ServeConfig, payload: Mapping[str, Any], state: Mapping
             note = fn.find(*notes_paths(config), row, _file_of(state, row))
             if note is None:
                 raise ActError(404, f"no feedback note {row!r} here")
-            fn.write_atomic(note.path, fn.edit(note, {"became": plan["id"]}))
+            fn.save(note, fn.edit(note, {"became": plan["id"]}), records.person_name(by), "page", ["became"])
         else:
             out.append(_record(config, "feedback", track, by, kind="override", target={"kind": "issue", "id": row}, became=plan["id"]))
     return out
@@ -685,17 +685,26 @@ def write_feedback(config: ServeConfig, payload: Mapping[str, Any], state: Mappi
                  "words": fields.get("words") or "exact", "tracks": fields.get("tracks", [track] if track else []), "tags": fields.get("tags") or None,
                  "source": fields.get("source")}
         made = fn.create(notes_folder(config, state, track), props, {"Observed": fields.get("observed", ""), "Desired": fields.get("desired", ""),
-                                                       "Why": fields.get("why", "")}, datetime.now(timezone.utc))
+                                                       "Why": fields.get("why", "")}, datetime.now(timezone.utc), via="page")
         return {"ok": True, "issue": made.id, "file": made.path.name, "type": "feedback", "by": dict(by)}
-    fn.write_atomic(fn.own_path(note), fn.edit(note, {**fields, **({"tags": fields["tags"] or None} if "tags" in fields else {})}))
+    fn.save(note, fn.edit(note, {**fields, **({"tags": fields["tags"] or None} if "tags" in fields else {})}), records.person_name(by), "page", list(fields))
     return {"ok": True, "issue": note.id, "file": note.path.name, "type": "feedback", "by": dict(by)}
 
 
-def write_note(config: ServeConfig, payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
+def note_trail(config: ServeConfig, state: Mapping[str, Any], rid: Any) -> dict[str, Any] | None:
+    """PEP 0023: who said a row first and what changed it, computed now, for the panel. None for a row with no note."""
+
+    from ..core import feedback_notes as fn  # noqa: PLC0415
+
+    note = fn.find(*notes_paths(config), str(rid), _file_of(state, rid)) if isinstance(rid, str) else None
+    return fn.trail_of(note) if note is not None else None
+
+
+def write_note(config: ServeConfig, payload: Mapping[str, Any], state: Mapping[str, Any], by: Mapping[str, Any]) -> dict[str, Any]:
     """PEP 0023: the side panel's edit, the note's whole text. ``rev`` is the sha256 of the text it started from: a file that changed
     since is never overwritten (409, with what it holds now), so an Obsidian save a moment ago survives."""
 
-    from ..core import feedback_notes as fn  # noqa: PLC0415
+    from ..core import feedback_notes as fn, records  # noqa: PLC0415
 
     _only(payload, {"id", "text", "rev"})
     note = fn.find(*notes_paths(config), str(payload.get("id")), _file_of(state, payload.get("id")))
@@ -705,7 +714,7 @@ def write_note(config: ServeConfig, payload: Mapping[str, Any], state: Mapping[s
     now = hashlib.sha256(note.text.encode("utf-8")).hexdigest()
     if payload.get("rev") != now:
         raise ActError(409, "this note changed on disk since it was opened", text=note.text, rev=now)
-    fn.write_atomic(fn.own_path(note), text)
+    fn.save(note, text, records.person_name(by), "page", ["the note"])
     return {"ok": True, "issue": note.id, "rev": hashlib.sha256(text.encode("utf-8")).hexdigest()}
 
 

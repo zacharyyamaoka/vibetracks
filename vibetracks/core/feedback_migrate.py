@@ -154,7 +154,7 @@ def migrate(ctx: records.Ctx, to: Path, dry: bool = False, vault_root: Path | No
         words = {"Observed": body(f.get("observed") if isinstance(f.get("observed"), str) else "", observed),
                  "Desired": body(f.get("desired") if isinstance(f.get("desired"), str) else "", desired), "Why": ""}
         title = f.get("title") if isinstance(f.get("title"), str) and f["title"].strip() else None
-        have.add((_titled(to, props, words, title, ctx, rid) if title else fn.create(to, props, words, ctx.now, rid=rid)).id)
+        have.add(fn.create(to, props, words, parse_ts(said_at), rid=rid, via="migrate", title=title).id)
     for name, entry in ctx.config.spaces.items():
         path = viewfiles.path_of(Path(entry.path), "feedback")
         if path.is_file() and "Not sure" not in path.read_text(encoding="utf-8"):
@@ -165,14 +165,6 @@ def migrate(ctx: records.Ctx, to: Path, dry: bool = False, vault_root: Path | No
     report["attachments_missing"] = sorted(set(report["attachments_missing"]))
     del report["_copied"]
     return report
-
-
-def _titled(to: Path, props: dict, words: dict, title: str, ctx: records.Ctx, rid: str) -> fn.Note:
-    """A row with a title of its own is named by it."""
-
-    path = fn.free_path(to, str(props["added"])[:10], fn.clean_title(title, rid))
-    fn.write_atomic(path, fn.compose({"tracks": [], **props, "id": rid}, words))
-    return fn.read_note(path)  # type: ignore[return-value]
 
 
 def name_folder(config: cfg.Config, to: Path) -> bool:

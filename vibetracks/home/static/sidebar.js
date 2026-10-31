@@ -257,7 +257,7 @@
       // (state.json's issues.counts), so the page shows a number it did not compute
       const ic = d.issues && d.issues.counts;
       // PEP 0018: labelled Feedback, the general frame (issues stay one kind of it); #/issues still opens it
-      h += row({ href: '#/feedback', sel: r.name === 'issues', testid: 'vt-side-issues', lead: lead('issues'), text: 'Feedback',
+      h += row({ href: '#/feedback', sel: r.name === 'issues', testid: 'vt-side-issues', lead: lead('feedback'), text: 'Feedback',
         meta: ic && ic.open ? `<span class="fc" data-testid="vt-side-issues-open">${ic.open}</span>` : '',
         title: ic ? `${ic.solved} of ${ic.total} solved; ${ic.open} open` : 'Feedback: yours, and from reality (bugs, failures, stale producers)' });
     }

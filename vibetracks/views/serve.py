@@ -435,6 +435,10 @@ def make_handler(served: Served):
                 return self._mount(vendor.handle("GET", path[len("/vendor"):], query, self.headers), head)
             if path in ("/api/vault/resolve", "/api/vault/file"):
                 return self._vault(path.rsplit("/", 1)[1], query, head)
+            if path == "/api/feedback/trail":
+                # PEP 0023: computed as it is asked for, the owner's page only; never in the bundle, never in the note
+                trail = act.note_trail(config, served.read_json("state.json") or {}, (query.get("id") or [None])[0]) if served.owner() else None
+                return self._json(200, trail) if trail else self._json(404, {"error": "no note for that row here"})
             if path.startswith("/font/"):
                 from ..home import api  # noqa: PLC0415 - the font lookup stays where it is (lane D trims FONT_DIRS)
                 return self._mount(api._font(path[len("/font/"):]), head)
@@ -685,7 +689,7 @@ def make_handler(served: Served):
                 if verb == "base":
                     return self._json(202, act.write_base(config, payload, state))
                 if verb == "note":
-                    return self._json(202, act.write_note(config, payload, state))
+                    return self._json(202, act.write_note(config, payload, state, act.stamp(config, served.session_names, via="page")))
                 if verb == "feedback":
                     # PEP 0023: a row is a note, so this write is the file; a producer's row falls through to its override record
                     by = act.stamp(config, served.session_names, via="page")
@@ -893,10 +897,16 @@ def _notes_watcher(config: ServeConfig, served: Served) -> live.NotesWatch:
     """PEP 0023: a saved feedback note reaches the page in about a second: this patches the bundle with the notes that moved, at once, and the
     full pass it wakes computes the rest (a pass takes seconds on a real machine)."""
 
-    from ..core import config as core_config, feedback_notes, service  # noqa: PLC0415
+    from ..core import config as core_config, feedback_notes, service, state  # noqa: PLC0415
+
+    # WHY once, here: building a context stats hundreds of files, and each stat waits on the pass running beside it: seconds per save
+    ctx = state.context_of(core_config.read_config(), datetime.now(timezone.utc))
+    ref = feedback_notes.ref_maker({s.name: s.path for s in ctx.spaces}, state.local_key)
+    zone = state.zone(ctx.tz) or timezone.utc
 
     def moved(paths: list[str]) -> None:
-        if service.quick_notes(core_config.read_config(), paths):
+        service.remember_notes(paths)
+        if feedback_notes.patch_bundle(tick_target(), paths, ctx.vault, zone, ref):
             served.hub.check()
         served.ticker.wake.set()
     folders = list(feedback_notes.folders(config.feedback_folder, {n: e.path for n, e in config.spaces.items()}))

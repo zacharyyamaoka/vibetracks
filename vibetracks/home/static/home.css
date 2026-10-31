@@ -369,3 +369,10 @@ a.agn:hover { color: var(--ink); text-decoration: underline; }
   color: var(--ink-3); font-size: var(--fs-caption); font-weight: 400; white-space: nowrap; flex: none; vertical-align: 1px; }
 .tfold { display: inline-grid; place-items: center; margin-left: 6px; color: var(--ink-3); flex: none; }
 .tfold svg.i { width: 13px; height: 13px; }
+
+/* Home's two tabs (views.js, VT.ui.homeTabs): the page's title is the tab that is on, the other sits beside it */
+.home-tabs { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+.home-tabs h1 { margin: 0; }
+.home-tab { font-size: 22px; font-weight: 600; color: var(--mut, inherit); opacity: .6; text-decoration: none; }
+.home-tab:hover, .home-tab:focus-visible { opacity: 1; }
+.home-tab-n { margin-left: 6px; font-size: 12px; font-weight: 400; }

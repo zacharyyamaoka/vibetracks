@@ -194,6 +194,60 @@ class WriteTest(Folder):
         self.assertEqual(fn.adopt(Config())["written"], 0)
 
 
+class TrailTest(Folder):
+    """Zach: "what did AI do intially and then what did I add or edit". Read from the files, never back from vt's answer."""
+
+    def made(self, **more):
+        return fn.create(self.folder, {"filed_by": "claude-code", "words": "ai", "tracks": [], **more}, {"Observed": "Written by an agent", "Desired": "", "Why": ""}, NOW, via="cli")
+
+    def first(self, note) -> Path:
+        return self.folder / fn.TRAIL / f"{note.id}.md"
+
+    def test_the_first_copy_is_written_once_and_is_read_only(self) -> None:
+        note = self.made()
+        copy = self.first(note)
+        self.assertEqual(copy.read_text(encoding="utf-8"), note.text)
+        self.assertFalse(copy.stat().st_mode & 0o222, "nobody writes it by accident")
+        fn.capture(note.path, note.id, "something else", "x", "cli", NOW)
+        self.assertEqual(copy.read_text(encoding="utf-8"), note.text, "a second capture changes nothing")
+        self.assertEqual([n.id for n in fn.notes_in(self.folder)], [note.id], "the dot folder is no row")
+
+    def test_a_write_through_vt_says_who_when_and_what(self) -> None:
+        note = self.made()
+        fn.save(note, fn.edit(note, {"desired": "Better"}), "Zach", "page", ["desired"], NOW)
+        trail = fn.trail_of(fn.read_note(note.path))
+        self.assertEqual((trail["captured"]["by"], trail["captured"]["via"]), ("claude-code", "cli"))
+        self.assertEqual([(e["by"], e["via"], e["what"]) for e in trail["edits"]], [("Zach", "page", ["desired"])])
+        self.assertFalse(trail["outside"])
+        self.assertTrue(trail["changed"])
+        self.assertIn({"op": "new", "text": "Better"}, trail["diff"])
+        self.assertEqual(self.first(note).read_text(encoding="utf-8"), note.text, "the first copy never moves")
+
+    def test_an_edit_with_no_line_reads_as_outside_vt(self) -> None:
+        note = self.made()
+        note.path.write_text(note.text.replace("Written by an agent", "Rewritten in Obsidian"), encoding="utf-8")
+        trail = fn.trail_of(fn.read_note(note.path))
+        self.assertTrue(trail["outside"])
+        self.assertIn({"op": "gone", "text": "Written by an agent"}, trail["diff"])
+        self.assertIn({"op": "new", "text": "Rewritten in Obsidian"}, trail["diff"])
+
+    def test_an_outside_edit_keeps_its_place_when_vt_writes_after_it(self) -> None:
+        note = self.made()
+        note.path.write_text(note.text + "\nBy hand.\n", encoding="utf-8")
+        held = fn.read_note(note.path)
+        fn.save(held, fn.edit(held, {"desired": "Better"}), "claude-code", "cli", ["desired"], NOW)
+        trail = fn.trail_of(fn.read_note(note.path))
+        self.assertEqual([(e["by"], e["via"]) for e in trail["edits"]], [(None, "outside"), ("claude-code", "cli")])
+        self.assertFalse(trail["outside"])
+
+    def test_nothing_of_it_is_written_into_the_note(self) -> None:
+        note = self.made()
+        fn.trail_of(note)
+        self.assertEqual(note.path.read_text(encoding="utf-8"), note.text)
+        for word in ("Captured", "captured", "edited"):
+            self.assertNotIn(word, note.text)
+
+
 class PatchTest(Folder):
     def bundle(self, items=()) -> Path:
         path = self.root / "bundle"

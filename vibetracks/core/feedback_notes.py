@@ -35,12 +35,21 @@ agent's change of a row whose ``words`` are ``exact``.
 there. With none, each space's own ``feedback/`` folder holds its rows, so a space shared with someone else keeps working as a
 folder of notes. Both are read. Tests name a temp folder: nothing here knows a vault.
 
+**What was said first, and what changed it.** Zach, 2026-10-31: "If I ever make any edits, we should make it clear. what was essentially
+like the version control (what did AI do intially and then what did I add or edit, etc.)". The first time vt sees a row it writes an
+immutable copy, ``<folder>/.captured/<id>.md``, and each write vt makes appends who, when and what to ``<folder>/.captured/<id>.jsonl``.
+WHY there: a dot folder is neither indexed by Obsidian nor a row, and beside the notes it travels with them, through the vault's git or a
+space's sync, as a copy in ``<vt home>`` would not. An edit in Obsidian has no author: a note that differs from its last entry reads as
+"edited outside vt", normally by Zach (:func:`trail_of`); that is an assumption, and the page says so. All of it is computed when a row
+is looked at, and none of it is written into the note. Git's history stays what it was: this says who, in vt's words; git says all.
+
 **Time.** ``vt state`` reads no file time (PEP 0011 §1). A note with no ``added`` or no ``id`` gets them from :func:`adopt`, the
 tick's step before state: one small write, once.
 """
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import os
@@ -69,6 +78,8 @@ ID = re.compile(r"^fb-[0-9a-f]{8}$")
 TITLE_MAX = 60
 #: Where a note's pictures live, beside its folder: `![[../attachments/<name>]]`, a path Obsidian resolves from the note.
 ATTACHMENTS = "attachments"
+#: The first copy of each row and the log of vt's writes to it, beside the notes.
+TRAIL = ".captured"
 EMBED = re.compile(r"!\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]|!\[[^\]]*\]\(([^)\s]+)\)")
 _H1 = re.compile(r"^#[ \t]+(.*?)[ \t]*(?:[ \t]#+[ \t]*)?$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -658,16 +669,112 @@ def says_something(observed: str, desired: str) -> bool:
     return bool((observed or "").strip() or (desired or "").strip())
 
 
-def create(folder: Path, fields: Mapping[str, Any], sections: Mapping[str, str], now: datetime, rid: str | None = None) -> Note:
-    """A new note in ``folder``. ``fields`` are its properties; ``id`` and ``added`` default to a new id and ``now``."""
+def create(folder: Path, fields: Mapping[str, Any], sections: Mapping[str, str], now: datetime, rid: str | None = None, via: str = "vt",
+           title: str | None = None) -> Note:
+    """A new note in ``folder``, captured. ``fields`` are its properties; ``id`` and ``added`` default to a new id and ``now``; ``title`` to its
+    first words."""
 
     rid = rid or fields.get("id") or mint_id()
     added = fields.get("added") or local_stamp(now)
     props = {"tracks": [], **fields, "id": rid, "added": added}
-    words = sections.get("Observed") or sections.get("Desired") or ""
+    words = title or sections.get("Observed") or sections.get("Desired") or ""
     path = free_path(Path(folder), str(added)[:10], clean_title(words, rid))
-    write_atomic(path, compose(props, sections))
+    text = compose(props, sections)
+    write_atomic(path, text)
+    capture(path, rid, text, str(fields.get("filed_by") or "someone"), via, now)
     return read_note(path)  # type: ignore[return-value]
+
+
+# ---------------------------------------------------------------- what was said first, and what changed it
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _utc(when: datetime) -> str:
+    return when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _entries(folder: Path, rid: str) -> list[dict[str, Any]]:
+    out = []
+    try:
+        lines = (Path(folder) / TRAIL / f"{rid}.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue                                # a torn line says nothing
+    return out
+
+
+def _append(folder: Path, rid: str, entry: Mapping[str, Any]) -> None:
+    (Path(folder) / TRAIL).mkdir(parents=True, exist_ok=True)
+    with open(Path(folder) / TRAIL / f"{rid}.jsonl", "a", encoding="utf-8", newline="\n") as out:
+        out.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def capture(path: Path, rid: str, text: str, by: str, via: str, when: datetime) -> None:
+    """The row as first seen: written once, read-only, never changed. A second call changes nothing."""
+
+    folder = Path(path).parent
+    (folder / TRAIL).mkdir(parents=True, exist_ok=True)
+    try:
+        with open(folder / TRAIL / f"{rid}.md", "x", encoding="utf-8", newline="") as out:
+            out.write(text)
+    except FileExistsError:
+        return
+    os.chmod(folder / TRAIL / f"{rid}.md", 0o444)
+    _append(folder, rid, {"at": _utc(when), "by": by, "via": via, "what": ["captured"], "sha": digest(text)})
+
+
+def save(note: Note, text: str, by: str, via: str, what: Iterable[str], when: datetime | None = None) -> Path:
+    """A write vt makes to a note, and its line in the trail. An edit made outside vt since the last line is said first, under no name,
+    so the two are never read as one."""
+
+    when = when or datetime.now(timezone.utc)
+    path = own_path(note)
+    entries = _entries(note.path.parent, note.id)
+    if entries and entries[-1].get("sha") != digest(note.text):
+        _append(path.parent, note.id, {"at": _utc(when), "by": None, "via": "outside", "what": ["the note"], "sha": digest(note.text)})
+    write_atomic(path, text)
+    _append(path.parent, note.id, {"at": _utc(when), "by": by, "via": via, "what": list(what), "sha": digest(text)})
+    return path
+
+
+def diff_rows(old: str, new: str) -> list[dict[str, str]]:
+    """Original against now, line by line (stdlib ``difflib``): {op: same | gone | new, text}."""
+
+    a, b = old.splitlines(), new.splitlines()
+    out: list[dict[str, str]] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            out += [{"op": "same", "text": line} for line in a[i1:i2]]
+            continue
+        out += [{"op": "gone", "text": line} for line in a[i1:i2]]
+        out += [{"op": "new", "text": line} for line in b[j1:j2]]
+    return out
+
+
+def trail_of(note: Note) -> dict[str, Any]:
+    """Who said a row first and what changed it, computed now. ``outside``: the note differs from vt's last line, so it was edited outside
+    vt, by Obsidian or a hand; such an edit has no author, and the reader is told so. ``diff`` is the first copy against the note."""
+
+    folder = note.path.parent
+    entries = _entries(folder, note.id)
+    try:
+        first = (folder / TRAIL / f"{note.id}.md").read_text(encoding="utf-8")
+    except OSError:
+        first = None
+    now = digest(note.text)
+    out: dict[str, Any] = {"id": note.id, "captured": entries[0] if entries else None, "edits": entries[1:],
+                           "outside": bool(entries) and entries[-1].get("sha") != now, "changed": first is not None and first != note.text,
+                           "words": note.data.get("words")}
+    if out["changed"]:
+        out["diff"] = diff_rows(first, note.text)
+    return out
 
 
 def embed_of(name: str) -> str:
@@ -714,13 +821,18 @@ def adopt(config: Any, now: datetime | None = None) -> dict[str, Any]:
                     text = edits.replace_frontmatter_entry(text, "added", local_stamp(datetime.fromtimestamp(info.st_mtime, timezone.utc)))
                 write_atomic(note.path, text)
                 written += 1
+                # WHY the note as found, its id added: what a person made by hand, and from here the trail says what changes it
+                note = read_note(note.path) or note
+                capture(note.path, note.id, note.text, "outside vt", "obsidian", datetime.now(timezone.utc))
                 info = note.path.stat()
                 look = (info.st_size, info.st_mtime_ns)
+            elif not problem and not (folder / TRAIL / f"{note.id}.md").exists():
+                capture(note.path, note.id, note.text, str(note.data.get("filed_by") or "outside vt"), "obsidian", datetime.now(timezone.utc))
             _adopted[str(note.path)] = look
     return {"written": written}
 
 
-__all__ = ["ATTACHMENTS", "NOTE_FIELDS", "media_view", "patch_bundle", "ref_maker", "row_fields", "view_of", "EMBED", "FROM", "ID", "NOT_SURE", "Note", "PROPERTIES", "Refused", "SECTIONS", "WORDS", "adopt", "attachments_of",
+__all__ = ["ATTACHMENTS", "NOTE_FIELDS", "TRAIL", "capture", "diff_rows", "digest", "save", "trail_of", "media_view", "patch_bundle", "ref_maker", "row_fields", "view_of", "EMBED", "FROM", "ID", "NOT_SURE", "Note", "PROPERTIES", "Refused", "SECTIONS", "WORDS", "adopt", "attachments_of",
            "clean_title", "compose", "configured_folder", "create", "derived_id", "edit", "embed_of", "find", "folders", "front_text",
            "folder_for", "home_folder", "line_of", "own_path", "link_of", "listed", "local_stamp", "media_names", "mint_id", "notes_in", "obsidian_uri", "parse_added",
            "read_all", "read_note", "set_section", "split", "vault_of", "with_comment", "write_atomic"]
