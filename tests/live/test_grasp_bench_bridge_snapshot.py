@@ -31,18 +31,20 @@ from vibetracks.sources import load_sources
 LIVE_BENCH = Path(load_sources()["grasping_bench_dir"])
 LIVE_PYTHON = LIVE_BENCH / ".venv" / "bin" / "python"
 
-# A real frozen row that beats toy/x (live ledger row 97 on 2026-10-05, artifacts emptied), and its legacy sparse form.
+# A real frozen row that beats a v5 gate (live ledger, M3.dense@toy/xy_rz on 2026-10-10, train_summary and artifacts
+# emptied), and its legacy sparse form. WHY not the Oct 5 M0.masked@toy/x row any more: bam_ws eed465bd made toy/x a
+# canary under the v5 rulers, so that row clears no gate and the race fixtures stopped discriminating.
 ENRICHED = {
-    "run_id": "20261005T054725Z_M0.masked_toy_x_c02c44", "cell_id": "M0.masked@toy/x", "model": "M0.masked",
-    "env": "toy/x", "tier": 1, "protocol": {"name": "eval-2000", "seed": 20261004, "episodes": 2000, "split": "test",
-                                            "k": 1},
+    "run_id": "20261010T230106Z_M3.dense_toy_xy_rz_66c7cc", "cell_id": "M3.dense@toy/xy_rz", "model": "M3.dense",
+    "env": "toy/xy_rz", "tier": 1, "protocol": {"name": "eval-2000", "seed": 20261004, "episodes": 2000,
+                                                "split": "test", "k": 1},
     "train_summary": {}, "env_options": {}, "env_info": {},
-    "model_info": {"input": "height", "output": "planar", "notes": "bam_grasp's masked random; the honest floor in clutter.",
+    "model_info": {"input": "rgb", "output": "planar", "notes": "Answers: what does bandit feedback cost vs full labels?",
                    "settings": None},
-    "n": 2000, "metric": "top1_success", "value": 1.0, "ci_lo": 0.9980829527187469, "ci_hi": 1.0, "ap": None,
-    "ap_ci_lo": None, "ap_ci_hi": None, "precision_at_1": None, "latency_ms_p50": 0.0853575038490817,
-    "latency_ms_p95": 0.09482150708208792, "lost_in_conversion": 0, "git_sha": "9157d468610961fd3c981dfa16711ab06b6005d6",
-    "git_dirty": False, "started_at": "2026-10-05T05:47:25+00:00", "duration_s": 0.883, "notes": "", "artifacts": {},
+    "n": 2000, "metric": "top1_success", "value": 0.983, "ci_lo": 0.9763388128481535, "ci_hi": 0.987809319478156,
+    "ap": None, "ap_ci_lo": None, "ap_ci_hi": None, "precision_at_1": None, "latency_ms_p50": 5.16746962500747,
+    "latency_ms_p95": 5.948952546873443, "lost_in_conversion": 0, "git_sha": "4833f8028693ebb467cc09f54f7cd7a629f52379",
+    "git_dirty": False, "started_at": "2026-10-10T23:01:06+00:00", "duration_s": 153.705, "notes": "", "artifacts": {},
     "schema_version": 2, "custom_factory": False,
 }
 ENRICHED_ONLY = ("env_options", "env_info", "value", "ci_lo", "ci_hi", "schema_version", "custom_factory")

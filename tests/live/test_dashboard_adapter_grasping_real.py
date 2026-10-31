@@ -49,10 +49,10 @@ LIVE_BENCH = Path(load_sources()["grasping_bench_dir"])
 class RaceTest(unittest.TestCase):
     """Codex r3 finding 2 through the REAL adapter and the REAL bridge, on a verbatim copy of the live bench.
 
-    The ledger holds one legacy sparse row (no value, no ci_lo); its enriched form clears toy/x on the frozen protocol.
+    The ledger holds one legacy sparse row (no value, no ci_lo); its enriched form clears toy/xy_rz on the frozen protocol.
     A writer swaps one form for the other just before the bench's subprocess starts, i.e. between the adapter's read and
     the bench's. On e0bd8e5 the adapter showed the sparse row (no Top-1, no Wilson LB) beside the bench's "toy/x
-    beaten" for the enriched one. The page may show either version, or no verdict, but never one beside the other.
+    beaten" for the enriched one (toy/x then; toy/xy_rz since toy/x became a v5 canary). The page may show either version, or no verdict, but never one beside the other.
     """
 
     def setUp(self) -> None:
@@ -88,7 +88,7 @@ class RaceTest(unittest.TestCase):
         return next(k for k in track["kpis"] if k["id"] == kpi_id)
 
     def test_the_two_forms_differ_in_the_bench_verdict(self) -> None:
-        # The fixture must discriminate: undisturbed, the sparse row beats nothing and the enriched one beats toy/x.
+        # The fixture must discriminate: undisturbed, the sparse row beats nothing and the enriched one beats toy/xy_rz.
         sparse = self.build(lambda n: None)
         self.ledger.write_bytes(self.enriched)
         enriched = self.build(lambda n: None)
@@ -108,7 +108,7 @@ class RaceTest(unittest.TestCase):
         last = self.kpi(track, "envs_beaten")["values"][-1]
         self.assertEqual(last["value"], 1.0, last)
         run = next(item for items in track["evidence"]["by_iteration"].values() for item in items if item["kind"] == "run")
-        self.assertEqual((run["status"], run["metrics"]["top-1 (%)"]), ("pass", 100.0))
+        self.assertEqual((run["status"], run["metrics"]["top-1 (%)"]), ("pass", 98.3))
         self.assertEqual(track["source"]["bench_verdict"]["attempts"], 2)
 
     def test_a_ledger_that_keeps_moving_gives_no_verdict_rather_than_a_mixed_one(self) -> None:

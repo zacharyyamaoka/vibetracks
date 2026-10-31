@@ -27,6 +27,13 @@ _SOURCES = load_sources()
 class LiveTruthTest(unittest.TestCase):
     def test_live_grasping(self) -> None:
         doc = needs.build_track("grasping", _SOURCES, title="Grasping")
+        triage = Path(_SOURCES.get("grasping_triage") or "/nonexistent").expanduser()
+        if triage.is_file():
+            # WHY (lane commit 47aeda6, Oct 11): the loop's own triage.json wins over roadmap_v4.json needs_you
+            self.assertEqual(doc["source"]["adapter"], "grasp_triage")
+            self.assertIn(str(triage), doc["source"]["paths"])
+            self.assertLessEqual(len(doc["items"]), 3)
+            return
         roadmap = Path(_SOURCES.get("grasping_roadmap_v4", "/nonexistent"))
         if roadmap.is_file():
             # WHY (coordinator, 2026-10-10): the loop's decisions come from roadmap_v4.json, at most three, verbatim
