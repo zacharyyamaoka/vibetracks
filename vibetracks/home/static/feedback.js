@@ -585,7 +585,7 @@
     el.peekExtra = (row) => rowPage(row);
     el.resolveMedia = mediaUrl;
     // WHY only under vt serve: an export or a share has no file to open, and data-ui's own page shows the row's words
-    if (VT.B.can('open_links') || document.querySelector('meta[name="vt-serve"]')) {
+    if (document.querySelector('meta[name="vt-serve"]')) {
       el.pageRenderer = notePage;
       // Zach: "One of theoptoins should be open in... side peek or obsidan". Only where a vault holds the file; a producer's row, its own note
       el.openElsewhere = (row) => {

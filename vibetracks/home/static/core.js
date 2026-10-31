@@ -94,9 +94,9 @@
   /** After a vendor update an open page is on a build the server no longer has: reload it, at a calm moment. Asked on a route change and
    *  with each bundle read. WHY a reload and not a word on the page: the state is in the link and the files, and Zach's windows stay open
    *  for days. Never mid-typing, and at most once per build, so a server that cannot agree never loops the page. */
-  VT.checkKit = async () => {
+  VT.checkKit = async (now_ = false) => {
     const mine = metaOf('vt-kit');
-    if (!mine || Date.now() - kitAsked < 3000) return false;
+    if (!mine || (!now_ && Date.now() - kitAsked < 3000)) return false;
     kitAsked = Date.now();
     let now;
     try {

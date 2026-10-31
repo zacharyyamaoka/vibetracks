@@ -131,6 +131,7 @@
   let lastPath = (location.hash || '#/').split('?')[0];
   window.addEventListener('hashchange', () => {
     VT.redirectOld();   // an old link (core.js, VT.canonicalHash) becomes the page's own before anything reads it
+    VT.checkKit(true);  // WHY on each route: the first view of a new page is what loads a lazy chunk (PEP 0023, Stage 0)
     const path = (location.hash || '#/').split('?')[0], samePage = path === lastPath;
     lastPath = path;
     VT.route = VT.parseRoute(); VT.pop = null; VT.drawer = false;
