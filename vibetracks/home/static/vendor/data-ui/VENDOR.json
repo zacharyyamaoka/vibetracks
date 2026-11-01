@@ -1,12 +1,12 @@
 {
  "repo": "/home/bam/data-ui",
- "ref": "main",
- "commit": "2550bfe09a84779b170e42b7eef0a0b8b2888906",
- "on_main": true,
- "commit_date": "2026-10-31T20:12:56-07:00",
- "subject": "Merge lane/cell-sheet: Sheet is the default markdown-cell editor",
+ "ref": "lane/table-polish",
+ "commit": "358c242d0ab192a732c750a42298dca2abb97c40",
+ "on_main": false,
+ "commit_date": "2026-11-01T00:24:46-07:00",
+ "subject": "gallery: the feedback-sheet case's check of the add row, on addRow: inline (CONTRACT §47)",
  "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
- "manifest_sha256": "e2cae8d6c8221163c4e93583709f6ff720f449c4f8b2d5eb237241af7bbc17de",
+ "manifest_sha256": "0561916b7435f8bc4164b0bf58493879b6e6667213625deea3663cee1e5c213a",
  "files": 155,
  "skipped": {
   "*.map": "source maps: only a debugger asks for them",

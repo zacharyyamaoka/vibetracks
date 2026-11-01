@@ -54395,11 +54395,24 @@ var sg = {
 		for (let e of t.effects) if (e.is(lg)) return e.value;
 		return e;
 	}
-}), dg = n.domEventHandlers({
-	focus: (e, t) => (t.dispatch({ effects: lg.of(!0) }), !1),
-	blur: (e, t) => (t.dispatch({ effects: lg.of(!1) }), !1)
 });
-function fg(e) {
+function dg(e) {
+	if (e.field(ug, !1) || e.doc.sliceString(0, 3) !== "---") return null;
+	let t = vg(e.doc.toString());
+	return t && t.rows.length ? Math.min(t.to + 1, e.doc.length) : null;
+}
+var fg = s.transactionFilter.of((e) => {
+	if (!e.selection || e.selection.ranges.length > 1 || !e.selection.main.empty) return e;
+	let t = dg(e.state);
+	return t !== null && e.selection.main.head < t ? [e, {
+		selection: { anchor: t },
+		sequential: !0
+	}] : e;
+}), pg = n.domEventHandlers({ focus: (e, t) => {
+	let n = dg(t.state);
+	return n !== null && t.state.selection.main.empty && t.state.selection.main.head < n && t.dispatch({ selection: { anchor: n } }), !1;
+} });
+function mg(e) {
 	let t = e.key.toLowerCase();
 	if (t === "tags") return "tags";
 	if (t === "aliases") return "aliases";
@@ -54407,18 +54420,18 @@ function fg(e) {
 	let n = e.values.join(" ").trim();
 	return /^(true|false)$/i.test(n) ? "checkbox" : /^-?\d+(\.\d+)?$/.test(n) ? "number" : /^\d{4}-\d{2}-\d{2}$/.test(n) ? "date" : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(n) ? "datetime" : "text";
 }
-function pg(e, t = "") {
+function hg(e, t = "") {
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon lucide-${e}${t ? " " + t : ""}">${sg[e] ?? ""}</svg>`;
 }
-function mg(e) {
+function gg(e) {
 	let t = /^(["'])(.*)\1$/.exec(e);
 	return t ? t[1] === "\"" ? t[2].replace(/\\(["\\])/g, "$1") : t[2].replace(/''/g, "'") : e;
 }
-function hg(e) {
+function _g(e) {
 	let t = /^\[\[([^\]|]+)(?:\|([^\]]*))?\]\]$/.exec(e);
 	return t ? t[2] ?? t[1] : null;
 }
-function gg(e) {
+function vg(e) {
 	if (!e.startsWith("---")) return null;
 	let t = e.split("\n");
 	if (t[0].trim() !== "---") return null;
@@ -54431,23 +54444,28 @@ function gg(e) {
 		}
 	}
 	if (n < 0) return null;
-	let r = [];
+	let r = [], i = [];
+	for (let e = 0, r = 0; e <= n; e++) i[e] = r, r += t[e].length + 1;
 	for (let e = 1; e < n; e++) {
-		let n = t[e], i = /^([A-Za-z0-9_\-. ]+):\s*(.*)$/.exec(n);
-		if (!i) {
+		let n = t[e], a = i[e] + n.length, o = /^([A-Za-z0-9_\-. ]+):\s*(.*)$/.exec(n);
+		if (!o) {
 			let e = /^\s*-\s+(.*)$/.exec(n);
-			e && r.length && (r[r.length - 1].values.push(mg(e[1].trim())), r[r.length - 1].list = !0);
+			e && r.length && (r[r.length - 1].values.push(gg(e[1].trim())), r[r.length - 1].list = !0, r[r.length - 1].to = a);
 			continue;
 		}
-		let [, a, o] = i, s = mg(o.trim());
-		s.startsWith("[") && s.endsWith("]") && !s.startsWith("[[") && s === o.trim() ? r.push({
-			key: a.trim(),
-			values: s.slice(1, -1).split(",").map((e) => e.trim()).filter(Boolean),
-			list: !0
+		let [, s, c] = o, l = gg(c.trim());
+		l.startsWith("[") && l.endsWith("]") && !l.startsWith("[[") && l === c.trim() ? r.push({
+			key: s.trim(),
+			values: l.slice(1, -1).split(",").map((e) => e.trim()).filter(Boolean),
+			list: !0,
+			from: i[e],
+			to: a
 		}) : r.push({
-			key: a.trim(),
-			values: s ? [s] : [],
-			list: !1
+			key: s.trim(),
+			values: l ? [l] : [],
+			list: !1,
+			from: i[e],
+			to: a
 		});
 	}
 	return {
@@ -54455,7 +54473,45 @@ function gg(e) {
 		to: t.slice(0, n + 1).join("\n").length
 	};
 }
-var _g = class extends P {
+function yg(e) {
+	return /^[A-Za-z0-9][A-Za-z0-9 _./@+:-]*$/.test(e) && !/:(\s|$)/.test(e) && e === e.trim() ? e : JSON.stringify(e);
+}
+function bg(e, t, n) {
+	return n ? t.length ? `${e}:\n${t.map((e) => `  - ${yg(e)}`).join("\n")}` : `${e}: []` : t.length && t[0] !== "" ? `${e}: ${yg(t[0])}` : `${e}:`;
+}
+function xg(e) {
+	let t = document.activeElement, n = t && e.dom.contains(t) ? t.closest(".metadata-property") : null;
+	return !n || !t ? null : {
+		key: n.dataset.propertyKey ?? "",
+		part: t.closest(".metadata-property-key") ? ".metadata-property-key-input" : ".metadata-property-value input, .metadata-property-value textarea, .metadata-property-value .metadata-input-longtext"
+	};
+}
+function Sg(e, t) {
+	t && [...e.dom.querySelectorAll(".metadata-property")].find((e) => e.dataset.propertyKey === t.key)?.querySelector(t.part)?.focus();
+}
+function Cg(e, t, n) {
+	let r = n.key ?? t.key, i = n.values ?? t.values;
+	if (r === t.key && JSON.stringify(i) === JSON.stringify(t.values)) return;
+	let a = xg(e), o = r ? {
+		from: t.from,
+		to: t.to,
+		insert: bg(r, i, t.list)
+	} : {
+		from: t.from,
+		to: Math.min(t.to + 1, e.state.doc.length),
+		insert: ""
+	};
+	e.dispatch({ changes: o }), requestAnimationFrame(() => Sg(e, a ? {
+		...a,
+		key: a.key === t.key ? r : a.key
+	} : null));
+}
+function wg(e, t) {
+	e.addEventListener("keydown", (n) => {
+		n.key === "Enter" && (n.preventDefault(), e.blur()), n.key === "Escape" && (t(), e.blur());
+	});
+}
+var Tg = class extends P {
 	rows;
 	constructor(e) {
 		super(), this.rows = e;
@@ -54463,93 +54519,143 @@ var _g = class extends P {
 	eq(e) {
 		return JSON.stringify(e.rows) === JSON.stringify(this.rows);
 	}
-	toDOM() {
-		let e = document.createElement("div");
-		e.className = "md-properties-block";
-		let t = document.createElement("div");
-		t.className = "metadata-container", e.append(t);
-		let n = document.createElement("div");
-		n.className = "metadata-properties-heading", n.innerHTML = "<div class=\"collapse-indicator collapse-icon\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"svg-icon right-triangle\"><path d=\"M3 8L12 17L21 8\"></path></svg></div><div class=\"metadata-properties-title\">Properties</div>", t.append(n);
-		let r = document.createElement("div");
-		r.className = "metadata-content", t.append(r);
+	toDOM(e) {
+		let t = e.state.facet(n.editable) && !e.state.readOnly, r = document.createElement("div");
+		if (r.className = t ? "md-properties-block md-properties-live" : "md-properties-block", t) for (let e of [
+			"keydown",
+			"keypress",
+			"keyup",
+			"beforeinput",
+			"input",
+			"paste",
+			"cut",
+			"copy"
+		]) r.addEventListener(e, (e) => e.stopPropagation());
 		let i = document.createElement("div");
-		i.className = "metadata-properties";
-		for (let e of this.rows) {
-			let t = fg(e), n = document.createElement("div");
-			n.className = "metadata-property", n.dataset.propertyKey = e.key;
-			let r = document.createElement("div");
-			r.className = "metadata-property-key";
-			let a = document.createElement("span");
-			a.className = "metadata-property-icon", a.innerHTML = pg(cg[t] ?? cg.text);
-			let o = document.createElement("input");
-			o.className = "metadata-property-key-input", o.readOnly = !0, o.tabIndex = -1, o.value = e.key, r.append(a, o);
-			let s = document.createElement("div");
-			if (s.className = "metadata-property-value", s.dataset.propertyType = t, t === "tags" || t === "aliases" || t === "multitext") {
-				let t = document.createElement("div");
-				t.className = "multi-select-container";
-				for (let n of e.values) {
-					let e = document.createElement("div");
-					e.className = "multi-select-pill", e.innerHTML = `<div class="multi-select-pill-content"><span></span></div><div class="multi-select-pill-remove-button">${pg("x")}</div>`, e.querySelector("span").textContent = n, t.append(e);
-				}
-				let n = document.createElement("div");
-				n.className = "multi-select-input", t.append(n), s.append(t);
-			} else if (t === "date" || t === "datetime") {
-				let n = document.createElement("input");
-				if (n.className = `metadata-input metadata-input-text ${t === "date" ? "mod-date" : "mod-datetime"}`, n.type = t === "date" ? "date" : "datetime-local", n.value = e.values.join(" ").trim().slice(0, t === "date" ? 10 : 16), n.tabIndex = -1, n.max = t === "date" ? "9999-12-31" : "9999-12-31T23:59", n.placeholder = "Empty", s.append(n), t === "date") {
-					let e = document.createElement("div");
-					e.className = "clickable-icon", e.innerHTML = pg("link"), s.append(e);
-				}
-			} else if (t === "checkbox") {
-				let t = document.createElement("input");
-				t.className = "metadata-input metadata-input-checkbox", t.type = "checkbox", t.checked = /^true$/i.test(e.values.join(" ").trim()), t.tabIndex = -1, s.append(t);
-			} else if (t === "number") {
-				let t = document.createElement("input");
-				t.className = "metadata-input metadata-input-number", t.type = "number", t.value = e.values.join(" ").trim(), t.readOnly = !0, t.tabIndex = -1, s.append(t);
-			} else {
-				let t = document.createElement("div");
-				t.className = "metadata-input-longtext";
-				let n = e.values.length === 1 ? hg(e.values[0]) : null;
-				t.textContent = n ?? e.values.join(" "), n !== null && t.classList.add("metadata-link"), s.append(t);
-			}
-			n.append(r, s), i.append(n);
-		}
-		r.append(i);
+		i.className = "metadata-container", r.append(i);
 		let a = document.createElement("div");
-		return a.className = "metadata-add-button text-icon-button", a.innerHTML = `<span class="text-button-icon">${pg("plus")}</span><span class="text-button-label">Add property</span>`, r.append(a), e;
+		a.className = "metadata-properties-heading", a.innerHTML = "<div class=\"collapse-indicator collapse-icon\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"svg-icon right-triangle\"><path d=\"M3 8L12 17L21 8\"></path></svg></div><div class=\"metadata-properties-title\">Properties</div>", i.append(a);
+		let o = document.createElement("div");
+		o.className = "metadata-content", i.append(o);
+		let s = document.createElement("div");
+		s.className = "metadata-properties";
+		for (let n of this.rows) {
+			let r = mg(n), i = document.createElement("div");
+			i.className = "metadata-property", i.dataset.propertyKey = n.key;
+			let a = document.createElement("div");
+			a.className = "metadata-property-key";
+			let o = document.createElement("span");
+			o.className = "metadata-property-icon", o.innerHTML = hg(cg[r] ?? cg.text);
+			let c = document.createElement("input");
+			c.className = "metadata-property-key-input", c.readOnly = !0, c.tabIndex = -1, c.value = n.key, t && (c.readOnly = !1, c.tabIndex = 0, c.addEventListener("change", () => Cg(e, n, { key: c.value.trim() })), wg(c, () => {
+				c.value = n.key;
+			})), a.append(o, c);
+			let l = document.createElement("div");
+			if (l.className = "metadata-property-value", l.dataset.propertyType = r, r === "tags" || r === "aliases" || r === "multitext") {
+				let r = document.createElement("div");
+				r.className = "multi-select-container";
+				for (let i of n.values) {
+					let a = document.createElement("div");
+					a.className = "multi-select-pill", a.innerHTML = `<div class="multi-select-pill-content"><span></span></div><div class="multi-select-pill-remove-button">${hg("x")}</div>`, a.querySelector("span").textContent = i, t && a.querySelector(".multi-select-pill-remove-button").addEventListener("click", () => Cg(e, n, { values: n.values.filter((e) => e !== i) })), r.append(a);
+				}
+				if (t) {
+					let t = document.createElement("input");
+					t.className = "multi-select-input", t.addEventListener("blur", () => {
+						let r = t.value.trim();
+						t.value = "", r && !n.values.includes(r) && Cg(e, n, { values: [...n.values, r] });
+					}), wg(t, () => {
+						t.value = "";
+					}), r.append(t);
+				} else {
+					let e = document.createElement("div");
+					e.className = "multi-select-input", r.append(e);
+				}
+				l.append(r);
+			} else if (r === "date" || r === "datetime") {
+				let i = document.createElement("input");
+				if (i.className = `metadata-input metadata-input-text ${r === "date" ? "mod-date" : "mod-datetime"}`, i.type = r === "date" ? "date" : "datetime-local", i.value = n.values.join(" ").trim().slice(0, r === "date" ? 10 : 16), i.tabIndex = -1, i.max = r === "date" ? "9999-12-31" : "9999-12-31T23:59", i.placeholder = "Empty", t && (i.tabIndex = 0, i.addEventListener("change", () => Cg(e, n, { values: i.value ? [i.value] : [] }))), l.append(i), r === "date") {
+					let e = document.createElement("div");
+					e.className = "clickable-icon", e.innerHTML = hg("link"), l.append(e);
+				}
+			} else if (r === "checkbox") {
+				let r = document.createElement("input");
+				r.className = "metadata-input metadata-input-checkbox", r.type = "checkbox", r.checked = /^true$/i.test(n.values.join(" ").trim()), r.tabIndex = -1, t && (r.tabIndex = 0, r.addEventListener("change", () => Cg(e, n, { values: [String(r.checked)] }))), l.append(r);
+			} else if (r === "number") {
+				let r = document.createElement("input");
+				r.className = "metadata-input metadata-input-number", r.type = "number", r.value = n.values.join(" ").trim(), r.readOnly = !0, r.tabIndex = -1, t && (r.readOnly = !1, r.tabIndex = 0, r.addEventListener("change", () => Cg(e, n, { values: r.value ? [r.value] : [] })), wg(r, () => {
+					r.value = n.values.join(" ").trim();
+				})), l.append(r);
+			} else {
+				let r = document.createElement("div");
+				r.className = "metadata-input-longtext";
+				let i = n.values.length === 1 ? _g(n.values[0]) : null;
+				if (r.textContent = i ?? n.values.join(" "), i !== null && r.classList.add("metadata-link"), t) {
+					let t = n.values.join(" ");
+					r.tabIndex = 0, r.addEventListener("focus", () => {
+						let i = document.createElement("textarea");
+						i.className = "metadata-input-longtext metadata-input-edit", i.rows = 1, i.value = t;
+						let a = () => {
+							i.style.height = "auto", i.style.height = `${i.scrollHeight}px`;
+						};
+						i.addEventListener("input", a), i.addEventListener("blur", () => {
+							let a = i.value.trim();
+							a === t ? i.replaceWith(r) : Cg(e, n, { values: a ? [a] : [] });
+						}), wg(i, () => {
+							i.value = t;
+						}), r.replaceWith(i), a(), i.focus(), i.setSelectionRange(t.length, t.length);
+					});
+				}
+				l.append(r);
+			}
+			i.append(a, l), s.append(i);
+		}
+		o.append(s);
+		let c = document.createElement("div");
+		return c.className = "metadata-add-button text-icon-button", c.innerHTML = `<span class="text-button-icon">${hg("plus")}</span><span class="text-button-label">Add property</span>`, t && c.addEventListener("click", () => {
+			let t = new Set(this.rows.map((e) => e.key)), n = "property";
+			for (let e = 2; t.has(n); e++) n = `property ${e}`;
+			e.dispatch({ changes: {
+				from: this.rows[this.rows.length - 1].to,
+				insert: `\n${n}:`
+			} }), requestAnimationFrame(() => {
+				[...e.dom.querySelectorAll(".metadata-property")].find((e) => e.dataset.propertyKey === n)?.querySelector(".metadata-property-key-input")?.select();
+			});
+		}), o.append(c), r;
 	}
 	ignoreEvent() {
-		return !1;
+		return !0;
 	}
 };
-function vg(e) {
-	let t = gg(e.doc.toString());
+function Eg(e) {
+	let t = vg(e.doc.toString());
 	if (!t || t.rows.length === 0) return j.none;
 	let n = Math.min(t.to, e.doc.length);
-	if ((e.field(ug, !1) ?? !1) && e.selection.ranges.some((e) => e.from <= n && e.to >= 0)) return j.none;
+	if (e.field(ug, !1)) return j.none;
 	let r = [j.replace({
-		widget: new _g(t.rows),
+		widget: new Tg(t.rows),
 		block: !0
 	}).range(0, n)];
 	return j.set(r, !0);
 }
-var yg = Se.define({
-	create: (e) => vg(e),
+var Dg = Se.define({
+	create: (e) => Eg(e),
 	update(e, t) {
 		let n = t.effects.some((e) => e.is(lg));
-		return !t.docChanged && !t.selection && !n ? e : vg(t.state);
+		return !t.docChanged && !n ? e : Eg(t.state);
 	},
 	provide: (e) => n.decorations.from(e)
 });
-function bg() {
+function Og() {
 	return [
 		ug,
-		dg,
-		yg
+		pg,
+		fg,
+		Dg
 	];
 }
 //#endregion
 //#region src/obsidian/quoteLines.ts
-function xg(e) {
+function kg(e) {
 	let { state: t } = e, n = /* @__PURE__ */ new Map();
 	for (let { from: r, to: i } of e.visibleRanges) h(t).iterate({
 		from: r,
@@ -54565,22 +54671,22 @@ function xg(e) {
 	for (let [e, t] of [...n].sort((e, t) => e[0] - t[0])) i.push(j.line({ attributes: { style: `--md-quote-depth:${t};--md-quote-step:${r.toFixed(2)}px;--md-quote-pad:${13 * t}px;--md-quote-lead:${(r * t).toFixed(2)}px` } }).range(e));
 	return j.set(i, !0);
 }
-var Sg = M.fromClass(class {
+var Ag = M.fromClass(class {
 	decorations;
 	constructor(e) {
-		this.decorations = xg(e);
+		this.decorations = kg(e);
 	}
 	update(e) {
-		(e.docChanged || e.viewportChanged || e.geometryChanged) && (this.decorations = xg(e.view));
+		(e.docChanged || e.viewportChanged || e.geometryChanged) && (this.decorations = kg(e.view));
 	}
 }, { decorations: (e) => e.decorations });
-function Cg() {
-	return Sg;
+function jg() {
+	return Ag;
 }
 //#endregion
 //#region src/obsidian/markerRuns.ts
-var wg = ee.define("markerRun"), Tg = { props: [a({ "HeaderMark QuoteMark": wg })] };
-function Eg(e) {
+var Mg = ee.define("markerRun"), Ng = { props: [a({ "HeaderMark QuoteMark": Mg })] };
+function Pg(e) {
 	let { state: t } = e, n = [];
 	for (let { from: r, to: i } of e.visibleRanges) h(t).iterate({
 		from: r,
@@ -54594,27 +54700,27 @@ function Eg(e) {
 	});
 	return j.set(n, !0);
 }
-var Dg = M.fromClass(class {
+var Fg = M.fromClass(class {
 	decorations;
 	constructor(e) {
-		this.decorations = Eg(e);
+		this.decorations = Pg(e);
 	}
 	update(e) {
-		(e.docChanged || e.viewportChanged || h(e.state) !== h(e.startState)) && (this.decorations = Eg(e.view));
+		(e.docChanged || e.viewportChanged || h(e.state) !== h(e.startState)) && (this.decorations = Pg(e.view));
 	}
 }, { decorations: (e) => e.decorations });
-function Og() {
-	return [Dg];
+function Ig() {
+	return [Fg];
 }
 //#endregion
 //#region src/obsidian/syntaxColors.ts
-var kg = re([{
+var Lg = re([{
 	tag: m.processingInstruction,
 	class: "md-pi"
 }, {
 	tag: m.contentSeparator,
 	class: "md-hr"
-}]), Ag = [
+}]), Rg = [
 	{
 		tag: [
 			m.keyword,
@@ -54710,8 +54816,8 @@ var kg = re([{
 		color: "var(--code-important)"
 	}
 ];
-function jg() {
-	return [d(kg), u.highest(d(ce.define([
+function zg() {
+	return [d(Lg), u.highest(d(ce.define([
 		{
 			tag: m.strikethrough,
 			color: "var(--text-normal)"
@@ -54720,30 +54826,30 @@ function jg() {
 			tag: m.monospace,
 			color: "var(--text-normal)"
 		},
-		...Ag
+		...Rg
 	])))];
 }
 //#endregion
 //#region src/obsidian/index.ts
-function Mg(e = {}) {
+function Bg(e = {}) {
 	let { extensions: t = [], codeLanguages: n, wikiLinks: r, embeds: i, inlineTitle: a, ...o } = e;
 	return [
 		...Pc({
 			...o,
 			codeLanguages: n ?? Je,
-			markdownExtensions: [Zh, Tg],
+			markdownExtensions: [Zh, Ng],
 			plainCodePunctuation: !0
 		}),
 		yu(a ?? {}),
 		Vc(r ?? {}),
 		Tl(),
 		Il(),
-		bg(),
+		Og(),
 		Tu(),
 		Fu(),
-		Cg(),
 		jg(),
-		Og(),
+		zg(),
+		Ig(),
 		nu(),
 		ql(i ?? {}),
 		mu(),
@@ -54755,7 +54861,7 @@ function Mg(e = {}) {
 }
 //#endregion
 //#region src/embed.ts
-function Ng(e, t) {
+function Vg(e, t) {
 	let { doc: r, title: i = "", theme: a = "dark", readOnly: o = !1, onChange: c, resolveLink: l, openLink: u, openUrl: d, resolveMedia: f, resolveEmbed: p } = t;
 	e.classList.add("md-obsidian"), e.dataset.mdTheme = a;
 	let m = !1, h = new n({
@@ -54763,7 +54869,7 @@ function Ng(e, t) {
 		state: s.create({
 			doc: r,
 			extensions: [
-				...Mg({
+				...Bg({
 					readOnly: o,
 					onLinkClick: (e) => d?.(e),
 					inlineTitle: { title: i },
@@ -54808,6 +54914,9 @@ function Ng(e, t) {
 		setTheme(t) {
 			e.dataset.mdTheme = t;
 		},
+		setSource(e) {
+			h.dispatch({ effects: lg.of(e) });
+		},
 		focus: () => h.focus(),
 		destroy() {
 			h.destroy(), e.classList.remove("md-obsidian");
@@ -54815,4 +54924,4 @@ function Ng(e, t) {
 	};
 }
 //#endregion
-export { Ng as mountNote };
+export { Vg as mountNote };

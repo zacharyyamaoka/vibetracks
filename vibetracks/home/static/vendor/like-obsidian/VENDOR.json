@@ -1,10 +1,10 @@
 {
  "repo": "/home/bam/like_obsidian_md_viewer",
- "ref": "lane/vt-embed",
- "commit": "117b907f31b168bebd8165039d902e61978cf28e",
- "subject": "Properties: a value's YAML quotes are not its value; a property that is one [[link]] shows as the link",
+ "ref": "lane/vt-props",
+ "commit": "a4cd54ff4a87588c6e2a4363b2d8b4ab770207c0",
+ "subject": "Properties: a text field is a textarea while it edits",
  "built_with": "npm run build:embed on a git archive of the commit",
- "manifest_sha256": "223e9ef1a1a70a759fb1a81fc7192efc44e2ba18d0bf5b8b510871319afb1798",
+ "manifest_sha256": "83e089b7e08a215e3544b610ac8b6c68045fd78c7d79bc296af4d24751f8ed1c",
  "files": 120,
  "license": "MIT (fork of kenforthewin/atomic-editor; see its LICENSE)"
 }

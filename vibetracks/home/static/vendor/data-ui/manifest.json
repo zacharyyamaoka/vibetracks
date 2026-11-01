@@ -196,16 +196,16 @@
    "sha256": "e0db2c889b3652b6c6849c7fdafaeb68061514342d587a178420f02c55841542"
   },
   "data-ui.css": {
-   "bytes": 110307,
-   "sha256": "6fec3f3245ee8398db8c5c248f64095e02a81bfea609b26e8558e623930bb88a"
+   "bytes": 110736,
+   "sha256": "af8538be14ba2c61a0eeaf6101733af8f82ee896c5797401d0abf09308d3ea38"
   },
   "data-ui.js": {
-   "bytes": 651607,
-   "sha256": "2de5d39091990ba8e8f0cf196724d5470e4dd52bdbf20e805b91a337de218413"
+   "bytes": 652885,
+   "sha256": "0a37eb0e0021d49f3a0d9ccceb3c8efc329baba52c4414cf69f1b83e0d30cbae"
   },
   "data-ui.js.map": {
-   "bytes": 2482213,
-   "sha256": "625f64aaad43c8e52a6008199b59050da168a9c11468a5a23efdcf1afe02253f"
+   "bytes": 2486898,
+   "sha256": "d59e4aa1b1f02413af52ef674664e4ef15446c7cff45b56d2263f278decc0fcf"
   },
   "python/data_ui_analysis.py": {
    "bytes": 8670,
@@ -280,12 +280,12 @@
    "sha256": "3f8b3eecc48360fc4c46dc593c04ca535af2a30bba43319b2298747e2ab99c25"
   },
   "views/chart.js": {
-   "bytes": 63515,
-   "sha256": "5d042c73935feb6e4d9aa97180be7161ee83c265ea69eabb05b41545fa781498"
+   "bytes": 63649,
+   "sha256": "22335f3944ab9935c29ede32868a13993d78da868c652b13298e6933c27dff2a"
   },
   "views/chart.js.map": {
-   "bytes": 184755,
-   "sha256": "f23ae24f2751ac40b8daa7ade52299e743a0459c68a1dda34164484551251d9a"
+   "bytes": 185366,
+   "sha256": "062d3a7689317d2395ccb8e8143fed31a0d67616ab242287405e36729cfaa2ea"
   },
   "views/compare.js": {
    "bytes": 23043,
@@ -1364,12 +1364,12 @@
    "sha256": "db92260abe1253b65bc228893c222a39f3c5fd3204660599fd1cf88da15390fb"
   },
   "views/table.js": {
-   "bytes": 145009,
-   "sha256": "9891a375451dc53e82f9ab75c4310ed9cd32a5667df6bc099a9007cc74d03d20"
+   "bytes": 150791,
+   "sha256": "164ad0073b7d586991b4994ce50c171d8e52c302ec9ecd442632c7c90e3461ab"
   },
   "views/table.js.map": {
-   "bytes": 396516,
-   "sha256": "08b08dd9c67ce18ce727d4e98141c27d6af2720429405b9a851b132d43ff7977"
+   "bytes": 409235,
+   "sha256": "2cb097ff78cc9108642ea92037943db280b57ae428427efd09700d9c0905eb46"
   },
   "views/timeline.js": {
    "bytes": 596853,
