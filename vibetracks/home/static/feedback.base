@@ -4,7 +4,6 @@
 # Markdown note in the feedback folder, or a producer's row; on the top-level page the sheet holds them all, on a track's tab the ones
 # tagged with it. Observed, Desired and Why are data-ui's markdown cells: a summary, and a click edits the raw text.
 # sharedColumns: a width or a column moved in one view moves in all of them. defaultView (the page writes it): the view picked last.
-filters: type == "feedback"
 sharedColumns: true
 open: { mode: side, splitAt: 1000 }
 properties:
@@ -31,78 +30,18 @@ views:
     name: Table
     filters: withdrawn != true
     order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
+    columnSize: { title: 440, polarity: 40, observed: 280, desired: 260, why: 160, became: 100, tracks: 130, tags: 100, from: 80, added: 100, status: 140 }
     sort: [{ property: added, direction: DESC }]
+    rowHeight: short
     addRow: true
-  - type: table
-    name: Not sure
-    filters: { and: [withdrawn != true, notSure == true] }
-    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
-    sort: [{ property: added, direction: DESC }]
-    # "Not sure" is literal text in a note's Desired
-  - type: table
-    name: Negative
-    filters: { and: [withdrawn != true, polarity == "−"] }
-    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
-    sort: [{ property: added, direction: DESC }]
-    addRow: true
-  - type: table
-    name: Positive
-    filters: { and: [withdrawn != true, polarity == "+"] }
-    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
-    sort: [{ property: added, direction: DESC }]
-    addRow: true
-  - type: table
-    name: Open
-    filters: { and: [withdrawn != true, open == true] }
-    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
-    sort: [{ property: added, direction: DESC }]
-    addRow: true
-  - type: table
-    name: Repeats
-    filters: { and: [withdrawn != true, repeated == true] }
-    order: [title, polarity, observed, desired, marks, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, marks: 200, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
-    sort: [{ property: added, direction: DESC }]
-    # computed from the words on every pass, never written to a note
-  - type: table
-    name: Conflicts
-    filters: { and: [withdrawn != true, conflicted == true] }
-    order: [title, polarity, observed, desired, marks, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, marks: 200, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
-    sort: [{ property: added, direction: DESC }]
-  - type: table
-    name: Unlinked
-    filters: { and: [withdrawn != true, became.isEmpty()] }
-    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
-    sort: [{ property: added, direction: DESC }]
-    addRow: true
-  - type: table
-    name: By spec item
-    # its status line holds Unfold all and Fold all; the other views' counts are on their tabs
-    status: on
+  # Zach, 2026-10-31: "a preset that shows a chart group by Tracks for the number of feedbacks per day". A row with several tracks counts once, under mixed; none, under none.
+  - type: chart
+    name: Per day by track
     filters: withdrawn != true
-    groupBy: { property: became, direction: ASC }
-    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
-    sort: [{ property: added, direction: DESC }]
-  - type: table
-    name: Withdrawn
-    filters: withdrawn == true
-    order: [title, polarity, observed, desired, why, became, tracks, tags, from, added, status]
-    columnSize: { title: 240, polarity: 44, observed: 260, desired: 240, why: 160, became: 100, tracks: 120, tags: 100, from: 80, added: 90, status: 120 }
-    sort: [{ property: added, direction: DESC }]
-  # The work in progress: one column per work state (PEP 0016). Nothing here moves a row: both states are computed.
-  - type: kanban
-    name: Board
-    filters: withdrawn != true
-    groupBy: { property: work }
-    groupOrder: [Ready, Claimed, In progress, In review, Done]
-    order: [title, proof, kind, from]
-    display: { proof: badge, kind: badge }
-    columnWidth: 200
+    controls: false
+    chart:
+      mark: bar
+      encoding:
+        x: { field: added, by: day, title: Day }
+        y: { aggregate: count, title: Feedback }
+        color: { field: byTrack, title: Track, always: [mixed, none] }

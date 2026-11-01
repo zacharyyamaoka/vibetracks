@@ -395,8 +395,15 @@ class ActTest(unittest.TestCase):
         self.assertIn("More.", path.read_text(encoding="utf-8"))
         self.assertEqual(self.server.act("note", {"id": "fb-0000ffff", "text": "x", "rev": rev})[0], 404)
 
+    def test_new_asks_for_a_blank_row_by_name(self) -> None:
+        status, body = self.server.act("feedback", {"track": "t-shop", "blank": True})
+        self.assertEqual(status, 202, body)
+        self.assertTrue(body["issue"].startswith("fb-"))
+
     def test_refused(self) -> None:
         cases = [({"track": "t-shop", "polarity": "negative", "observed": "", "desired": "  "}, 400, "both boxes empty"),
+                 ({"track": "t-shop", "blank": False}, 400, "blank is true"),
+                 ({"track": "t-shop", "id": "fb-0000a001", "blank": True}, 400, "blank is true"),
                  ({"track": "t-shop", "polarity": "meh", "observed": "x"}, 400, "polarity"),
                  ({"track": "t-shop", "polarity": "negative", "observed": "x", "cmd": "rm"}, 400, "unknown"),
                  ({"track": "t-shop", "id": "fb-0000ffff", "desired": "x"}, 404, "no feedback"),
@@ -494,6 +501,21 @@ class PageSeamTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.state = state.compute(context())["state"]
+
+    def test_the_name_column_reads_and_a_row_counts_once_per_track(self) -> None:
+        doc = {"issues": {"items": [dict(item, title=title, tracks=tracks, observed=observed, desired="") for item, (title, tracks, observed) in zip(self.state["issues"]["items"], [
+            ("2026-10-31 even just the way you like drag", ["data-ui"], "words"),
+            ("2026-10-31 fb-6ecca8a", ["a", "b"], "![[../attachments/x.png]]\n\n# Heading\nthe first words"),
+            ("2026-10-31 why do it look so bad now in vibetracks？", [], "words"),
+            ("2026-10-31 fb-00000001", [], ""),
+            ("A producer's own title", ["data-ui"], "words"),
+        ])]}}
+        rows = {r["title"]: r for r in node("m.dataset(doc, null).rows", doc, "feedback.js")}
+        self.assertEqual(rows["even just the way you like drag"]["byTrack"], "data-ui", "the date is the Added column's")
+        self.assertEqual(rows["Heading the first words"]["byTrack"], "mixed", "a filename that says nothing gives way to the row's first words, no embed in them")
+        self.assertEqual(rows["why do it look so bad now in vibetracks?"]["byTrack"], "none")
+        self.assertEqual(rows["Untitled"]["byTrack"], "none")
+        self.assertIn("A producer's own title", rows)
 
     def test_the_tabs_rows_newest_first_and_the_open_negatives(self) -> None:
         rows = node("m.rowsOf(doc, 't-shop')", self.state, "feedback.js")

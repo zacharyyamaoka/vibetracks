@@ -5,7 +5,7 @@
     act/accept  {track, record}                             -> an ``accept`` record        (edit)
     act/reject  {track, record}                             -> a ``reject`` record         (edit)
     act/set     {track, key, value, base?}                  -> an ``edit`` record          (rename for vibe-title, else edit)
-    act/feedback {track?, id?, polarity?, observed?, desired?, why?, link?, tracks?, tags?, from?, words?, withdrawn?, became?}
+    act/feedback {track?, id?, polarity?, observed?, desired?, why?, link?, tracks?, tags?, from?, words?, withdrawn?, became?, blank?}
                                                             -> a feedback note, written (edit; PEP 0023); a producer's row: a
                                                                ``feedback`` override record
     act/note    {id, text, rev}                             -> a feedback note's whole text (edit; PEP 0023; the side panel)
@@ -60,7 +60,7 @@ VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback"
 RECORD_VERBS = {"set": "edit", "answer": "answer", "accept": "accept", "reject": "reject", "ack": "ack",
                 "feedback": "feedback", "relation": "relation", "spec": "spec", "iteration": "iteration"}
 #: What act/feedback takes, and what the CLI's flags must match (tests/test_parity.py holds the two together).
-FEEDBACK_KEYS = ("track", "id", "polarity", "observed", "desired", "why", "link", "tracks", "tags", "from", "words", "withdrawn", "became")
+FEEDBACK_KEYS = ("track", "id", "polarity", "observed", "desired", "why", "link", "tracks", "tags", "from", "words", "withdrawn", "became", "blank")
 SPEC_KEYS = ("track", "action", "id", "verb", "statement", "verify", "feature", "description", "tests", "kpi", "sources",
              "from_feedback", "deferred", "new_id")
 ITERATION_KEYS = ("track", "action", "key", "commits", "branch", "title", "parent", "variant")
@@ -646,6 +646,8 @@ def write_feedback(config: ServeConfig, payload: Mapping[str, Any], state: Mappi
     _only(payload, {*FEEDBACK_KEYS, "was"})
     rid = payload.get("id")
     note = None
+    if "blank" in payload and (payload["blank"] is not True or rid is not None):
+        raise ActError(400, "blank is true, on a new row")
     if rid is not None:
         if not isinstance(rid, str) or not issues.ID.match(rid):
             raise ActError(400, "id must be the row's issue id")
@@ -702,7 +704,9 @@ def write_feedback(config: ServeConfig, payload: Mapping[str, Any], state: Mappi
         track = payload.get("track")
         if track is not None and track not in known:
             raise ActError(404, f"no track {track!r} in this bundle")
-        if not fn.says_something(fields.get("observed", ""), fields.get("desired", "")):
+        # WHY `blank` and not simply no check: a row that says nothing stays refused by default, for a script as for a stray call. New (Zach: "a New
+        # button in the top right") asks for one by name, as a note made in Obsidian is empty until it is written
+        if not payload.get("blank") and not fn.says_something(fields.get("observed", ""), fields.get("desired", "")):
             raise ActError(400, "say what was observed or what is desired; both boxes empty says nothing")
         name = records.person_name(by)
         props = {"polarity": fields.get("polarity"), "from": fields.get("from") or name, "filed_by": name,

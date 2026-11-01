@@ -57,7 +57,7 @@ const folder = join(space, 'feedback')
 const notes = () => Object.fromEntries(readdirSync(folder).filter((f) => f.endsWith('.md')).map((f) => [f, readFileSync(join(folder, f), 'utf-8')]))
 const fileWith = (words) => Object.keys(notes()).find((f) => notes()[f].includes(words))
 const rowWith = (words) => `${V} tbody tr[data-id]:has-text("${words}")`
-const sheetReady = (page) => page.waitForSelector(`${V} tr.dv-addrow [name="observed"]`, { timeout: 30000 })
+const sheetReady = (page) => page.waitForSelector(`${V} tbody tr[data-id]`, { timeout: 30000 })
 const waitFile = async (file, test, ms = 8000) => { for (let i = 0; i < ms / 100; i++) { if (test(readFileSync(join(folder, file), 'utf-8'))) return true; await sleep(100) } return false }
 const panelNote = (page) => page.evaluate((s) => document.querySelector(`${s} textarea`)?.value ?? null, S)
 

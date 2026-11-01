@@ -5,7 +5,7 @@
     vt claim <track> done "<text>" --target gate:<id> | "kpi:<id> >= 3" | test:<id> | feature:<id> | need:<id>
     vt claim <track> audit ["<text>"] --verdict pass|fail|mixed|blocked [--file <ref>] [--effort xhigh]
     vt claim <track> note "<text>"
-    vt feedback [<track>] add [--positive|--negative] [--observed "…"] [--desired "…"] [--why "…"] [--tracks a,b] [--tags x,y]
+    vt feedback [<track>] add [--positive|--negative] [--observed "…"] [--desired "…"] [--why "…"] [--blank] [--tracks a,b] [--tags x,y]
                 [--observed-media <file> …] [--desired-media <file> …] [--link <where it came from>]
     vt feedback edit <id> [the same; --comment "…" adds an agent's words in an [!ai] callout]
     vt feedback withdraw <id> | restore <id>               the note says so; a producer's row is edited, never withdrawn
@@ -963,7 +963,7 @@ def cmd_feedback(args: argparse.Namespace, ctx: Ctx) -> int:
             raise VerbError("--comment goes on a row that exists: `vt feedback edit <id> --comment \"…\"`")
         observed = _with_media(fields.get("observed") or "", args.observed_media, folder)
         desired = _with_media(fields.get("desired") or "", args.desired_media, folder)
-        if not fn.says_something(observed, desired):
+        if not args.blank and not fn.says_something(observed, desired):
             raise VerbError("say what you observed (--observed) or how it should be (--desired, 'Not sure' is an answer), or attach "
                             "something (--observed-media, --desired-media); both boxes empty says nothing")
         props = {"polarity": fields.get("polarity"), "from": args.from_person or ("AI" if is_agent else person_name(by)),
@@ -1826,6 +1826,7 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("--tracks", help="the row's tracks, comma separated; none is fine")
         p.add_argument("--tags", help="the row's tags, comma separated")
         p.add_argument("--from", dest="from_person", help="whose feedback it is: a name, Customer or AI")
+        p.add_argument("--blank", action="store_true", help="add: a row with nothing in it yet, as the page's New makes")
         p.add_argument("--words", choices=("exact", "ai"), help="exact: a person's own words; ai: an agent's")
         p.add_argument("--comment", help="edit: an agent's commentary, added in an [!ai] callout under Why")
         p.add_argument("--link", help="where the row came from: a URL or a [[note#^block]]; '' clears it")

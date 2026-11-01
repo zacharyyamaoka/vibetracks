@@ -124,8 +124,9 @@
   I.element = () => F().element(null);
   I.data = () => (F().element(null) ? F().element(null).data : null);
 
-  /** The page's head: how many are solved (the kaizen count), then what stands open, every number vt state's. */
-  VT.ui.issuesHead = ({ counts = null } = {}) => {
+  /** The page's head, one calm line (Zach, 2026-10-31: "there is still just way to much information"): how many are solved (the kaizen count),
+      how many stand open, when; the rest of the count one hover away. Every number vt state's. */
+  VT.ui.issuesHead = ({ counts = null, fresh = '' } = {}) => {
     if (!counts || !counts.total) return '';
     const c = counts, w = c.work || {}, p = c.proof || {};
     const bits = [
@@ -133,8 +134,7 @@
       p.green ? `${p.green} watching` : '',
       w.in_progress ? `${w.in_progress} in progress` : '', w.claimed ? `${w.claimed} claimed` : '', w.in_review ? `${w.in_review} in review` : '',
     ].filter(Boolean);
-    return `<p class="iss-solved" data-testid="vt-issues-solved" data-solved="${c.solved}" data-total="${c.total}"><b>${c.solved} of ${c.total} solved</b>`
-      + `<span class="faint"> · ${c.open} open${bits.length ? ` · ${esc(bits.join(' · '))}` : ''}</span></p>`;
+    return `<p class="iss-solved" data-testid="vt-issues-solved" data-solved="${c.solved}" data-total="${c.total}" title="${esc(bits.join(' · '))}">${c.solved} of ${c.total} solved · ${c.open} open${fresh ? ` · ${esc(fresh)}` : ''}</p>`;
   };
 
   VT.page('issues', {
@@ -146,13 +146,12 @@
       if (!block || !(block.items || []).length) {
         return `${h}<p class="sub" data-testid="vt-issues-empty">No feedback yet. Write some on a track's Feedback tab; a producer files an issue in its <code>issues.jsonl</code> (vt-issue/1), and vt state files one by itself when a producer stops keeping its declared pace.</p></div>`;
       }
-      h += VT.ui.issuesHead({ counts: block.counts });
-      h += `<p class="sub" data-testid="vt-issues-sub">Yours, and from reality, every state computed: the proof from main's counted runs of each issue's test, the work from one agent's lease, renewed only by its observed activity. ${esc(VT.B && VT.B.freshness ? VT.B.freshness() : '')}</p>`;
+      h += VT.ui.issuesHead({ counts: block.counts, fresh: VT.B && VT.B.freshness ? VT.B.freshness() : '' });
       F().load();
       if (F().failed()) {
         return `${h}<p class="pg-note" data-testid="vt-issues-kit-error">The views could not load (${esc(F().failed())}).</p></div>`;
       }
-      h += VT.keep ? VT.keep.slot(SLOT, { mode: 'slot', cls: 'iss-slot', testid: 'vt-issues-slot' }) : '';
+      h += VT.keep ? VT.keep.slot(SLOT, { mode: 'host', cls: 'iss-slot', testid: 'vt-issues-slot' }) : '';
       return `${h}</div>`;
     },
     after() { F().mountAll(SLOT); },

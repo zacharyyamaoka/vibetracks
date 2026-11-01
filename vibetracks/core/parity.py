@@ -53,7 +53,7 @@ VIEW_FILES = {"feedback": "views/feedback.base"}
 #: folds, forms opening), and the controls of a field of a verb in :data:`WRITES` (a row's ±, link and became are `edit`).
 #: A new ``data-act`` must be added here or to :data:`WRITES`: that is the check.
 PAGE_ONLY = frozenset(("""
-    fbbecame fbjump fbbecamesave fbnewspec copy fbunbecame fbcompare
+    fbbecame fbjump fbbecamesave fbnewspec copy fbunbecame fbcompare fbsource
     specview specpart specfold specopen specrun rqorder rqfeedback rqjump rqnew rqedit rqcancel rqmarkopen rqmark
     itopen itmetric itfilter itnew itcancel itedit
 """).split())
@@ -61,7 +61,7 @@ PAGE_ONLY = frozenset(("""
 #: act/feedback's body key -> the CLI flag that says the same. Each is a property or a section of the note.
 FEEDBACK_FIELDS = {"polarity": "--positive", "observed": "--observed", "desired": "--desired", "why": "--why", "link": "--link",
                    "became": "--became", "tracks": "--tracks", "tags": "--tags", "from": "--from", "words": "--words", "id": "id",
-                   "track": "track", "withdrawn": "action"}
+                   "track": "track", "withdrawn": "action", "blank": "--blank"}
 #: CLI flags with no body key, and why.
 FEEDBACK_CLI_ONLY = {"--negative": "--positive's other half: polarity",
                      "--observed-media": "a file stored beside the notes and embedded; the page does this with act/attach and the words",

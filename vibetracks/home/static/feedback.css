@@ -1,14 +1,14 @@
 /* A track's Feedback tab (feedback.js, docs/peps/0021): one <data-views> sheet, then the quiet line under it. The sheet is data-ui's;
    this file styles only the slot, the line and the row's own controls at the foot of its page. Tokens only (tokens.css). */
 .vt-feedback-views, .vt-keep:has(> .vt-feedback-views) {
-  --data-bg: var(--surface); --data-fg: var(--ink); --data-muted: var(--ink-2); --data-subtle: var(--alpha-1);
+  --data-bg: var(--page); --data-fg: var(--ink); --data-muted: var(--ink-2); --data-subtle: var(--alpha-1);
   --data-border: var(--line); --data-rule: var(--alpha-1); --data-hover: var(--hover); --data-accent: var(--accent);
   --data-on-accent: #fff; --data-warn: var(--warn-ink); --data-good: var(--success-ink); --data-bad: var(--danger-ink);
   --data-font: var(--font, system-ui, sans-serif); --data-mono: var(--mono, ui-monospace, monospace); --data-radius: var(--radius, 6px);
 }
-.fb-slot { height: calc(100vh - 236px); min-height: 360px; }
-/* WHY no display here: <data-views> is a column of its own, and only that keeps the rows scrolling inside the slot */
-.vt-feedback-views { height: 100%; --data-height: 100%; background: transparent; }
+/* WHY no display or height here: <data-views> is a column of its own, which keeps the rows scrolling inside it, and its `fill` sets the height (feedback.js) */
+.vt-feedback-views { background: transparent; }
+.page:has(> * .fb), .page:has(> .fb) { padding-bottom: 0; }
 .fb-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 6px 0 0; font-size: var(--fs-caption); color: var(--ink-3); }
 .fb-path { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-family: var(--mono); cursor: pointer; }
 .fb-path:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }

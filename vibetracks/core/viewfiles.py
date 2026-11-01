@@ -16,6 +16,7 @@ keeps its own raw files (PEP 0020): the views are how this desk looks at the dat
 
 from __future__ import annotations
 
+import hashlib
 import os
 import tempfile
 from pathlib import Path
@@ -28,6 +29,14 @@ NAMES = ("feedback",)
 FOLDER = "views"
 MAX_BYTES = 64 * 1024
 STATIC = Path(__file__).resolve().parents[1] / "home" / "static"
+#: The sha256 of every default vt has shipped before the current one. A file that still is one of these was never touched, so it is vt's
+#: own and follows the default; any other text is the person's and stays. Add the old file's hash when a default changes.
+SHIPPED = {"feedback": frozenset({
+    "f3168f4b9898bc37973b6c52c77dfc13656f7b34c0a519b71446ed78f29c4724",
+    "ebcf690c5596c39b7ff1e59dec75bf416ee88def0862d0f1e6ae5a301b27ee1c",
+    "ab2227d7569d85c0c7e955bf163670d7ec29991fff44ef7cede5aa6988f6d680",
+    "c73071eb7209329bf07e9b198ecb5b2b71e412e3e87daa662270af942738429d",
+})}
 
 
 class Refused(ValueError):
@@ -56,15 +65,25 @@ def _write(path: Path, text: str) -> None:
 
 
 def seed(root: Path) -> int:
-    """Write each view file a space does not have yet; one that exists is the person's and stays as it is."""
+    """Write each view file a space does not have yet, and bring one nobody touched up to the default; an edited one stays as it is."""
 
     written = 0
     for name in NAMES:
         path = path_of(root, name)
-        if not path.exists():
+        if not path.exists() or _unedited(path, name):
             _write(path, default_text(name))
             written += 1
     return written
+
+
+def _unedited(path: Path, name: str) -> bool:
+    """Whether the file is, to the byte, a default vt shipped earlier."""
+
+    try:
+        held = path.read_bytes()
+    except OSError:
+        return False
+    return hashlib.sha256(held).hexdigest() in SHIPPED.get(name, ())
 
 
 def check(text: Any) -> None:
@@ -108,4 +127,4 @@ def report(roots: Mapping[str, Path]) -> dict[str, Any]:
     return out
 
 
-__all__ = ["FOLDER", "MAX_BYTES", "NAMES", "Refused", "check", "default_text", "path_of", "report", "seed", "write"]
+__all__ = ["FOLDER", "MAX_BYTES", "NAMES", "Refused", "SHIPPED", "check", "default_text", "path_of", "report", "seed", "write"]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from vibetracks.core import feedback_notes as fn
+from vibetracks.core import feedback_notes as fn, viewfiles
 
 from .test_core_records import TwoMachines
 
@@ -98,9 +98,14 @@ class Migrate(TwoMachines):
         views.mkdir(exist_ok=True)
         (views / "feedback.base").write_text("views:\n  - { type: table, name: Mine }\n", encoding="utf-8")
         self.assertEqual(len(self.migrate()["views"]), 1)
-        self.assertIn("Not sure", (views / "feedback.base").read_text(encoding="utf-8"))
+        self.assertIn("Per day by track", (views / "feedback.base").read_text(encoding="utf-8"))
         self.assertIn("Mine", (views / "feedback-pre-0023.base").read_text(encoding="utf-8"))
         self.assertEqual(self.migrate()["views"], [], "once")
+        # a file from after the notes is the person's, whatever presets it holds: the migration leaves it
+        mine = viewfiles.default_text("feedback").replace("name: Table", "name: Mine")
+        (views / "feedback.base").write_text(mine, encoding="utf-8")
+        self.assertEqual(self.migrate()["views"], [])
+        self.assertEqual((views / "feedback.base").read_text(encoding="utf-8"), mine)
 
 
 class NoteName(TwoMachines):

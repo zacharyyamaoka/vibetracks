@@ -24,7 +24,6 @@ const writes = () => fetchLog.filter((c) => c.method === 'POST');
 const sheet = () => window.VT.feedback.element(TRACK);
 const rowOf = (id) => sheet().querySelector(`tbody tr[data-id="${CSS.escape(id)}"]`);
 const cell = (id, col) => rowOf(id).querySelector(`td[data-col="${col}"]`);
-const add = (name) => sheet().querySelector(`tr.dv-addrow [name="${name}"]`);
 const editor = () => sheet().querySelector('.dv-celledit');
 /** data-ui's Sheet (CONTRACT §46): the side panel a markdown cell edits in, once it is open. */
 const panel = () => sheet().querySelector('.dv-cellsheet:not([hidden]) textarea');
@@ -41,7 +40,7 @@ const open = async (id) => {
   return until(() => sheet().querySelector('.dv-peek:not([hidden]) [data-testid="vt-fb-page"]'), 'the row\'s page');
 };
 const tab = async (name) => {
-  const t = await until(() => [...sheet().querySelectorAll('.dv-tab')].find((b) => b.dataset.name === name), `the ${name} tab`);
+  const t = await until(() => [...sheet().querySelectorAll('.dv-vtab')].find((b) => b.dataset.name === name), `the ${name} tab`);
   await userEvent.click(t);
   await until(() => sheet().origin.name === name, `${name} open`);
 };
@@ -107,26 +106,20 @@ export const Tab = {
 
 /** Add: Enter walks the boxes and files from the last; one act/feedback; the row shows at once at the top, the add row in place. */
 export const AddNegative = {
-  name: 'Add · words in two boxes, no page jump',
+  name: 'New · an empty row, its first box open, no add row',
   render,
   play: async () => {
     const el = await drawn();
     accept();
-    const top = add('observed').getBoundingClientRect().top;
-    await userEvent.click(add('observed'));
-    await userEvent.type(add('observed'), 'The total flickers while the cart loads.');
-    await userEvent.keyboard('{Enter}');
-    await expect(document.activeElement).toBe(add('desired'));
-    await userEvent.type(add('desired'), 'Show the total once, when it is final.');
-    await userEvent.click(sheet().querySelector('[data-add-go]'));
+    await expect(sheet().querySelector('tr.dv-addrow')).toBeNull();
+    await userEvent.click(sheet().querySelector('.dv-bar .dv-new'));
     const sent = await until(() => writes()[0], 'the act/feedback write');
     await expect(sent.url).toBe('act/feedback');
-    await expect(sent.body).toEqual({ track: TRACK, polarity: 'negative', observed: 'The total flickers while the cart loads.', desired: 'Show the total once, when it is final.' });
+    await expect(sent.body).toEqual({ track: TRACK, blank: true });
     await until(() => el.row('fb-1234abcd'), 'the new row');
     await until(() => el.model.rows[0].row === 'fb-1234abcd', 'the new row on top');
-    await expect(el.row('fb-1234abcd').status.value).toBe('saving…');
-    await expect(Math.abs(add('observed').getBoundingClientRect().top - top)).toBeLessThanOrEqual(0.5);
-    await expect(add('observed').value).toBe('');
+    await expect(el.row('fb-1234abcd').title).toBe('Untitled');
+    await until(() => panel(), 'its first box open');
   },
 };
 
@@ -243,7 +236,8 @@ export const Restore = {
   play: async () => {
     const el = await drawn();
     accept();
-    await tab('Withdrawn');
+    // no preset of its own since Zach's two (2026-10-31): the view's filter shows them
+    el.setView({ filters: 'withdrawn == true' });
     await until(() => el.model.rows.length === 1, 'the one withdrawn row');
     await expect(el.model.rows[0].row).toBe('fb-0000a004');
     await userEvent.click(cell('fb-0000a004', 'status'));
@@ -255,18 +249,17 @@ export const Restore = {
 
 /** The views: each tab says its count and shows exactly its rows. */
 export const Views = {
-  name: 'Views · Table, Not sure, Negative, Positive, Open, Repeats, Conflicts, Unlinked, By spec item, Withdrawn, Board',
+  name: 'Views · Table, Per day by track',
   render,
   play: async () => {
     const el = await drawn();
-    await expect([...el.querySelectorAll('.dv-tab')].map((b) => b.dataset.name)).toEqual(['Table', 'Not sure', 'Negative', 'Positive', 'Open', 'Repeats', 'Conflicts', 'Unlinked', 'By spec item', 'Withdrawn', 'Board']);
-    const cases = [['Negative', negative], ['Positive', (x) => x.polarity === 'positive'], ['Open', (x) => x.proof.state !== 'closed'], ['Unlinked', (x) => !x.became], ['Not sure', (x) => /^not sure\.?$/i.test((x.desired || '').trim())]];
-    for (const [name, test] of cases) {
-      await tab(name);
-      const want = items().filter(test).map((x) => x.id).sort();
-      await until(() => el.model.rows.length === want.length, `${name} has ${want.length}`);
-      await expect(el.model.rows.map((r) => r.row).sort()).toEqual(want);
-    }
+    await expect([...el.querySelectorAll('.dv-vtab')].map((b) => b.dataset.name)).toEqual(['Table', 'Per day by track']);
+    const live = items().map((x) => x.id).sort();
+    await until(() => el.model.rows.length === live.length, `Table has ${live.length}`);
+    await tab('Per day by track');
+    await expect(el.view.type).toBe('chart');
+    await until(() => el.model.rows.length === live.length, 'the chart counts the same rows');
+    await expect(el.model.rows.map((r) => r.row).sort()).toEqual(live);
   },
 };
 
@@ -295,17 +288,19 @@ export const TheFile = {
     const sent = await until(() => writes().find((w) => w.url === 'act/base'), 'the write of the file');
     await expect(sent.body.name).toBe('feedback');
     await expect(sent.body.text).toContain('observed: 400');
-    const hand = sent.body.text.replace(/observed: 400/g, 'observed: 280').replace('filters: type == "feedback"', 'defaultView: Open\nfilters: type == "feedback"');
+    const hand = sent.body.text.replace(/observed: 400/g, 'observed: 280');
     const t = window.VT.doc.tracks.find((x) => x.id === TRACK);
     window.VT.doc.views = { [t.space]: { feedback: { path: '/space/views/feedback.base', text: hand } } };
     window.VT.render();
-    await until(() => el.origin.name === 'Open', 'the view the file names');
     await until(() => Math.abs(el.querySelector('thead th[data-col="observed"]').getBoundingClientRect().width - 280) <= 1, 'the width the file names');
     await expect(document.querySelector('[data-testid="vt-fb-base"]').textContent).toContain('views/feedback.base');
+    window.VT.doc.views = { [t.space]: { feedback: { path: '/space/views/feedback.base', text: hand.replace('sharedColumns: true', 'defaultView: Per day by track\nsharedColumns: true') } } };
+    window.VT.render();
+    await until(() => el.origin.name === 'Per day by track', 'the view the file names');
     window.VT.doc.views = { [t.space]: { feedback: { path: '/space/views/feedback.base', text: 'views: [' } } };
     window.VT.render();
     await until(() => document.querySelector('[data-testid="vt-fb-base-problem"]'), 'the problem said');
-    await expect(el.origin.name).toBe('Open');
+    await expect(el.origin.name).toBe('Per day by track');
     delete window.VT.doc.views;
   },
 };

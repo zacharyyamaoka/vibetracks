@@ -86,6 +86,19 @@
   ];
   const WORD = { pass: 'pass', fail: 'fail', unverified: 'unverified', measured: 'measured', deferred: 'future' };
   const shortDay = (t) => String(t || '').slice(0, 10);
+  /** The first words of a box: what a person reads, with no embed, heading mark or link in it. */
+  const firstWords = (text) => String(text || '').replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/^\s*#+\s*/gm, '').replace(/\s+/g, ' ').trim().slice(0, 80).trim();
+  /** The Name column. Zach, 2026-10-31: the column read "2026-10-31 eve…": the date is the Added column's, so the note's filename goes without
+   *  it, and a filename that says nothing (fb-1a2b3c4d) gives way to the first words the row holds. The file keeps its name. */
+  function nameOf(r) {
+    // WHY the fullwidth marks: a note's filename holds ？ and ： because a Windows path cannot hold ? and :; the sentence had the plain ones
+    const stem = String(r.title || '').replace(/\.md$/i, '').replace(/^\d{4}-\d{2}-\d{2}[\s_-]*/, '').replace(/？/g, '?').replace(/：/g, ':').trim();
+    if (stem && !/^fb-[0-9a-f]+$/i.test(stem)) return stem;
+    return firstWords(r.observed) || firstWords(r.desired) || 'Untitled';
+  }
+  /** One word for a row in a per-track count: Zach, 2026-10-31: "if multiple than perhaps it only count's for like half, or simplker it just shows
+   *  up as a mixed thing". So a row counts once: its track, `mixed` with several, `none` with no track. */
+  const trackWord = (tracks) => (tracks.length > 1 ? 'mixed' : tracks[0] || 'none');
   const CAPITAL = (word) => (word ? word[0].toUpperCase() + word.slice(1) : word);
   /** vt-dataui-feedback/2: one row per feedback row, {type, track, ...}, over a track or the whole folder. The sheet hands this and the
    *  .base file to data-ui and nothing else. Computed words (status, marks) are vt state's and live here, never in a note. */
@@ -98,7 +111,7 @@
     const row = (r) => {
       const said = (r.desired || '').trim();
       return {
-        id: r.key, type: 'feedback', track: r.track, row: r.id, title: r.title || r.id,
+        id: r.key, type: 'feedback', track: r.track, row: r.id, title: nameOf(r), byTrack: trackWord(r.tracks || []),
         polarity: POLARITY[r.polarity] || null, observed: r.observed, desired: r.desired, why: r.why || '', notSure: NOT_SURE.test(said),
         tracks: r.tracks, tags: r.tags, from: r.from, filed_by: r.filed_by, words: r.words, kind: r.kind,
         became: r.became ? { value: r.became, text: `${r.became} · ${r.saving ? 'saving' : r.becameMissing ? 'missing' : (WORD[r.becameResult] || 'unverified')}` } : null,
@@ -112,7 +125,7 @@
     };
     const live = list.map(row);
     const gone = withdrawn(track, doc).map((x) => ({
-      id: x.id, type: 'feedback', track: x.track, row: x.id, title: x.title || x.id, polarity: POLARITY[x.polarity] || null,
+      id: x.id, type: 'feedback', track: x.track, row: x.id, title: nameOf({ ...x, id: x.id }), byTrack: trackWord(x.tracks || []), polarity: POLARITY[x.polarity] || null,
       observed: x.observed || '', desired: x.desired || '', why: x.why || '', notSure: false, tracks: x.tracks || [], tags: x.tags || [], from: x.from || null,
       filed_by: x.filed_by ? x.filed_by.name : null, words: x.words || null, kind: 'feedback', became: null, status: { value: 'withdrawn' }, proof: null, work: null, marks: [], source: null,
       added: x.reported ? { value: x.reported, text: shortDay(x.reported) } : null, open: false, repeated: false, conflicted: false, withdrawn: true, _readOnly: true,
@@ -144,6 +157,7 @@
         work: { type: 'text', displayName: 'Work', readOnly: true },
         type: { type: 'text', displayName: 'Type', hidden: true, readOnly: true },
         track: { type: 'text', displayName: 'Track', hidden: true, readOnly: true },
+        byTrack: { type: 'text', displayName: 'Track', hidden: true, readOnly: true },
         row: { type: 'text', displayName: 'Row', hidden: true, readOnly: true },
         open: { type: 'boolean', displayName: 'Open', hidden: true, readOnly: true },
         repeated: { type: 'boolean', displayName: 'Repeated', hidden: true, readOnly: true },
@@ -222,7 +236,7 @@
     }).filter((r) => !(r.saving && r.withdrawn === true));
     for (const [key, p] of E.pending) {
       if (p.isNew && !byKey.has(key) && (!track || (p.fields.tracks || [p.track]).includes(track))) {
-        out.unshift(Object.assign({ key, id: p.id, track: p.track, tracks: p.track ? [p.track] : [], tags: [], title: 'Saving…', person: true, kind: 'feedback', source: 'you',
+        out.unshift(Object.assign({ key, id: p.id, track: p.track, tracks: p.track ? [p.track] : [], tags: [], title: '', person: true, kind: 'feedback', source: 'you',
           status: 'saving…', why_state: 'sent; vt state shows its states with the next bundle', reported: new Date(p.at).toISOString(), open: true, saving: true, conflicts: [] }, p.fields, p.show));
       }
     }
@@ -267,12 +281,13 @@
     }
     return edit(id, fields, show, Object.keys(was).length ? was : null);
   }
-  /** data-ui's hook: the add row. A new note, its words what was typed, tagged with the track it was added on. */
+  /** data-ui's hook: New. A new note, with whatever words come with it, tagged with the track it was added on. */
   async function acceptAdd(t, { set }) {
     const fields = {};
     if (cellWords(set.polarity)) fields.polarity = polarityOf(set.polarity);
     for (const box of ['observed', 'desired', 'why']) if (cellWords(set[box])) fields[box] = cellWords(set[box]);
-    const answer = await call(() => store.add(t, fields));
+    // WHY by name: New is an empty row with its first box open; a row that says nothing is refused otherwise
+    const answer = await call(() => store.add(t, Object.keys(fields).length ? fields : { blank: true }));
     if (!answer.ok) return { ok: false, reason: failed(answer) };
     const id = (answer.body && answer.body.issue) || `pending-${Date.now()}`;
     pend(id, { at: Date.now(), track: t, id, isNew: true, fields, show: {} });
@@ -327,16 +342,17 @@
   /** Zach: "what did AI do intially and then what did I add or edit": who said it first, and what changed it, quiet above the note. All of
    *  it is computed as the panel opens; none of it is in the note. An edit in Obsidian has no author: the line says so, and says who that
    *  normally is, because that is an assumption. */
-  function trailHtml(trail, open) {
+  function trailHtml(trail, open, isSource) {
     if (!trail || !trail.captured) return '';
     const first = trail.captured;
     const words = trail.words === 'ai' ? ` · ${esc(first.by)}'s words` : '';
     const names = [...new Set((trail.edits || []).filter((e) => e.by).map((e) => e.by))];
     const edited = [...(names.length ? [`edited by ${names.join(', ')}`] : []), ...(trail.outside || (trail.edits || []).some((e) => !e.by) ? ['edited outside vt, normally Zach in Obsidian'] : [])];
     const say = `<span>Captured by ${esc(first.by)} · ${esc(shortDay(first.at))}${words}${edited.length ? ` · ${esc(edited.join(', '))}` : ''}</span>`;
+    const source = `<button type="button" class="fb-compare" data-act="fbsource" data-testid="vt-fb-source" aria-pressed="${isSource ? 'true' : 'false'}">${isSource ? 'Back to the note' : 'Source'}</button>`;
     const compare = trail.changed ? ` <button type="button" class="fb-compare" data-act="fbcompare" data-testid="vt-fb-compare" aria-expanded="${open ? 'true' : 'false'}">${open ? 'Hide' : 'Compare with the original'}</button>` : '';
     const rows = open && trail.diff ? `<div class="fb-diff" data-testid="vt-fb-diff">${trail.diff.map((d) => `<div class="fb-diff-${esc(d.op)}">${esc(d.text) || ' '}</div>`).join('')}</div>` : '';
-    return `${say}${compare}${rows}`;
+    return `${say}${compare} · ${source}${rows}`;
   }
   /** data-ui's el.pageRenderer: the note in the side panel. Saves as you type, and a file saved elsewhere comes in unless you are mid-edit. */
   function notePage(host, { row }) {
@@ -425,9 +441,11 @@
       if (!state.note) return;
       const r2 = await fetch(`api/feedback/trail?id=${encodeURIComponent(row.id)}`, { cache: 'no-cache' }).catch(() => null);
       const trail = r2 && r2.ok ? await r2.json() : null;
-      if (!state.gone) told.innerHTML = trailHtml(trail, state.open);
+      if (!state.gone) told.innerHTML = trailHtml(trail, state.open, state.source);
     };
     told.addEventListener('click', (ev) => {
+      // WHY a word here: the note's properties are the panel in every other mode, so this is the one way to their raw YAML (Zach: "You only see the raw propreties in source mode")
+      if (ev.target.closest('[data-act="fbsource"]')) { state.source = !state.source; if (state.view) state.view.setSource(state.source); tell(); return; }
       if (!ev.target.closest('[data-act="fbcompare"]')) return;
       state.open = !state.open;
       tell();
@@ -559,7 +577,7 @@
     const part = parts.get(key);
     if (!part) return;
     const track = key === ALL ? null : key;
-    const data = dataset(VT.doc, track, { rows: shown(track), ago: VT.ago });
+    const data = dataset(VT.doc, track, { rows: shown(track) });
     const stamp = JSON.stringify(data);
     if (stamp === part.stamp) return;
     part.stamp = stamp;
@@ -586,6 +604,14 @@
     el.setAttribute('view-counts', '');
     // the count is on the view's own tab; the sheet opens with one line less
     el.setAttribute('status', 'off');
+    // WHY toolbar="bar": data-ui's own one-row bar, tabs left and tools right, as Robot Parts has it and Notion draws it (Zach: "It looks ok in Robot Parts..")
+    el.setAttribute('toolbar', 'bar');
+    el.setAttribute('views', 'tabs');
+    el.setAttribute('labels', 'icons');
+    el.setAttribute('search', 'icon');
+    // WHY fill: the sheet runs to the window's bottom whatever stands above it, so its scrollbars are on screen and the page itself never scrolls
+    // (the gap on a track's tab is the quiet line under the sheet and the page's foot)
+    el.setAttribute('fill', track ? '60' : '8');
     el.setAttribute(live ? 'editable' : 'persist', live ? '' : 'local');
     if (live) {
       el.acceptEdit = acceptEdit;
@@ -649,7 +675,8 @@
     }
     part.file = text;
     feed(key);
-    const host = VT.keep.mount(slot, part.el, { mode: 'slot' });
+    const host = VT.keep.mount(slot, part.el, { mode: 'host' });
+    part.el.fit();
     host.dataset.testid = t ? 'vt-fb-host' : 'vt-issues-host';
     const r = VT.route;
     if (t && r && r.query && r.query.row) {
@@ -747,7 +774,7 @@
       load();
       if (kit.failed) return `<div class="fb" data-testid="vt-feedback"><p class="pg-note" data-testid="vt-fb-kit-error">The sheet could not load (${esc(kit.failed)}).</p></div>`;
       const { top, bottom } = foot(t, VT.doc, parts.get(t.id));
-      return `<div class="fb" data-testid="vt-feedback">${top}${VT.keep ? VT.keep.slot(`fb:${t.id}`, { mode: 'slot', cls: 'fb-slot', testid: 'vt-fb-slot' }) : ''}${bottom}</div>`;
+      return `<div class="fb" data-testid="vt-feedback">${top}${VT.keep ? VT.keep.slot(`fb:${t.id}`, { mode: 'host', cls: 'fb-slot', testid: 'vt-fb-slot' }) : ''}${bottom}</div>`;
     },
     after: (main, t) => { const at = t || (VT.doc && (VT.doc.tracks || []).find((x) => x.id === track())); if (at) mount(at, `fb:${at.id}`); },
   });

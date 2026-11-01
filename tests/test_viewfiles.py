@@ -3,6 +3,8 @@ its text, the page's write goes through act/base and only to a known file, and t
 
 from __future__ import annotations
 
+import hashlib
+import subprocess
 import json
 import shutil
 import tempfile
@@ -19,7 +21,7 @@ from .test_vt_serve import Server
 REPO = Path(act.__file__).resolve().parents[2]
 BUNDLE = REPO / "storybook" / "fixtures" / "bundle-iterations"
 FIXTURE = REPO / "fixtures" / "iterations" / "spaces" / "demo"
-VIEWS = ["Table", "Not sure", "Negative", "Positive", "Open", "Repeats", "Conflicts", "Unlinked", "By spec item", "Withdrawn", "Board"]
+VIEWS = ["Table", "Per day by track"]
 
 
 class ViewFilesTest(unittest.TestCase):
@@ -31,11 +33,17 @@ class ViewFilesTest(unittest.TestCase):
     def test_the_default_sheet(self) -> None:
         doc = yaml.safe_load(viewfiles.default_text("feedback"))
         self.assertEqual([v["name"] for v in doc["views"]], VIEWS)
-        self.assertEqual(doc["filters"], 'type == "feedback"')
         self.assertTrue(doc["sharedColumns"])
         self.assertEqual(doc["views"][0]["order"][:4], ["title", "polarity", "observed", "desired"])
         self.assertEqual(doc["views"][0]["sort"], [{"property": "added", "direction": "DESC"}])
-        self.assertEqual(doc["views"][8]["groupBy"]["property"], "became")
+        self.assertTrue(doc["views"][0]["addRow"], "New")
+        self.assertEqual(doc["views"][0]["rowHeight"], "short")
+        chart = doc["views"][1]
+        self.assertEqual(chart["type"], "chart")
+        self.assertEqual(chart["chart"]["mark"], "bar")
+        self.assertEqual(chart["chart"]["encoding"]["x"], {"field": "added", "by": "day", "title": "Day"})
+        self.assertEqual(chart["chart"]["encoding"]["color"]["field"], "byTrack")
+        self.assertEqual(chart["chart"]["encoding"]["color"]["always"], ["mixed", "none"])
         self.assertEqual(doc["properties"]["observed"]["type"], "markdown")
 
     def test_seed_writes_once_and_a_person_s_file_stays(self) -> None:
@@ -45,6 +53,27 @@ class ViewFilesTest(unittest.TestCase):
         path.write_text("views:\n  - { type: table, name: Mine }\n", encoding="utf-8")
         self.assertEqual(viewfiles.seed(self.root), 0)
         self.assertIn("Mine", path.read_text(encoding="utf-8"))
+
+    def test_a_default_nobody_touched_follows_the_new_one_and_an_edited_one_stays(self) -> None:
+        path = viewfiles.path_of(self.root, "feedback")
+        path.parent.mkdir()
+        # the file every space holds today, as vt shipped it: the last commit of the old default, and every one before it
+        shipped = subprocess.run(["git", "-C", str(REPO), "log", "--format=%h", "--", "vibetracks/home/static/feedback.base"], capture_output=True, text=True, check=True).stdout.split()
+        old = [subprocess.run(["git", "-C", str(REPO), "show", f"{commit}:vibetracks/home/static/feedback.base"], capture_output=True, check=True).stdout for commit in shipped]
+        unchanged = [text for text in old if hashlib.sha256(text).hexdigest() in viewfiles.SHIPPED["feedback"]]
+        self.assertGreaterEqual(len(unchanged), 4, "every default shipped before is named")
+        for text in unchanged:
+            path.write_bytes(text)
+            self.assertEqual(viewfiles.seed(self.root), 1)
+            self.assertEqual(path.read_text(encoding="utf-8"), viewfiles.default_text("feedback"))
+            self.assertEqual(viewfiles.seed(self.root), 0, "once")
+        edited = unchanged[0].replace(b"name: Table", b"name: Mine")
+        path.write_bytes(edited)
+        self.assertEqual(viewfiles.seed(self.root), 0)
+        self.assertEqual(path.read_bytes(), edited, "one changed byte makes the file the person's")
+
+    def test_the_current_default_is_not_named_as_replaced(self) -> None:
+        self.assertNotIn(hashlib.sha256(viewfiles.default_text("feedback").encode("utf-8")).hexdigest(), viewfiles.SHIPPED["feedback"])
 
     def test_report_is_empty_with_no_file_so_a_bundle_stays_what_it_was(self) -> None:
         self.assertEqual(viewfiles.report({"demo": self.root}), {})

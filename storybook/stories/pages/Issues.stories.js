@@ -1,5 +1,5 @@
 // PEP 0016: the issue tracker. One list of every issue state.json carries, in data-ui's own views (static/issues.base):
-// Table and Board, switched by data-ui's view tabs; a row opens data-ui's side peek with the issue's proof, its spec
+// the table and the per-day chart, switched by data-ui's view tabs; a row opens data-ui's side peek with the issue's proof, its spec
 // items and tests on main, and its holder. The data is storybook/fixtures/bundle-issues, vt state over fixtures/issues
 // (one track with an issue of every kind, proof state and work state, and two agents' leases). Each play MEASURES what
 // was drawn against that state.json: rows, badges, columns and their order, the peek's width as it is dragged and
@@ -37,10 +37,6 @@ async function drawn(what = 'the sheet drawn') {
 }
 const items = () => window.VT.doc.issues.items;
 const rowEl = (el, item) => el.querySelector(`.dv-view [data-id="${CSS.escape(item.id)}"]`);
-async function tab(el, name) {
-  const t = await until(() => [...el.querySelectorAll('.dv-tab')].find((b) => b.dataset.name === name), `the ${name} tab`);
-  await userEvent.click(t);
-}
 
 export default {
   title: 'Pages/Issues',
@@ -57,7 +53,8 @@ export const Table = {
     const el = await drawn();
     const counts = window.VT.doc.issues.counts;
     const head = canvasElement.querySelector('[data-testid="vt-issues-solved"]');
-    await expect(head.querySelector('b').textContent).toBe(`${counts.solved} of ${counts.total} solved`);
+    await expect(head.textContent).toContain(`${counts.solved} of ${counts.total} solved · ${counts.open} open`);
+    await expect(canvasElement.querySelector('[data-testid="vt-issues-sub"]')).toBeNull();
     await expect([counts.solved, counts.total]).toEqual([1, 8]);
     await expect(el.model.rows.map((r) => r.row).slice().sort()).toEqual(items().map((x) => x.id).sort());
     await expect(el.model.rows.map((r) => r.added.value)).toEqual(el.model.rows.map((r) => r.added.value).slice().sort().reverse());
@@ -67,22 +64,6 @@ export const Table = {
     const side = canvasElement.querySelector('[data-testid="vt-side-issues"]');
     await expect(side.classList.contains('sel')).toBe(true);
     await expect(side.querySelector('[data-testid="vt-side-issues-open"]').textContent).toBe(String(counts.open));
-    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
-  },
-};
-
-/** The board: one column per work state, left to right, each card on its own state's column. Nothing moves a row: both states are computed. */
-export const Board = {
-  name: 'Board · work-state columns, proof on each card',
-  render: render(),
-  play: async () => {
-    const el = await drawn();
-    await tab(el, 'Board');
-    const names = ['Ready', 'Claimed', 'In progress', 'In review', 'Done'];
-    const order = ['ready', 'claimed', 'in_progress', 'in_review', 'done'];
-    const cols = await until(() => { const c = [...el.querySelectorAll('.dv-kanban-col')].filter(shown); return c.length === 5 ? c : null; }, 'five columns');
-    for (let i = 0; i < 5; i += 1) await expect(cols[i].textContent.trim().startsWith(names[i])).toBe(true);
-    for (const item of items()) await expect(rowEl(el, item).closest('.dv-kanban-col')).toBe(cols[order.indexOf(item.work.state)]);
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 };

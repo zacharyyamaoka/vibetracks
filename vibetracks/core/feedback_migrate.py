@@ -157,7 +157,8 @@ def migrate(ctx: records.Ctx, to: Path, dry: bool = False, vault_root: Path | No
         have.add(fn.create(to, props, words, parse_ts(said_at), rid=rid, via="migrate", title=title).id)
     for name, entry in ctx.config.spaces.items():
         path = viewfiles.path_of(Path(entry.path), "feedback")
-        if path.is_file() and "Not sure" not in path.read_text(encoding="utf-8"):
+        # WHY the column's type and no preset's name: presets come and go, and a file named here is replaced: only one from before the notes lacks it
+        if path.is_file() and "type: markdown" not in path.read_text(encoding="utf-8"):
             report["views"].append(str(path))
             if not dry:
                 shutil.copyfile(path, path.with_name(OLD_BASE))
