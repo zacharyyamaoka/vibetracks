@@ -1,12 +1,12 @@
 {
  "repo": "/home/bam/data-ui",
- "ref": "lane/table-polish",
- "commit": "aa5a9531dd5729b39e7f086176941938a833bf4e",
- "on_main": false,
- "commit_date": "2026-11-01T02:02:53-07:00",
- "subject": "The bar's tablist holds tabs only: More and + sit beside it (aria-required-children)",
+ "ref": "main",
+ "commit": "f5806d02bcd956b780ce61db324c5a47c28765f0",
+ "on_main": true,
+ "commit_date": "2026-11-01T02:57:11-07:00",
+ "subject": "Merge branch 'lane/table-polish'",
  "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
- "manifest_sha256": "ca36d001f6404d9a37ee3bc036765900fdb0217086a7039cdc391c6b3813a9f8",
+ "manifest_sha256": "25a6d8e9e5f3317515a550bc8b6574df523905f14a94bb264907842993ee4cf3",
  "files": 155,
  "skipped": {
   "*.map": "source maps: only a debugger asks for them",
