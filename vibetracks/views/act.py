@@ -56,7 +56,7 @@ from typing import Any, Mapping
 from ..core import schema, viewfiles
 from .config import ServeConfig
 
-VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback", "note", "relation", "spec", "base", "iteration")
+VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback", "note", "relation", "spec", "base", "iteration", "property")
 RECORD_VERBS = {"set": "edit", "answer": "answer", "accept": "accept", "reject": "reject", "ack": "ack",
                 "feedback": "feedback", "relation": "relation", "spec": "spec", "iteration": "iteration"}
 #: What act/feedback takes, and what the CLI's flags must match (tests/test_parity.py holds the two together).
@@ -96,7 +96,7 @@ def capability_for(verb: str, payload: Mapping[str, Any]) -> str:
 
     if verb == "set":
         return "rename" if payload.get("key") == "vibe-title" else "edit"
-    if verb in ("accept", "reject", "feedback", "note", "relation", "spec", "iteration", "base"):
+    if verb in ("accept", "reject", "feedback", "note", "relation", "spec", "iteration", "base", "property"):
         return "edit"
     if verb == "ack":
         of = payload.get("of")
@@ -744,6 +744,24 @@ def write_note(config: ServeConfig, payload: Mapping[str, Any], state: Mapping[s
         raise ActError(409, "this note changed on disk since it was opened", text=note.text, rev=now)
     fn.save(note, text, records.person_name(by), "page", ["the note"])
     return {"ok": True, "issue": note.id, "rev": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+
+
+def write_property(config: ServeConfig, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """``act/property`` (PEP 0023): the note panel's "Property type" menu, one key's type in the vault's ``.obsidian/types.json``
+    (``vt property-type``, core/properties.py). ``type`` is a type's name, or ``auto`` for Obsidian's Automatic. WHY no record: the file
+    is the vault's own and Obsidian's; vt only sets or removes one key in it."""
+
+    from ..core import properties  # noqa: PLC0415
+
+    _only(payload, {"key", "type"})
+    root, _folders, where = vault_context(config)
+    if root is None or not where:
+        raise ActError(404, "the feedback folder lies in no Obsidian vault")
+    try:
+        types = properties.set_type(Path(where["root"]), payload.get("key"), payload.get("type"))
+    except properties.PropertyError as error:
+        raise ActError(400, str(error)) from error
+    return {"ok": True, "types": types}
 
 
 def feedback_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track: str,

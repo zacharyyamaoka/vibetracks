@@ -233,6 +233,8 @@ CORE_VERBS = {
     "feedback": ("vibetracks.core.records", "feedback_main"),
     # PEP 0019: a candidate of the track's search, declared; vt state numbers it and computes its verdict
     "iteration": ("vibetracks.core.records", "iteration_main"),
+    # PEP 0023: a property's type in the vault's .obsidian/types.json, the same write as the note panel's act/property
+    "property-type": ("vibetracks.core.properties", "main"),
     "remember": ("vibetracks.core.records", "remember_main"),
     "answer": ("vibetracks.core.records", "answer_main"),
     "answers": ("vibetracks.core.records", "answers_main"),

@@ -314,10 +314,58 @@
       document.head.appendChild(link);
     }
     viewer.promise = import(/* @vite-ignore */ `${base}like-obsidian.js`);
+    // WHY here: the server's first read of a big vault takes seconds (PEP 0023), so it starts beside the viewer's download, not at the first click; the answer is dropped, the server keeps it
+    vaultGet('properties');
     return viewer.promise;
   }
   const themeNow = () => { const t = document.documentElement.dataset.theme; return t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; };
   const vaultUrl = (what, target, note) => `api/vault/${what}?target=${encodeURIComponent(target)}&from=${encodeURIComponent((note && note.file) || '')}`;
+  const vaultGet = (what, params) => fetch(`api/vault/${what}${params ? `?${params}` : ''}`, { cache: 'no-cache' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  /** Obsidian's name for the vault, as the server wrote it into a link of this row (its note, else a producer's obsidian:// link): never typed here. */
+  function vaultNameOf(r) {
+    const uri = r && ((r.note && r.note.uri) || (r.links || []).map((l) => l.url).find((u) => /^obsidian:/.test(u)));
+    try { return uri ? new URL(uri).searchParams.get('vault') : null; } catch (e) { return null; }
+  }
+  /** PEP 0023: what only the host knows of the vault, for the viewer's Properties panel and `[[` completion. Each read is made when the viewer first
+   *  asks (the types, which it needs to draw, when it opens) and kept for this panel's life; the server answers from one index of the vault. */
+  function vaultOptions(r, canWrite) {
+    const types = {};   // the viewer's `types`; filled when the vault answers, and kept in step with a change made here
+    let known = null;
+    const loaded = () => (known = known || vaultGet('properties').then((p) => { if (p) Object.assign(types, p.types); return p; }));
+    const values = new Map();
+    const links = new Map();
+    const vault = vaultNameOf(r);
+    const properties = {
+      types,
+      suggestKeys: async () => { const p = await loaded(); return p ? p.keys.map(({ key, type }) => ({ key, type })) : []; },
+      suggestValues: (key) => {
+        if (!values.has(key)) values.set(key, vaultGet('property-values', `key=${encodeURIComponent(key)}`).then((v) => v || []));
+        return values.get(key);
+      },
+    };
+    if (canWrite) {
+      // WHY the vault's own file and an `auto` that removes the key: Obsidian's Automatic leaves no entry (core/properties.py)
+      properties.onTypeChange = async (key, type) => {
+        const answer = await call(() => VT.B.act('property', { key, type: type || 'auto' }));
+        if (!answer.ok) { VT.toast(`Not saved: ${failed(answer)}`); return; }
+        if (type) types[key] = type; else delete types[key];
+        const p = await loaded();
+        const hit = p && p.keys.find((k) => k.key === key);
+        if (hit && type) hit.type = type;
+      };
+    }
+    // WHY the search URI and the same gate as openLink: a tag opens in Obsidian's own search, which only a page that may open links can reach
+    if (vault) properties.onTagClick = (tag) => { if (VT.B.can('open_links')) window.location.href = `obsidian://search?vault=${encodeURIComponent(vault)}&query=tag:%23${encodeURIComponent(tag)}`; };
+    const suggestLinks = (query) => {
+      if (!links.has(query)) links.set(query, vaultGet('links', `q=${encodeURIComponent(query)}`).then((v) => v || []));
+      return links.get(query);
+    };
+    return { loaded, options: { properties, suggestLinks } };
+  }
+  // Obsidian's way into Source mode is the view menu; here one control in the panel head. A view preference, kept per browser, never in the vault (core/parity.py VIEW_PREFERENCES).
+  const SOURCE_KEY = 'vt-note-source-mode';
+  const sourceWanted = () => { try { return localStorage.getItem(SOURCE_KEY) === '1'; } catch (e) { return false; } };
+  const sourceKeep = (on) => { try { localStorage.setItem(SOURCE_KEY, on ? '1' : '0'); } catch (e) { /* no storage: it holds for this panel only */ } };
   const VISIBLE_MEDIA = /\.(png|jpe?g|gif|webp|svg|bmp|avif|mp4|webm|mov|m4v|ogv)$/i;
   /** Everything `![[note]]` in the text says, fetched first: the viewer asks for it synchronously (see its dev/main.js). */
   async function embedsOf(text, note) {
@@ -366,7 +414,7 @@
     told.className = 'fb-trail';
     told.dataset.testid = 'vt-fb-trail';
     host.append(bar, told, box);
-    const state = { view: null, rev: null, dirty: false, timer: 0, gone: false, note: null, lastUpdate: 0 };
+    const state = { view: null, rev: null, dirty: false, timer: 0, gone: false, note: null, lastUpdate: 0, source: sourceWanted() };
     const r = findRow(row.id) || null;
     state.note = r ? r.note : null;
     const say = (html) => { bar.innerHTML = html || ''; bar.hidden = !html; };
@@ -412,11 +460,14 @@
         const got = path ? await fetch(vaultUrl('file', path, null), { cache: 'no-cache' }).catch(() => null) : null;
         text = got && got.ok ? await got.text() : synthetic(r || {});
       }
-      const [mod, embeds] = await Promise.all([loadViewer(), embedsOf(text, note)]);
+      const kit = vaultOptions(r, !readOnly);
+      // WHY a wait of 1.5 s at most for the types: the first read of a big vault takes seconds, and the note must not wait for it
+      const [mod, embeds] = await Promise.all([loadViewer(), embedsOf(text, note), Promise.race([kit.loaded(), new Promise((done) => setTimeout(done, 1500))])]);
       if (state.gone) return;
       state.rev = rev;
       const known = new Map();
       state.view = mod.mountNote(box, {
+        ...kit.options, sourceMode: state.source,
         doc: text, title: (r && r.title) || row.title || '', theme: themeNow(), readOnly,
         onChange: () => { state.dirty = true; clearTimeout(state.timer); state.timer = setTimeout(save, 500); },
         resolveLink: async (target) => {
@@ -436,6 +487,26 @@
         resolveEmbed: (target) => embeds.get(target) ?? null,
       });
       followTheme();
+      sourceControl();
+    };
+    /** The toggle, beside "Open in Obsidian": its label says what a click does. Put back if the panel's head is drawn again. */
+    const sourceControl = () => {
+      const head = host.closest('.dv-open-rec') && host.closest('.dv-open-rec').querySelector('.dv-open-actions');
+      if (!head || !state.view) return;
+      let b = head.querySelector('[data-fb-source]');
+      if (!b) {
+        b = document.createElement('button');
+        b.type = 'button'; b.className = 'dv-btn fb-source-mode'; b.dataset.fbSource = ''; b.dataset.testid = 'vt-fb-source-mode';
+        b.addEventListener('click', () => {
+          state.source = !state.source;
+          sourceKeep(state.source);
+          // WHY guarded: a viewer built before Source mode has no setSourceMode, and the choice is still kept
+          if (typeof state.view.setSourceMode === 'function') state.view.setSourceMode(state.source);
+          b.textContent = state.source ? 'Live Preview' : 'Source mode';
+        });
+        head.insertBefore(b, head.querySelector('.dv-open-else'));
+      }
+      b.textContent = state.source ? 'Live Preview' : 'Source mode';
     };
     const tell = async () => {
       if (!state.note) return;
@@ -454,6 +525,7 @@
     return {
       /** The bundle moved: a save elsewhere comes in, unless this panel holds words of its own. */
       async update() {
+        sourceControl();
         if (!state.view || !state.note || state.dirty) return;
         const now = findRow(row.id);
         if (now && now.note) state.note = now.note;

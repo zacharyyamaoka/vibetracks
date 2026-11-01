@@ -49,6 +49,17 @@ NOTE_FILES = {"feedback": "<feedback folder>/<note>.md"}
 #: to say what a text edit says.
 VIEW_FILES = {"feedback": "views/feedback.base"}
 
+#: PEP 0023: ``act/property``, the note panel's "Property type" menu (the viewer's ``onTypeChange``, which feedback.js posts). Its CLI half is
+#: ``vt property-type <key> <type|auto>``, and the file is the third: the vault's ``.obsidian/types.json``, which a person can edit by hand
+#: and Obsidian itself writes. Both halves are ``core/properties.py``'s ``set_type``. ``tests/test_parity.py`` holds the three together.
+PROPERTY_TYPE = {"route": "property", "cli": "property-type", "file": ".obsidian/types.json"}
+
+#: A view preference writes no data, so it has no verb and no route, and it is listed so that is a decision and not an oversight. The
+#: note panel's Source mode / Live Preview toggle (PEP 0023) is one: it changes how this viewer draws a note, nothing in the vault, nothing
+#: another person or an agent sees. It is kept in this browser's localStorage under the key named here (feedback.js).
+VIEW_PREFERENCES = {"vt-note-source-mode": "which way the note panel draws a note, Obsidian's Source mode or Live Preview; the note, its "
+                                            "properties and the vault are the same either way, so there is nothing for an agent to do instead"}
+
 #: The ``data-act`` names in the three tabs that are not a verb of their own: what changes only this viewer's page (filters,
 #: folds, forms opening), and the controls of a field of a verb in :data:`WRITES` (a row's ±, link and became are `edit`).
 #: A new ``data-act`` must be added here or to :data:`WRITES`: that is the check.
@@ -82,5 +93,5 @@ RAW_FILE = {"feedback": {"add": "a new note in the folder", "edit": "the note", 
             "spec": {"add": "a line with no id", "edit": "a cell", "defer": "status", "activate": "status", "withdraw": "delete the line",
                      "repeat": "repeat_of", "conflict": "conflicts"}}
 
-__all__ = ["NOTE_FILES", "VIEW_FILES", "EXCEPTIONS", "FEEDBACK_CLI_ONLY", "FEEDBACK_FIELDS", "ITERATION_CLI_ONLY", "ITERATION_FIELDS", "PAGE_ONLY", "RAW_FILE",
+__all__ = ["NOTE_FILES", "PROPERTY_TYPE", "VIEW_FILES", "VIEW_PREFERENCES", "EXCEPTIONS", "FEEDBACK_CLI_ONLY", "FEEDBACK_FIELDS", "ITERATION_CLI_ONLY", "ITERATION_FIELDS", "PAGE_ONLY", "RAW_FILE",
            "READS", "SPEC_CLI_ONLY", "SPEC_FIELDS", "WRITES"]

@@ -433,7 +433,7 @@ def make_handler(served: Served):
             if path.startswith("/vendor/"):
                 from ..home import vendor  # noqa: PLC0415
                 return self._mount(vendor.handle("GET", path[len("/vendor"):], query, self.headers), head)
-            if path in ("/api/vault/resolve", "/api/vault/file"):
+            if path in ("/api/vault/resolve", "/api/vault/file", "/api/vault/properties", "/api/vault/property-values", "/api/vault/links"):
                 return self._vault(path.rsplit("/", 1)[1], query, head)
             if path == "/api/feedback/trail":
                 # PEP 0023: computed as it is asked for, the owner's page only; never in the bundle, never in the note
@@ -520,13 +520,18 @@ def make_handler(served: Served):
         def _vault(self, what: str, query: Mapping[str, list[str]], head: bool) -> None:
             """PEP 0023: a note's links and embeds, against the whole vault (views/vault.py). The owner's page only."""
 
-            from . import vault  # noqa: PLC0415
+            from . import properties, vault  # noqa: PLC0415
 
             if not served.owner():
                 return self._json(404, {"error": "a share has no vault"})
             root, folders, where = act.vault_context(config)
             if root is None:
                 return self._json(404, {"error": "no feedback folder here"})
+            if what in ("properties", "property-values", "links"):
+                # WHY a vault and not just a root: these read every note under it, and a folder that is no vault is not ours to walk
+                if not where:
+                    return self._json(404, {"error": "the feedback folder lies in no Obsidian vault"})
+                return self._json(200, properties.answer(root, what, query))
             if what == "resolve":
                 return self._json(200, vault.answer(root, folders, query, where))
             found = vault.file_of(root, folders, query)
@@ -688,6 +693,8 @@ def make_handler(served: Served):
                     return self._json(202, act.stop(payload, state))
                 if verb == "base":
                     return self._json(202, act.write_base(config, payload, state))
+                if verb == "property":
+                    return self._json(202, act.write_property(config, payload))
                 if verb == "note":
                     return self._json(202, act.write_note(config, payload, state, act.stamp(config, served.session_names, via="page")))
                 if verb == "feedback":

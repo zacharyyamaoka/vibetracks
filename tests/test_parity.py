@@ -111,6 +111,35 @@ class ParityTest(unittest.TestCase):
                     self.assertIn(action, parity.RAW_FILE[table])
 
 
+class PropertyTypeParityTest(unittest.TestCase):
+    """PEP 0023: the note panel's two new controls. The Property type menu is a write with three halves; Source mode is a view
+    preference and says so."""
+
+    def test_the_property_type_write_has_a_route_a_verb_a_page_half_and_the_file(self) -> None:
+        from vibetracks import cli
+        from vibetracks.core import properties
+
+        half = parity.PROPERTY_TYPE
+        self.assertIn(half["route"], act.VERBS)
+        self.assertEqual(cli.CORE_VERBS[half["cli"]], ("vibetracks.core.properties", "main"))
+        self.assertEqual(act.capability_for(half["route"], {}), "edit", "a write needs the edit capability, as every other")
+        page = (STATIC / "feedback.js").read_text(encoding="utf-8")
+        self.assertIn(f"VT.B.act('{half['route']}'", page, "the viewer's onTypeChange posts it")
+        self.assertIn("onTypeChange", page)
+        self.assertTrue(half["file"].endswith("types.json"))
+        self.assertEqual(properties.path_of(Path("/v")), Path("/v") / half["file"])
+
+    def test_source_mode_is_a_view_preference_with_its_reason_and_writes_nothing(self) -> None:
+        page = (STATIC / "feedback.js").read_text(encoding="utf-8")
+        self.assertEqual(list(parity.VIEW_PREFERENCES), ["vt-note-source-mode"])
+        for key, why in parity.VIEW_PREFERENCES.items():
+            self.assertGreater(len(why), 40, "an exception is a decision with its reason")
+            self.assertIn(f"'{key}'", page, "the page keeps it in localStorage under this key")
+        self.assertNotIn("data-act=\"fbsource", page, "a view preference is no write: no data-act that the tabs' check would ask a verb for")
+        self.assertIn("localStorage.setItem(SOURCE_KEY", page)
+        self.assertNotIn("act('source", page)
+
+
 class RoutesTest(unittest.TestCase):
     """act/spec and act/iteration say what the CLI says: the same rules, the same refusals, over the iterations fixture."""
 

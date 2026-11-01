@@ -58,6 +58,9 @@ data-views .dv-peek.dv-peek-hosted { background: #1c1c1c; }
 .fb-note .cm-scroller { overflow: visible; }
 .fb-note-bar { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 12.5px; }
 .fb-state { color: var(--mut, inherit); }
+/* PEP 0023: Source mode is one quiet control in the panel's head, drawn as the Open in Obsidian link beside it is */
+.dv-open-actions .fb-source-mode { margin-left: auto; color: var(--dv-fg); }
+.dv-open-actions .fb-source-mode + a.dv-open-else { margin-left: 0; }
 
 /* Zach: "what did AI do intially and then what did I add or edit": quiet, above the note, computed as it opens */
 .fb-trail { font-size: 12px; color: var(--mut, inherit); opacity: .8; padding: 2px 0 6px; line-height: 1.5; }
