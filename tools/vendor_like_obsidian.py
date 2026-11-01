@@ -38,7 +38,10 @@ def main() -> int:
         work = pathlib.Path(work_name)
         archive = subprocess.run(["git", "-C", str(args.repo), "archive", "--format=tar", commit], check=True, capture_output=True).stdout
         subprocess.run(["tar", "-x", "-C", str(work)], input=archive, check=True)
-        (work / "node_modules").symlink_to(args.repo / "node_modules", target_is_directory=True)
+        # WHY the commit's own lockfile, not the repo checkout's node_modules: the checkout may sit on another branch whose packages
+        # differ (yaml arrived with the editable Properties panel and was missing there), and the build must be the commit's alone.
+        subprocess.run(["npm", "ci", "--no-audit", "--no-fund", "--ignore-scripts", "--prefer-offline"], cwd=work, check=True,
+                       stdout=subprocess.DEVNULL)
         subprocess.run(["npx", "vite", "build", "--config", "embed.vite.config.js"], cwd=work, check=True, stdout=subprocess.DEVNULL)
         dist = work / "dist" / "embed"
         files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(dist.iterdir())}
