@@ -64,7 +64,7 @@ VIEW_PREFERENCES = {"vt-note-source-mode": "which way the note panel draws a not
 #: folds, forms opening), and the controls of a field of a verb in :data:`WRITES` (a row's ±, link and became are `edit`).
 #: A new ``data-act`` must be added here or to :data:`WRITES`: that is the check.
 PAGE_ONLY = frozenset(("""
-    fbbecame fbjump fbbecamesave fbnewspec copy fbunbecame fbcompare fbsource
+    fbbecame fbjump fbbecamesave fbnewspec copy fbunbecame fbcompare
     specview specpart specfold specopen specrun rqorder rqfeedback rqjump rqnew rqedit rqcancel rqmarkopen rqmark
     itopen itmetric itfilter itnew itcancel itedit
 """).split())

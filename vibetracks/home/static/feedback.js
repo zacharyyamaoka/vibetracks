@@ -390,17 +390,16 @@
   /** Zach: "what did AI do intially and then what did I add or edit": who said it first, and what changed it, quiet above the note. All of
    *  it is computed as the panel opens; none of it is in the note. An edit in Obsidian has no author: the line says so, and says who that
    *  normally is, because that is an assumption. */
-  function trailHtml(trail, open, isSource) {
+  function trailHtml(trail, open) {
     if (!trail || !trail.captured) return '';
     const first = trail.captured;
     const words = trail.words === 'ai' ? ` · ${esc(first.by)}'s words` : '';
     const names = [...new Set((trail.edits || []).filter((e) => e.by).map((e) => e.by))];
     const edited = [...(names.length ? [`edited by ${names.join(', ')}`] : []), ...(trail.outside || (trail.edits || []).some((e) => !e.by) ? ['edited outside vt, normally Zach in Obsidian'] : [])];
     const say = `<span>Captured by ${esc(first.by)} · ${esc(shortDay(first.at))}${words}${edited.length ? ` · ${esc(edited.join(', '))}` : ''}</span>`;
-    const source = `<button type="button" class="fb-compare" data-act="fbsource" data-testid="vt-fb-source" aria-pressed="${isSource ? 'true' : 'false'}">${isSource ? 'Back to the note' : 'Source'}</button>`;
     const compare = trail.changed ? ` <button type="button" class="fb-compare" data-act="fbcompare" data-testid="vt-fb-compare" aria-expanded="${open ? 'true' : 'false'}">${open ? 'Hide' : 'Compare with the original'}</button>` : '';
     const rows = open && trail.diff ? `<div class="fb-diff" data-testid="vt-fb-diff">${trail.diff.map((d) => `<div class="fb-diff-${esc(d.op)}">${esc(d.text) || ' '}</div>`).join('')}</div>` : '';
-    return `${say}${compare} · ${source}${rows}`;
+    return `${say}${compare}${rows}`;
   }
   /** data-ui's el.pageRenderer: the note in the side panel. Saves as you type, and a file saved elsewhere comes in unless you are mid-edit. */
   function notePage(host, { row }) {
@@ -490,6 +489,8 @@
       sourceControl();
     };
     /** The toggle, beside "Open in Obsidian": its label says what a click does. Put back if the panel's head is drawn again. */
+    // WHY one toggle, in the head: the properties are the panel in every other mode, so this is the one way to their raw YAML (Zach,
+    // 2026-10-31: "You only see the raw propreties in source mode"), and Obsidian keeps it with the view's own controls, not in the note.
     const sourceControl = () => {
       const head = host.closest('.dv-open-rec') && host.closest('.dv-open-rec').querySelector('.dv-open-actions');
       if (!head || !state.view) return;
@@ -512,11 +513,9 @@
       if (!state.note) return;
       const r2 = await fetch(`api/feedback/trail?id=${encodeURIComponent(row.id)}`, { cache: 'no-cache' }).catch(() => null);
       const trail = r2 && r2.ok ? await r2.json() : null;
-      if (!state.gone) told.innerHTML = trailHtml(trail, state.open, state.source);
+      if (!state.gone) told.innerHTML = trailHtml(trail, state.open);
     };
     told.addEventListener('click', (ev) => {
-      // WHY a word here: the note's properties are the panel in every other mode, so this is the one way to their raw YAML (Zach: "You only see the raw propreties in source mode")
-      if (ev.target.closest('[data-act="fbsource"]')) { state.source = !state.source; if (state.view) state.view.setSource(state.source); tell(); return; }
       if (!ev.target.closest('[data-act="fbcompare"]')) return;
       state.open = !state.open;
       tell();

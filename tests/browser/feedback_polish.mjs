@@ -188,7 +188,7 @@ try {
   check(/^from: Ann B$/m.test(now), 'the edit is in the file', now.slice(0, 200))
   check(now.split('\n').filter((l, i) => l !== was.split('\n')[i]).length === 1, 'and one line of the file changed')
   await shot('after-panel')
-  const source = page.locator('[data-testid="vt-fb-source"]')
+  const source = page.locator('[data-testid="vt-fb-source-mode"]')
   if (await source.count()) {
     await source.click()
     await sleep(250)
