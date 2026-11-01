@@ -1,12 +1,12 @@
 {
  "repo": "/home/bam/data-ui",
- "ref": "lane/md-pages",
- "commit": "504e1f1192ffe06c55cdb0c3b734bcb89704f772",
+ "ref": "lane/cell-sheet",
+ "commit": "61e8aa23e56cf14f1e850659ebdc623e2d422c7d",
  "on_main": false,
- "commit_date": "2026-10-31T16:52:01-07:00",
- "subject": "The lane's contract section is §46: column resize and nested groups landed as §45",
+ "commit_date": "2026-10-31T19:16:17-07:00",
+ "subject": "The Sheet sends the text trimmed, and an empty one as null, as the in-cell editor did",
  "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
- "manifest_sha256": "92743cd1d80e755ffa2c78013a59732c69517b3d2e2e99a22c42b94c95194c85",
+ "manifest_sha256": "b6efa2142af7ac3e829d2f3ecf7a6950b867c839153e8fe835ce88128728485a",
  "files": 155,
  "skipped": {
   "*.map": "source maps: only a debugger asks for them",

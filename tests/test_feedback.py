@@ -356,6 +356,25 @@ class ActTest(unittest.TestCase):
         self.assertIn("withdrawn: true", self.note("fb-0000a002").read_text(encoding="utf-8"))
         self.assertEqual(self.server.spooled(), [])
 
+    def test_an_edit_that_names_what_it_read_is_refused_when_the_note_moved(self) -> None:
+        # the Sheet saves as you type: `was` is the section as the editor loaded it, and a note that holds anything else now is not written over
+        path = self.note("fb-0000a001")
+        status, body = self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a001", "desired": "Mine", "was": {"desired": ""}})
+        self.assertEqual(status, 202, body)
+        after_first = path.read_text(encoding="utf-8")
+        self.assertIn("# Desired\n\nMine\n", after_first)
+        path.write_text(after_first.replace("Mine", "Theirs"), encoding="utf-8")
+        moved = path.read_text(encoding="utf-8")
+        status, body = self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a001", "desired": "Mine again", "was": {"desired": "Mine"}})
+        self.assertEqual(status, 409, body)
+        self.assertIn("Desired changed on disk", body["error"])
+        self.assertIn("Theirs", body["error"], "it says what the note holds now")
+        self.assertEqual(path.read_text(encoding="utf-8"), moved, "nothing was written")
+        status, body = self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a001", "desired": "Theirs and more", "was": {"desired": "Theirs\n"}})
+        self.assertEqual(status, 202, "a section read as it is now, blank lines aside, is not stale")
+        for bad in ({"desired": 3}, {"polarity": "x"}, "text"):
+            self.assertEqual(self.server.act("feedback", {"track": "t-shop", "id": "fb-0000a001", "desired": "x", "was": bad})[0], 400)
+
     def test_a_producers_row_stays_its_producers_an_override_is_a_record(self) -> None:
         status, body = self.server.act("feedback", {"track": "t-shop", "id": "checkout:one-click-pay", "desired": "Keep it"})
         self.assertEqual(status, 202, body)

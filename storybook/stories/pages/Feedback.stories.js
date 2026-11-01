@@ -26,6 +26,8 @@ const rowOf = (id) => sheet().querySelector(`tbody tr[data-id="${CSS.escape(id)}
 const cell = (id, col) => rowOf(id).querySelector(`td[data-col="${col}"]`);
 const add = (name) => sheet().querySelector(`tr.dv-addrow [name="${name}"]`);
 const editor = () => sheet().querySelector('.dv-celledit');
+/** data-ui's Sheet (CONTRACT §46): the side panel a markdown cell edits in, once it is open. */
+const panel = () => sheet().querySelector('.dv-cellsheet:not([hidden]) textarea');
 const drawnIds = () => [...sheet().querySelectorAll('tbody tr[data-id]')].map((r) => r.dataset.id);
 const render = (args, ctx) => {
   window.VT.feedback.reset();
@@ -128,30 +130,33 @@ export const AddNegative = {
   },
 };
 
-/** A markdown cell is two-way: compact, and a click edits its raw text; Enter sends only what changed; Escape cancels and sends nothing. */
+/** A markdown cell is two-way: compact, and a click edits its raw text in the Sheet, a side panel that follows the cell you click and saves as you
+ *  type (Zach, 2026-10-31). Opening it, and moving it to another row, send nothing; typing sends only that section, and the text it started from. */
 export const EditInPlace = {
-  name: 'Edit in place · the raw text, Enter saves, Escape cancels',
+  name: 'Edit in place · the raw text in a side panel that follows the cell and saves as you type',
   render,
   play: async () => {
     const el = await drawn();
     accept();
     const before = el.row('fb-0000a002').observed;
     await userEvent.click(cell('fb-0000a002', 'observed'));
-    const input = await until(() => editor() && editor().querySelector('textarea'), 'the cell editor');
+    const input = await until(panel, 'the side panel');
     await expect(input.value).toBe(before);
-    await userEvent.type(input, ' Typo');
-    await userEvent.keyboard('{Escape}');
-    await until(() => !editor(), 'the editor closed');
+    await expect(cell('fb-0000a002', 'observed').classList.contains('dv-cs-on')).toBe(true);
     await expect(writes().length).toBe(0);
-    await expect(cell('fb-0000a002', 'observed').textContent).toContain(before);
+    // a click on a cell in another row moves the panel there, without closing it
+    const shell = sheet().querySelector('.dv-cellsheet');
     await userEvent.click(cell('fb-0000a001', 'desired'));
-    const desired = await until(() => editor() && editor().querySelector('textarea'), 'the desired editor');
-    await expect(desired.value).toBe('');
-    await userEvent.type(desired, 'Keep the button in view on a 390 px screen.');
-    await userEvent.keyboard('{Enter}');
-    const sent = await until(() => writes()[0], 'the edit write');
-    await expect(sent.body).toEqual({ id: 'fb-0000a001', desired: 'Keep the button in view on a 390 px screen.' });
+    await until(() => panel() && panel().value === '', 'the panel on the other row');
+    await expect(shell.hidden).toBe(false);
+    await expect(cell('fb-0000a001', 'desired').classList.contains('dv-cs-on')).toBe(true);
+    await expect(writes().length).toBe(0);
+    await userEvent.type(panel(), 'Keep the button in view on a 390 px screen.');
+    const sent = await until(() => writes()[0], 'the edit write', 8000);
+    await expect(sent.body).toEqual({ id: 'fb-0000a001', desired: 'Keep the button in view on a 390 px screen.', was: { desired: '' } });
     await until(() => cell('fb-0000a001', 'desired').textContent.includes('Keep the button'), 'the edit shown');
+    await userEvent.keyboard('{Escape}');
+    await until(() => !panel(), 'the panel closed');
     // a producer's row keeps its producer: read here, and its panel offers no withdraw
     await expect(cell('fb-0000a003', 'status').classList.contains('dv-ed')).toBe(false);
     await open('checkout:one-click-pay');
@@ -185,9 +190,10 @@ export const SmallEmbeds = {
     const img = await until(() => pictures.querySelector('.dv-sec-thumbs img'), 'the thumbnail');
     await expect(img.getBoundingClientRect().height).toBeLessThanOrEqual(36.5);
     await userEvent.click(pictures, { coords: { x: 2, y: 2 } });
-    const input = await until(() => editor() && editor().querySelector('textarea'), 'the cell editor');
+    const input = await until(panel, 'the side panel');
     await expect(input.value).toBe(`![[../attachments/${NAME}]]`);
     await userEvent.keyboard('{Escape}');
+    await expect(writes().length).toBe(0);
   },
 };
 
@@ -200,15 +206,14 @@ export const PasteAnImage = {
     accept();
     const files = acceptFiles();
     await userEvent.click(cell('fb-0000a001', 'desired'));
-    const input = await until(() => editor() && editor().querySelector('textarea'), 'the cell editor');
+    const input = await until(panel, 'the side panel');
     await userEvent.type(input, 'Like this');
     const event = paste(input, screenshot());
     await expect(event.defaultPrevented).toBe(true);
     await until(() => files.length === 1, 'the file sent to act/attach');
     await expect(files[0]).toEqual({ track: TRACK, name: 'Screenshot.png', type: 'image/png', size: PNG.length });
     await until(() => input.value.includes(`![[../attachments/${NAME}]]`), 'the embed in the text');
-    await userEvent.keyboard('{Enter}');
-    const sent = await until(() => writes()[0], 'the act/feedback write');
+    const sent = await until(() => writes().find((w) => String(w.body.desired).includes(NAME)), 'the act/feedback write', 8000);
     await expect(sent.body.desired).toBe(`Like this\n\n![[../attachments/${NAME}]]`);
   },
 };

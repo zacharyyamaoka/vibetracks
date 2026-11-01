@@ -595,6 +595,29 @@ def _text_field(payload: Mapping[str, Any], name: str) -> str:
     return value
 
 
+SECTION_OF = {"observed": "Observed", "desired": "Desired", "why": "Why"}
+
+
+def _refuse_stale(note: Any, payload: Mapping[str, Any], fields: Mapping[str, Any]) -> None:
+    """``was`` (optional, not a CLI flag): the text of each section the page's editor loaded. A section the note now holds differently was
+    changed since (Obsidian, an agent, another window), and the edit is refused with what it holds now, so a side panel that autosaves
+    never writes over a change it has not seen. WHY: the Sheet in the Feedback table saves as you type (data-ui CONTRACT §46)."""
+
+    was = payload.get("was")
+    if was is None or note is None:
+        return
+    if not isinstance(was, dict) or not all(k in SECTION_OF and isinstance(v, str) for k, v in was.items()):
+        raise ActError(400, "was must be {observed|desired|why: the text the editor loaded}")
+    for name, loaded in was.items():
+        if name not in fields:
+            continue
+        held = note.sections.get(SECTION_OF[name], "")
+        if held.strip() != loaded.strip():
+            shown = " ".join(held.split())[:80]
+            raise ActError(409, f"{SECTION_OF[name]} changed on disk since this page read it. It now reads: {shown}" + ("..." if len(" ".join(held.split())) > 80 else ""),
+                           now=held)
+
+
 def _spec_known(config: ServeConfig, tracks: list[str], sid: str) -> bool:
     for track in tracks:
         try:
@@ -620,7 +643,7 @@ def write_feedback(config: ServeConfig, payload: Mapping[str, Any], state: Mappi
 
     from ..core import feedback_notes as fn, issues, records, spec_items  # noqa: PLC0415
 
-    _only(payload, set(FEEDBACK_KEYS))
+    _only(payload, {*FEEDBACK_KEYS, "was"})
     rid = payload.get("id")
     note = None
     if rid is not None:
@@ -668,6 +691,7 @@ def write_feedback(config: ServeConfig, payload: Mapping[str, Any], state: Mappi
         if became is not None and not _spec_known(config, where, became):
             raise ActError(404, f"no spec item {became!r} on {', '.join(where) or 'this row'} in this bundle")
         fields["became"] = became
+    _refuse_stale(note, payload, fields)
     if "withdrawn" in payload:
         if not isinstance(payload["withdrawn"], bool):
             raise ActError(400, "withdrawn must be true or false")

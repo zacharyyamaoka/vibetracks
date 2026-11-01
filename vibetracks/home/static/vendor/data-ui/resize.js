@@ -16,7 +16,7 @@ html.dv-splitting, html.dv-splitting * { cursor: col-resize !important; user-sel
 
 /* the kit's panels, once a width is set (dragged or remembered); a phone keeps them full width (core.css) */
 @media (min-width: 701px) {
-  .dv-peek.dv-sized { width: min(var(--data-panel-width), 100%); }
+  .dv-peek.dv-sized, .dv-cellsheet.dv-sized { width: min(var(--data-panel-width), 100%); }
   data-facets.dv-sized { width: var(--data-panel-width); flex: none; }
 }
 `;if(typeof document<"u"){if(!document.querySelector("style[data-ui-resize]")){let e=document.createElement("style");e.dataset.uiResize="",e.textContent=$,document.head.append(e)}document.readyState==="loading"?document.addEventListener("DOMContentLoaded",()=>g(),{once:!0}):g()}export{g as autoResize,P as makeResizable};

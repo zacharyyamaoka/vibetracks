@@ -105,7 +105,9 @@
         status: { value: r.status, note: r.why_state }, proof: CAPITAL(PROOF[r.proof] || r.proof), work: CAPITAL(WORK[r.work] || r.work), marks: markWords(r), source: r.source,
         added: { value: r.reported, text: ago(r.reported) }, open: !!r.open,
         repeated: !!(r.repeats || r.repeatOf || (r.suggest && r.suggest.repeat_of)), conflicted: !!((r.conflicts || []).length || (r.suggest && r.suggest.conflicts)),
-        withdrawn: false, _readOnly: !!r.saving || r.kind !== 'feedback',
+        // WHY only a row not yet filed: the Sheet saves as you type and moves between rows, so a row that is merely showing its latest save stays
+        // editable (the server refuses a stale one, `was`); one with no note yet has nothing to write to
+        withdrawn: false, _readOnly: (!!r.saving && String(r.id).startsWith('pending-')) || r.kind !== 'feedback',
       };
     };
     const live = list.map(row);
@@ -208,7 +210,9 @@
     const byKey = new Map(all.map((r) => [r.key, r]));
     for (const [key, p] of [...E.pending]) {
       const row = byKey.get(key);
-      const landed = row && Object.keys(p.fields).every((k) => (k === 'withdrawn' ? false : same(row[k], p.fields[k])));
+      // WHY trimmed: a note keeps a section without the blank lines around it, so text typed with a trailing newline never reads back the same,
+      // and the Sheet (which saves as you type) would hold the row "saving" for the whole PENDING_MS
+      const landed = row && Object.keys(p.fields).every((k) => (k === 'withdrawn' ? false : same(row[k], p.fields[k]) || (typeof row[k] === 'string' && typeof p.fields[k] === 'string' && row[k].trim() === p.fields[k].trim())));
       const gone = p.fields.withdrawn === true && !row && !p.isNew;
       if (landed || gone || now - p.at > PENDING_MS) { E.pending.delete(key); E.rev += 1; }
     }
@@ -229,11 +233,17 @@
   const feedAll = () => { for (const key of parts.keys()) feed(key); };
 
   /** One edit of one row: refused rows say why (the hook hands that to the cell); a good one shows at once, until the bundle has it. */
-  async function edit(key, fields, show = {}) {
+  async function edit(key, fields, show = {}, was = null) {
     const r = findRow(key);
     if (!r) return { ok: false, reason: 'This row is gone.' };
-    const answer = await call(() => store.edit(r.note ? null : r.track, r.id, fields));
-    if (!answer.ok) return { ok: false, reason: failed(answer) };
+    // WHY `was` (data-ui's Sheet saves as you type): the server refuses a section the note holds differently now, so an autosave never
+    // writes over a change made in Obsidian or by an agent a moment ago. Only a note's row has a file to check.
+    const answer = await call(() => store.edit(r.note ? null : r.track, r.id, r.note && was ? Object.assign({ was }, fields) : fields));
+    if (!answer.ok) {
+      // WHY the overlay goes: a stale refusal means the file holds something this page has not seen, and the overlay (our last save) would hide it
+      if (answer.status === 409) { E.pending.delete(key); E.rev += 1; feedAll(); if (VT.refresh) VT.refresh(); }
+      return { ok: false, reason: failed(answer) };
+    }
     const prev = E.pending.get(key);
     pend(key, { at: Date.now(), track: r.track, id: r.id, isNew: !!(prev && prev.isNew), fields: Object.assign({}, prev ? prev.fields : {}, fields), show: Object.assign({}, prev ? prev.show : {}, show) });
     feedAll();
@@ -243,16 +253,19 @@
   const cellWords = (cell) => (cell && typeof cell === 'object' && 'value' in cell ? cell.value : cell);
   const polarityOf = (cell) => (cellWords(cell) === '+' ? 'positive' : 'negative');
   /** data-ui's hook: a cell's change, as the row's fields. */
-  function acceptEdit({ id, set }) {
-    const fields = {}, show = {};
+  function acceptEdit({ id, set, row }) {
+    const fields = {}, show = {}, was = {};
     for (const [p, cell] of Object.entries(set)) {
       if (p === 'polarity') fields.polarity = polarityOf(cell);
-      else if (['observed', 'desired', 'why', 'from', 'words'].includes(p)) fields[p] = cellWords(cell) || '';
+      else if (['observed', 'desired', 'why', 'from', 'words'].includes(p)) {
+        fields[p] = cellWords(cell) || '';
+        if (row && ['observed', 'desired', 'why'].includes(p)) was[p] = cellWords(row[p]) || '';
+      }
       else if (p === 'tracks' || p === 'tags') fields[p] = cell || [];
       else if (p === 'became') { fields.became = cellWords(cell) || null; if (fields.became) { show.becameResult = null; show.becameMissing = false; } }
       else return { ok: false, reason: `${p} is computed.` };
     }
-    return edit(id, fields, show);
+    return edit(id, fields, show, Object.keys(was).length ? was : null);
   }
   /** data-ui's hook: the add row. A new note, its words what was typed, tagged with the track it was added on. */
   async function acceptAdd(t, { set }) {
