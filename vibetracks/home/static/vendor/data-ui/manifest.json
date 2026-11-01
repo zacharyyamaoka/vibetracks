@@ -196,16 +196,16 @@
    "sha256": "e0db2c889b3652b6c6849c7fdafaeb68061514342d587a178420f02c55841542"
   },
   "data-ui.css": {
-   "bytes": 111245,
-   "sha256": "c196c821279a666bae4805a5912d4bf30e338806ab7cbdac6811907c294a941f"
+   "bytes": 111278,
+   "sha256": "44bc458306f4a6b70050de37d95d3229ac0d6c3abd7b2d9b5d0f9fcd17a23e4b"
   },
   "data-ui.js": {
-   "bytes": 658953,
-   "sha256": "897d457c6cccf1bc75c6c2ae21de135919fc9c1644040c6386db32fb84535dc0"
+   "bytes": 658987,
+   "sha256": "a358ad82bb5dd119998e5997b9d0a2ca4769e40e7b27bcd9290b3d8c05ef7185"
   },
   "data-ui.js.map": {
-   "bytes": 2510928,
-   "sha256": "7f062d994ef1973551f2f70ecbde7790efe7677263a31b2543ab43e5abc061eb"
+   "bytes": 2510964,
+   "sha256": "d1e41af1d93e8f3e712ec7b78bb65ba64ce6bafde4c616750b2964181fc7e172"
   },
   "python/data_ui_analysis.py": {
    "bytes": 8670,

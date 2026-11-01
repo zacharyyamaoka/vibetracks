@@ -1,12 +1,12 @@
 {
  "repo": "/home/bam/data-ui",
  "ref": "lane/table-polish",
- "commit": "64d03913d4a819bf803db8e8a1ae252bda710505",
+ "commit": "aa5a9531dd5729b39e7f086176941938a833bf4e",
  "on_main": false,
- "commit_date": "2026-11-01T01:16:20-07:00",
- "subject": "Column drag: the near edge of a column is the one a reader can see, past the frozen ones (CONTRACT §48)",
+ "commit_date": "2026-11-01T02:02:53-07:00",
+ "subject": "The bar's tablist holds tabs only: More and + sit beside it (aria-required-children)",
  "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
- "manifest_sha256": "157c66eadf76652a5ca05875fd14023fdf6c58bb0b66618908c5140cff2c8cde",
+ "manifest_sha256": "ca36d001f6404d9a37ee3bc036765900fdb0217086a7039cdc391c6b3813a9f8",
  "files": 155,
  "skipped": {
   "*.map": "source maps: only a debugger asks for them",
