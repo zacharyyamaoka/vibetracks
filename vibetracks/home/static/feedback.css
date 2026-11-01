@@ -51,6 +51,8 @@ data-views .dv-peek.dv-peek-hosted { background: #1c1c1c; }
 :root[data-theme="light"] data-views .dv-peek.dv-peek-hosted { background: #fff; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) data-views .dv-peek.dv-peek-hosted { background: #fff; } }
 .fb-note { min-height: 240px; }
+/* WHY: until the note is drawn the panel has no body, so its foot would flash at the top and jump down */
+.dv-peek:has(.fb-note:empty) .dv-peek-extra { visibility: hidden; }
 .fb-note .cm-editor { background: transparent; }
 .fb-note .cm-editor.cm-focused { outline: none; }
 .fb-note .cm-scroller { overflow: visible; }

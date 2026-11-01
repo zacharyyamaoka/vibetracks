@@ -65,8 +65,10 @@
   /** A track's rows, or the whole registry with no track, newest first (by when each was filed; an edit never moves a row). */
   function rowsOf(doc, track) {
     const items = ((doc && doc.issues) || {}).items || [];
-    return items.filter((x) => !track || x.track === track || (x.tracks || []).includes(track)).map(rowOf)
-      .sort((a, b) => (Date.parse(b.reported) - Date.parse(a.reported)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const rows = items.filter((x) => !track || x.track === track || (x.tracks || []).includes(track)).map(rowOf);
+    // WHY parsed once: a sort of 600 rows parses 12,000 dates, 300 ms of every draw of the sheet (measured, PEP 0023)
+    const when = new Map(rows.map((r) => [r, Date.parse(r.reported)]));
+    return rows.sort((a, b) => (when.get(b) - when.get(a)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
   /** The tab's muted count: the open negatives (not closed on main). */
   const openNegatives = (rows) => rows.filter((r) => r.polarity === 'negative' && r.open).length;
@@ -588,6 +590,8 @@
     // WHY only under vt serve: an export or a share has no file to open, and data-ui's own page shows the row's words
     if (document.querySelector('meta[name="vt-serve"]')) {
       el.pageRenderer = notePage;
+      // WHY now and not at the first open: the viewer is a large bundle, and a first click should open a note, not wait for it (measured in PEP 0023)
+      if (window.requestIdleCallback) requestIdleCallback(loadViewer, { timeout: 2000 }); else setTimeout(loadViewer, 500);
       // Zach: "One of theoptoins should be open in... side peek or obsidan". Only where a vault holds the file; a producer's row, its own note
       el.openElsewhere = (row) => {
         const r = findRow(row.id);
