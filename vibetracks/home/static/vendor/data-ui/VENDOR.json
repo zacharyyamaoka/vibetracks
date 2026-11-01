@@ -1,12 +1,12 @@
 {
  "repo": "/home/bam/data-ui",
- "ref": "lane/cell-sheet",
- "commit": "61e8aa23e56cf14f1e850659ebdc623e2d422c7d",
- "on_main": false,
- "commit_date": "2026-10-31T19:16:17-07:00",
- "subject": "The Sheet sends the text trimmed, and an empty one as null, as the in-cell editor did",
+ "ref": "main",
+ "commit": "44d0ee2c2a8f780ae507f4cd48bf881690747747",
+ "on_main": true,
+ "commit_date": "2026-10-31T19:36:32-07:00",
+ "subject": "fix(public export): vendor photos under robotparts-actuators/ stay out; a deny-list name leaves the tree",
  "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
- "manifest_sha256": "b6efa2142af7ac3e829d2f3ecf7a6950b867c839153e8fe835ce88128728485a",
+ "manifest_sha256": "685ea70b5cb76bf6652a17c53edba5829c1fdf6a527f2187762776f489611d12",
  "files": 155,
  "skipped": {
   "*.map": "source maps: only a debugger asks for them",
