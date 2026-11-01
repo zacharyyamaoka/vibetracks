@@ -1,4 +1,4 @@
-// The Feedback page after the polish pass (data-ui CONTRACT §47), on the LIVE page and every claim MEASURED there. Zach, 2026-10-31: "I want the table view to
+// The Feedback page after the polish pass (data-ui CONTRACT §48), on the LIVE page and every claim MEASURED there. Zach, 2026-10-31: "I want the table view to
 // basically copy Notion exactly", "There are to many presets", "the property section right now when I edit it completely goes to source".
 //
 //   node tests/browser/feedback_polish.mjs --from <space> --notes <folder>     a COPY of a space and its notes; the originals are never touched

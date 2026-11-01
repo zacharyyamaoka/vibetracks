@@ -1,12 +1,12 @@
 {
  "repo": "/home/bam/data-ui",
  "ref": "lane/table-polish",
- "commit": "358c242d0ab192a732c750a42298dca2abb97c40",
+ "commit": "64d03913d4a819bf803db8e8a1ae252bda710505",
  "on_main": false,
- "commit_date": "2026-11-01T00:24:46-07:00",
- "subject": "gallery: the feedback-sheet case's check of the add row, on addRow: inline (CONTRACT §47)",
+ "commit_date": "2026-11-01T01:16:20-07:00",
+ "subject": "Column drag: the near edge of a column is the one a reader can see, past the frozen ones (CONTRACT §48)",
  "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
- "manifest_sha256": "0561916b7435f8bc4164b0bf58493879b6e6667213625deea3663cee1e5c213a",
+ "manifest_sha256": "157c66eadf76652a5ca05875fd14023fdf6c58bb0b66618908c5140cff2c8cde",
  "files": 155,
  "skipped": {
   "*.map": "source maps: only a debugger asks for them",

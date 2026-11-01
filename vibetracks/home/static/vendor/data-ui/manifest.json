@@ -196,16 +196,16 @@
    "sha256": "e0db2c889b3652b6c6849c7fdafaeb68061514342d587a178420f02c55841542"
   },
   "data-ui.css": {
-   "bytes": 110736,
-   "sha256": "af8538be14ba2c61a0eeaf6101733af8f82ee896c5797401d0abf09308d3ea38"
+   "bytes": 111245,
+   "sha256": "c196c821279a666bae4805a5912d4bf30e338806ab7cbdac6811907c294a941f"
   },
   "data-ui.js": {
-   "bytes": 652885,
-   "sha256": "0a37eb0e0021d49f3a0d9ccceb3c8efc329baba52c4414cf69f1b83e0d30cbae"
+   "bytes": 658953,
+   "sha256": "897d457c6cccf1bc75c6c2ae21de135919fc9c1644040c6386db32fb84535dc0"
   },
   "data-ui.js.map": {
-   "bytes": 2486898,
-   "sha256": "d59e4aa1b1f02413af52ef674664e4ef15446c7cff45b56d2263f278decc0fcf"
+   "bytes": 2510928,
+   "sha256": "7f062d994ef1973551f2f70ecbde7790efe7677263a31b2543ab43e5abc061eb"
   },
   "python/data_ui_analysis.py": {
    "bytes": 8670,
@@ -285,7 +285,7 @@
   },
   "views/chart.js.map": {
    "bytes": 185366,
-   "sha256": "062d3a7689317d2395ccb8e8143fed31a0d67616ab242287405e36729cfaa2ea"
+   "sha256": "0b8076d123f275b9e5a1002fe7d9587ae2006c702ef38046de24943bf92789ba"
   },
   "views/compare.js": {
    "bytes": 23043,
@@ -1364,12 +1364,12 @@
    "sha256": "db92260abe1253b65bc228893c222a39f3c5fd3204660599fd1cf88da15390fb"
   },
   "views/table.js": {
-   "bytes": 150791,
-   "sha256": "164ad0073b7d586991b4994ce50c171d8e52c302ec9ecd442632c7c90e3461ab"
+   "bytes": 150949,
+   "sha256": "95124c57717639ec535d0d563fc21e88ecd53687360a57cca2df4baf7b58ab2d"
   },
   "views/table.js.map": {
-   "bytes": 409235,
-   "sha256": "2cb097ff78cc9108642ea92037943db280b57ae428427efd09700d9c0905eb46"
+   "bytes": 410219,
+   "sha256": "9f9147876f8e167b11ebea46458c5d554b20b8fb606af741123b618fdd127213"
   },
   "views/timeline.js": {
    "bytes": 596853,
