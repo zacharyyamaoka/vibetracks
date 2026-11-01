@@ -564,7 +564,7 @@
   F.ready = () => kit.ready;
   F.failed = () => kit.failed;
   /** The space whose view file a sheet reads: a track's own, and for the whole folder the first that has one. */
-  const spaceOf = (t) => (t && t.space) || Object.keys((VT.doc && VT.doc.views) || {})[0] || null;
+  const spaceOf = (t) => (t && t.space) || (VT.doc && VT.doc.views_home) || Object.keys((VT.doc && VT.doc.views) || {})[0] || null;
   /** The file the space holds, as the bundle carries it; the shipped one on a page with none (an export, a first tick). */
   const fileOf = (t) => (((VT.doc && VT.doc.views) || {})[spaceOf(t)] || {}).feedback || null;
   const parts = new Map();

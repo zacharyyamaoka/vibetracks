@@ -2421,6 +2421,10 @@ class State:
         views = viewfiles.report({t.space: self.space_root(t) for t in self.tracks.values()})
         if views:
             state["views"] = views
+            # WHY: the top-level Feedback page has no track to name a space, and the first space by name is not the
+            # owner's: Zach's page read the bam space's file and kept presets he had removed (2026-11-01)
+            if self.ctx.home in views:
+                state["views_home"] = self.ctx.home
         bundle = {"schema": "vt-bundle/1", "generated_at": ts(self.now), "vt": ctx.vt, "audience": {"kind": "owner"},
                   "capabilities": dict(CAPABILITIES), "state": "state.json", "as_of": self.as_of()}
         newest = self.newest_input()

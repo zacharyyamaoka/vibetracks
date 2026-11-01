@@ -169,6 +169,15 @@ class GoldenTest(unittest.TestCase):
 
 
 class ClaimsNeverMoveStateTest(Scratch):
+    def test_the_top_level_pages_use_the_home_spaces_view_file(self) -> None:
+        """WHY (2026-11-01): the page took the first space by name, so it read another space's edited file."""
+        view = self.home / "views"
+        view.mkdir(parents=True)
+        (view / "feedback.base").write_text("views:\n  - type: table\n    name: Table\n", encoding="utf-8")
+        state = self.compute()["state"]
+        self.assertIn("home", state["views"])
+        self.assertEqual(state["views_home"], "home")
+
     """What was said never becomes what was measured (PEP 0011 §2.5): claims feed their own column, nothing else."""
 
     def test_a_done_claim_on_every_track_changes_no_verdict(self) -> None:
