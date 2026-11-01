@@ -909,6 +909,7 @@ def _notes_watcher(config: ServeConfig, served: Served) -> live.NotesWatch:
         if feedback_notes.patch_bundle(tick_target(), paths, ctx.vault, zone, ref):
             served.hub.check()
         served.ticker.wake.set()
+    # WHY noted (2026-10-31): the feedback folder is read once at start, so a change to [feedback] folder needs a restart
     folders = list(feedback_notes.folders(config.feedback_folder, {n: e.path for n, e in config.spaces.items()}))
     return live.NotesWatch(folders, moved).start()
 
