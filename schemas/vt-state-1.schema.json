@@ -1081,7 +1081,10 @@
         }
       }
     },
-    "views_home": {"type": "string", "description": "the space whose view files the top-level pages use: the owner's home space"},
+    "views_home": {
+      "type": "string",
+      "description": "the space whose view files the top-level pages use: the owner's home space"
+    },
     "views": {
       "type": "object",
       "description": "PEP 0021: the view files of each space on this machine, by space then name; absent when there is none.",
