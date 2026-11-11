@@ -18,7 +18,7 @@ CPU = [  # (label, % of one core, note)
     ("Sandbox, old code (main 7d8338c)", 90, "270.9 CPU-s in 300 s"),
     ("Sandbox, new code (this change)", 38, "115.1 CPU-s in 300 s"),
 ]
-PASS = [("Warm state pass, before", 15.4, "14.2 / 16.5 s, two warm passes"), ("Warm state pass, after", 5.9, "5.7 / 6.2 s")]
+PASS = [("Warm state pass, before", 15.4, "14.2 / 16.5 s"), ("Warm state pass, after", 5.9, "5.7 / 6.2 s")]
 
 OLD_LOG = """\
 12:28:38 ingest +5 pending, 0 flushed, 0 record(s) · apply done · state done · sync done
@@ -139,7 +139,7 @@ differ between two runs of the same code.</li>
 beyond the existing once-a-minute floor, but a session's working/idle status could then lag by up to a minute.
 To undo it, change the constant.</li>
 <li>Merged to main locally, not pushed: origin is public and main is already 348 commits ahead of it.
-Undo: <code>git -C /home/bam/vibetracks revert -m 1 &lt;merge&gt;</code>.</li>
+Undo: <code>git -C /home/bam/vibetracks revert -m 1 7e00c0d</code>.</li>
 </ul>
 
 <h2>Left</h2>
@@ -147,7 +147,7 @@ Undo: <code>git -C /home/bam/vibetracks revert -m 1 &lt;merge&gt;</code>.</li>
 <li><b>Promote to Stable</b>: the repo's CLAUDE.md says agents never run <code>sps promote</code> against the real
 state, so this is the dock icon's <i>Make Preview Stable</i>. <i>Roll Stable Back</i> returns to release
 <code>0ae502892b021c1f</code>.</li>
-<li>Next hotspot: file re-reads in state (~6 s of the remaining pass under profiling).</li>
+<li>Next hotspot: file re-reads in state (~5 s of the remaining 11 s under profiling).</li>
 </ul>
 </body></html>"""
     OUT.write_text(page, encoding="utf-8")
