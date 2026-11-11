@@ -582,6 +582,8 @@ class Pass:
     spooled_records: int = 0
     adapter_events: int = 0
     pending_added: int = 0
+    #: of ``pending_added``, the URGENT ones (an ask, a session's end, an error turn): the tick computes them at once
+    urgent_added: int = 0
     records_written: int = 0
     flushed: int = 0
     live_copied: bool = False
@@ -601,7 +603,8 @@ class Pass:
         return {"host": self.host, "now": rules.fmt_ts(self.now), "changed": self.changed,
                 "spool_files": self.spool_files, "spooled_events": self.spooled_events,
                 "spooled_records": self.spooled_records, "adapter_events": self.adapter_events,
-                "pending_added": self.pending_added, "records_written": self.records_written,
+                "pending_added": self.pending_added, "urgent_added": self.urgent_added,
+                "records_written": self.records_written,
                 "flushed": self.flushed, "live_copied": self.live_copied, "bad_files": self.bad_files,
                 "bad_lines": self.bad_lines, "late_ids": self.late_ids, "failures": self.failures,
                 "notes": self.notes, "adapters": self.adapters}
@@ -695,7 +698,7 @@ class Ingest:
                 continue
             (events if line.get("schema") == "vt-event/1" else records).append(line)
         try:
-            self.result.pending_added += self.pending.add(events, self.home_log)
+            self._pend(events)
             self.result.records_written += self.write_records(records)
         except OSError as exc:
             self.result.failures.append(f"{path.name}: {exc}")   # stays in the spool; retried next pass
@@ -717,6 +720,13 @@ class Ingest:
             except FileNotFoundError:
                 pass
 
+    def _pend(self, events: list[dict]) -> None:
+        """Into pending.jsonl, counting what is new (and of it, what is urgent: core/service.py computes those at once)."""
+
+        held = len(self.pending.lines)
+        self.result.pending_added += self.pending.add(events, self.home_log)
+        self.result.urgent_added += sum(1 for line in self.pending.lines[held:] if _urgent(line))
+
     # -- 2. the adapters
     def poll(self, adapters: dict[str, Path] | None = None) -> list[dict]:
         statuses = []
@@ -724,7 +734,7 @@ class Ingest:
         for name, exe in (adapters if adapters is not None else find_adapters(self.config)).items():
             polled = poll_adapter(name, exe, self.host)
             try:
-                self.result.pending_added += self.pending.add(polled.events, self.home_log)
+                self._pend(polled.events)
             except OSError as exc:
                 self.result.failures.append(f"pending.jsonl: {exc}")
             self.result.adapter_events += len(polled.events)

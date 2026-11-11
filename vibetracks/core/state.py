@@ -2026,6 +2026,11 @@ class State:
         """rules.headline_points over the folders' union series, indexed by KPI once per pass (a bench with ~400 KPIs
         and 16k points was 10 s scanned per KPI; indexed it is linear)."""
 
+        return rules.headline_points(self.kpi_points(folders).get(kpi, []), kpi, role)
+
+    def kpi_points(self, folders: list[dict]) -> dict[Any, list[dict]]:
+        """The folders' union series by KPI, in series order, built once per pass (headline points and gate points)."""
+
         key = id(folders)
         index = self._points.get(key)
         if index is None:
@@ -2034,7 +2039,16 @@ class State:
                 for point in folder["series"]:
                     index.setdefault(point.get("kpi"), []).append(point)
             self._points[key] = index
-        return rules.headline_points(index.get(kpi, []), kpi, role)
+        return index
+
+    def gate_points(self, folders: list[dict], gate: dict, known: dict[str, dict]) -> list[dict]:
+        """rules.gate_points over the folders' union series, through the KPI index: a gate counts only points whose
+        ``kpi`` is its id (WHY: scanned per gate, the whole series was a quarter of a real pass, 2026-11-11)."""
+
+        gid = gate.get("id")
+        if not isinstance(gid, str):
+            return rules.gate_points(self.merged(folders)[2], gate, known)
+        return rules.gate_points(self.kpi_points(folders).get(gid, []), gate, known)
 
     @staticmethod
     def gate_entries(folders: list[dict]) -> list[tuple[dict, dict]]:
@@ -2849,7 +2863,7 @@ class State:
 
         if owner is None:
             return False
-        kpis, _gates, series = self.merged(owner.folders)
+        kpis, _gates, _series = self.merged(owner.folders)
         known = {e["id"]: e for e, _f in kpis if isinstance(e.get("id"), str)}
         entries = {gate["id"]: gate for gate, _f in self.gate_entries(owner.folders)}
         written = parse(record["ts"])
@@ -2858,7 +2872,7 @@ class State:
                 continue
             name = cite.split(":", 1)[1]
             # the gate's counted evaluations, one verdict per instant (K-02, K-03), as its ladder reads them
-            instants = rules.gate_instants(rules.gate_points(series, entries.get(name) or {"id": name}, known))
+            instants = rules.gate_instants(self.gate_points(owner.folders, entries.get(name) or {"id": name}, known))
             then = [i for i in instants if parse(i["t"]) <= written]
             if then and instants and then[-1]["pass"] is not instants[-1]["pass"]:
                 return True
@@ -3117,7 +3131,7 @@ class State:
         WHY (fix round C-10): every gate's latest evaluation was an entry, so a bench with ~200 per-check gates filled
         the 200-entry timeline (all but one of its KPI moves pushed out) and said nothing had changed."""
 
-        kpis, _gates, series = self.merged(track.folders)
+        kpis, _gates, _series = self.merged(track.folders)
         known = {e["id"]: e for e, _f in kpis if isinstance(e.get("id"), str)}
         entries = {gate["id"]: gate for gate, _f in self.gate_entries(track.folders)}
         # Each history is a series of verdicts, one per instant, from the gate's counted points only (K-02): the
@@ -3127,7 +3141,7 @@ class State:
         # "<gate> (<facet> <value>)", and a gate's other evaluations stay the gate's
         histories: list[tuple[str, list[dict]]] = []
         for gid, gate in info["gates"].items():
-            points = rules.gate_points(series, entries.get(gid) or {"id": gid}, known)
+            points = self.gate_points(track.folders, entries.get(gid) or {"id": gid}, known)
             facet = self.gate_facet(track, gid) if gate.get("lines") is not None else None
             if not facet:
                 histories.append((gid, rules.gate_instants(points)))

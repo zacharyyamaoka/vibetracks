@@ -473,7 +473,7 @@ It is about 80 lines by default, with "N more → --full" past the budget. It is
   1. `uv tool install vibetracks`;
   2. `vt init`: the config, the machine id, the home space folder;
   3. `vt doctor`: which agents and adapters are present, whether folder-sync is there;
-  4. `vt service install`: a systemd user unit, a launchd agent, or a Task Scheduler at-logon task running the long-lived `vt service run`. It ingests every 10 s and recomputes state on change; on the writer host it also exports, at most once a minute.
+  4. `vt service install`: a systemd user unit, a launchd agent, or a Task Scheduler at-logon task running the long-lived `vt service run`. It ingests every 10 s and recomputes state on change (a change that is only agent events, at most every 30 s); on the writer host it also exports, at most once a minute.
 - **Without uv:**
   - Linux and macOS: `curl -LsSf https://vibetracks.dev/install.sh | sh`
   - Windows, the same line in cmd.exe or PowerShell 5.1: `cmd /c "cd /d %USERPROFILE% && curl.exe -fsSLo vt-install.cmd https://vibetracks.dev/install.cmd && vt-install.cmd"`. WHY `cd /d` instead of a quoted path: PowerShell 5.1 mangles nested quotes, and a profile path may contain a space.

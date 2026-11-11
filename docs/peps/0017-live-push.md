@@ -16,7 +16,7 @@ From "a producer wrote a file" to "the pixel changed", before this PEP:
 | hop | what waits | before | after |
 |---|---|---|---|
 | 1. the producer's cadence | ClaudeParty's timer, every 15 min | 0-15 min | unchanged here (ClaudeParty's to change) |
-| 2. vt serve notices | the tick: ingest every 10 s, but **state only when the ingest changed something, or every 60 s**; a producer file is not an ingest change | 0-60 s (0-10 s while an agent session is beating) | the watcher's look: 0-1 s, plus 0.15 s of quiet |
+| 2. vt serve notices | the tick: ingest every 10 s, but **state only when the ingest changed something, or every 60 s** (a change that is only agent events, at most every 30 s, 2026-11-11); a producer file is not an ingest change | 0-60 s (0-10 s while an agent session is beating) | the watcher's look: 0-1 s, plus 0.15 s of quiet |
 | 3. vt state computes | the whole fold; on this machine's real data **11 s**, 80 % of it re-checking the schema of every event line (122k) | 11 s | 3.5 s (each line's check is remembered by its text) |
 | 4. the page hears of it | the 10 s poll of bundle.json | 0-10 s | the push: as the pass ends |
 | 5. the page draws | state.json, the track file, the producer's series, the redraw | ~0.2 s | ~0.2 s |
