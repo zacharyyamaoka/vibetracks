@@ -5,8 +5,9 @@
     vt service install [--dry-run] [--no-start]   (vibetracks/install/service.py: systemd user, launchd, Task Scheduler)
 
 ``vt service run`` is the long-lived process the installed service starts. Every 10 s it runs an ingest pass; it
-applies the writer's note edits and recomputes state (in that order) when that pass changed anything, and at least
-once a minute, so a producer's new points are picked up; on a writer host it exports at most once a minute, and on every
+applies the writer's note edits and recomputes state (in that order) when that pass changed anything (when its only
+news is agent events, at most every 30 s: :func:`_stream_only`), and at least once a minute, so a producer's new points
+are picked up; on a writer host it exports at most once a minute, and on every
 machine it syncs at most every 30 s (``core/sync.py``: sign-in, then folder-sync follows). It takes
 the ingest lock per pass, never for its life, so a ``vt ingest --once`` or ``vt tick`` from a terminal still runs
 between passes. SIGTERM or SIGINT ends it after the pass in flight. The passes themselves are :func:`loop`, which
@@ -46,6 +47,8 @@ STEPS = (("apply", "vibetracks.core.apply", "F"), ("state", "vibetracks.core.sta
          ("export", "vibetracks.core.export", "G"), ("sync", "vibetracks.core.sync", "S"))
 INTERVAL_S = ingest.POLL_S
 STATE_EVERY_S = 60
+#: A pass whose only news is the agent-event stream recomputes at most this often (see :func:`_stream_only`).
+INGEST_STATE_EVERY_S = 30.0
 EXPORT_EVERY_S = 60
 SYNC_EVERY_S = 30
 
@@ -82,6 +85,20 @@ def _ingest_step(config: cfg.Config, now: datetime, flush: bool) -> tuple[dict[s
         return {"step": "ingest", "status": "failed", "text": str(exc)}, False
     status = "failed" if result.failures else "done"
     return {"step": "ingest", "status": status, "detail": result.as_dict()}, result.changed
+
+
+def _stream_only(row: dict[str, Any]) -> bool:
+    """Whether an ingest pass's news is only the agent-event stream: new events (and their flush or live copy), none of
+    them urgent, and no record.
+
+    WHY (2026-11-11): with an agent fleet writing events nonstop, every 10 s pass found a few new ones and ran the whole
+    apply + state (~15 s on the real machine), so the Stable vt serve burned a core all day on a desktop that froze the
+    same morning. Such a pass waits for :data:`INGEST_STATE_EVERY_S`; what a person makes still computes in the pass that
+    finds it: a record (a CLI verb, a click on the page, a claim), an urgent event (an ask is a person waited on, a
+    session's end), a hand edit (``absorb``) and anything the watcher wakes the tick for."""
+
+    detail = row.get("detail") or {}
+    return not detail.get("records_written") and not detail.get("urgent_added")
 
 
 def _raw(work: str, config: cfg.Config, now: datetime) -> dict[str, Any] | None:
@@ -241,7 +258,8 @@ def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=prin
     non-main thread, so ``vt serve`` runs it as a daemon thread with ``steps=("ingest", "apply", "state", "sync")``.
 
     Each pass ingests (unflushed: ingest flushes the synced log at most once a minute on its own). When that changed
-    anything, or 60 s have passed since the last state, it runs apply, then state. WHY apply first: an owner's edit
+    anything, or 60 s have passed since the last state, it runs apply, then state; a change that is only the agent-event
+    stream waits until ``INGEST_STATE_EVERY_S`` have passed since the last state (:func:`_stream_only`). WHY apply first: an owner's edit
     applied in this pass reaches this pass's bundle, not the next one (fix round C-01). Export runs on a writer host
     at most once a minute, and only when ``"export"`` is in ``steps``. Sync runs on every machine at most every
     ``SYNC_EVERY_S`` seconds, only when ``"sync"`` is in ``steps``, in a thread of its own (``_Background``; one at a
@@ -274,6 +292,7 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
     last_export: float | None = None
     last_sync: float | None = None
     woken = False
+    owed = False          # the stream brought news that no state has computed yet
     done = 0
     while not stop.is_set():
         started = time.monotonic()
@@ -285,14 +304,19 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
             return 1
         rows: list[dict[str, Any]] = []
         changed = False
+        made = False          # a hand edit taken this pass (PEP 0020): computed in this pass, never deferred
         if "files" in steps:
             # WHY before ingest: what a hand edit says is drained, applied and computed in this same pass
             rows += [row for row in [_raw("adopt", config, now), _raw("absorb", config, now)] if row]
+            made = any(row["status"] == "done" for row in rows)
         if "ingest" in steps:
             row, changed = _ingest_step(config, now, flush=False)
             rows.append(row)
+            if changed and _stream_only(row):
+                changed, owed = False, True
         if not (rows and rows[-1]["status"] == "skipped"):
-            if changed or woken or last_state is None or started - last_state >= STATE_EVERY_S:
+            if (changed or made or woken or last_state is None or started - last_state >= STATE_EVERY_S
+                    or (owed and started - last_state >= INGEST_STATE_EVERY_S)):
                 for step in ("apply", "state"):                 # apply BEFORE state
                     found = _module(step)
                     if step in steps and found:
@@ -300,7 +324,10 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
                 if "files" in steps:
                     rows += [row for row in [_raw("project", config, now)] if row]
                     quick_notes(config)   # PEP 0023: a pass takes seconds; a note saved meanwhile must not read as undone
-                last_state = started
+                last_state, owed = started, False
+            elif owed:
+                rows.append({"step": "state", "status": "deferred",
+                             "text": f"agent events only; computed within {INGEST_STATE_EVERY_S:.0f} s"})
             found = _module("export")
             if "export" in steps and found and (last_export is None or started - last_export >= EXPORT_EVERY_S):
                 me = cfg.this_host_or_none()

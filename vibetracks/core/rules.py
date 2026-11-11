@@ -492,6 +492,21 @@ def gate_points(series: Iterable[dict], gate: dict, kpis: dict[str, dict]) -> li
     return sorted((p for p in series if counts(p)), key=lambda p: parse_ts(p["t"]))
 
 
+def kpi_index(series: Iterable[dict]) -> dict[Any, list[dict]]:
+    """Series points by their ``kpi``, in series order: what :func:`gate_points` reads of a gate (only points whose
+    ``kpi`` is its id), so a caller judging many gates hands each its own list.
+
+    WHY (2026-11-11): every gate scanned the whole union series, 4.1M calls and a quarter of a 15 s state pass on the
+    real machine; indexed once it is linear."""
+
+    index: dict[Any, list[dict]] = {}
+    for point in series:
+        kpi = point.get("kpi")
+        if isinstance(kpi, str):
+            index.setdefault(kpi, []).append(point)
+    return index
+
+
 def slice_name(cut: dict) -> str:
     """A slice as words: ``motor can11``, ``env a, tier full``."""
 
@@ -534,12 +549,14 @@ def gate_verdicts(catalog: dict, series: Iterable[dict]) -> list[dict]:
     """
 
     series = list(series)
+    by_kpi = kpi_index(series)
     kpis = {k["id"]: k for k in catalog.get("kpis") or [] if isinstance(k, dict) and isinstance(k.get("id"), str)}
     gates = list(catalog.get("gates") or [])
     ranked = sorted(enumerate(gates), key=lambda pair: (pair[1].get("order") is None, pair[1].get("order") or 0, pair[0]))
     out = []
     for _, gate in ranked:
-        points = gate_points(series, gate, kpis)
+        gid = gate.get("id")
+        points = gate_points(by_kpi.get(gid, []) if isinstance(gid, str) else series, gate, kpis)
         instants = gate_instants(points)
         last = instants[-1] if instants else None
         row = {"id": gate["id"], "title": gate.get("title"), "pass": last["pass"] if last else None,
