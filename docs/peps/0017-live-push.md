@@ -17,7 +17,7 @@ From "a producer wrote a file" to "the pixel changed", before this PEP:
 |---|---|---|---|
 | 1. the producer's cadence | ClaudeParty's timer, every 15 min | 0-15 min | unchanged here (ClaudeParty's to change) |
 | 2. vt serve notices | the tick: ingest every 10 s, but **state only when the ingest changed something, or every 60 s** (a change that is only agent events, at most every 30 s, 2026-11-11); a producer file is not an ingest change | 0-60 s (0-10 s while an agent session is beating) | the watcher's look: 0-1 s, plus 0.15 s of quiet |
-| 3. vt state computes | the whole fold; on this machine's real data **11 s**, 80 % of it re-checking the schema of every event line (122k) | 11 s | 3.5 s (each line's check is remembered by its text) |
+| 3. vt state computes | the whole fold; on this machine's real data **11 s**, 80 % of it re-checking the schema of every event line (122k) | 11 s | 3.5 s (each line's check is remembered by its text); 2026-11-13, on the grown data: 12 s, then 4.6 s (each file parsed once per change, §2.3) |
 | 4. the page hears of it | the 10 s poll of bundle.json | 0-10 s | the push: as the pass ends |
 | 5. the page draws | state.json, the track file, the producer's series, the redraw | ~0.2 s | ~0.2 s |
 
@@ -49,7 +49,10 @@ first pass after a start is still a cold 11 s.
    it wake itself pass after pass (the test that proves it went red that way).
 3. **vt state remembers each line's schema check** (`state.valid_line`), keyed by the line's exact text and the schema:
    a verdict depends on nothing else. The fold still runs whole; the bundle is byte for byte the same (tested on the
-   golden fixtures, cold and warm).
+   golden fixtures, cold and warm). **And what each file says** (`core/filecache.py`, 2026-11-13): a file is parsed
+   again only when its stat (size, modification and change time, inode) moves, and one changed in the last 2 s is never
+   kept (git's "racily clean"), so a pass re-reads only what changed. The kept values are shared and never changed by
+   a reader (`tests/test_filecache.py` checks a whole pass); the bundle is byte for byte a cold read's.
 4. **vt serve pushes** (`Hub`, `GET /api/events`, Server-Sent Events): `hello` with the bundle's version, `state`
    `{version, at, changed}` each time `state.json` or a track file changes (looked at after each pass and every
    second, so a `--no-tick` lane whose bundle another `vt state` writes pushes too), a comment every 15 s. Its rules

@@ -66,6 +66,7 @@ from urllib.parse import quote
 import yaml
 
 from .. import edits
+from . import filecache
 
 FOLDER = "feedback"
 SECTIONS = ("Observed", "Desired", "Why")
@@ -171,14 +172,35 @@ def derived_id(path: Path) -> str:
 
 
 def read_note(path: Path) -> Note | None:
+    """The note at ``path``, or None when it can't be read. WHY through filecache (2026-11-13): the tick's adopt step
+    read and YAML-parsed every note on every 10 s pass, and each state pass did it again (~2k notes on the real
+    machine, ~10 % of the tick); a note is now parsed once per change. Each Note is the caller's own to change."""
+
     try:
-        text = path.read_bytes().decode("utf-8")
+        text, data, sections, problem = filecache.parsed(path, _note_parts)
     except (OSError, UnicodeDecodeError):
         return None
-    data, sections, problem = split(text)
+    data = _copied(data)
     named = data.get("id")
     rid = named if isinstance(named, str) and ID.match(named) else derived_id(path)
-    return Note(path, text, data, sections, rid, [problem] if problem else [])
+    return Note(path, text, data, dict(sections), rid, [problem] if problem else [])
+
+
+def _note_parts(raw: bytes) -> tuple[str, dict[str, Any], dict[str, str], str | None]:
+    text = raw.decode("utf-8")
+    return (text, *split(text))
+
+
+def _copied(value: Any) -> Any:
+    """A copy of parsed front matter, so a caller's change never reaches the parse filecache keeps."""
+
+    if isinstance(value, dict):
+        return {key: _copied(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copied(item) for item in value]
+    if isinstance(value, set):
+        return {_copied(item) for item in value}
+    return value
 
 
 def notes_in(folder: Path) -> list[Note]:
@@ -371,13 +393,21 @@ def ref_maker(spaces: Mapping[str, Path], key: Callable[[Path], str]) -> Callabl
     """How a bundle names a file of the registry: by its space when it lies in one, else over vt serve's local roots (a vault).
     WHY no path: no ref or field of a bundle holds an absolute path, and a space's ref reads the same on every machine."""
 
+    # WHY each folder's key once (2026-11-13): the key is a realpath, and every note of a folder asked it again (~750
+    # notes a pass, ~5 % of the tick); a ref_maker lives for one pass, or for vt serve's notes watcher, which reads the
+    # feedback folders once at its start anyway
+    keys: dict[Path, str] = {}
+
     def ref(path: Path) -> str:
         for name, root in spaces.items():
             if Path(root) in Path(path).parents:
                 rel = Path(path).relative_to(root).parts
                 host, rest = (rel[1], rel[2:]) if rel[0] == "hosts" and len(rel) > 2 else ("self", rel)
                 return f"f/{name}/{host}/{'/'.join(rest)}"
-        return f"f/local/{key(Path(path).parent)}/{Path(path).name}"
+        folder = Path(path).parent
+        if folder not in keys:
+            keys[folder] = key(folder)
+        return f"f/local/{keys[folder]}/{Path(path).name}"
     return ref
 
 

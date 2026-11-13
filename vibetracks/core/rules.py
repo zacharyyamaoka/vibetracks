@@ -27,12 +27,28 @@ WAITING_GROUPS = ("blocking", "no_default", "waiting")
 NEED_GROUPS = ("blocking", "no_default", "waiting", "defaulted", "answered", "done")
 
 
-def parse_ts(value: str) -> datetime:
-    """An RFC 3339 time with an offset, as an aware datetime (``Z`` accepted)."""
+#: Each time string parsed so far -> its datetime (:func:`parse_ts`); started over past ``_TS_MAX`` strings.
+_TS: dict[str, datetime] = {}
+_TS_MAX = 500_000
 
+
+def parse_ts(value: str) -> datetime:
+    """An RFC 3339 time with an offset, as an aware datetime (``Z`` accepted).
+
+    WHY remembered (2026-11-13): one state pass parsed ~300k distinct times 1.8 million times (sorting, maxima, every
+    rule re-reading a line's ``t``), the largest single cost of a pass once its files were no longer re-parsed. A
+    datetime never changes, so a string is parsed once; one that fails is never kept and fails again the same way."""
+
+    when = _TS.get(value) if type(value) is str else None
+    if when is not None:
+        return when
     when = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if when.tzinfo is None:
         raise ValueError(f"{value!r} has no offset")
+    if type(value) is str:
+        if len(_TS) >= _TS_MAX:
+            _TS.clear()
+        _TS[value] = when
     return when
 
 

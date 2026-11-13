@@ -445,8 +445,13 @@ def find_adapters(config: cfg.Config | None = None) -> dict[str, Path]:
     exts = [e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e] if os.name == "nt" else []
     found: dict[str, Path] = {}
     for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if not folder:
+            continue
         try:
-            entries = sorted(Path(folder).iterdir()) if folder else []
+            # WHY only the adapter names become Paths (2026-11-13): this runs every 10 s pass, and a Path for each of
+            # /usr/bin's thousands of entries, sorted, was ~6 % of the tick; the order among the adapters is the same
+            with os.scandir(folder) as scan:
+                entries = sorted(Path(entry.path) for entry in scan if entry.name.startswith(ADAPTER_PREFIX))
         except OSError:
             continue
         for path in entries:

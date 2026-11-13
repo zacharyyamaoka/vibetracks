@@ -188,9 +188,38 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def front_matter(text: str) -> tuple[dict | None, str | None]:
-    """The note's front matter as JSON values, or (None, why)."""
+#: A note's text -> its front matter as :func:`front_matter` answers it, bounded (a pass reads a few dozen notes).
+_FRONT: dict[str, tuple[dict | None, str | None]] = {}
+_FRONT_MAX = 2048
 
+
+def _copied(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _copied(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copied(item) for item in value]
+    return value
+
+
+def front_matter(text: str) -> tuple[dict | None, str | None]:
+    """The note's front matter as JSON values, or (None, why).
+
+    WHY remembered by the text (2026-11-12, the idle-cpu lane's finding; 2026-11-13): every note's YAML was parsed again
+    by vt state each pass, by vt serve's watcher every 10 s (its roots) and by apply once per vibe-parent record, in
+    pure-Python YAML, though a note rarely changes. The answer depends only on the text, so a text is parsed once;
+    each caller gets its own copy to change."""
+
+    held = _FRONT.get(text)
+    if held is None:
+        held = _front_matter(text)
+        if len(_FRONT) >= _FRONT_MAX:
+            _FRONT.clear()
+        _FRONT[text] = held
+    data, why = held
+    return (_copied(data) if data is not None else None), why
+
+
+def _front_matter(text: str) -> tuple[dict | None, str | None]:
     match = re.match(r"^﻿?---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)", text, re.S)
     if not match:
         return None, "no front matter: a track note starts with a --- block holding vibe-track: 1"
