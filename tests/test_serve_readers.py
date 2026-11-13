@@ -7,6 +7,7 @@
 - With no reader, a person's edit (a note) is still computed in the pass the watcher wakes.
 - The watcher tells a producer's file (and the spool, which ingest reads and judges itself) from a person's: a note,
   config.toml, a feedback note, a peer's records.
+- A page on a launch that does not tick (a lane's ``--no-tick`` over the owner bundle) is a reader for the one that does.
 """
 
 from __future__ import annotations

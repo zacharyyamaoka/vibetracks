@@ -346,9 +346,10 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
                 due = personal or woken or floor or arrived or (
                     owed and last_state is not None and started - last_state >= INGEST_STATE_EVERY_S)
             else:
-                # WHY (Zach, 2026-11-13, not looking at the dashboard most of the time): with no page open, nobody reads
-                # what the stream or a producer changed before the floor; the floor's readers (the online copy, vt brief,
-                # the raw files) get the minute PEP 0011 contract A3 promises. PEP 0017 §7 lists every reader.
+                # WHY (2026-11-13): the dashboard is closed most of the time (a page read the Stable bundle in 26 of 217
+                # logged hours), and with no page open nobody reads what the stream or a producer changed before the
+                # floor; the readers that are not a page (the online copy, vt brief, the raw files) get the minute PEP
+                # 0011 contract A3 promises. PEP 0017 §7 lists every reader; a full pass is 4.8 s of CPU.
                 due = personal or floor
             if due:
                 for step in ("apply", "state"):                 # apply BEFORE state
