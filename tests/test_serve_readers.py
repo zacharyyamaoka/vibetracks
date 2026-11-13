@@ -147,6 +147,17 @@ class ServeReaderTest(unittest.TestCase):
         self.assertTrue(self.reader(served))
         self.assertTrue(wait_for(lambda: not self.reader(served), serve_mod.READ_KEEPS_S + 3, 0.1))
 
+    def test_a_page_on_a_launch_that_does_not_tick_is_a_reader_for_the_one_that_does(self) -> None:
+        # a lane (`sps dev`: --no-tick) shows the owner bundle Stable or Preview computes (PEP 0017 §2.4): its page is
+        # theirs to compute for, though it reads through another process
+        ticking = self.ready()
+        lane = self.start(tick=False)
+        self.assertIsNone(lane.ticker)
+        self.assertFalse(self.reader(ticking))
+        self.assertEqual(self.get(lane, "/bundle.json")[0], 200)
+        self.assertTrue(self.reader(ticking), "the lane's page reads the bundle the ticking launch keeps")
+        self.assertTrue(wait_for(lambda: not self.reader(ticking), serve_mod.READ_KEEPS_S + 3, 0.1))
+
 
 class WatcherKindTest(unittest.TestCase):
     """Which changes are a person's (computed at once with no page open) and which are a producer's data (the floor)."""
