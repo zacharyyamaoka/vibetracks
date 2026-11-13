@@ -1,7 +1,8 @@
 # 0017 — Live push: the page repaints when new data lands, not on a timer
 
 - **Status:** proposed 2026-10-28; built on lane `lane/vt-live-push` from `claude/vibetracks-contracts` @ 311d2f5, not
-  merged.
+  merged. **Amended 2026-11-13 (§7): state when someone will read it.** With no page open, vt serve computes state for
+  what a person made and at the minute floor; a page brings back §1's cadence, and its arrival computes at once.
 - **Source:** Zach, 2026-10-28 (verbatim): "why updated every 15 minutes? I feel while its open.. and its react.. and its
   using data-ui.. as soon as new data is added it should be able to just like repaint in an intelligent way no?" and
   "its helpful for all the data to be as current as possible like the 15 min delay doesn't seem smart".
@@ -16,7 +17,7 @@ From "a producer wrote a file" to "the pixel changed", before this PEP:
 | hop | what waits | before | after |
 |---|---|---|---|
 | 1. the producer's cadence | ClaudeParty's timer, every 15 min | 0-15 min | unchanged here (ClaudeParty's to change) |
-| 2. vt serve notices | the tick: ingest every 10 s, but **state only when the ingest changed something, or every 60 s** (a change that is only agent events, at most every 30 s, 2026-11-11); a producer file is not an ingest change | 0-60 s (0-10 s while an agent session is beating) | the watcher's look: 0-1 s, plus 0.15 s of quiet |
+| 2. vt serve notices | the tick: ingest every 10 s, but **state only when the ingest changed something, or every 60 s** (a change that is only agent events, at most every 30 s, 2026-11-11); a producer file is not an ingest change | 0-60 s (0-10 s while an agent session is beating) | the watcher's look: 0-1 s, plus 0.15 s of quiet; with no page open, the minute floor (§7, 2026-11-13) |
 | 3. vt state computes | the whole fold; on this machine's real data **11 s**, 80 % of it re-checking the schema of every event line (122k) | 11 s | 3.5 s (each line's check is remembered by its text); 2026-11-13, on the grown data: 12 s, then 4.6 s (each file parsed once per change, §2.3) |
 | 4. the page hears of it | the 10 s poll of bundle.json | 0-10 s | the push: as the pass ends |
 | 5. the page draws | state.json, the track file, the producer's series, the redraw | ~0.2 s | ~0.2 s |
@@ -114,3 +115,150 @@ switcher needs no change.
 | G-22 | data-ui: a `<data-dashboard>` data-only update (new rows, no redraw of its panels) | the Overview's dashboard is loaded again on a new reading; the hero's live chart is kept outside it (§2.7); no blank frame measured |
 | Q-2 | The page still redraws `#vt-home` from strings (on a change, and every 10 s for its ages): the kept parts survive it, the rest is rebuilt. A diffing render is a change to every part's `after()` hook | not done: the shell's render model is its own decision |
 | Q-3 | The first pass after vt serve starts checks every line (11 s on the real data) | as before |
+
+## 7. State when someone will read it (amended 2026-11-13)
+
+- **Source:** the brief for Zach, 2026-11-13: cut vt serve's remaining idle CPU "by not recomputing state when nothing
+  will read it, without making any reader see staler data than today's contract promises". Zach is not looking at the
+  dashboard most of the time: the Stable serve log since Oct 27 has a page reading the bundle in 26 of 217 logged hours.
+- **Before:** after §2.3's file cache (b036eb6) a warm state pass costs 4.8 s CPU, and vt serve still ran one every
+  20-30 s with nobody looking: the agent-event stream every 30 s (row 2), and a watcher wake each time ClaudeParty's
+  producers wrote (`~/.local/state/claude-200x-sidebar/kpi/`: bad-moves and blocked-agents every minute,
+  account-similarity less often; a 150 s look at every watched file found 5 changes, all in those folders). The live
+  Stable log: about 2.6 state passes a minute.
+- **Lane:** `vt/lazy-state`, red first at dcd25f9 (and 96077c4 for the lane's page).
+
+### 7.1 The rule
+
+1. **A reader is a page** (`views/serve.Served.reader`): an open `GET /api/events` stream, or a bundle file
+   (`bundle.json`, `state.json`, `tracks/<id>.json`) read over HTTP in the last `READ_KEEPS_S` (60 s: a page whose
+   stream is down polls every 10 s; one whose stream is up reads the bundle on every push). Any vt serve of the owner
+   bundle, ticking or not, touches `<vt home>/reader` while a page reads it (at most every 5 s), so the launch that
+   ticks computes for a lane's `--no-tick` page too (§2.4). `/health` is not a reader.
+2. **With a reader:** §1 row 2, unchanged.
+3. **With none:** state in the pass that finds what a person made: a record (a CLI verb, a click, a claim), an urgent
+   event (an ask, a session's end, an error turn), a hand edit (PEP 0020), and a watcher wake for a file a person writes
+   (a note, `space.yaml`, a share, a view file, a raw file, config.toml, a feedback note, a peer's records or notes).
+   Everything else waits for the floor, `STATE_EVERY_S` (60 s) after the last state: the agent-event stream, a
+   producer's files (a declared `vibe-kpi` or `vibe-history` folder, a space's `producers/`, a peer's `producers/` and
+   `events/`), and the spools (ingest judges what a spool file says: a record or an ask still computes at once). A
+   floor pass starts sync too, never inside half its interval, so the online copy (built at most once a minute) is
+   that pass's bundle.
+4. **A reader arriving** wakes the tick; that pass computes (or the next one, when the ingest lock skipped it).
+5. **Unchanged:** ingest every 10 s, sync every 30 s, apply with every state (it reads records and notes, which are a
+   person's, so it runs in every pass where its input changed), `vt service run` and `vt tick` (no reader signal:
+   today's cadence), `--no-tick` and `--as` (no tick).
+6. **Where:** `core/service.loop(demand=, person=)`; `views/live.Root(kind=)` and `Watcher(person=)` tell a person's
+   file from a producer's; `views/serve.Served.reader`, `.arriving`, `.mark`. The WHY sits at the rule in
+   `core/service._passes`.
+
+### 7.2 Every reader of what the state pass writes
+
+What the pass writes: the owner bundle (`<vt home>/bundle`: bundle.json, state.json, tracks/<id>.json) and, after it,
+each space's raw files (`spec/<track>.csv`, PEP 0020). "Today" is main b036eb6 on this machine; "a pass" is one state
+pass (4.8 s CPU warm; seconds to tens of seconds of wall time under the machine's load).
+
+| # | Reader | Reads | Today | No page open, now | Page open, now |
+|---|---|---|---|---|---|
+| 1 | The page (Stable, Preview, a lane), its act/*, trail, spec and shares GETs | the bundle over HTTP, pushed on change | agent events within 30 s + a pass; a producer point or a person's edit within ~1 s + a pass | (no page) the first one paints the last floor bundle, its age shown, and its arrival's pass pushes a current one: measured, a bundle at most a pass old 1-11 s after the page opened (5 trials) | unchanged |
+| 2 | `vt brief`, `vt spec <track> list`, `vt iteration <track> list` (agents, through the vibetracks skill; Zach) | the owner bundle while it is under `brief.FRESH_S` (120 s) old, else a cold fold in memory (~12 s on the real data) | a bundle up to 30 s + a pass behind for agent events, ~1 s + a pass for producer points; records at once | a bundle at most 60 s + a pass behind; records, asks and edits at once; never the cold fold (`STATE_EVERY_S + INTERVAL_S < FRESH_S` is a test) | unchanged |
+| 3 | `vt feedback mine` (hourly user timer) | session joins in tracks/*.json, no age check | ≤ 30 s + a pass | ≤ 60 s + a pass | unchanged |
+| 4 | The online copy, vibetracks.dev (this machine writes the home space and is signed in, so it pushes) | the owner bundle, copied in the sync pass at most once a minute (core/online.py) | copies 60-90 s apart of a bundle up to 30 s + a pass old: worst ~2 min | copies of the floor's own bundle (the floor pass starts sync): worst ~90 s + a pass | unchanged |
+| 5 | The raw files (a person in a spreadsheet, an agent with `cat`; each machine's own copy) | projected from the bundle after each state pass | rows at once on a record; the computed `result`/`why` ~1 s + a pass after a producer write | rows at once (records, hand edits); `result`/`why` within 60 s + a pass | unchanged |
+| 6 | `rawfile.absorb` (a hand edit, in the tick) | the bundle, with what records say on top (`_overlaid`: it was built for a bundle behind the records) | ≤ 30 s behind | ≤ 60 s behind, records on top as before | unchanged |
+| 7 | A saved feedback note (PEP 0023) | patched into the bundle at once, then a full pass | ~1 s, then a pass | ~1 s, then a pass at once (a person's file) | unchanged |
+| 8 | Other machines | nothing of this one's bundle: state is never synced (PEP 0011 §3); they read the synced inputs, which ingest, apply and sync keep writing | n/a | n/a | n/a |
+| 9 | Share exports | `vt export`'s own computation, on the writer's `vt tick` / `vt service`; vt serve never exports | n/a | unchanged | unchanged |
+| 10 | Alerts | no push channel of its own: a need, an ask, a red gate reach a person through 1, 2 and 4 | asks at once, gates with the producer point | asks at once; a gate from a producer point within 60 s + a pass; online within ~90 s + a pass | unchanged |
+| 11 | ClaudeParty and its Monitor, storage-monitor, the release-channels runtime, hooks, cron | none reads the bundle, the online copy or vt serve's API (searched 2026-11-13); ClaudeParty is a producer | n/a | n/a | n/a |
+
+### 7.3 The freshness bound
+
+- **With a page open: unchanged** (§1).
+- **With none:** what a person made, within one pass, as before; everything else within the floor and one pass (60 s,
+  looked at every 10 s, plus the pass itself: up to ~80 s under this machine's load), the minute PEP 0011 contract A3
+  promises ("at least once a minute, so a producer's new points are picked up"), which a quiet machine got before too.
+  The seconds of §2 were always for an open page (§4, C1: "a new point on screen in seconds while the page is open").
+- **The first page after idle** paints the last floor bundle (as old as the bound above; the page says its age), and
+  the pass its arrival wakes pushes a current one: measured on copies of the real data, 5 trials:
+
+  | load | the page opened on a bundle | one at most a pass old, after |
+  |---|---|---|
+  | ~45 | 32 s old | 11.3 s (the pass its arrival woke) |
+  | 32 | 75 s old | 1.1 s (a floor pass was already running) |
+  | 35 | 69 s old | 1.8 s (the same) |
+  | 23 | 16 s old | 3.2 s |
+  | 24 | 23 s old | 4.3 s |
+
+  Main, for comparison (one trial, load ~45): a 27 s old bundle, then the next pass's push 21 s later.
+
+### 7.4 Measured
+
+Side by side on copies of the real spaces, feedback folder and vt home (no sign-in, so no sync rounds and no online
+copy in either), the same live agent stream (the real adapters over the real Claude and Codex homes) and the same live
+producers (the notes' host-local folders, ClaudeParty's among them), the same machine load (load average about 50):
+main b036eb6 against this change, 600 s each phase, CPU from /proc (the process, its reaped adapter polls and its live
+notes-watch child), state passes counted from each bundle's `generated_at`.
+
+| vt serve, 600 s each | CPU, % of one core | state passes a minute | RSS |
+|---|---|---|---|
+| no page open, main b036eb6 | 34.5 % (207 CPU-s) | 2.6 | 735 MB |
+| no page open, this change | **22.7 %** (136 CPU-s) | **1.0** | 725 MB |
+| a page open, main b036eb6 | 36.0 % (216 CPU-s) | 2.6 | 734 MB |
+| a page open, this change | 36.7 % (220 CPU-s) | 2.7 | 715 MB |
+
+Load average about 50 in the first phase, 41-46 in the second. With a page open the two are the same within noise, as
+they must be. With none, state passes fall 62 % and the CPU 34 %: a state pass costs about 4.4 CPU-s here
+((207 - 136) / (26 - 10)), and the ~15 % of a core that stays is the rest of each 10 s pass, the same in both: the
+adapter polls (child processes, ~6 %), the notes watcher's child (~2 %), the watcher's look at 3.5k files, ingest's
+fold and flush. That remainder is the next lever, not this one's.
+
+### 7.5 Why this option (criteria first)
+
+| # | Criterion | Weight |
+|---|---|---|
+| C0 | No reader sees data staler than the contract promises it | gate |
+| C1 | CPU with no page open | 40 |
+| C2 | How soon a reader that arrives (a page, the CLI) sees current data | 25 |
+| C3 | Small and reversible: one tick, the contracts kept (P6, one writer, the lock, A3) | 20 |
+| C4 | No new way for the bundle to stop updating silently | 15 |
+
+| Option | C0 | C1 | C2 | C3 | C4 | Total |
+|---|---|---|---|---|---|---|
+| A. State only while a page is open (no floor) | fails | 5 | 3 | 4 | 2 | out: the online copy freezes while no page is open here, every `vt brief` folds cold (~12 s), the raw files' results freeze |
+| **B. A reader signal; with none, a person's news at once and the minute floor, the online copy on the floor** | holds | 2 | 4 | 4 | 4 | **64** |
+| C. The floor alone, page or not | fails | 3 | 1 | 5 | 5 | out: an open page waits up to a minute for a producer point (§2) |
+| D. The CLI asks vt serve for a pass and waits for it | holds | 2 | 2 | 3 | 3 | 47 (a pass of wait on every brief, and a pass per brief) |
+
+C1 scores the cut in vt serve's CPU with no page open: 5 at 90 % or more, 4 at 70 %, 3 at 45 %, 2 at 25 %. Not an option
+here but its complement: recomputing only the tracks whose inputs changed would cut the cost of each pass, where B cuts
+their number; it is a rewrite of the fold.
+
+### 7.6 How to revert
+
+- `git revert -m 1 <the merge>` (named in the merge's message).
+- Or keep the code and always compute as before: in `views/serve.py`, give `Ticker` no `demand` (`demand=None`), one
+  argument; the watcher's `person` and the reader then change nothing.
+
+### 7.7 Checks
+
+- `tests/test_tick_readers.py` (the loop on a fake clock): no reader, 3 minutes of agent events and a producer writing
+  every 20 s compute at 0, 60, 120, 180 s (main: 10 passes); a record, an ask and a note edit at once, a producer
+  write waits; a page leaving or arriving; an arrival in a skipped pass; a floor pass starts sync; the floor under
+  `brief.FRESH_S`. `tests/test_serve_readers.py` (vt serve on a throwaway machine): a producer point waits with no
+  page, and the page that opens gets it within `PUSH_MS`, byte for byte a cold `vt state --now` at the same time; a
+  note edit computes with no page; a stream is a reader and `/health` is not; a read ages out; a lane's page is a
+  reader for the launch that ticks; the watcher's kinds. Red first on main (12 of 14; the two guards pass there).
+- Mutation-tested red: the reader check removed (6 tests), a producer's wake taken for a person's (4), a reader's
+  arrival forgotten after a skipped pass (1), no sync on a floor pass (1), the watcher calling every change a person's
+  (1), a bundle read not a reader (3), a stream not a reader (its count and its marks: 1), the lane's mark ignored (1).
+- The gate: 1912 passed, 1 skipped (main: 1897 passed, 1 skipped). The storybook half was not run: this lane has no
+  `storybook/node_modules`, and no page file changed.
+
+### 7.8 Gaps
+
+| id | gap | here |
+|---|---|---|
+| Q-4 | A tab left open in the background keeps its stream, so it is a reader (the page's poll already stops while hidden; its stream does not). Closing the stream on `visibilitychange` would make it lazy too, at a pass of wait when it is shown again | not done: a page change |
+| Q-5 | `vt service run` keeps today's cadence: it has no reader signal (not installed on this machine) | as before |
+| Q-6 | Nothing here reaches Zach until Stable is made from it: the Stable vt serve runs a release from before b036eb6 (76 % of a core, measured 2026-11-13, pid 140227, no page open) | Make Preview Stable |
