@@ -52,7 +52,7 @@ from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, match, parse_rules
-from . import feedback_notes, attachments, blackbox, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items, viewfiles
+from . import feedback_notes, attachments, blackbox, filecache, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items, viewfiles
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 from .decisions import read_records
 
@@ -265,8 +265,19 @@ def ts(when: datetime) -> str:
     return rules.fmt_ts(when)
 
 
+#: Each time string -> its instant in UTC (:func:`parse`), remembered as rules.parse_ts remembers its own.
+_UTC: dict[str, datetime] = {}
+
+
 def parse(value: str) -> datetime:
-    return rules.parse_ts(value).astimezone(UTC)
+    when = _UTC.get(value) if type(value) is str else None
+    if when is None:
+        when = rules.parse_ts(value).astimezone(UTC)
+        if type(value) is str:
+            if len(_UTC) >= rules._TS_MAX:  # noqa: SLF001 - one bound for both memos
+                _UTC.clear()
+            _UTC[value] = when
+    return when
 
 
 def _said_words(row: dict) -> str:
@@ -338,6 +349,10 @@ def valid_line(name: str, body: str, check: Any, line: dict) -> bool:
     return known
 
 
+#: What a line of a day file does (Reader._steps): it may count; an old beat (its time only); bad; a newer type; a problem.
+_LINE, _OLD_BEAT, _BAD, _NEWER, _PROBLEM = range(5)
+
+
 class Reader:
     """Reads ``vt-event/1`` and ``vt-record/1`` day files and ``vt-live/1`` files in read mode, deduped on (host, id)."""
 
@@ -353,66 +368,123 @@ class Reader:
         #: WHY (contract F, fix round C-07): with none, agent time was not observed, so it reads null, never 0
         self.ingested = False
 
-    def _old(self, line: dict) -> bool:
-        when = _parse_or_none(line.get("ts"))
-        return when is not None and when < self.ctx.now.astimezone(UTC) - WEEK - DAY
+    def _cutoff(self) -> datetime:
+        """A beat older than this is old: the window, plus a day of slack (PEP 0011 §1)."""
+
+        return self.ctx.now.astimezone(UTC) - WEEK - DAY
 
     def input(self, space: str, host: str) -> Input:
         return self.inputs.setdefault((space, host), Input(space, host))
 
     def lines(self, path: Path, expect: str, name: str, row: Input) -> Iterable[dict]:
+        """The file's lines that count, in order, with ``row``'s counts and times as they read.
+
+        WHY what a file says is kept between passes (2026-11-13): every pass parsed the whole event log again (235k
+        lines, 70 MB on the real machine; a past day's file never changes), ~20 % of a state pass. :meth:`_steps` reads
+        a file once per change (filecache) into what each line does; each pass replays that here, so the counts, the
+        times, the dedupe across files and which beats are old stay exactly as a full read makes them. A beat old at
+        the read is kept as its time only (it never counts again); a pass with an earlier ``now`` (a replay, a test)
+        reads the file again."""
+
+        cutoff = self._cutoff()
+        key = (os.fspath(path), ("Reader.lines", expect, name, row.host))
         try:
-            text = path.read_bytes().decode("utf-8")
+            seal = filecache.stamp(path)
+            found, held = filecache.get(key, seal)
+            if not found or cutoff < held[0]:
+                held = (cutoff, *self._steps(path, path.read_bytes().decode("utf-8"), expect, name, row.host, cutoff))
+                filecache.put(key, seal, held)
         except (OSError, UnicodeDecodeError) as exc:
             row.problems.append(f"{path.name}: unreadable ({exc})")
             return
+        _read_at, torn, steps = held
+        row.torn += torn                    # a last line with no newline: a write in progress, skipped
+        seen = self._seen[expect]
+        for step in steps:
+            kind = step[0]
+            if kind == _LINE:
+                _kind, line, beat, verdict = step
+                if beat is not None and beat[0] < cutoff:
+                    if beat[1] is not None:
+                        row.times.append(beat[1])
+                        row.kinds.setdefault(expect, []).append(beat[1])
+                    continue
+                if verdict is not None:
+                    if verdict[0] == _BAD:
+                        row.bad += 1
+                    else:
+                        row.problems.append(verdict[1])
+                    continue
+                ident = (line["host"], line["id"])
+                if ident in seen:
+                    continue
+                seen.add(ident)
+                row.times.append(line["ts"])
+                row.kinds.setdefault(expect, []).append(line["ts"])
+                yield line
+            elif kind == _OLD_BEAT:
+                if step[1] is not None:
+                    row.times.append(step[1])
+                    row.kinds.setdefault(expect, []).append(step[1])
+            elif kind == _BAD:
+                row.bad += 1
+            elif kind == _NEWER:
+                row.newer += 1                   # a newer peer's type: skipped and counted, never fatal
+            else:
+                row.problems.append(step[1])     # an unknown major version: refused, said plainly
+
+    @staticmethod
+    def _steps(path: Path, text: str, expect: str, name: str, host: str, cutoff: datetime) -> tuple[int, list[tuple]]:
+        """(torn, what each line does): ``(_LINE, line, beat, verdict)`` for a line that may count (``beat`` is its
+        (time, ts it adds to the times or None) when it is a beat, ``verdict`` None or why it does not count), and
+        ``(_OLD_BEAT, ts or None)``, ``(_BAD,)``, ``(_NEWER,)``, ``(_PROBLEM, text)``. Exactly the checks a pass made,
+        in its order; only what depends on ``now`` (is a beat old) and on the other files (the dedupe) is left to
+        :meth:`lines`."""
+
         bodies = text.split("\n")
+        torn = 0
         if bodies and bodies[-1].strip():
-            row.torn += 1                    # a last line with no newline: a write in progress, skipped
+            torn = 1
             bodies = bodies[:-1]
         known = schema.known_types(name)
         check = schema.validator(name, "read")
+        steps: list[tuple] = []
         for body in bodies:
             if not body.strip():
                 continue
             try:
                 line = json.loads(body)
             except ValueError:
-                row.bad += 1
+                steps.append((_BAD,))
                 continue
             if not isinstance(line, dict):
-                row.bad += 1
+                steps.append((_BAD,))
                 continue
             if line.get("schema") != expect:
                 _contract, why = schema.contract_for(line.get("schema"))
-                if why and schema.family(line.get("schema")):
-                    row.problems.append(f"{path.name}: {why}")      # an unknown major version: refused, said plainly
-                else:
-                    row.bad += 1
+                steps.append((_PROBLEM, f"{path.name}: {why}") if why and schema.family(line.get("schema")) else (_BAD,))
                 continue
             if line.get("type") not in known:
-                row.newer += 1                   # a newer peer's type: skipped and counted, never fatal
+                steps.append((_NEWER,))
                 continue
-            if line.get("type") == "beat" and self._old(line):
-                # WHY before validation: beats are one a minute per session, nearly every line; one older than the
-                # window (plus a day of slack, PEP 0011 §1) feeds no number, and validating a year of them took 30 s.
-                if line.get("host") == row.host and isinstance(line.get("ts"), str):
-                    row.times.append(line["ts"])
-                    row.kinds.setdefault(expect, []).append(line["ts"])
-                continue
+            beat = None
+            if line.get("type") == "beat":
+                when = _parse_or_none(line.get("ts"))
+                if when is not None:
+                    # WHY before validation: beats are one a minute per session, nearly every line; one older than the
+                    # window (plus a day of slack, PEP 0011 §1) feeds no number, and validating a year of them took 30 s.
+                    beat = (when, line["ts"] if line.get("host") == host and isinstance(line.get("ts"), str) else None)
+                    if when < cutoff:
+                        steps.append((_OLD_BEAT, beat[1]))
+                        continue
             if not valid_line(name, body, check, line):
-                row.bad += 1
-                continue
-            if line.get("host") != row.host:
-                row.problems.append(f"{path.name}: a line of host {line.get('host')} in {row.host}'s folder, skipped")
-                continue
-            key = (line["host"], line["id"])
-            if key in self._seen[expect]:
-                continue
-            self._seen[expect].add(key)
-            row.times.append(line["ts"])
-            row.kinds.setdefault(expect, []).append(line["ts"])
-            yield line
+                verdict: tuple | None = (_BAD,)
+            elif line.get("host") != host:
+                verdict = (_PROBLEM, f"{path.name}: a line of host {line.get('host')} in {host}'s folder, skipped")
+            else:
+                verdict = None
+            steps.append((_LINE, filecache.shared_keys(line), beat, verdict))
+        return torn, steps
 
     def day_files(self, folder: Path, expect: str, name: str, space: str, host: str) -> list[dict]:
         out: list[dict] = []
@@ -684,9 +756,17 @@ class Track:
 
 
 def _jsonl(path: Path) -> list[dict]:
+    """A producer file's lines. WHY through filecache (2026-11-13): every state pass re-parsed every producer's whole
+    series (11 MB for one of them), ~15 % of a pass; now a file is parsed once per change. A fresh list, shared lines."""
+
     if not path.is_file():
         return []
-    text = path.read_text(encoding="utf-8")
+    return list(filecache.parsed(path, _jsonl_lines))
+
+
+def _jsonl_lines(data: bytes) -> list[dict]:
+    # WHY the newline translation: this was read_text(), whose universal newlines turn \r\n and \r into \n
+    text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     bodies = text.split("\n")
     if bodies and bodies[-1].strip():
         bodies = bodies[:-1]                  # torn last line: skipped, as every reader does
@@ -697,8 +777,12 @@ def _jsonl(path: Path) -> list[dict]:
         except ValueError:
             continue
         if isinstance(line, dict):
-            out.append(line)
+            out.append(filecache.shared_keys(line))
     return out
+
+
+def _json_doc(data: bytes) -> Any:
+    return filecache.shared_keys(json.loads(data.decode("utf-8")))
 
 
 def _features_without_tests(path: Path) -> int | None:
@@ -732,7 +816,7 @@ def read_folder(path: Path, label: str, refs: dict[str, str] | None, local_only:
     catalog = None
     if (path / "kpi_catalog.json").is_file():
         try:
-            catalog = json.loads((path / "kpi_catalog.json").read_text(encoding="utf-8"))
+            catalog = filecache.parsed(path / "kpi_catalog.json", _json_doc)
         except (OSError, ValueError):
             catalog = None
     raw = _times_ok(_jsonl(path / "kpi_series.jsonl"))
@@ -1712,7 +1796,7 @@ class State:
     def guard_at(verdicts: Any, test: str, at: datetime | None = None) -> tuple[str, dict | None, dict | None]:
         """(``pass`` | ``fail`` | ``not_run``, its item row, its run) for one test in the latest counted runs at ``at``."""
 
-        hits = [(run, row) for run, rows in verdicts.latest(at) for row in rows if verdicts._is(row, test)]
+        hits = verdicts.hits(test, at)
         if not hits:
             return "not_run", None, None
         run, row = max(hits, key=lambda hit: parse(hit[0]["t"]))

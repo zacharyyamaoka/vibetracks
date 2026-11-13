@@ -64,7 +64,7 @@ from typing import Any, Iterable, Mapping, Sequence
 import yaml
 
 from . import config as cfg
-from . import ingest, rules, schema
+from . import filecache, ingest, rules, schema
 from . import space as spaces_mod
 from .check import DEPRECATED_KEYS, RETIRED_KEYS, front_matter
 
@@ -378,9 +378,44 @@ def _classify(line: Any, host: str | None) -> tuple[str, bool]:
     return "skip", False
 
 
+#: A day file's record line, by a digest of its exact text -> :func:`_classify`'s verdict (bounded as state's own memo).
+_CLASSIFIED: dict[bytes, tuple[str, bool]] = {}
+_CLASSIFIED_MAX = 1_000_000
+
+
+def _classified(body: str, line: Any) -> tuple[str, bool]:
+    """:func:`_classify` of a day file's line, remembered by the line's text. WHY (2026-11-13): apply reads every record
+    before each state pass, and checking every line against the schema again was nearly all of its ~0.35 s; a verdict
+    depends only on the text and the schema, both fixed for this process (state.valid_line's rule, PEP 0017)."""
+
+    key = hashlib.blake2b(body.encode("utf-8"), digest_size=16).digest()
+    held = _CLASSIFIED.get(key)
+    if held is None:
+        if len(_CLASSIFIED) >= _CLASSIFIED_MAX:
+            _CLASSIFIED.clear()
+        held = _CLASSIFIED[key] = _classify(line, None)
+    return held
+
+
 def _lines(raw: bytes) -> Iterable[str]:
     chunks = raw.decode("utf-8", errors="replace").split("\n")
     return chunks[:-1]                         # a last line with no newline is a write in progress: skipped
+
+
+def _item_rows(raw: bytes) -> tuple[list[dict], dict[str, list[dict]]]:
+    """A spec run's items file (``runs_table.jsonl``'s ``items.path``): its rows that ran, and an empty map that
+    ``SpecVerdicts.hits`` fills with the rows each test it is asked about matches (the file never changes under it: a
+    changed file is parsed anew, with a new map)."""
+
+    rows = []
+    for body in _lines(raw):
+        try:
+            row = json.loads(body) if body.strip() else None
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("ran") is not False:
+            rows.append(filecache.shared_keys(row))
+    return rows, {}
 
 
 def read_records(config: cfg.Config, *, spool: bool = True) -> SaidRead:
@@ -407,7 +442,7 @@ def read_records(config: cfg.Config, *, spool: bool = True) -> SaidRead:
                         line = json.loads(body) if body.strip() else None
                     except ValueError:
                         continue
-                    verdict, bad_key = _classify(line, host)
+                    verdict, bad_key = _classified(body, line)
                     if verdict != "ok" or line.get("host") != host:
                         continue
                     key = (line["host"], line["id"])
@@ -522,46 +557,69 @@ class SpecVerdicts:
                 self.runs.append((when, run, Path(base) / items["path"]))
         self.runs.sort(key=lambda entry: entry[0])
         self._items: dict[Path, list[dict]] = {}
+        self._files: dict[Path, tuple[list[dict], dict[str, list[dict]]]] = {}
+
+    def _parsed(self, path: Path) -> tuple[list[dict], dict[str, list[dict]]]:
+        """(the items file's rows that ran, the rows each test asked so far matched: :meth:`hits`). WHY through
+        filecache (2026-11-13): a proof reads every counted run's items at each measurement, and every pass re-parsed
+        them all (700 files for one producer), ~17 % of a state pass; a run's items file is written once, so it is
+        parsed once."""
+
+        if path not in self._files:
+            try:
+                self._files[path] = filecache.parsed(path, _item_rows)
+            except OSError:
+                self._files[path] = ([], {})
+        return self._files[path]
 
     def _rows(self, path: Path) -> list[dict]:
         if path not in self._items:
-            rows = []
-            try:
-                for body in _lines(path.read_bytes()):
-                    try:
-                        row = json.loads(body) if body.strip() else None
-                    except ValueError:
-                        continue
-                    if isinstance(row, dict) and row.get("ran") is not False:
-                        rows.append(row)
-            except OSError:
-                pass
-            self._items[path] = rows
+            self._items[path] = list(self._parsed(path)[0])      # a fresh list, shared rows
         return self._items[path]
 
-    def latest(self, at: datetime | None = None) -> list[tuple[dict, list[dict]]]:
-        """Each suite's latest clean run at or before ``at`` (default: the latest), with its rows."""
-
+    def _latest(self, at: datetime | None) -> list[tuple[dict, Path]]:
         by_suite: dict[str, tuple[dict, Path]] = {}
         for when, run, path in self.runs:
             if at is not None and when > at:
                 continue
             by_suite[str((run.get("facets") or {}).get("suite"))] = (run, path)
-        return [(run, self._rows(path)) for run, path in by_suite.values()]
+        return list(by_suite.values())
+
+    def latest(self, at: datetime | None = None) -> list[tuple[dict, list[dict]]]:
+        """Each suite's latest clean run at or before ``at`` (default: the latest), with its rows."""
+
+        return [(run, self._rows(path)) for run, path in self._latest(at)]
 
     @staticmethod
     def _is(row: dict, test: str) -> bool:
         item = str(row.get("item_id") or "")
         return test in (item, item.split(":", 1)[-1], row.get("title"))
 
+    def hits(self, test: str, at: datetime | None = None) -> list[tuple[dict, dict]]:
+        """(run, row) for each row that :meth:`_is` ``test`` in the latest counted runs at ``at``, in run then file
+        order. WHY remembered per file (2026-11-13): a proof asks once per test per counted measurement, and each ask
+        scanned every row of every latest run (600k row checks a pass); a file's rows are matched once per test."""
+
+        out: list[tuple[dict, dict]] = []
+        for run, path in self._latest(at):
+            rows, matched = self._parsed(path)
+            found = matched.get(test)
+            if found is None:
+                found = matched[test] = [row for row in rows if self._is(row, test)]
+            out += [(run, row) for row in found]
+        return out
+
     def verdict(self, kind: str, target: str, at: datetime | None = None) -> tuple[bool | None, str | None]:
         """``(passes, why)`` for ``test:<id>`` or ``feature:<id>``; ``(None, None)`` when no clean run measured it."""
 
         hits: list[tuple[dict, dict]] = []
-        for run, rows in self.latest(at):
-            for row in rows:
-                if (kind == "test" and self._is(row, target)) or (kind == "feature" and target in (row.get("features") or [])):
-                    hits.append((run, row))
+        if kind == "test" and isinstance(target, str):
+            hits = self.hits(target, at)
+        else:
+            for run, rows in self.latest(at):
+                for row in rows:
+                    if (kind == "test" and self._is(row, target)) or (kind == "feature" and target in (row.get("features") or [])):
+                        hits.append((run, row))
         if not hits:
             return None, None
         failed = [row for _run, row in hits if row.get("success") is False]
