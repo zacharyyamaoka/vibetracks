@@ -20,6 +20,14 @@ Never watched: a space's ``exports/`` (what an export writes), this host's own `
 ``records/<host>/`` (what the tick's own ingest writes), names starting with a dot (a writer's temp file before its
 rename), ``<vt home>`` apart from its spool (the bundle, cursors, live.json and pending.jsonl are the tick's own
 output: watching them would wake the tick with its own writes, pass after pass).
+
+**A person's file or a producer's** (2026-11-13, PEP 0017 §7). Every change wakes the tick; a change to a file a person
+writes also sets ``person``, so with no page open the pass computes it at once, while a producer's data waits for the
+minute floor. A producer's data: a host-local folder a note declares (``vibe-kpi``, ``vibe-history``), a space's
+``producers/`` and ``events/``, and a peer's copies of them (``hosts/<peer>/producers/``, ``hosts/<peer>/events/``). The
+spools too: what a spool file says is ingest's to judge (a record or an ask computes at once, a beat waits). Everything
+else is a person's: config.toml, a note, ``space.yaml``, a share, a view file, a raw file, a feedback note or its
+attachment, a peer's records and notes.
 """
 
 from __future__ import annotations
@@ -54,18 +62,40 @@ def _now() -> str:
     return rules.fmt_ts(datetime.now(timezone.utc))
 
 
-class Root:
-    """A folder looked at recursively, or one file; ``skip`` are paths under it never looked at."""
+#: Under a space (and under each peer's copy in it), the folders that hold a producer's or an adapter's data
+DATA_DIRS = frozenset({"producers", "events"})
 
-    def __init__(self, path: Path, skip: Iterable[Path] = ()) -> None:
+
+class Root:
+    """A folder looked at recursively, or one file; ``skip`` are paths under it never looked at. ``kind`` says whose files
+    it holds: ``person`` (config.toml, a feedback folder), ``data`` (a producer's folder, a spool) or ``space`` (a
+    person's, apart from :data:`DATA_DIRS` at its root and in each ``hosts/<peer>/``)."""
+
+    def __init__(self, path: Path, skip: Iterable[Path] = (), kind: str = "person") -> None:
+        if kind not in ("person", "data", "space"):
+            raise ValueError(f"a root holds person, data or space files, not {kind!r}")
         self.path = Path(path)
         self.skip = frozenset(str(p) for p in skip)
+        self.kind = kind
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, Root) and (self.path, self.skip) == (other.path, other.skip)
+        return isinstance(other, Root) and (self.path, self.skip, self.kind) == (other.path, other.skip, other.kind)
 
     def __hash__(self) -> int:
-        return hash((self.path, self.skip))
+        return hash((self.path, self.skip, self.kind))
+
+    def holds(self, path: str) -> bool:
+        return path == str(self.path) or path.startswith(str(self.path) + os.sep)
+
+    def is_data(self, path: str) -> bool:
+        """Whether a changed file under this root is a producer's data (it waits for the floor with no page open)."""
+
+        if self.kind != "space":
+            return self.kind == "data"
+        parts = Path(path).relative_to(self.path).parts
+        if parts[:1] == ("hosts",) and len(parts) > 2:
+            parts = parts[2:]
+        return len(parts) > 1 and parts[0] in DATA_DIRS
 
 
 def inputs() -> list[Root]:
@@ -79,19 +109,27 @@ def inputs() -> list[Root]:
         config = cfg.read_config()
     except cfg.ConfigError:
         return []
+    from ..core import feedback_notes  # noqa: PLC0415
+
     me = cfg.this_host_or_none()
     roots = [Root(config.path)]
     for space in config.spaces.values():
         skip = [space.path / "exports"]
         if me:
             skip += [space.path / "events" / me, space.path / "records" / me]
-        roots.append(Root(space.path, skip))
-    roots += [Root(folder) for folder in ingest.spool_dirs(config)]
+        roots.append(Root(space.path, skip, kind="space"))
+    # WHY data: a spool file is a record, an ask or a beat, and ingest tells them apart in the pass this wakes
+    roots += [Root(folder, kind="data") for folder in ingest.spool_dirs(config)]
     try:
-        local = state.local_roots(state.context_of(config, datetime.now(timezone.utc)))
+        ctx = state.context_of(config, datetime.now(timezone.utc))
+        local = state.local_roots(ctx)
+        folders = feedback_notes.folders(ctx.feedback_folder, {space.name: space.path for space in ctx.spaces})
+        people = {os.path.realpath(root) for folder in folders for root in (folder, feedback_notes.attachments_of(folder))}
     except Exception:  # noqa: BLE001 - no machine id yet, or a note vt state reports itself: the spaces still count
-        local = {}
-    roots += [Root(held.path) for held in local.values() if held.kind == "dir"]
+        local, people = {}, set()
+    # a declared local folder is a producer's (vibe-kpi, vibe-history); the feedback notes and attachments are a person's
+    roots += [Root(held.path, kind="person" if os.path.realpath(held.path) in people else "data")
+              for held in local.values() if held.kind == "dir"]
     return list(dict.fromkeys(roots))
 
 
@@ -133,8 +171,11 @@ class Watcher:
     """The thread that wakes the tick when a file vt state reads changes (see the module's docstring)."""
 
     def __init__(self, wake: threading.Event, roots: Callable[[], list[Root]] = inputs, interval: float = WATCH_S,
-                 settle: float = SETTLE_S, settle_max: float = SETTLE_MAX_S) -> None:
+                 settle: float = SETTLE_S, settle_max: float = SETTLE_MAX_S,
+                 person: threading.Event | None = None) -> None:
         self.wake = wake
+        #: set with ``wake`` when a change is a person's file (see the module's docstring); None: not told apart
+        self.person = person
         self.roots_of = roots
         self.interval = interval
         self.settle = settle
@@ -143,6 +184,7 @@ class Watcher:
         self.roots: list[Root] = []
         self.files = 0
         self.changes = 0
+        self.person_changes = 0
         self.last_change: str | None = None
         self.last_path: str | None = None
         self.thread = threading.Thread(target=self._run, name="vt-serve-watch", daemon=True)
@@ -192,11 +234,21 @@ class Watcher:
             self.changes += 1
             self.last_change = _now()
             self.last_path = sorted(moved)[0] if moved else None
+            if self.person is not None and any(not self.is_data(path) for path in moved):
+                self.person_changes += 1
+                self.person.set()       # WHY before wake: the loop reads person once wake has ended its wait
             self.wake.set()
+
+    def is_data(self, path: str) -> bool:
+        """A producer's data, by the deepest root that holds it; a path no root holds counts as a person's."""
+
+        held = [root for root in self.roots if root.holds(path)]
+        return bool(held) and max(held, key=lambda root: len(str(root.path))).is_data(path)
 
     def health(self) -> dict[str, Any]:
         return {"files": self.files, "roots": len(self.roots), "changes": self.changes,
-                "last_change": self.last_change, "capped": self.files >= MAX_FILES}
+                "person_changes": self.person_changes, "last_change": self.last_change,
+                "capped": self.files >= MAX_FILES}
 
 
 #: A child process's whole program: the look at the feedback folders, each change a line, a blank line after each look that found any,

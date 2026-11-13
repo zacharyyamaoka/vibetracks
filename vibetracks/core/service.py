@@ -7,7 +7,9 @@
 ``vt service run`` is the long-lived process the installed service starts. Every 10 s it runs an ingest pass; it
 applies the writer's note edits and recomputes state (in that order) when that pass changed anything (when its only
 news is agent events, at most every 30 s: :func:`_stream_only`), and at least once a minute, so a producer's new points
-are picked up; on a writer host it exports at most once a minute, and on every
+are picked up. ``vt serve`` runs the same passes and also knows whether anyone reads the bundle: with no page open it
+computes only what a person made and the minute floor (:func:`loop`'s ``demand``, PEP 0017 §7). On a writer host it
+exports at most once a minute, and on every
 machine it syncs at most every 30 s (``core/sync.py``: sign-in, then folder-sync follows). It takes
 the ingest lock per pass, never for its life, so a ``vt ingest --once`` or ``vt tick`` from a terminal still runs
 between passes. SIGTERM or SIGINT ends it after the pass in flight. The passes themselves are :func:`loop`, which
@@ -37,7 +39,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from . import config as cfg
 from . import ingest
@@ -253,7 +255,8 @@ SYNC_JOIN_S = 15.0
 
 def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=print,
          steps: tuple[str, ...] = ("files", "ingest", "apply", "state", "export", "sync"), passes: int | None = None,
-         sync_inline: bool = False, wake: threading.Event | None = None) -> int:
+         sync_inline: bool = False, wake: threading.Event | None = None, person: threading.Event | None = None,
+         demand: Callable[[], bool] | None = None) -> int:
     """Passes until ``stop`` is set (PEP 0011 contract A). Public, installs no signal handler and is safe in a
     non-main thread, so ``vt serve`` runs it as a daemon thread with ``steps=("ingest", "apply", "state", "sync")``.
 
@@ -271,11 +274,19 @@ def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=prin
     ``wake`` (vt serve's file watcher, PEP 0017): setting it ends the wait at once, and the pass it starts runs apply and
     state even when its ingest changed nothing, because what changed was a file vt state reads (a producer's point, a
     note, a peer's synced copy). It is the same pass under the same lock rules, only sooner; whoever stops the loop sets
-    ``wake`` too, so the wait ends."""
+    ``wake`` too, so the wait ends.
+
+    ``demand`` (vt serve, PEP 0017 §7): asked at the start of each pass, true while someone reads the bundle (a page's
+    open stream, or a bundle file read over HTTP lately). While it is false, state is computed only for what a person
+    made (a record, an urgent event, a hand edit, a wake with ``person`` set: a note, a peer's records) and at the floor
+    (``STATE_EVERY_S`` since the last state); the agent-event stream and a producer's files (a wake without ``person``)
+    wait for the floor, and a floor pass starts sync too, so the online copy is built from its bundle. The pass after it
+    turns true computes at once. ``None`` (vt service, vt tick): always read, today's cadence. ``person`` None: every
+    wake is a person's."""
 
     background = _Background()
     try:
-        return _passes(stop, interval, say, steps, passes, sync_inline, background, wake)
+        return _passes(stop, interval, say, steps, passes, sync_inline, background, wake, person, demand)
     finally:
         if background.busy():
             background.thread.join(SYNC_JOIN_S)  # type: ignore[union-attr]
@@ -287,12 +298,16 @@ def loop(stop: threading.Event, *, interval: float = float(INTERVAL_S), say=prin
 
 
 def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, ...], passes: int | None,
-            sync_inline: bool, background: _Background, wake: threading.Event | None = None) -> int:
+            sync_inline: bool, background: _Background, wake: threading.Event | None = None,
+            person: threading.Event | None = None, demand: Callable[[], bool] | None = None) -> int:
     last_state: float | None = None
     last_export: float | None = None
     last_sync: float | None = None
     woken = False
+    woken_by_person = False   # the wake was a person's file (a note, a peer's records), not a producer's (``person``)
     owed = False          # the stream brought news that no state has computed yet
+    read_before = True    # WHY True: the first pass computes anyway, so a reader is not "arriving" at start
+    arrived = False       # a reader came and no state has been computed for it yet
     done = 0
     while not stop.is_set():
         started = time.monotonic()
@@ -302,9 +317,15 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
         except cfg.ConfigError as exc:
             say(f"vt service: {exc}")
             return 1
+        # WHY asked here, not trusted from the last pass: a page opens or closes between passes, and its arrival is what
+        # the next state is for
+        read = demand is None or bool(demand())
+        arrived = arrived or (read and not read_before)
+        read_before = read
         rows: list[dict[str, Any]] = []
         changed = False
         made = False          # a hand edit taken this pass (PEP 0020): computed in this pass, never deferred
+        streamed = False      # this pass's ingest brought only the agent-event stream
         if "files" in steps:
             # WHY before ingest: what a hand edit says is drained, applied and computed in this same pass
             rows += [row for row in [_raw("adopt", config, now), _raw("absorb", config, now)] if row]
@@ -313,10 +334,23 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
             row, changed = _ingest_step(config, now, flush=False)
             rows.append(row)
             if changed and _stream_only(row):
-                changed, owed = False, True
+                changed, streamed = False, True
+                owed = owed or read
+        force_sync = False
         if not (rows and rows[-1]["status"] == "skipped"):
-            if (changed or made or woken or last_state is None or started - last_state >= STATE_EVERY_S
-                    or (owed and started - last_state >= INGEST_STATE_EVERY_S)):
+            floor = last_state is None or started - last_state >= STATE_EVERY_S
+            # What a person made is computed in the pass that finds it, read or not: a record (a CLI verb, a click), an
+            # urgent event (someone waits), a hand edit, a wake for a file a person writes
+            personal = changed or made or (woken and (person is None or woken_by_person))
+            if read:
+                due = personal or woken or floor or arrived or (
+                    owed and last_state is not None and started - last_state >= INGEST_STATE_EVERY_S)
+            else:
+                # WHY (Zach, 2026-11-13, not looking at the dashboard most of the time): with no page open, nobody reads
+                # what the stream or a producer changed before the floor; the floor's readers (the online copy, vt brief,
+                # the raw files) get the minute PEP 0011 contract A3 promises. PEP 0017 §7 lists every reader.
+                due = personal or floor
+            if due:
                 for step in ("apply", "state"):                 # apply BEFORE state
                     found = _module(step)
                     if step in steps and found:
@@ -324,7 +358,14 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
                 if "files" in steps:
                     rows += [row for row in [_raw("project", config, now)] if row]
                     quick_notes(config)   # PEP 0023: a pass takes seconds; a note saved meanwhile must not read as undone
-                last_state, owed = started, False
+                # WHY sync now: the online copy (core/online.py, at most once a minute) is then this pass's bundle, not
+                # one a minute older that waited for the next sync pass
+                force_sync = not read and floor and last_state is not None
+                last_state, owed, arrived = started, False, False
+            elif not read and (streamed or woken or owed):
+                rows.append({"step": "state", "status": "deferred",
+                             "text": f"no page open: agent events and producer data are computed within "
+                                     f"{STATE_EVERY_S:.0f} s"})
             elif owed:
                 rows.append({"step": "state", "status": "deferred",
                              "text": f"agent events only; computed within {INGEST_STATE_EVERY_S:.0f} s"})
@@ -341,8 +382,10 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
         finished = background.take()
         if finished is not None:
             rows.append(finished)
-        if "sync" in steps and found and not background.busy() and (last_sync is None
-                                                                     or started - last_sync >= SYNC_EVERY_S):
+        # A floor pass pulls sync forward, never closer than half its interval to the last one: its pace stays the same
+        sync_due = last_sync is None or started - last_sync >= SYNC_EVERY_S or (
+            force_sync and started - last_sync >= SYNC_EVERY_S / 2)
+        if "sync" in steps and found and not background.busy() and sync_due:
             if sync_inline:
                 rows.append(run_step("sync", found[0], found[1], config, now))
             else:
@@ -359,8 +402,13 @@ def _passes(stop: threading.Event, interval: float, say: Any, steps: tuple[str, 
         # A wake set while this pass ran (a producer wrote mid-state) starts the next pass at once: nothing is dropped
         wake.wait(max(0.0, interval - (time.monotonic() - started)))
         woken = wake.is_set()
+        woken_by_person = False
         if woken:
             wake.clear()
+            # WHY after the clear: a person's change landing now sets wake again, so it is seen by the next pass
+            if person is not None and person.is_set():
+                person.clear()
+                woken_by_person = True
     return 0
 
 

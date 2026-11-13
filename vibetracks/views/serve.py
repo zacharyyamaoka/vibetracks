@@ -20,6 +20,12 @@ changes, so a producer's new point is in the bundle a state pass later, not up t
 served bundle, ``GET /api/events`` tells each open page "state changed, version N" as it lands; the page then reads the
 bundle as it always did. The page's 10 s poll stays as the fallback while the stream is down.
 
+**It computes for a reader** (2026-11-13, PEP 0017 §7). A reader is a page: an open ``/api/events`` stream, or a bundle
+file (bundle.json, state.json, tracks/<id>.json) read over HTTP in the last ``READ_KEEPS_S`` (``Served.reader``). While
+there is one, the tick keeps the cadence above; with none, it computes what a person made at once and everything else
+at the minute floor, which is what the readers that are not a page need (the online copy, vt brief and the CLI, the raw
+files). A page that opens wakes the tick, and that pass computes for it.
+
 ``--as <share>`` (``<id>`` or ``<space>/<id>``) is the safeguard before a share goes live (PEP 0011 §4): it builds that
 share's export with ``vt export``'s own code (the same allowlist, the same leak scan; a refused export is not served)
 into ``<vt home>/preview/<space>-<id>/``, which is local and never synced, and serves that bundle. Its audience is a
@@ -42,7 +48,8 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /processes                   the process registry (vt-process/1), local only     (capability processes)
     /spec/log /spec/results /spec/artifact   a running suite's output, local only     (capability processes)
     /health                      {ok, audience, capabilities, cleared_env, tick: {running, last_pass, last},
-                                 live: {version, at, clients, watch: {files, roots, changes, last_change} | null}}
+                                 live: {version, at, clients, reader, watch: {files, roots, changes, person_changes,
+                                 last_change} | null}} (not a reader: it reads no bundle)
     /api/events                  Server-Sent Events: ``hello`` with the bundle's version, then ``state`` {version, at,
                                  changed} each time state.json or a track file changes, a comment every 15 s. Needs a
                                  loopback Host, this launch's token in X-VT-Token, and, when the request has an Origin,
@@ -86,6 +93,7 @@ import signal
 import stat
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -117,6 +125,9 @@ CAPABILITIES = ("rerun", "stop", "rename", "answer", "edit", "open_links", "proc
 TICK_STEPS = ("files", "ingest", "apply", "state", "sync")
 TICK_INTERVAL_S = 10.0
 TICK_JOIN_S = 15.0
+#: A bundle file read over HTTP keeps its reader this long: a page whose stream is down polls every 10 s, and one whose
+#: stream is up reads the bundle on every push; a one-off read (curl) gets today's cadence for a minute.
+READ_KEEPS_S = 60.0
 
 
 class Ticker:
@@ -125,12 +136,16 @@ class Ticker:
     ``last_pass`` and ``last`` are what /health reports: when the latest pass ended (RFC 3339) and what it said."""
 
     def __init__(self, interval: float | None = None, steps: tuple[str, ...] = TICK_STEPS, echo: Any = None,
-                 after: Any = None) -> None:
+                 after: Any = None, demand: Any = None) -> None:
         self.interval = TICK_INTERVAL_S if interval is None else interval
         self.steps = steps
         self.stop = threading.Event()
         #: set by the watcher (live.py) when a file vt state reads changed: the next pass starts at once
         self.wake = threading.Event()
+        #: set with ``wake`` when that file is a person's (a note, a feedback note): computed even with no page open
+        self.person = threading.Event()
+        #: whether a page reads the bundle now (``Served.reader``); None: always, as vt service
+        self._demand = demand
         #: called after each pass (the push hub looks at the bundle then, not a second later)
         self._after = after
         self.last_pass: str | None = None
@@ -164,7 +179,8 @@ class Ticker:
         from ..core import service  # noqa: PLC0415 - vt serve itself only reads; the loop is core's
 
         try:
-            code = service.loop(self.stop, interval=self.interval, say=self._say, steps=self.steps, wake=self.wake)
+            code = service.loop(self.stop, interval=self.interval, say=self._say, steps=self.steps, wake=self.wake,
+                                person=self.person, demand=self._demand)
         except Exception as exc:  # noqa: BLE001 - the page keeps serving the last bundle; /health says why
             self.last = f"the tick stopped: {type(exc).__name__}: {exc}"
             if self._echo is not None:
@@ -254,6 +270,27 @@ class Served:
         self.tick_off = "off"
         #: whether the tick's state step writes the bundle this launch serves (``<vt home>/bundle``)
         self.ticks_this_bundle = False
+        #: when a bundle file was last read over HTTP (time.monotonic), for :meth:`reader`
+        self.read_at: float | None = None
+
+    def reader(self) -> bool:
+        """Whether a page reads the bundle now: an open ``/api/events`` stream, or a bundle file read over HTTP in the
+        last ``READ_KEEPS_S``. The tick asks it each pass (core/service.loop's ``demand``)."""
+
+        if self.hub is not None and self.hub.clients > 0:
+            return True
+        return self.read_at is not None and time.monotonic() - self.read_at < READ_KEEPS_S
+
+    def arriving(self, read: bool = False, before: bool | None = None) -> None:
+        """A page reads now (``read``: a bundle file; else it opened a stream, and ``before`` is whether one read before
+        it joined). When nobody read before, the tick is woken: the pass it starts computes for the page, which then
+        sees a bundle one pass old, not a minute old."""
+
+        before = self.reader() if before is None else before
+        if read:
+            self.read_at = time.monotonic()
+        if not before and self.ticker is not None:
+            self.ticker.wake.set()
 
     def tick(self) -> dict[str, Any]:
         if self.ticker is None:
@@ -262,7 +299,7 @@ class Served:
 
     def live(self) -> dict[str, Any]:
         out = self.hub.health() if self.hub is not None else {"version": None, "at": None, "clients": 0}
-        return {**out, "watch": self.watcher.health() if self.watcher is not None else None}
+        return {**out, "reader": self.reader(), "watch": self.watcher.health() if self.watcher is not None else None}
 
     def no_bundle(self) -> str:
         """What GET /bundle.json answers while the served folder has none (the page shows it in its banner).
@@ -459,6 +496,8 @@ def make_handler(served: Served):
                     return self._json(404, {"error": "a share bundle lists no shares"})
                 from . import shares  # noqa: PLC0415 - YAML is read only when the Sharing part asks
                 return self._json(200, shares.index(config))
+            if path.lstrip("/") in refs.BUNDLE_TOP or path.startswith("/tracks/"):
+                served.arriving(read=True)      # a page reads the bundle: the tick computes for it (PEP 0017 §7)
             if path == "/bundle.json" and not (config.bundle / "bundle.json").is_file():
                 return self._json(404, {"error": served.no_bundle()})
             if path.lstrip("/") in refs.BUNDLE_TOP or path.startswith("/tracks/") or path.startswith("/evidence/"):
@@ -500,7 +539,9 @@ def make_handler(served: Served):
             self.end_headers()
             if head:
                 return
+            before = served.reader()
             hub.join()
+            served.arriving(before=before)  # an open stream is a page: the tick computes for it (PEP 0017 §7)
             try:
                 seen = hub.version
                 self._frame("hello", hub.event())
@@ -894,8 +935,8 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
     if tick:
         if not owner_bundle and echo is not None:
             echo(f"[vt serve] note: the tick writes {target}; this launch serves {config.bundle}")
-        served.ticker = server.ticker = Ticker(echo=echo, after=served.hub.check).start()
-        served.watcher = server.watcher = live.Watcher(served.ticker.wake).start()
+        served.ticker = server.ticker = Ticker(echo=echo, after=served.hub.check, demand=served.reader).start()
+        served.watcher = server.watcher = live.Watcher(served.ticker.wake, person=served.ticker.person).start()
         served.notes_watcher = server.notes_watcher = _notes_watcher(config, served)
     return server, served
 
@@ -915,6 +956,7 @@ def _notes_watcher(config: ServeConfig, served: Served) -> live.NotesWatch:
         service.remember_notes(paths)
         if feedback_notes.patch_bundle(tick_target(), paths, ctx.vault, zone, ref):
             served.hub.check()
+        served.ticker.person.set()      # a saved note is a person's: computed even with no page open
         served.ticker.wake.set()
     # WHY noted (2026-10-31): the feedback folder is read once at start, so a change to [feedback] folder needs a restart
     folders = list(feedback_notes.folders(config.feedback_folder, {n: e.path for n, e in config.spaces.items()}))
