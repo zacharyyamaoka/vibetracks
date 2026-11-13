@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -114,8 +115,8 @@ class ServeReaderTest(unittest.TestCase):
         self.assertIn("vibe-title: Claim fixture\n", text)
         note.write_text(text.replace("vibe-title: Claim fixture\n", "vibe-title: Claim fixture, edited by hand\n"),
                         encoding="utf-8")
-        self.assertTrue(wait_for(lambda: self.track_file().get("title") == "Claim fixture, edited by hand",
-                                 PUSH_MS / 1000 + 2, 0.05), served.tick())
+        self.assertTrue(wait_for(lambda: (self.track_file().get("summary") or {}).get("title")
+                                 == "Claim fixture, edited by hand", PUSH_MS / 1000 + 2, 0.05), served.tick())
         self.assertFalse(self.reader(served), "nothing read the bundle over HTTP")
 
     def test_an_open_stream_is_a_reader_and_a_health_check_is_not(self) -> None:
@@ -123,14 +124,19 @@ class ServeReaderTest(unittest.TestCase):
         self.assertFalse(self.reader(served))
         self.assertEqual(self.get(served, "/health")[0], 200)
         self.assertFalse(self.reader(served), "a liveness check reads no bundle")
-        stream = push_tests.Stream(served.port, served.token)
-        self.addCleanup(stream.close)
-        self.assertEqual(stream.status, 200)
-        self.assertTrue(wait_for(lambda: stream.frames, 5, 0.02))
+        # a raw socket, so closing it closes the connection (http.client hands a Connection: close socket to its
+        # response, which a reading thread keeps open)
+        page = socket.create_connection(("127.0.0.1", served.port), timeout=10)
+        self.addCleanup(page.close)
+        page.sendall((f"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{served.port}\r\n{serve_mod.TOKEN_HEADER}: "
+                      f"{served.token}\r\nAccept: text/event-stream\r\n\r\n").encode())
+        self.assertIn(b"200", page.recv(4096).split(b"\r\n", 1)[0])
+        self.assertTrue(wait_for(lambda: served.live()["clients"] == 1, 5, 0.02), served.live())
         self.assertTrue(self.reader(served), "an open stream is a page")
         health = json.loads(self.get(served, "/health")[1])
         self.assertIs(health["live"].get("reader"), True, health)
-        stream.close()
+        page.shutdown(socket.SHUT_RDWR)
+        page.close()
         # the server hears the page go at its next heartbeat; then the last read ages out
         self.assertTrue(wait_for(lambda: not self.reader(served), 6, 0.1), served.live())
         self.assertEqual(served.live()["clients"], 0)
