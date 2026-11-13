@@ -128,6 +128,12 @@ TICK_JOIN_S = 15.0
 #: A bundle file read over HTTP keeps its reader this long: a page whose stream is down polls every 10 s, and one whose
 #: stream is up reads the bundle on every push; a one-off read (curl) gets today's cadence for a minute.
 READ_KEEPS_S = 60.0
+#: ``<vt home>/reader``: every vt serve of the owner bundle touches it while a page reads it, so the one that ticks also
+#: computes for a page on a launch that does not (a lane's ``--no-tick``, PEP 0017 §2.4). WHY a file outside the bundle:
+#: the online copy refuses a bundle folder holding anything but the bundle's own files (core/online.py).
+READ_MARK = "reader"
+#: At most one touch this often per launch (a polling page reads three files every 10 s)
+MARK_EVERY_S = 5.0
 
 
 class Ticker:
@@ -272,14 +278,37 @@ class Served:
         self.ticks_this_bundle = False
         #: when a bundle file was last read over HTTP (time.monotonic), for :meth:`reader`
         self.read_at: float | None = None
+        #: whether this launch serves the owner bundle (``<vt home>/bundle``), ticking or not: its pages mark READ_MARK
+        self.owner_bundle = False
+        self._marked_at: float | None = None
 
     def reader(self) -> bool:
         """Whether a page reads the bundle now: an open ``/api/events`` stream, or a bundle file read over HTTP in the
-        last ``READ_KEEPS_S``. The tick asks it each pass (core/service.loop's ``demand``)."""
+        last ``READ_KEEPS_S``, here or (for the launch that ticks) on any vt serve of the owner bundle. The tick asks it
+        each pass (core/service.loop's ``demand``)."""
 
         if self.hub is not None and self.hub.clients > 0:
             return True
-        return self.read_at is not None and time.monotonic() - self.read_at < READ_KEEPS_S
+        if self.read_at is not None and time.monotonic() - self.read_at < READ_KEEPS_S:
+            return True
+        if self.ticker is None:
+            return False
+        try:
+            return time.time() - os.stat(tick_target().parent / READ_MARK).st_mtime < READ_KEEPS_S
+        except OSError:
+            return False
+
+    def mark(self) -> None:
+        """Tell the launch that ticks that a page reads the owner bundle here (READ_MARK), at most every MARK_EVERY_S."""
+
+        now = time.monotonic()
+        if not self.owner_bundle or (self._marked_at is not None and now - self._marked_at < MARK_EVERY_S):
+            return
+        self._marked_at = now
+        try:
+            (tick_target().parent / READ_MARK).touch()
+        except OSError:
+            pass                            # best-effort: the floor still computes for this page
 
     def arriving(self, read: bool = False, before: bool | None = None) -> None:
         """A page reads now (``read``: a bundle file; else it opened a stream, and ``before`` is whether one read before
@@ -289,6 +318,7 @@ class Served:
         before = self.reader() if before is None else before
         if read:
             self.read_at = time.monotonic()
+        self.mark()
         if not before and self.ticker is not None:
             self.ticker.wake.set()
 
@@ -553,6 +583,7 @@ def make_handler(served: Served):
                     elif not hub.closed:
                         self.wfile.write(b": still here\n\n")
                         self.wfile.flush()
+                    served.mark()           # still read: the launch that ticks keeps computing for this page
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass  # the page went away
             finally:
@@ -925,7 +956,7 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
         served.port = server.server_address[1]
     target = tick_target()
     owner_bundle = _same(config.bundle, target)
-    served.ticks_this_bundle = owner_bundle
+    served.ticks_this_bundle = served.owner_bundle = owner_bundle
     if tick is None:
         tick = owner_bundle
         served.tick_off = "off: this launch serves a bundle the tick does not write (--tick starts it)" \
