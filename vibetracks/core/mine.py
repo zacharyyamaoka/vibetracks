@@ -71,6 +71,8 @@ FIRST_LOOK = timedelta(days=1)
 DEFAULT_LIMIT = 200
 BATCH = 20
 ADAPTER_TIMEOUT_S = 300
+#: How much of a failed adapter's stderr an error keeps: its end, cut at a line (``adapter_said``).
+ADAPTER_SAID_MAX = 2000
 PREVIEW = 400
 #: A box's words, the record schema's bound.
 TEXT_MAX = 2000
@@ -268,8 +270,22 @@ def _adapter(exe: Path, mode: str, *args: str, stdin: str | None = None, timeout
     if done.returncode == 2 and "invalid choice" in (done.stderr or ""):
         return None
     if done.returncode != 0:
-        raise records.VerbError(f"{exe.name} {mode}: {(done.stderr or done.stdout).strip()[:300]}")
+        raise records.VerbError(f"{exe.name} {mode}: {adapter_said(done.stderr or done.stdout)}")
     return done.stdout
+
+
+def adapter_said(text: str, limit: int = ADAPTER_SAID_MAX) -> str:
+    """What a failed adapter said, for the error: all of it when short, else its last ``limit`` characters from a line's
+    start, after a ``…`` line. WHY the end: a traceback's error is its last line. Until 2026-11-25 the miner kept the
+    first 300 characters, so the hourly vt-feedback-mine.service journal showed "Traceback (most recent call last)" and
+    two frames, every hour, and never the error (the classifier's account had signed out)."""
+
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    tail = text[-limit:]
+    start = tail.find("\n")
+    return "…\n" + (tail[start + 1:] if 0 <= start < len(tail) - 1 else tail)
 
 
 def link_command(config: cfg.Config, given: str | None) -> list[str] | None:

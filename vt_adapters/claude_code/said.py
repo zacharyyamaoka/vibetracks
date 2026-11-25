@@ -185,9 +185,14 @@ def classify(batch: list[dict], model: str = MODEL, run: Any = subprocess.run, t
     with tempfile.TemporaryDirectory(prefix="vt-mine-") as cwd:
         done = run(command, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=cwd,
                    env={k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"})
-    if done.returncode != 0:
-        raise RuntimeError(f"claude -p exit {done.returncode}: {(done.stderr or done.stdout or '').strip()[:300]}")
-    answer = json.loads(done.stdout)
+    try:
+        answer = json.loads(done.stdout or "")
+    except ValueError:
+        answer = None
+    if done.returncode != 0 or (isinstance(answer, dict) and answer.get("is_error")):
+        raise RuntimeError(f"claude -p exit {done.returncode}: {_claude_error(done, answer)}")
+    if answer is None:
+        raise RuntimeError(f"claude -p answered no JSON: {(done.stdout or '').strip()[:300]!r}")
     body = answer.get("structured_output") if isinstance(answer, dict) else None
     if body is None and isinstance(answer, dict) and isinstance(answer.get("result"), str):
         text = answer["result"].strip()
@@ -197,6 +202,19 @@ def classify(batch: list[dict], model: str = MODEL, run: Any = subprocess.run, t
     if not isinstance(items, list):
         raise RuntimeError("claude -p answered no items")
     return [i for i in items if isinstance(i, dict)]
+
+
+def _claude_error(done: subprocess.CompletedProcess, answer: Any) -> str:
+    """Why ``claude -p`` failed, in its own words. WHY the JSON's ``result`` first: with ``--output-format json`` claude
+    prints its error there, after some 300 characters of usage counters, and leaves stderr empty, so the first 300
+    characters of stdout (until 2026-11-25) never held it ("Failed to authenticate: this login reached its time
+    limit ...", the hourly miner's account had signed out)."""
+
+    result = answer.get("result") if isinstance(answer, dict) else None
+    if isinstance(result, str) and result.strip():
+        return result.strip()[:1000]
+    text = (done.stderr or done.stdout or "").strip()
+    return text if len(text) <= 1000 else "…" + text[-1000:]
 
 
 __all__ = ["HARNESS", "INJECTED", "MODEL", "SCHEMA", "SYSTEM", "classify", "messages", "person_words", "said"]
