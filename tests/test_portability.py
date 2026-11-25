@@ -237,7 +237,9 @@ HOLD = textwrap.dedent("""
 
 class OsLockTest(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
+        # WHY ignore_cleanup_errors: on Windows a killed holder's handle (or the virus scanner's) can outlive its
+        # wait() for a moment, and the delete then fails with WinError 32 (vibetracks-dev run 45617145091)
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self._tmp.cleanup)
         self.path = Path(self._tmp.name) / "a.lock"
         self.path.write_text("pid 1 since 2026-11-25T00:00:00Z\n", encoding="utf-8")
@@ -353,7 +355,7 @@ class NtPathTest(unittest.TestCase):
 @unittest.skipUnless(os.name == "nt", "the Windows open (GetFinalPathNameByHandleW): the windows CI job runs it")
 class SafeOpenWindowsTest(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(os.path.realpath(self._tmp.name))
         (self.root / "real").mkdir()
