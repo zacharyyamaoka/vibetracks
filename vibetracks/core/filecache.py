@@ -99,24 +99,51 @@ def parsed(path: str | os.PathLike[str], parse: Callable[[bytes], T]) -> T:
 #: One string per JSON key seen in a kept file (:func:`shared_keys`); started over past ``MAX_KEYS``.
 _keys: dict[str, str] = {}
 MAX_KEYS = 100_000
+#: One string per string value seen lately in a kept file (:func:`shared_keys`); started over past ``MAX_VALUES``.
+_values: dict[str, str] = {}
+MAX_VALUES = 200_000
+#: A longer string value (a message, a log tail) is kept as it is: it seldom repeats, and hashing it costs.
+MAX_VALUE_LEN = 256
 
 
 def shared_keys(value: Any) -> Any:
-    """``value`` (parsed JSON) with every object key replaced by one shared string per key.
+    """``value`` (parsed JSON) with every object key, and every string value up to ``MAX_VALUE_LEN`` characters,
+    replaced by one shared string per text.
 
     WHY (2026-11-13): ``json.loads`` makes each line's keys anew, so the kept lines of the real machine held the same
     few dozen key strings ~2 million times over: sharing them cut the kept data by a third (690 MB to 440 MB of RSS for
     the spaces' JSONL). The value is equal to what it was, key order included. WHY a table of our own, not
-    ``sys.intern``: an interned string lives forever, and a producer may key a map by its data."""
+    ``sys.intern``: an interned string lives forever, and a producer may key a map by its data.
+
+    WHY the values too (2026-11-25): the same holds for what most lines say. An event line's host, schema, source, type
+    and session id are its neighbours' (5 of a beat's 10 values, ~340 of its ~1,000 kept bytes), as are a series line's
+    KPI, status and labels; on the real machine the kept event log was 458 MB for 134 MB of lines. The table is bounded
+    and starts over when full: a value seen only once (an id, a time) costs a slot until then, a repeated one is held
+    once per fill, and the strings it holds are nearly all held by the kept lines anyway."""
 
     kind = type(value)
     if kind is dict:
         if len(_keys) >= MAX_KEYS:
             _keys.clear()
-        return {(_keys.setdefault(key, key) if type(key) is str else key):
-                (shared_keys(item) if type(item) in (dict, list) else item) for key, item in value.items()}
+        if len(_values) >= MAX_VALUES:
+            _values.clear()
+        out = {}
+        for key, item in value.items():
+            if type(key) is str:
+                key = _keys.setdefault(key, key)
+            sort = type(item)
+            if sort is str:
+                if len(item) <= MAX_VALUE_LEN:
+                    item = _values.setdefault(item, item)
+            elif sort is dict or sort is list:
+                item = shared_keys(item)
+            out[key] = item
+        return out
     if kind is list:
-        return [shared_keys(item) if type(item) in (dict, list) else item for item in value]
+        if len(_values) >= MAX_VALUES:
+            _values.clear()
+        return [(_values.setdefault(item, item) if len(item) <= MAX_VALUE_LEN else item) if type(item) is str
+                else shared_keys(item) if type(item) in (dict, list) else item for item in value]
     return value
 
 
@@ -127,4 +154,5 @@ def clear() -> None:
         _kept.clear()
 
 
-__all__ = ["MAX_FILES", "MAX_KEYS", "RACY_NS", "clear", "get", "parsed", "put", "shared_keys", "stamp"]
+__all__ = ["MAX_FILES", "MAX_KEYS", "MAX_VALUE_LEN", "MAX_VALUES", "RACY_NS", "clear", "get", "parsed", "put", "shared_keys",
+           "stamp"]
