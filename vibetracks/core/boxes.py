@@ -193,6 +193,17 @@ def full_path(written: str) -> Path:
     return Path(os.path.expanduser(str(written)))
 
 
+def typed(raw: str) -> Path:
+    """A folder as a person typed it (``vt add``, ``vt new --dir``, the page's Add box and New track's Folder): ``~``
+    expanded, a relative one taken from where vt was started (``config.launch_cwd``). WHY not the working directory: vt
+    serve leaves the folder it was started in (views/serve.py ``main``), so a folder typed into its page would otherwise
+    be read from vt serve's package folder."""
+
+    from .config import launch_cwd  # noqa: PLC0415
+
+    return Path(os.path.normpath(os.path.join(launch_cwd(), os.path.expanduser(str(raw)))))
+
+
 # ------------------------------------------------------------------------------------------------ a box
 
 
@@ -583,7 +594,7 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
         raw = args.get("path")
         if not isinstance(raw, str) or not raw:
             raise TreeError("name the box's folder")
-        folder = Path(os.path.abspath(os.path.expanduser(raw)))
+        folder = typed(raw)
         lack = missing(folder)
         if lack:
             if lack == ["the folder itself"]:
@@ -1038,9 +1049,9 @@ def fetch(source: str, dest: str | None = None) -> tuple[Path, bool]:
     Returns (folder, cloned). A clone that is not a box is removed again: it is the one folder this made."""
 
     if not is_url(source):
-        return Path(os.path.abspath(os.path.expanduser(source))), False
+        return typed(source), False
     name = re.sub(r"\.git$", "", source.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1]) or "box"
-    folder = Path(os.path.abspath(os.path.expanduser(dest))) if dest else Path.home() / name
+    folder = typed(dest) if dest else Path.home() / name
     if folder.exists():
         if (folder / ".git").exists() and not missing(folder):
             return folder, False         # cloned before: list what is there
@@ -1188,14 +1199,14 @@ def make(title: Any, parent: str | None = None, dest: str | None = None, source:
         src_folder = find(tree, source)
         src_track = source if src_folder is not None else None
         if src_folder is None:
-            src_folder = Path(os.path.abspath(os.path.expanduser(source)))
+            src_folder = typed(source)
         lack = missing(src_folder)
         if lack:
             raise TreeError(f"--from {source}: no track by that id, and {src_folder} is not a box"
                             + ("" if lack == ["the folder itself"] else f" (it has no {', '.join(lack)})"), 404)
         if parent is None and src_track is not None:
             parent = _by_id(tree)[src_track].get("parent")     # a fork sits beside its source
-    folder = Path(os.path.abspath(os.path.expanduser(dest))) if dest else Path.home() / slug(title)
+    folder = typed(dest) if dest else Path.home() / slug(title)
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
         raise TreeError(f"{short_path(folder)} exists already: pass --dir <folder> for the new box", 409)
     owner = None

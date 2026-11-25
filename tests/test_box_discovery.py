@@ -396,3 +396,21 @@ class ServeTest(Home):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TypedPathTest(unittest.TestCase):
+    """A folder typed into the page (Add box, New track's Folder) is read as vt serve's caller would: relative to the
+    folder vt serve was started in (config.launch_cwd), never the package folder vt serve moves to (27ce5bc)."""
+
+    def test_a_relative_folder_is_taken_from_where_vt_serve_was_started(self) -> None:
+        with tempfile.TemporaryDirectory() as started, tempfile.TemporaryDirectory() as elsewhere:
+            started_in = Path(started).resolve()
+            box = make_box(started_in, "typed_agent", "Typed Agent")
+            before = os.getcwd()
+            os.chdir(elsewhere)
+            try:
+                with mock.patch.dict(os.environ, {"VT_LAUNCH_CWD": str(started_in)}):
+                    after, said = boxes.apply(boxes.empty(), "add", {"path": "typed_agent"})
+            finally:
+                os.chdir(before)
+            self.assertEqual([boxes.full_path(t["path"]).resolve() for t in after["tracks"]], [box.resolve()])
