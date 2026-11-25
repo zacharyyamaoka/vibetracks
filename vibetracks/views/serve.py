@@ -48,8 +48,10 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
                                  a 304 until something changed; owner bundle only
     /rollup/review.json          PEP 0025: every box's open asks, each with its track (Review); owner bundle only
     /rollup/feedback.json        PEP 0025: every box's feedback/*.md, one row each, with its track (Feedback)
-    /box/<id>/<path>             a box's built site/ as files (its README, rendered, when it has none); read-only, never
-                                 .git or a dotted name, never out of the box; owner bundle only
+    /box/<id>/<path>             a box's built site/ as files (its README, rendered, when it has none); a package box's
+                                 blackbox build from Vibe Tracks' cache (PEP 0028; every box of the tree is built in the
+                                 background, §9); read-only, never .git or a dotted name, never out of the box; owner
+                                 bundle only
     /sync.json                   this machine's sync status (core/sync.py: state, text, spaces; never the token), owner
                                  bundle only: the settings menu's Sync line
     /processes                   the process registry (vt-process/1), local only     (capability processes)
@@ -497,6 +499,38 @@ p.why {{ max-width: 860px; margin: 16px auto 0; padding: 0 28px; color: var(--fa
 """
 
 
+def prebuild(view: dict[str, Any], sites: Path) -> None:
+    """PEP 0028 §9: the tree bounds the box-site cache, and every package box in it whose HEAD is not built (not
+    building, not failed) joins the background build queue, the tree's open boxes before its archived ones. Reads only
+    what ``view`` already says; never waits."""
+
+    from ..core import box_sites  # noqa: PLC0415
+
+    tracks = sorted(view.get("tracks") or [], key=lambda t: bool(t.get("archived")))
+    box_sites.listed(sites, [Path(t["folder"]) for t in tracks])
+    for track in tracks:
+        build = track.get("site_build") or {}
+        if build.get("kind") == "package" and build.get("phase") == "pending":
+            box_sites.ensure(Path(track["folder"]), sites)
+
+
+def prebuild_at_start(config: ServeConfig, served: "Served") -> None:
+    """PEP 0028 §9: soon after vt serve starts, every package box of its tree is built in the background, page open or
+    not (a thread, so the first request never waits for it)."""
+
+    from ..core import box_sites, boxes  # noqa: PLC0415
+
+    if not served.owner():
+        return
+    sites = box_sites.root(config.vt_home)
+    try:
+        view = boxes.view(boxes.read(boxes.tree_path(config.vt_home)), sites)
+    except boxes.TreeError:
+        return
+    served.last_tree = served.last_tree or view
+    prebuild(view, sites)
+
+
 def make_handler(served: Served):
     config = served.config
 
@@ -705,12 +739,9 @@ def make_handler(served: Served):
             try:
                 view = boxes.view(boxes.read(path), sites)
                 served.last_tree = view
-                # PEP 0028: a box that has a build and a newer HEAD is built again (the page asks every second), so an
-                # open box's page follows its commits; a box never opened is built only when it is opened
-                for track in view["tracks"]:
-                    build = track.get("site_build") or {}
-                    if build.get("kind") == "package" and build.get("built") and build.get("phase") == "pending":
-                        box_sites.ensure(Path(track["folder"]), sites)
+                # PEP 0028 §9: a box that joined the tree or has a new HEAD is built in the background, so an open box's
+                # page follows its commits and a click finds its box built
+                prebuild(view, sites)
             except boxes.TreeError as error:
                 # WHY the last good tree: a hand edit half-typed in an editor must not empty the sidebar
                 good = served.last_tree or {**boxes.empty(), "problems": []}
@@ -777,7 +808,7 @@ def make_handler(served: Served):
                 # PEP 0028: what blackbox build made of the box's HEAD, from Vibe Tracks' cache (never the box); the
                 # build is queued here when HEAD is not built yet, and the older build is served meanwhile
                 sites = box_sites.root(config.vt_home)
-                now = box_sites.ensure(folder, sites)
+                now = box_sites.ensure(folder, sites, opened=True)
                 base = box_sites.served_dir(folder, sites)
                 if base is None:
                     if rel and rel != ["index.html"]:
@@ -1221,6 +1252,7 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
         served.ticker = server.ticker = Ticker(echo=echo, after=served.hub.check, demand=served.reader).start()
         served.watcher = server.watcher = live.Watcher(served.ticker.wake, person=served.ticker.person).start()
         served.notes_watcher = server.notes_watcher = _notes_watcher(config, served)
+    threading.Thread(target=prebuild_at_start, args=(config, served), name="vt-box-prebuild", daemon=True).start()
     return server, served
 
 

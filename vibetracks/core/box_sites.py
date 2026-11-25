@@ -22,12 +22,17 @@ The cache, ``<vt home>/cache/box-sites/`` (this machine only, never synced; dele
         build.json                    the last attempt: {sha, ok, error, at, seconds, builder, bytes}
         .lock                         one builder per box folder across processes (Stable and Preview share vt home)
 
-Bounded: one finished build per box (the one before is removed when the next lands), at most ``MAX_BOXES`` box
-folders and ``MAX_BYTES`` in all (the least recently built go first; the newest build is always kept). A site is 17 MB
-for most boxes at blackbox-agent 0.1.8 (the dashboard), but a box that commits its own media is more
-(trajectory_tracking_agent: 167 MB), so the bytes are the bound that matters. vt serve holds none of it in memory: a build
-runs as its own process, one at a time (one worker thread per vt serve), and each file is read from disk when the page
-asks for it.
+Bounded: one finished build per box (the one before is removed when the next lands). In vt serve the tree is the bound
+(PEP 0028 §9): every box in the tree keeps its build, and a box that left the tree loses its folder at the next build.
+A build with no tree known (a test, a script) keeps at most ``MAX_BOXES`` box folders and ``MAX_BYTES`` in all (the
+least recently built go first; the newest build is always kept). A site is 17-24 MB for most boxes at blackbox-agent
+0.1.8 (the dashboard), but a box that commits its own media is more (trajectory_tracking_agent: 171 MB). vt serve holds
+none of it in memory: a build runs as its own process, and each file is read from disk when the page asks for it.
+
+When (PEP 0028 §9): vt serve builds every package box of its tree in the background (``prebuild``), soon after it
+starts and whenever a box joins the tree or its HEAD moves, ``PREBUILD_AT_ONCE`` at a time, so a click finds its box
+built. A box being opened whose HEAD is not built yet jumps the queue: its build starts at once on a thread of its own
+(``ensure(..., opened=True)``).
 """
 
 from __future__ import annotations
@@ -47,10 +52,26 @@ from typing import Any, Iterator
 from .. import oslock
 
 KINDS = ("package", "files", "readme")
-#: Box folders the cache keeps a build for, and their bytes in all; the least recently built beyond either are removed.
-#: WHY 512 MiB: this machine's disk is 97 % full (2026-11-25), and a removed build costs one rebuild (1-16 s) when opened.
+#: With no tree known (``prune`` without ``listed``): the box folders the cache keeps a build for, and their bytes in all;
+#: the least recently built beyond either are removed. WHY 512 MiB: this machine's disk is 97 % full (2026-11-25), and a
+#: removed build costs one rebuild (1-16 s) when opened. vt serve knows its tree and bounds the cache by it instead
+#: (``prebuild``): a count or byte cap below the tree would evict what the background build just made, and the next
+#: pass would build it again, forever.
 MAX_BOXES = 16
 MAX_BYTES = 512 * 1024 * 1024
+#: Background builds at once in one vt serve. WHY 4, measured 2026-11-25 by building all 24 of Zach's boxes from nothing
+#: (load average 32 on 24 threads): one at a time 82 s, two 42 s, three 30 s, four 23 s, six 25 s, eight 24 s. Past four
+#: the longest single build (trajectory_tracking_agent, ~20 s) is the floor and each build only gets slower (the sum of
+#: the build times grows from 73 s to 97 s). Never more than the machine's cores. A box being opened never waits for
+#: these: its build gets a thread of its own.
+PREBUILD_AT_ONCE = max(1, min(4, os.cpu_count() or 1))
+#: A background build is not started while the cache's disk has less free than this; an opened box still builds. WHY
+#: 1 GiB: GNOME's own low-disk line on this machine (gsd-housekeeping ``free-size-gb-no-notify`` = 1, with
+#: ``free-percent-notify`` = 0.05 already crossed at 96 % full): below it the desktop warns the disk is full, and a build
+#: nobody asked for must not be what takes it there.
+DISK_FLOOR = 1 << 30
+#: An idle background worker thread ends after this long; the next build starts another.
+IDLE_S = 60
 #: A build that has not finished in this long is stopped and recorded as failed (a box's fold reads its whole history).
 BUILD_TIMEOUT_S = 600
 #: A ``.tmp-*`` build folder older than this is a build that died with its process: removed at the next prune.
@@ -71,17 +92,28 @@ def root(vt_home: Path | None = None) -> Path:
     return Path(vt_home) / "cache" / "box-sites"
 
 
+_BOX_DIRS: dict[tuple[str, str], Path] = {}
+
+
 def box_dir(cache: Path, folder: Path) -> Path:
     """The cache folder of one box folder: its name (readable) and a hash of its full path (two folders may share a
-    name, and the tree may point an id at another folder)."""
+    name, and the tree may point an id at another folder). Kept per (cache, folder) for the process. WHY kept: resolving
+    is a syscall per path component, asked several times per box on every read; a box's real path moves only when a
+    symlink on the way is repointed, and then the old name is used until vt serve restarts (its builds are still of the
+    folder as it is now, read through the link)."""
 
+    key = (str(cache), str(folder))
+    hit = _BOX_DIRS.get(key)
+    if hit is not None:
+        return hit
     folder = Path(folder)
     try:
         full = str(folder.resolve())
     except OSError:
         full = str(folder)
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", folder.name).strip("-.") or "box"
-    return Path(cache) / f"{name[:64]}-{hashlib.sha256(full.encode('utf-8')).hexdigest()[:12]}"
+    out = _BOX_DIRS[key] = Path(cache) / f"{name[:64]}-{hashlib.sha256(full.encode('utf-8')).hexdigest()[:12]}"
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ what the box says
@@ -207,13 +239,20 @@ def _record(where: Path) -> dict[str, Any]:
 
 #: (folder, sha) queued or building in this process: never queued twice.
 _PENDING: set[tuple[str, str]] = set()
+#: Of those, the ones building now (the rest wait in ``_QUEUE``).
+_RUNNING: set[tuple[str, str]] = set()
 #: folder -> the commit whose build failed in this process: not tried again until HEAD moves (or the next vt serve).
 #: WHY one per folder: vt serve runs for weeks, and a set of every commit tried would only grow.
 _FAILED: dict[str, str] = {}
+#: The background builds waiting, in the order they were asked for (the tree's order).
 _QUEUE: list[tuple[Path, Path, str]] = []
+#: cache -> the cache folder names of the boxes in vt serve's tree (``prebuild``): what ``prune`` keeps.
+_LISTED: dict[str, frozenset[str]] = {}
 _LOCK = threading.Lock()
 _WAKE = threading.Condition(_LOCK)
-_WORKER: threading.Thread | None = None
+#: Background worker threads alive, and the background builds running now (never more than PREBUILD_AT_ONCE).
+_WORKERS = 0
+_BACKGROUND = 0
 
 
 def state(folder: Path, cache: Path) -> dict[str, Any]:
@@ -356,7 +395,9 @@ def build(folder: Path, cache: Path, sha: str | None = None, builder: dict[str, 
             for older in _builds(where):
                 if older.name != sha:
                     shutil.rmtree(older, ignore_errors=True)
-    prune(cache)
+    with _LOCK:
+        listed = _LISTED.get(str(Path(cache)))
+    prune(cache, listed=listed)
     return record
 
 
@@ -373,10 +414,11 @@ def size(folder: Path) -> int:
     return total
 
 
-def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES) -> list[str]:
-    """Remove dead ``.tmp-*`` builds, then, least recently built first, the box folders beyond ``keep`` or past
-    ``budget`` bytes in all (the most recently built one is always kept); a folder another process is building in is
-    left for the next prune. Returns the names removed."""
+def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES, listed: frozenset[str] | None = None) -> list[str]:
+    """Remove dead ``.tmp-*`` builds, then the box folders the cache no longer keeps: with ``listed`` (the cache folder
+    names of the boxes in vt serve's tree, PEP 0028 §9), every folder not in it, and none in it; without, least recently
+    built first, the box folders beyond ``keep`` or past ``budget`` bytes in all (the most recently built one is always
+    kept). A folder another process is building in is left for the next prune. Returns the names removed."""
 
     removed: list[str] = []
     try:
@@ -405,10 +447,15 @@ def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES) -> list[s
         return size(where)
 
     ranked, total, drop = sorted(folders, key=when, reverse=True), 0, []
-    for n, where in enumerate(ranked):
-        total += held(where)
-        if n and (n >= keep or total > budget):
-            drop.append(where)
+    if listed is not None:
+        # WHY the tree and not a cap (PEP 0028 §9): vt serve builds every box in its tree in the background, so a cap
+        # below the tree would remove a build the next pass makes again
+        drop = [where for where in ranked if where.name not in listed]
+    else:
+        for n, where in enumerate(ranked):
+            total += held(where)
+            if n and (n >= keep or total > budget):
+                drop.append(where)
     for where in drop:
         try:
             with open(where / ".lock", "a+b") as handle:
@@ -428,49 +475,123 @@ def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES) -> list[s
 # ------------------------------------------------------------------------------------------------ building in vt serve
 
 
-def ensure(folder: Path, cache: Path) -> dict[str, Any]:
-    """vt serve: queue a build of the box's HEAD when it is a package box whose HEAD is not built, not queued, and not
-    already tried by this process. Never waits; one worker thread builds the queue in order. Returns ``state``."""
+def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
+    """vt serve: build the box's HEAD when it is a package box whose HEAD is not built, not already building, and not
+    already tried by this process. Never waits; returns ``state``.
 
-    global _WORKER
+    ``opened`` (a page asks for the box, ``GET /box/<id>/``): the build starts at once on a thread of its own, and one
+    already waiting in the background queue is taken out of it, so a click never waits behind the boxes queued before
+    it. Else (``prebuild``, a new HEAD seen by tree.json) it joins the background queue, built ``PREBUILD_AT_ONCE`` at a
+    time in order, and only while the cache's disk has ``DISK_FLOOR`` free."""
+
+    global _WORKERS
     folder = Path(folder)
     now = state(folder, cache)
-    if now.get("kind") != "package" or not now.get("head") or now.get("phase") in ("built", "building"):
+    if now.get("kind") != "package" or not now.get("head") or now.get("phase") == "built":
         return now
     key = (str(folder), now["head"])
     with _WAKE:
-        if _FAILED.get(key[0]) == key[1] or key in _PENDING:
+        if key in _RUNNING:
+            return {**now, "phase": "building"}
+        queued = key in _PENDING
+        if not queued and _FAILED.get(key[0]) == key[1]:
             return now
-        _PENDING.add(key)
-        _QUEUE.append((folder, Path(cache), now["head"]))
-        if _WORKER is None or not _WORKER.is_alive():
-            _WORKER = threading.Thread(target=_work, name="vt-box-sites", daemon=True)
-            _WORKER.start()
-        _WAKE.notify()
+        if opened:
+            if queued:
+                _QUEUE[:] = [item for item in _QUEUE if (str(item[0]), item[2]) != key]
+            _PENDING.add(key)
+            _RUNNING.add(key)
+            # WHY a thread per opened box and not the front of the queue: every background worker may be inside a
+            # build of its own (trajectory_tracking_agent takes ~20 s), and a click must not wait for one to finish
+            threading.Thread(target=_build_one, args=(folder, Path(cache), key[1]), name="vt-box-sites-open",
+                             daemon=True).start()
+        elif not queued:
+            _PENDING.add(key)
+            _QUEUE.append((folder, Path(cache), key[1]))
+            if _WORKERS < PREBUILD_AT_ONCE:
+                _WORKERS += 1
+                threading.Thread(target=_work, name="vt-box-sites", daemon=True).start()
+            else:
+                _WAKE.notify()
     return {**now, "phase": "building"}
 
 
+def prebuild(folders: list[Path], cache: Path) -> int:
+    """vt serve (PEP 0028 §9): every package box in ``folders`` (the tree's, in its order) whose HEAD is not built joins
+    the background queue, and the cache is bounded by them (a box that left the tree loses its build at the next
+    prune). Never waits; returns how many are queued or building."""
+
+    folders = [Path(f) for f in folders]
+    listed(cache, folders)
+    return sum(ensure(f, cache).get("phase") == "building" for f in folders)
+
+
+def listed(cache: Path, folders: list[Path]) -> None:
+    """The boxes in vt serve's tree: the cache keeps a build of each of them and of nothing else (PEP 0028 §9)."""
+
+    names = frozenset(box_dir(cache, Path(f)).name for f in folders)
+    with _LOCK:
+        _LISTED[str(Path(cache))] = names
+
+
+def _room(cache: Path) -> bool:
+    """Whether the cache's disk has ``DISK_FLOOR`` free (the nearest folder that exists, before the cache does)."""
+
+    where = Path(cache)
+    while not where.exists() and where.parent != where:
+        where = where.parent
+    try:
+        return shutil.disk_usage(where).free >= DISK_FLOOR
+    except OSError:
+        return True
+
+
+def _build_one(folder: Path, cache: Path, sha: str) -> None:
+    ok = False
+    try:
+        ok = bool(build(folder, cache, sha).get("ok"))
+    except Exception:  # noqa: BLE001 - a broken box must never stop the others' builds
+        ok = False
+    finally:
+        with _WAKE:
+            _PENDING.discard((str(folder), sha))
+            _RUNNING.discard((str(folder), sha))
+            if ok:
+                _FAILED.pop(str(folder), None)
+            else:
+                _FAILED[str(folder)] = sha
+
+
 def _work() -> None:
-    global _WORKER
+    """One background worker: takes the queue's next build while fewer than ``PREBUILD_AT_ONCE`` background builds run,
+    until the queue has been empty for ``IDLE_S``."""
+
+    global _WORKERS, _BACKGROUND
     while True:
         with _WAKE:
-            while not _QUEUE:
-                if not _WAKE.wait(timeout=60) and not _QUEUE:
-                    _WORKER = None      # idle a minute: the thread ends; the next ensure() starts another
+            while not _QUEUE or _BACKGROUND >= PREBUILD_AT_ONCE:
+                if _WORKERS > PREBUILD_AT_ONCE:
+                    _WORKERS -= 1       # more workers than the bound allows now: this one ends
+                    return
+                if not _WAKE.wait(timeout=IDLE_S) and not _QUEUE:
+                    _WORKERS -= 1       # idle: the thread ends; the next background build starts another
                     return
             folder, cache, sha = _QUEUE.pop(0)
-        ok = False
+            key = (str(folder), sha)
+            _RUNNING.add(key)
+            _BACKGROUND += 1
         try:
-            ok = bool(build(folder, cache, sha).get("ok"))
-        except Exception:  # noqa: BLE001 - a broken box must never stop the others' builds
-            ok = False
+            if _room(cache):
+                _build_one(folder, cache, sha)
+            else:
+                # the disk is at the floor: not built and not failed, so the next pass asks again
+                with _WAKE:
+                    _PENDING.discard(key)
+                    _RUNNING.discard(key)
         finally:
             with _WAKE:
-                _PENDING.discard((str(folder), sha))
-                if ok:
-                    _FAILED.pop(str(folder), None)
-                else:
-                    _FAILED[str(folder)] = sha
+                _BACKGROUND -= 1
+                _WAKE.notify()
 
 
 def wait(timeout: float = 60.0) -> bool:

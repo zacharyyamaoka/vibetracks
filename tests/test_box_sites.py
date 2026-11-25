@@ -10,7 +10,11 @@ What must hold:
   ``MAX_BOXES`` boxes, a failed build is recorded with why and leaves nothing half-built;
 - vt serve: GET /box/<id>/ of a package box builds it in the background and serves the stock landing, its data and its
   dashboard; GET /tree.json carries the box's ``site_build`` and a ``site_version`` that is the commit served; a new
-  commit is built again and the version moves, so the open page reloads in place (S1.4).
+  commit is built again and the version moves, so the open page reloads in place (S1.4);
+- (§9) vt serve builds every package box of its tree in the background, at start and when one joins the tree, so no
+  click waits for a first build; ``PREBUILD_AT_ONCE`` background builds at a time; a box being opened jumps the queue
+  (its build starts at once, whatever the background is doing); the tree bounds the cache (every listed box keeps its
+  build, past MAX_BOXES too; a box that left the tree loses its folder); no background build below ``DISK_FLOOR``.
 """
 
 from __future__ import annotations
@@ -19,9 +23,11 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from vibetracks.core import box_sites, boxes
 
@@ -229,6 +235,108 @@ class BuildTest(Root):
                      "template/site/nav.json", "scaffold/status.json"):
             with self.subTest(need):
                 self.assertIn(need, record["files"])
+
+
+class FakeBuilds:
+    """``box_sites.build`` replaced by one that takes ``delay`` seconds, puts an index.html where a build goes, and
+    counts how many run at once and the order they finish in."""
+
+    def __init__(self, delay: float) -> None:
+        self.delay, self.lock, self.live, self.most, self.done = delay, threading.Lock(), 0, 0, []
+
+    def __call__(self, folder, cache, sha=None, builder=None):
+        with self.lock:
+            self.live += 1
+            self.most = max(self.most, self.live)
+        time.sleep(self.delay)
+        where = box_sites.box_dir(cache, folder) / sha
+        where.mkdir(parents=True, exist_ok=True)
+        (where / "index.html").write_text("<!doctype html>built\n", encoding="utf-8")
+        with self.lock:
+            self.live -= 1
+            self.done.append(Path(folder).name)
+        return {"sha": sha, "ok": True}
+
+
+class PrebuildTest(Root):
+    """PEP 0028 §9: built before anyone clicks, a click jumps the queue, the tree bounds the cache."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertTrue(box_sites.wait(120), "an earlier test's builds are still running")
+        self.addCleanup(box_sites.wait, 120)
+
+    def boxes(self, n: int, prefix: str) -> list[Path]:
+        return [make_package_box(self.root, f"{prefix}{k}_agent", f"{prefix.title()} {k} Agent") for k in range(n)]
+
+    def test_background_builds_run_prebuild_at_once_at_a_time(self) -> None:
+        made = self.boxes(5, "par")
+        fake = FakeBuilds(0.3)
+        with mock.patch.object(box_sites, "build", fake), mock.patch.object(box_sites, "PREBUILD_AT_ONCE", 2):
+            self.assertEqual(box_sites.prebuild(made, self.cache), 5, "every unbuilt package box is queued")
+            self.assertTrue(box_sites.wait(30))
+        self.assertEqual(sorted(fake.done), sorted(b.name for b in made), "every box built, none opened")
+        self.assertEqual(fake.most, 2, "two at once, never more")
+        self.assertEqual([box_sites.state(b, self.cache)["phase"] for b in made], ["built"] * 5)
+
+    def test_an_opened_box_jumps_the_queue(self) -> None:
+        queued = self.boxes(3, "bg")
+        opened = make_package_box(self.root, "click_agent", "Click Agent")
+        fake = FakeBuilds(0.5)
+        with mock.patch.object(box_sites, "build", fake), mock.patch.object(box_sites, "PREBUILD_AT_ONCE", 1):
+            box_sites.prebuild(queued + [opened], self.cache)
+            time.sleep(0.1)                     # the first background build is under way; click_agent waits fourth
+            self.assertEqual(box_sites.ensure(opened, self.cache, opened=True)["phase"], "building")
+            self.assertTrue(box_sites.wait(30))
+        self.assertLess(fake.done.index("click_agent"), fake.done.index("bg1_agent"),
+                        f"the opened box is built before the ones queued ahead of it: {fake.done}")
+        self.assertEqual(fake.done.count("click_agent"), 1, "taken out of the queue, never built twice")
+
+    def test_vt_serve_builds_every_package_box_of_its_tree_without_a_click(self) -> None:
+        made = self.boxes(2, "start")
+        home = self.root / "vthome"
+        home.mkdir(exist_ok=True)
+        tree = boxes.empty()
+        for folder in made:
+            tree, _ = boxes.apply(tree, "add", {"path": str(folder)})
+        boxes.write(boxes.tree_path(home), tree)
+        server = Server(self.root, {"edit": True})     # its vt home is <root>/vthome: the tree above
+        self.addCleanup(server.close)
+        end = time.monotonic() + 120
+        while time.monotonic() < end and any(box_sites.state(b, self.cache)["phase"] != "built" for b in made):
+            time.sleep(0.1)
+        self.assertEqual([box_sites.state(b, self.cache)["phase"] for b in made], ["built", "built"],
+                         "built at start, with no GET /box/ and no GET /tree.json")
+        later = make_package_box(self.root, "joined_agent", "Joined Agent")
+        tree, _ = boxes.apply(boxes.read(boxes.tree_path(home)), "add", {"path": str(later)})
+        boxes.write(boxes.tree_path(home), tree)
+        server.request("GET", "/tree.json")             # the page's read sees the box that joined
+        self.assertTrue(box_sites.wait(120))
+        self.assertEqual(box_sites.state(later, self.cache)["phase"], "built", "a box that joins the tree is built")
+
+    def test_the_tree_bounds_the_cache(self) -> None:
+        made = self.boxes(3, "tree")
+        fake = FakeBuilds(0)
+        with mock.patch.object(box_sites, "build", fake):
+            box_sites.prebuild(made, self.cache)
+            self.assertTrue(box_sites.wait(30))
+        names = [box_sites.box_dir(self.cache, b).name for b in made]
+        listed = frozenset(names[:2])
+        self.assertEqual(box_sites.prune(self.cache, keep=1, budget=1, listed=listed), [names[2]],
+                         "a box that left the tree goes; every box in it stays, whatever MAX_BOXES/MAX_BYTES say")
+        self.assertEqual(sorted(p.name for p in self.cache.iterdir()), sorted(names[:2]))
+
+    def test_no_background_build_below_the_disk_floor_but_an_opened_box_builds(self) -> None:
+        made = self.boxes(2, "floor")
+        fake = FakeBuilds(0)
+        with mock.patch.object(box_sites, "build", fake), mock.patch.object(box_sites, "DISK_FLOOR", 1 << 62):
+            box_sites.prebuild(made, self.cache)
+            self.assertTrue(box_sites.wait(30))
+            self.assertEqual(fake.done, [], "no disk has an exabyte free: nothing built in the background")
+            self.assertEqual(box_sites.state(made[0], self.cache)["phase"], "pending", "not failed: asked again later")
+            box_sites.ensure(made[0], self.cache, opened=True)
+            self.assertTrue(box_sites.wait(30))
+        self.assertEqual(fake.done, [made[0].name], "a box being opened builds whatever the disk")
 
 
 class ServeTest(unittest.TestCase):

@@ -2,7 +2,8 @@
 
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
   ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes). Amended
-  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`).
+  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) and §9 (every box built before it is
+  clicked, the tree bounds the cache; lane S, `vt/speed-prebuild`).
 - **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
   computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
   ends up showing"; "The cool thing is beacuse its local, we can literatly like see the data updating live." Seen
@@ -62,7 +63,7 @@ committed `site/`) and a `site/index.html`, so they stay `files`.
   425 files, 17 MB on disk (5 MB in git), byte for byte the package `uvx --from git+…@v0` installs, with a sha256 per
   file in `VENDOR.json`. One copy serves `vt new` (PEP 0026) and the build; `blackbox new`'s files are unchanged from
   0.1.7 (0.1.8 changed only the reusable workflow).
-- **When:** vt serve queues a build when a package box is opened (`GET /box/<id>/`) and its HEAD is not built, and when
+- **When** (amended by §9: every box of the tree is built in the background): vt serve queues a build when a package box is opened (`GET /box/<id>/`) and its HEAD is not built, and when
   the page's one-second `GET /tree.json` finds that a box with a build has a newer HEAD (HEAD is read from the box's git
   files, never a process). One worker thread per vt serve builds the queue in order, one `blackbox build` process at a
   time; a box folder's build holds an OS lock, so Stable and Preview (one vt home) never build the same box twice. A
@@ -74,7 +75,7 @@ committed `site/`) and a `site/index.html`, so they stay `files`.
   runs here. An opt-out key on the tree entry (build it never, show its README) is left for when a foreign box is listed.
 - **While it builds:** the older build is served (the page stays on the last commit, then moves); before the first one,
   a one-line page says it is being built. A box whose build fails shows its README with the reason above it.
-- **Bounded:** one finished build per box (the previous one is removed when the next lands), at most 16 box folders and
+- **Bounded** (amended by §9: in vt serve the tree is the bound): one finished build per box (the previous one is removed when the next lands), at most 16 box folders and
   512 MiB in all (the least recently built go first; the newest build is always kept); a `.tmp-*` older than an hour (a
   build whose process died) is removed. WHY bytes, not only a count: most sites are 17 MB (the stock dashboard), but a box
   that commits its own media is more (trajectory_tracking_agent: 167 MB), and this machine's disk is 97 % full. vt serve
@@ -117,7 +118,7 @@ half under the account footer, so its row could not be clicked.
 ## 7. Out of scope
 
 Watching a box's working tree (the package builds commits, never uncommitted files, so a rebuild would show nothing
-new); building boxes never opened; sharing the 17 MB dashboard between builds (hard links); moving the ruler's fixture
+new); building boxes never opened (taken back by §9); sharing the 17 MB dashboard between builds (hard links); moving the ruler's fixture
 boxes to the package format (ruler v3, Zach's call).
 
 ## 8. Amendment, 2026-11-25: a track opens on its box's dashboard
@@ -151,3 +152,32 @@ he reads. Lane D (`vt/dash-first`); scored by ruler v2 as `dash-first-1` against
 - **Not here:** the dashboard's own tab (`dashboard/#spec`) is not in the address, so a reload of the page opens the
   dashboard on its first tab (a live reload keeps it); a box whose `nav.json` names another home dashboard
   (`site.home`) still opens on `dashboard/` (all of Zach's boxes on 2026-11-25 name it).
+
+## 9. Amendment, 2026-11-25: every box is built before it is clicked, and the tree bounds the cache
+
+Zach, 2026-11-25: "how fast the screens apper when you click them right now they take wayyyyy to long to load" (he
+clicked Blackbox Agent Agent and the pane stayed white). Measured on his Preview: 15 of his 24 boxes had never been
+built, a box was built only when first opened, one build at a time (0.3-6.7 s each, behind whatever was queued), and the
+cache kept 16 boxes, fewer than his tree, so a box opened again later was often built again. Lane S
+(`vt/speed-prebuild`).
+
+- **Built in the background** (`core/box_sites.py` `prebuild`, `views/serve.py` `prebuild`): soon after vt serve starts
+  (a thread, page open or not) and whenever a read of the tree finds a package box whose HEAD is not built (a box that
+  joined the tree, a new commit), the box joins a background queue, the tree's open boxes before its archived ones. A
+  failed build is still not retried until HEAD moves.
+- **`PREBUILD_AT_ONCE` = 4 at a time** (never more than the machine's cores). Measured by building all 24 of his boxes
+  from nothing at load average 32 on 24 threads: one at a time 82 s, two 42 s, three 30 s, four 23 s, six 25 s, eight
+  24 s; past four the longest single build (trajectory_tracking_agent, ~20 s) is the floor, and each build only gets
+  slower.
+- **A box being opened jumps the queue:** `GET /box/<id>/` of a box whose HEAD is not built starts its build at once on a
+  thread of its own (taking it out of the queue), so it never waits for the four background builds; one already
+  building is waited for.
+- **The tree is the bound:** every box in vt serve's tree keeps its one build, and the folder of a box that left the tree
+  is removed at the next build. WHY no count or byte cap in vt serve: a cap below the tree evicts what the background just
+  built, and the next pass builds it again, forever. Measured: his tree of 47 boxes on 2026-11-25 builds to 1.18 GB (most
+  boxes 17-24 MB, trajectory_tracking_agent 171 MB), with 37 GB free. `MAX_BOXES` / `MAX_BYTES` (16 / 512 MiB) still
+  bound a build made with no tree known (a script, the tests).
+- **The disk floor:** no background build starts while the cache's disk has less than 1 GiB free, GNOME's own low-disk
+  line on this machine (gsd-housekeeping `free-size-gb-no-notify` = 1); a box being opened still builds.
+- **Unchanged:** what is served, the cache's layout and lock (Stable and Preview never build one box twice), the older
+  build served while a new one builds, `GET /tree.json`'s fields.
