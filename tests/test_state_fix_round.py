@@ -339,7 +339,14 @@ class ChildSessionBindTest(unittest.TestCase):
         self.assertEqual([(b["sid"], b["track"]) for b in self.binds()], [(f"claude-code:{self.PARENT}", "t-claim")])
 
     def test_a_child_session_spools_no_bind_and_vt_bind_refuses(self) -> None:
-        self.env["CLAUDE_CODE_CHILD_SESSION"] = "1"
+        # Amended by lane H (2026-11-25): Claude Code now sets the flag in every shell, a top-level chat's too, so the
+        # flag alone is no subagent (tests/test_headless_bind.py). A subagent is the flag plus one of the parent's
+        # subagents running a command while the parent waits on its Agent call, as here.
+        from test_headless_bind import _home  # noqa: PLC0415
+
+        home = _home(self.base, self.PARENT, top_pending={"name": "Agent", "prompt": "lane", "description": "lane"},
+                     sub_pending={"command": "vt brief t-claim"})
+        self.env.update(CLAUDE_CODE_CHILD_SESSION="1", CLAUDE_CONFIG_DIR=str(home))
         done = self.vt("brief", "t-claim")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("## 3. Next leg", done.stdout)

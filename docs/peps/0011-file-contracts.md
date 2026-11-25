@@ -265,6 +265,14 @@ On a tie: the deepest track wins, then the longest pattern, then the track id. E
 
 WHY branch before parent: a lane agent launched from a dispatcher that is bound to its own track must join the track its branch names, not the dispatcher's. Lane branches are named `vt/<track>-…`, and every note's `branches` lists `vt/<track>-*`.
 
+**Amended 2026-11-25 (lane H): who is a subagent, for the bind.** A subagent's shell names its parent's session, so its `vt brief` must not bind (fix round C-13: the orchestrator would follow whichever lane briefed last). C-13 read that from Claude Code's `CLAUDE_CODE_CHILD_SESSION`, but Claude Code 2.1.3xx sets it in every Bash shell, a top-level chat's included. Every chat's brief was refused: one bind reached the log from Nov 12 to Nov 25, and a headless `claude -p` that ran `vt brief pick-place-r1` was live and working on the bam_ws `repos` catch-all, never on its track.
+
+- The adapter's `session-env` now says `child: true` only on evidence. The flag must be set, one of the session's subagents must have a command running (its transcript ends in a tool call with no result, written in the last 15 minutes), and the shell must not be shown to be the parent's own. It is the parent's own when the parent has no command running, or when the running shell's command (`/proc`) is the parent's and not a subagent's.
+- When it can't be told, it is a child. A wrong refusal costs one bind, which the next brief or `vt bind --sid` gives back; a wrong bind moves the orchestrator.
+- Nothing depends on the entrypoint (desktop, CLI, `claude -p`, remote control) or the account: every `~/.claude*` home is searched when `CLAUDE_CONFIG_DIR` is unset.
+- `vt brief` spools its bind before it prints. WHY: `vt brief x | head` can close the pipe first, and the process then ends at the write.
+- Liveness is unchanged. A headless chat was always proved live by its session file; it only joined the wrong track.
+
 ### 2.5 `vt-record/1`: what was said
 
 **Every line** has `schema`, `id`, `ts`, `host`, `type`, `track` and `by {person, agent?, model?, sid?, via?}`.
