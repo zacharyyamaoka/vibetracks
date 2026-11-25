@@ -35,7 +35,9 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent / "static" / "vendor"
 TYPES = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".wasm": "application/wasm", ".json": "application/json",
-         ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8"}
+         ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8",
+         # PEP 0025: a box's own data-ui view file (the blackbox_agent viewer's feedback.base), which the roll-up reads
+         ".base": "text/yaml; charset=utf-8"}
 VERSIONED = re.compile(r"^/([a-z0-9-]+)@([0-9a-f]{12})(/.*)$")
 
 

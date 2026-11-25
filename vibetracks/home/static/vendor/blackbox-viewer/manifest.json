@@ -1,0 +1,18 @@
+{
+ "files": {
+  "LICENSE": "87c7eca1ff5503ce244267a34f00f015e25724b55a87d63faecfd6256831a758",
+  "pages/site/feedback.base": "f64b4d85a57871c11679b0c843d68e66a971000a070f99831140f6f8868111e8",
+  "src/components/bb-needs-you.js": "24cb69bb167384b3c062c2a2003177b87a5c62390cd7fe7afdc1afcaba540678",
+  "src/components/bb-needs-you.schema.js": "65117e28343327609905c699286619d58d34739bb2ac4a50892ddcdb3f15de1f",
+  "src/core/context.js": "a30b997a9eb57bcabf48e0aebf7e0fb99974dfb36ab2d53c325d592d8588adc1",
+  "src/core/element.js": "2aeb21bee69d4399f18c6df68190113b3853300156dc1ce4b48b048abc568d3a",
+  "src/core/inline.js": "95a96d006445f85dc269943de36e5b317275b513e3343b70b6fab99565e9175a",
+  "src/core/registry.js": "0d9b86525ebb7a21475db0f26d77f898fb0003806b033f0a9c33408df05f9aed",
+  "src/core/settings.js": "1fb3b585f64164421599fdedaf97ff1086eb82ad452f19218e49666ddd96fccd",
+  "src/core/slices.js": "314bf261a4a29a38b29a5b45fd1e4d16eb18cd6361c044317326f737255ca77c",
+  "src/core/tokens.js": "d5de6f1ff2b7bbeefae703bc77aceca7a4b4afc5966f7ec517721971c4141902",
+  "src/core/validate.js": "3d04077a3bbc8504cd17dba18367e965ba2d9f2228a34ae9a27b17326f88e88c",
+  "vendor/marked/LICENSE.md": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c",
+  "vendor/marked/marked.esm.js": "6540aa2544be84b3abdd9424fa287120e9ed7c7600512dd92c097493121a5951"
+ }
+}

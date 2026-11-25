@@ -120,3 +120,16 @@ TREE_WRITES = (
 TREE_PAGE_ONLY = frozenset(("""
     boxmenu boxsub boxfold boxviewmenu boxnaming boxdeleteask boxshowarchived boxmoveup boxmovedown boxcancel
 """).split())
+
+#: PEP 0025: the one write into a box, a feedback note in its own feedback/ (act route, CLI verb, page control in
+#: ``home/static/rollups.js``). The third half is the note itself: a person writes one in the box's folder by hand, in the
+#: same format, and the Feedback page lists it on its next read.
+BOX_WRITES = (("boxfeedback", "box-feedback", "rufbadd"),)
+#: act/boxfeedback's body key -> the CLI's say of it (``track`` and ``words`` are the verb's two positional arguments).
+BOX_FEEDBACK_FIELDS = {"track": "track", "observed": "words", "title": "--title", "polarity": "--positive",
+                       "desired": "--desired", "why": "--why", "from": "--from"}
+BOX_FEEDBACK_CLI_ONLY = {"--json": "how a verb prints"}
+#: The ``data-act`` names in rollups.js that write nothing: presets, the form opening and closing, a fold.
+ROLLUP_PAGE_ONLY = frozenset(("""
+    rupreset rufbopen rufbcancel
+""").split())

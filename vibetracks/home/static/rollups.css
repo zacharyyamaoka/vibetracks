@@ -1,0 +1,25 @@
+/* Vibe Tracks home · the roll-up pages over the boxes (PEP 0025): only the seam's own pieces. The tables are data-ui's
+   (data-ui.css), the waits the viewer's <bb-needs-you> (its own stylesheet, adopted once); nothing here restyles either. */
+
+.ru-page .sub { margin-bottom: 10px; }
+.ru-slot { min-height: 120px; }
+.ru-presets { margin: 4px 0 12px; }
+
+/* Review: one box's Needs-you under the next, as each box's own page stacks its sections */
+.ru-review { display: grid; gap: 18px; }
+.ru-review bb-needs-you[data-track] .bbn-head h3 { cursor: pointer; }
+.ru-review bb-needs-you[data-track] .bbn-head h3:hover { text-decoration: underline; }
+.ru-review bb-needs-you summary .ask { cursor: pointer; }
+
+/* Feedback: Add feedback, a calm line above the views; its form one band */
+.ru-fbbar { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: var(--fs-footnote, 12px); }
+.ru-fbbar .btn { display: inline-flex; align-items: center; gap: 6px; }
+.ru-fbbar .btn .i { width: 14px; height: 14px; }
+.ru-fbform { display: grid; grid-template-columns: auto auto 1fr; gap: 8px 12px; align-items: center; margin: 0 0 12px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.ru-fbform .fl { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-footnote, 12px); color: var(--ink-3); }
+.ru-fbform select { font: inherit; color: var(--ink); max-width: 280px; }
+.ru-fbform textarea { grid-column: 1 / -1; font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; resize: vertical; min-height: 64px; }
+.ru-fbform .ru-fbfoot { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: var(--fs-caption, 11px); }
+.ru-fbform .ru-fbfoot .spacer { flex: 1; }

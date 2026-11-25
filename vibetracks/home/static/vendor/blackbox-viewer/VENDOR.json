@@ -1,0 +1,10 @@
+{
+ "repo": "/home/bam/blackbox_agent",
+ "ref": "main",
+ "commit": "c02f44ee5e3d48167180d7fbdbac57ec6eb3d342",
+ "subject": "blackbox-agent 0.1.7: `blackbox check` finds a machine's home path in any tracked text file, not only the built site",
+ "copied": "git show <commit>:viewer/<path> for each file (the import closure of bb-needs-you.js and the Feedback tab's feedback.base), at the viewer's own layout",
+ "manifest_sha256": "bec8102cea95422c176ca096aa78c3ddb393537b69ab219440b44118d290e4a2",
+ "files": 14,
+ "license": "MIT (blackbox_agent package/LICENSE); marked: MIT (vendor/marked/LICENSE.md)"
+}
