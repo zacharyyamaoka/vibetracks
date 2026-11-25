@@ -28,6 +28,7 @@ import os
 import re
 import subprocess
 import tempfile
+from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 from . import reader
@@ -170,6 +171,33 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["items"]
                                    "track": {"type": "string"}}}}}}
 
 
+#: An answer that says this account cannot classify now, so the next account is asked: its usage limit ("You've hit
+#: your weekly limit"), a signed-out login ("Failed to authenticate: this login reached its time limit").
+REFUSED = re.compile(r"hit your [a-z ]*limit|usage limit|reached its time limit|failed to authenticate|claude auth login",
+                     re.IGNORECASE)
+
+
+def accounts() -> list[str | None]:
+    """The Claude accounts a classification may ask, in order: this one (``$CLAUDE_CONFIG_DIR``, else the default), then
+    ``$VT_CLAUDE_ACCOUNTS`` (folders, os.pathsep-separated) or, without it, every ``~/.claude-*`` folder with a login.
+    WHY (2026-11-25): the hourly miner ran on one account and failed every hour from the moment that account hit its
+    weekly limit; the person runs several accounts side by side, so the next one classifies instead."""
+
+    listed = os.environ.get("VT_CLAUDE_ACCOUNTS")
+    if listed is not None:
+        others = [p for p in listed.split(os.pathsep) if p]
+    else:
+        others = sorted(str(p) for p in Path.home().glob(".claude-*") if (p / ".credentials.json").is_file())
+    order, seen = [], set()
+    for folder in [os.environ.get("CLAUDE_CONFIG_DIR")] + others:
+        key = os.path.realpath(folder) if folder else None
+        if key in seen:
+            continue
+        seen.add(key)
+        order.append(folder)
+    return order
+
+
 def classify(batch: list[dict], model: str = MODEL, run: Any = subprocess.run, tracks: list[dict] | None = None) -> list[dict]:
     """``[{n, polarity, observed, desired, track}]`` for a batch of ``{n, text}``, by Sonnet through the logged-in CLI.
     ``tracks`` is ``[{id, title, purpose}]``: what it may name as the track a piece of feedback is about."""
@@ -182,15 +210,29 @@ def classify(batch: list[dict], model: str = MODEL, run: Any = subprocess.run, t
     command = ["claude", "-p", "--model", model, "--no-session-persistence", "--tools", "", "--strict-mcp-config",
                "--setting-sources", "", "--disable-slash-commands", "--system-prompt", SYSTEM, "--output-format", "json",
                "--json-schema", json.dumps(SCHEMA)]
-    with tempfile.TemporaryDirectory(prefix="vt-mine-") as cwd:
-        done = run(command, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=cwd,
-                   env={k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"})
-    try:
-        answer = json.loads(done.stdout or "")
-    except ValueError:
-        answer = None
-    if done.returncode != 0 or (isinstance(answer, dict) and answer.get("is_error")):
-        raise RuntimeError(f"claude -p exit {done.returncode}: {_claude_error(done, answer)}")
+    refused: list[tuple[str, str]] = []
+    for account in accounts():
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        if account:
+            env["CLAUDE_CONFIG_DIR"] = account
+        with tempfile.TemporaryDirectory(prefix="vt-mine-") as cwd:
+            done = run(command, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=cwd, env=env)
+        try:
+            answer = json.loads(done.stdout or "")
+        except ValueError:
+            answer = None
+        if done.returncode != 0 or (isinstance(answer, dict) and answer.get("is_error")):
+            why = _claude_error(done, answer)
+            if REFUSED.search(why):
+                refused.append((account or "the default account", why))
+                continue
+            raise RuntimeError(f"claude -p exit {done.returncode}: {why}")
+        break
+    else:
+        first = refused[0][1] if refused else "no account to ask"
+        rest = "; ".join(f"{who}: {why}" for who, why in refused[1:])
+        raise RuntimeError(f"claude -p exit {done.returncode if refused else 1}: {first}"
+                           + (f" (every account refused: {rest})" if rest else ""))
     if answer is None:
         raise RuntimeError(f"claude -p answered no JSON: {(done.stdout or '').strip()[:300]!r}")
     body = answer.get("structured_output") if isinstance(answer, dict) else None

@@ -13,6 +13,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from vibetracks.core import mine
@@ -186,6 +187,51 @@ SIGNED_OUT = {
               "to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs",
     "type": "result", "duration_ms": 164,
 }
+
+
+class AccountFallbackTest(unittest.TestCase):
+    """An account that refuses (its usage limit, a signed-out login) hands the classification to the next logged-in
+    account. WHY (vt-feedback-mine.service, 2026-11-25 15:00 on): the hourly miner ran on one account, which hit its
+    weekly limit ("You've hit your weekly limit · resets Dec 1"), and every run failed until the reset."""
+
+    LIMITED = {"type": "result", "is_error": True, "result": "You've hit your weekly limit · resets Dec 1, 10am (America/Vancouver)"}
+    BODY = {"items": [{"n": 0, "polarity": "negative", "observed": "x", "desired": "", "track": ""}]}
+
+    def test_a_refusing_account_hands_over_to_the_next(self) -> None:
+        used = []
+
+        def run(command, **kw):
+            used.append(kw["env"].get("CLAUDE_CONFIG_DIR"))
+            if kw["env"].get("CLAUDE_CONFIG_DIR") == "/acct/a":
+                return subprocess.CompletedProcess(command, 1, stdout=json.dumps(self.LIMITED), stderr="")
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"structured_output": self.BODY}), stderr="")
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/acct/a", "VT_CLAUDE_ACCOUNTS": os.pathsep.join(["/acct/a", "/acct/b"])}):
+            got = said.classify([{"n": 0, "text": "the search box is off"}], run=run)
+        self.assertEqual(got[0]["polarity"], "negative")
+        self.assertEqual(used, ["/acct/a", "/acct/b"])
+
+    def test_when_every_account_refuses_it_says_each_and_fails(self) -> None:
+        def run(command, **kw):
+            return subprocess.CompletedProcess(command, 1, stdout=json.dumps(self.LIMITED), stderr="")
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/acct/a", "VT_CLAUDE_ACCOUNTS": os.pathsep.join(["/acct/a", "/acct/b"])}):
+            with self.assertRaises(RuntimeError) as caught:
+                said.classify([{"n": 0, "text": "the search box is off"}], run=run)
+        self.assertIn("claude -p exit 1: You've hit your weekly limit", str(caught.exception))
+        self.assertIn("/acct/b", str(caught.exception))
+
+    def test_any_other_error_is_not_retried(self) -> None:
+        used = []
+
+        def run(command, **kw):
+            used.append(kw["env"].get("CLAUDE_CONFIG_DIR"))
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="model not found")
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/acct/a", "VT_CLAUDE_ACCOUNTS": os.pathsep.join(["/acct/a", "/acct/b"])}):
+            with self.assertRaises(RuntimeError):
+                said.classify([{"n": 0, "text": "the search box is off"}], run=run)
+        self.assertEqual(used, ["/acct/a"])
 
 
 class ClassifierErrorTest(unittest.TestCase):
