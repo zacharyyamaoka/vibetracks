@@ -73,11 +73,15 @@
   let typedAt = 0, typedQ = '';
   let backTo = null;          // what had the focus before the palette
   const perf = (window.__vtSearch = { samples: [], opens: 0 });
+  const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 200));
 
   // ------------------------------------------------------------------ the catalog and the quick switch (MiniSearch)
   let catalog = null, etag = null, index = null, indexKey = '';
   let reading = null;
   function readCatalog() {
+    // WHY only over boxes: the catalog is vt serve's, on the owner's page with a tree (a share, an export or a page of
+    // notes has none, and a read there would be a 404 in every console)
+    if (!(VT.boxes && VT.boxes.active())) return Promise.resolve();
     if (reading) return reading;
     reading = (async () => {
       try {
@@ -86,6 +90,8 @@
         catalog = await r.json();
         etag = r.headers.get('ETag');
         index = null;
+        // WHY now and not on the first key: building it takes 90-300 ms on his boxes (8.7k items); a keystroke must not pay it
+        idle(() => ensureIndex());
         if (shown) draw();
       } catch (e) { /* vt serve restarting: the next open asks again */ } finally { reading = null; }
     })();
@@ -113,7 +119,7 @@
     return out;
   }
   function ensureIndex() {
-    const key = `${catalog ? catalog.version : '-'}|${boxes().map((t) => `${t.id}:${t.label || t.title}:${t.site_default || ''}`).join(',')}`;
+    const key = `${catalog ? catalog.version : '-'}|${boxes().map((t) => `${t.id}:${t.label || t.title}:${hasDash(t) ? 1 : 0}`).join(',')}`;
     if (index && key === indexKey) return index;
     if (!window.MiniSearch) return null;
     const all = docs();
@@ -148,7 +154,7 @@
   // ------------------------------------------------------------------ full text from vt serve
   function askText(q) {
     if (pending) { clearTimeout(pending.timer); if (pending.ctl) pending.ctl.abort(); pending = null; }
-    if (q.length < MIN_TEXT) { text = null; textErr = null; return; }
+    if (q.length < MIN_TEXT || !(VT.boxes && VT.boxes.active())) { text = null; textErr = null; return; }
     const ctl = window.AbortController ? new AbortController() : null;
     const track = openTrack();
     const p = { q, ctl, timer: null };
@@ -220,6 +226,19 @@
     h += esc(s.slice(i));
     return h + (after ? '<span class="pl-cut">…</span>' : '');
   }
+  /** WHY the line's lead-in is cut again here (ClaudeParty's `shown`, Claude's palette re-cuts its snippet too): a row holds
+   *  about 110 characters, so a match late in a long line would sit past its right end, under the row's own ellipsis.
+   *  At most LEAD characters before the first match stay, from a word's start, with an explicit "…" where it is cut. */
+  const LEAD = 40;
+  function lead(hit) {
+    const first = hit.ranges && hit.ranges[0];
+    if (!first || first[0] <= LEAD) return hit;
+    let from = first[0] - LEAD;
+    const space = hit.text.indexOf(' ', from);
+    if (space >= 0 && space < first[0]) from = space + 1;
+    if (/[\uDC00-\uDFFF]/.test(hit.text[from] || '')) from--;
+    return { ...hit, text: hit.text.slice(from), ranges: hit.ranges.map(([a, b]) => [a - from, b - from]).filter(([, b]) => b > 0), cut_before: true };
+  }
   /** Where `q`'s words are in a title (the quick switch's rows), merged. */
   function titleMarks(s, q) {
     const out = [];
@@ -255,6 +274,7 @@
   }
   /** The text groups for `q` as vt serve answered them, or the one line that says why there are none yet. */
   function textGroups(q) {
+    if (!(VT.boxes && VT.boxes.active())) return { list: [], note: '<div class="pl-note">No boxes on this page to search.</div>' };
     if (q.length < MIN_TEXT) return { list: [], note: `<div class="pl-note">Type ${MIN_TEXT} characters to search the boxes' files.</div>` };
     if (textErr && textErr.q === q) return { list: [], note: `<div class="pl-note bad" data-testid="vt-search-error">${esc(textErr.message)}</div>` };
     if (!text || text.q !== q) return { list: [], note: `<div class="pl-note" data-testid="vt-search-searching">Searching the boxes' files…</div>` };
@@ -267,7 +287,8 @@
     const n = g.count === 1 ? '1 place' : `${g.count}${text.truncated ? '+' : ''} places`;
     // WHY the title alone in its own element: a row's track is the heading above it, read as the track's name
     let h = `<div class="pl-group${g.open ? ' open' : ''}" data-testid="vt-search-track" data-track="${esc(g.track)}"><span class="gt">${esc(g.title)}</span><span class="gn">${n}</span></div>`;
-    for (const hit of g.hits.slice(0, cap)) {
+    for (const raw of g.hits.slice(0, cap)) {
+      const hit = lead(raw);
       const r = { kind: 'hit', track: g.track, w: hit.where, file: hit.file, line: hit.line, linked: !!g.linked };
       const head = hit.heading ? ` <span class="pl-cut">›</span> ${esc(hit.heading.split(' > ').pop())}` : '';
       h += row(r, add(r), `<span class="pl-title"><span class="pl-loc">${esc(hit.file)}:${hit.line}</span><span class="pl-cut">${head}</span></span>`
@@ -362,7 +383,7 @@
       const now = performance.now();
       const s = perf.samples[perf.samples.length - 1];
       if (why === 'text') { if (s && s.q === q && s.text_ms == null) { s.text_ms = +(now - typedAt).toFixed(1); s.server_ms = text ? text.took_ms : null; s.places = text ? text.places : null; } }
-      else if (why !== 'keep') perf.samples.push({ q, quick_ms: +(now - typedAt).toFixed(1), draw_ms: +(now - t0).toFixed(1), text_ms: q.length < MIN_TEXT ? 0 : null });
+      else if (why === 'input') perf.samples.push({ q, quick_ms: +(now - typedAt).toFixed(1), draw_ms: +(now - t0).toFixed(1), text_ms: q.length < MIN_TEXT ? 0 : null });
     }
   }
   function mark() {
@@ -393,7 +414,7 @@
       typedAt = performance.now();
       typedQ = input.value.trim();
       askText(typedQ);
-      draw();
+      draw('input');
     });
     input.addEventListener('keydown', onKey);
     root.addEventListener('mousedown', (ev) => {
@@ -439,7 +460,13 @@
       shown = true;
       root.hidden = false;
       tab = 'All';
+      // the last query stays, selected, so typing replaces it; its places are asked again, since the open track (the
+      // one ranked first) may have changed since
+      text = null;
+      askText(input.value.trim());
       draw();
+      // the tracks or their sites moved since the last open: the index is built again now, before the first key lands
+      setTimeout(() => ensureIndex(), 0);
     }
     // WHY a window focus first: the keys may come from inside a box's frame (its frame host relays them), where the
     // focus still sits; the page takes it back before the query box can have it
@@ -480,7 +507,8 @@
     const from = pane && [...pane.querySelectorAll('iframe')].some((f) => f.contentWindow === ev.source);
     if (from) open();
   });
-  // read the catalog once the page is idle, so the first open already has it
-  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
-  idle(() => readCatalog());
+  // read the catalog once the page is idle and its tree is read, so the first open already has it
+  let tries = 0;
+  const early = () => { if (VT.boxes && VT.boxes.active()) readCatalog(); else if (++tries < 20) setTimeout(early, 1000); };
+  idle(early);
 })();
