@@ -295,6 +295,53 @@ class OsLockTest(unittest.TestCase):
             oslock.unlock(mine)
 
 
+class _AsNt:
+    """``os`` as seen from ``oslock`` on Windows: the real module, with ``name`` "nt"."""
+
+    name = "nt"
+
+    def __getattr__(self, attr: str):
+        return getattr(os, attr)
+
+
+class NtLockGraceTest(unittest.TestCase):
+    """WHY: Windows lets a terminated holder's byte-range lock go asynchronously (LockFileEx docs), so ``try_lock``
+    asks again for a short grace before saying held. Proved here on any OS with a fake ``msvcrt``."""
+
+    def run_try(self, busy_asks: float, grace: float = 0.3):
+        import errno
+        from unittest import mock
+
+        asks = []
+
+        class FakeMsvcrt:
+            LK_NBLCK, LK_UNLCK = 1, 0
+            started = time.monotonic()
+
+            @staticmethod
+            def locking(fd, mode, size):
+                asks.append(mode)
+                if time.monotonic() - FakeMsvcrt.started < busy_asks:
+                    raise OSError(errno.EACCES, "held")
+
+        with tempfile.TemporaryFile() as handle, \
+                mock.patch.object(oslock, "os", _AsNt()), mock.patch.object(oslock, "msvcrt", FakeMsvcrt), \
+                mock.patch.object(oslock, "_NT_GRACE_S", grace):
+            FakeMsvcrt.started = time.monotonic()
+            return oslock.try_lock(handle), len(asks)
+
+    def test_a_lock_the_os_is_still_letting_go_of_is_taken_within_the_grace(self) -> None:
+        taken, asks = self.run_try(busy_asks=0.1)
+        self.assertTrue(taken)
+        self.assertGreater(asks, 1, "it asked again instead of giving up on the first refusal")
+
+    def test_a_lock_that_stays_held_is_reported_held_after_the_grace(self) -> None:
+        started = time.monotonic()
+        taken, _ = self.run_try(busy_asks=60)
+        self.assertFalse(taken)
+        self.assertGreaterEqual(time.monotonic() - started, 0.3, "it waited the whole grace first")
+
+
 class _NoInodeEntry:
     """An ``os.DirEntry`` as Windows gives one: its ``stat()`` has ``st_ino`` and ``st_dev`` 0 (the file's own
     ``os.stat`` has them)."""

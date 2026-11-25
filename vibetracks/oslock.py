@@ -41,6 +41,9 @@ __all__ = ["lock", "try_lock", "unlock"]
 _NT_OFFSET = 0x7FFF0000
 #: Windows: how often ``lock`` asks again while another process holds the lock.
 _NT_POLL_S = 0.05
+#: Windows: how long ``try_lock`` keeps asking before it reports the lock held, and how often (see ``try_lock``).
+_NT_GRACE_S = 2.0
+_NT_GRACE_STEP_S = 0.025
 #: What ``msvcrt.locking`` raises when the byte is held by another process (``EACCES``; ``EDEADLOCK`` after LK_LOCK's
 #: retries).
 _NT_BUSY = {errno.EACCES, getattr(errno, "EDEADLOCK", errno.EDEADLK), errno.EDEADLK}
@@ -58,17 +61,35 @@ def _nt(handle: IO[Any], mode: int) -> None:
         os.lseek(fd, where, os.SEEK_SET)
 
 
+def _try_nt(handle: IO[Any]) -> bool:
+    """One non-blocking ask on Windows: True when taken, False when held."""
+
+    try:
+        _nt(handle, msvcrt.LK_NBLCK)
+    except OSError as error:
+        if error.errno in _NT_BUSY:
+            return False
+        raise
+    return True
+
+
 def try_lock(handle: IO[Any]) -> bool:
     """Take the lock without waiting: True when held now, False when another process holds it. Any other error
-    (a closed file, a file system without locks) is raised."""
+    (a closed file, a file system without locks) is raised.
+
+    WHY Windows asks again for up to ``_NT_GRACE_S`` before saying False: the LockFileEx documentation says a
+    process's locks are released when it terminates, but that "the time it takes the operating system to unlock
+    these locks depends upon available system resources", so a try right after a holder exited can still see the
+    lock held (CI windows: ``test_a_stale_lock_file_never_blocks_and_a_live_holder_does`` raised Busy straight after
+    its holder was killed). A live holder is still reported busy, after the grace; ``flock`` (POSIX) releases
+    synchronously, so there nothing waits."""
 
     if os.name == "nt":
-        try:
-            _nt(handle, msvcrt.LK_NBLCK)
-        except OSError as error:
-            if error.errno in _NT_BUSY:
+        deadline = time.monotonic() + _NT_GRACE_S
+        while not _try_nt(handle):
+            if time.monotonic() >= deadline:
                 return False
-            raise
+            time.sleep(_NT_GRACE_STEP_S)
         return True
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -81,7 +102,7 @@ def lock(handle: IO[Any]) -> None:
     """Take the lock, waiting for as long as another process holds it."""
 
     if os.name == "nt":
-        while not try_lock(handle):
+        while not _try_nt(handle):
             time.sleep(_NT_POLL_S)
         return
     fcntl.flock(handle, fcntl.LOCK_EX)
