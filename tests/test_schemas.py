@@ -44,7 +44,8 @@ H2 = "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f"
 TS = "2026-10-20T22:41:03.117Z"
 NOW = rules.parse_ts("2026-10-21T00:40:00Z")
 EXPECTED = {"vt-adapter-1", "vt-bug-1", "vt-bundle-1", "vt-event-1", "vt-issue-1", "vt-iteration-1", "vt-kpi-catalog-1", "vt-kpi-point-1", "vt-live-1", "vt-need-1",
-            "vt-record-1", "vt-run-1", "vt-share-1", "vt-spec-history-grid-1", "vt-space-1", "vt-state-1", "vt-state-track-1", "vt-track-1"}
+            "vt-record-1", "vt-run-1", "vt-share-1", "vt-spec-history-grid-1", "vt-space-1", "vt-state-1", "vt-state-track-1", "vt-track-1",
+            "vt-tree-1"}
 
 
 def oracle(name: str, mode: str = "strict"):
@@ -180,6 +181,12 @@ DETAIL = {"schema": "vt-state-track/1", "id": "arm", "summary": SUMMARY,
 BUNDLE = {"schema": "vt-bundle/1", "generated_at": TS, "vt": "0.4.0",
           "audience": {"kind": "share", "space": "work", "share": "public", "public": True},
           "capabilities": {}, "state": "state.json", "as_of": [{"as_of": TS}]}
+
+
+TREE = {"schema": "vt-tree/1", "pinned": ["kestrel_grasp_agent"], "sections": ["Robots"],
+        "tracks": [{"id": "kestrel_grasp_agent", "path": "~/kestrel_grasp_agent"},
+                   {"id": "plover_sort_agent", "path": "/data/plover_sort_agent", "parent": "kestrel_grasp_agent",
+                    "label": "Plover", "section": "Robots", "archived": True}]}
 
 
 def mutate(base: dict, path: list, value=None, *, drop: bool = False) -> dict:
@@ -375,6 +382,16 @@ CASES = [
     ("vt-state-track-1", mutate(DETAIL, ["memory", 0, "track"], "Robot"), False, "a memory's track is a track id"),
     ("vt-state-track-1", exported_detail(), True, "an exported session row: hashed sid, no host, account or open links"),
 
+    # PEP 0024: Vibe Tracks' own tree file
+    ("vt-tree-1", TREE, True, "a tree: a parent, a pin, a section, a label, an archived box"),
+    ("vt-tree-1", {"schema": "vt-tree/1", "pinned": [], "sections": [], "tracks": []}, True, "an empty tree"),
+    ("vt-tree-1", {**TREE, "schema": "vt-tree/2"}, False, "the schema is vt-tree/1"),
+    ("vt-tree-1", mutate(TREE, ["tracks", 0, "id"], "has space"), False, "an id is a folder name"),
+    ("vt-tree-1", mutate(TREE, ["tracks", 0, "path"], drop=True), False, "every entry names its folder"),
+    ("vt-tree-1", mutate(TREE, ["tracks", 1, "archived"], "yes"), False, "archived is true or false"),
+    ("vt-tree-1", mutate(TREE, ["tracks", 0, "status"], [{"at": TS, "status": "paused"}]), True,
+     "an entry takes a key this version does not name (a later one, kept as written: no migration)"),
+    ("vt-tree-1", mutate(TREE, ["colour"], "red"), False, "the file itself names only schema, pinned, sections and tracks"),
     ("vt-bundle-1", BUNDLE, True, "a share bundle"),
     ("vt-bundle-1", {**BUNDLE, "capabilities": {"recompute": True}}, False, "no recompute capability, ever"),
     ("vt-bundle-1", {**BUNDLE, "state": "../state.json"}, False, "state is the bundle's own state.json"),
@@ -386,6 +403,7 @@ CASES = [
 
 class SchemaFilesTest(unittest.TestCase):
     def test_the_fifteen_schemas_are_there(self) -> None:
+        # PEP 0024 adds vt-tree-1 (Vibe Tracks' own tree file over the boxes)
         self.assertEqual({p.name.removesuffix(".schema.json") for p in SCHEMAS.glob("*.schema.json")}, EXPECTED)
         self.assertEqual(set(schema.names()), EXPECTED)
 

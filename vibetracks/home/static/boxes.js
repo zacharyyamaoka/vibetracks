@@ -1,0 +1,539 @@
+/* Vibe Tracks home · boxes are the tracks (PEP 0024).
+
+   Zach, Nov 24 2026: "All vieb tracks now is though is just a side bar" and "on my computer I basically like download the
+   blackbox agent repos / And when you click each page that is eaxactly what it ends up showing." A track is a box (a
+   black-box agent repo on this machine); Vibe Tracks owns the tree over them in its own file, <vt home>/tree.json, and a
+   box holds nothing for it ("None of the agents should have a vibetracks.toml").
+
+   What this file does, and nothing else:
+   - reads GET tree.json every second (an ETag: a 304 until something changed), so a hand edit of the file, a `vt tree`
+     in a shell or a box's own status.json shows in the sidebar within a second, never by a reload;
+   - draws the sidebar's tracks from it, with sidebar.js's own trackRow (one row look for boxes and notes, so the
+     sidebar's style is one style): Pinned (pin order), the tree, then each named section; archived boxes hidden;
+   - opens a box at #/track/<id> (the route every track has) as that box's own site in the main pane, in an iframe that
+     lives outside the page's re-rendered root (so the 10 s re-render never reloads it) on the OTHER loopback name, so a
+     box's code can neither read this page's token nor call act/*; its site changing on disk reloads only the frame;
+   - the row menu's tree verbs, a drag that moves a row between rows or onto one, the view menu's New section, the
+     Delete confirmation, and vt add's half in the New track dialog: each is POST act/tree, the same core.boxes.apply as
+     `vt tree` (parity, core/parity.py TREE_WRITES).
+   NOT here: Claude's whole ··· menu, the view menu's grouping and sorting, Headless Tree under the drag, the roll-ups.
+   The drag is a small pointer handler over act/tree's move, to be swapped for Headless Tree's core (PEP 0024 §8). */
+(function () {
+  'use strict';
+  const VT = window.VT;
+  const esc = VT.esc;
+  const POLL_MS = 1000;
+  const X = (VT.boxes = {});
+  let view = null;              // GET tree.json as it was last read
+  let byId = new Map();
+  let reading = false;
+
+  // ------------------------------------------------------------------ the tree file, as vt serve reads it
+  async function poll() {
+    if (reading || document.hidden) return;
+    reading = true;
+    try {
+      const r = await fetch('tree.json', { cache: 'no-cache', headers: { Accept: 'application/json' } });
+      if (r.status === 404) { if (view) { view = null; byId = new Map(); VT.render(); } return; }
+      if (!r.ok) return;
+      const next = await r.json();
+      if (view && next.version === view.version) return;
+      const was = view;
+      view = next;
+      byId = new Map(next.tracks.map((t) => [t.id, t]));
+      // WHY no render mid-drag: the rows under the pointer are what the drop is measured against
+      if (!drag || !drag.active) VT.render();
+      if (was) live(was);
+    } catch (e) { /* vt serve restarting: the next second asks again */ } finally {
+      reading = false;
+    }
+  }
+  X.refresh = poll;
+
+  X.active = () => !!(view && view.tracks.length);
+  X.has = (id) => X.active() && byId.has(id);
+  X.nameOf = (id) => { const t = byId.get(id); return t ? (t.label || t.title) : id; };
+  const shown = () => (view ? view.tracks.filter((t) => !t.archived || VT.S.boxArchived) : []);
+
+  // ------------------------------------------------------------------ boxes as the rows sidebar.js draws
+  /** A box as a track object for sidebar.js's trackRow and VT.treeOf: its own title and state (the box's files, read by
+   *  vt serve), its parent the nearest one shown. Live sessions are not observed for a box: no count, never a 0. */
+  function asTrack(t, parent) {
+    return { id: t.id, title: t.label || t.title, box: t, state: t.state, tree: { parent }, children: [],
+      last_action: t.updated ? { ts: t.updated } : null, summary: { sessions: { total_7d: null } }, sessions_live: null,
+      rollup: null, needs_you: { open: t.waits || 0 } };
+  }
+  /** Where each shown box is drawn: 'pinned', 'section:<name>', or in the tree under its parent (null: a root). */
+  function layout() {
+    const list = shown();
+    const here = new Map(list.map((t) => [t.id, t]));
+    const vparent = (t) => {
+      let p = t.parent;
+      const seen = new Set([t.id]);
+      while (p && !here.has(p) && !seen.has(p)) { seen.add(p); p = (byId.get(p) || {}).parent; }
+      return p && here.has(p) ? p : null;
+    };
+    const pins = new Set(view.pinned);
+    const place = (t) => (pins.has(t.id) ? 'pinned' : t.section ? `section:${t.section}` : null);
+    const parentOf = new Map(list.map((t) => [t.id, vparent(t)]));
+    const kids = new Map(list.map((t) => [t.id, []]));
+    for (const t of list) { const p = parentOf.get(t.id); if (p && !place(t)) kids.get(p).push(t); }
+    // the tree section's roots have no place and no parent shown; Pinned and a section hold what is placed there
+    const roots = (where) => list.filter((t) => (where === null ? !place(t) && !parentOf.get(t.id) : place(t) === where));
+    return { list, here, place, parentOf, kids, roots,
+      pinned: view.pinned.map((id) => here.get(id)).filter(Boolean) };
+  }
+  X.tracks = () => { if (!view) return []; const L = layout(); return L.list.map((t) => asTrack(t, L.parentOf.get(t.id))); };
+  X.track = (id) => { const t = byId.get(id); return t ? asTrack(t, t.parent) : null; };
+  /** Home's rows for the boxes (views.js lists them before the notes): each box in the tree's own order and nesting
+   *  (pins and sections are the sidebar's), with what Home's columns read. WHY no numbers of its own: a box's
+   *  activity, KPIs and waits are on its own page; Home says so rather than showing a 0 nobody measured. */
+  X.homeTracks = () => {
+    if (!view) return [];
+    const L = layout();
+    return L.list.map((t) => Object.assign(asTrack(t, L.parentOf.get(t.id)), {
+      children: L.list.filter((k) => L.parentOf.get(k.id) === t.id).map((k) => k.id),
+      health: { color: 'none' }, headline: null, target: null, priority: null,
+      progress: { value: null, unknown: 'on its own page' },
+      answer: { moving: { why: 'a box: its own page shows its activity' }, improving: { why: 'on the box\'s own page' },
+        waiting: { count: 0, why: 'a box: its waits are on its own page' } } }));
+  };
+
+  const folded = (key) => !!((VT.S.boxFold || {})[key]);
+  /** Every row of a section, depth-first, through trackRow (sidebar.js), and the tree object trackRow reads. */
+  function sectionRows(roots, L, r, ui, trackRow, key, cls = '') {
+    const below = (t) => L.kids.get(t.id).flatMap((k) => [k, ...below(k)]);
+    const tree = { kept: (x) => !x.box.archived, all: (x) => below(x.box).map((k) => asTrack(k, L.parentOf.get(k.id))),
+      seenAt: ui.seenAt, kids: (x) => L.kids.get(x.id) };
+    let h = '';
+    const walk = (t, depth) => {
+      const kids = L.kids.get(t.id);
+      const open = VT.nodeOpen(t.id, kids.length, ui);
+      h += trackRow(asTrack(t, depth ? L.parentOf.get(t.id) : null), r, depth, kids.length, open, tree, ui.doc, ui);
+      if (open) kids.forEach((k) => walk(k, depth + 1));
+    };
+    roots.forEach((t) => walk(t, 0));
+    return `<div class="stree${cls ? ' ' + cls : ''}" role="tree" aria-label="${esc(key)}" data-box-section="${esc(key)}"${key === 'Tracks' ? ' data-testid="vt-side-tree"' : ''}>${h}</div>`;
+  }
+  function header(key, label, opts = {}) {
+    const fold = folded(key);
+    const tools = opts.view ? `<span class="boxtools"><span class="boxview" role="button" tabindex="0" data-act="boxviewmenu" data-pop aria-haspopup="menu" aria-label="View options" title="View options: New section, show archived">${ICON.view}</span></span>`
+      : opts.remove ? `<span class="boxtools"><span class="boxsecx" role="button" tabindex="0" data-act="boxsectionremove" data-name="${esc(opts.remove)}" aria-label="${esc('Remove the section ' + opts.remove)}" title="Remove this section (its tracks go back to the tree)">${VT.ui.icon({ name: 'x' })}</span></span>` : '';
+    return `<div class="sgh boxsec" data-testid="${key === 'tracks' ? 'vt-side-tracks-header' : 'vt-side-section'}" data-key="${esc(key)}"><span class="boxsech" role="button" tabindex="0" data-act="boxfold" data-id="${esc(key)}" aria-expanded="${!fold}">${esc(label)}</span>${tools}</div>`;
+  }
+  /** The sidebar's tracks in box mode (sidebar.js calls this in place of its tree of notes). */
+  X.rows = (r, ui, trackRow) => {
+    const L = layout();
+    let h = '';
+    // WHY no second header under Pinned: the pinned rows head the one list of tracks, the rest right below them past a
+    // faint line that takes no height, so every top-level row of the list sits at Claude's pitch from the next (S2.2
+    // measures it from a pinned row to the row after it). The list's header is Pinned while anything is pinned, else
+    // Tracks; either carries the view button. Named sections, below the list, have their own headers.
+    if (L.pinned.length) {
+      h += header('pinned', 'Pinned', { view: true });
+      if (!folded('pinned')) h += sectionRows(L.pinned, L, r, ui, trackRow, 'Pinned');
+      h += sectionRows(L.roots(null), L, r, ui, trackRow, 'Tracks', 'boxafterpins');
+    } else {
+      h += header('tracks', 'Tracks', { view: true });
+      if (!folded('tracks')) h += sectionRows(L.roots(null), L, r, ui, trackRow, 'Tracks');
+    }
+    for (const name of view.sections) {
+      const key = `section:${name}`;
+      h += header(key, name, { remove: name });
+      if (!folded(key)) h += sectionRows(L.roots(key), L, r, ui, trackRow, name);
+    }
+    if (X.naming) {
+      h += `<div class="srow boxnaming"><span class="lead-slot"></span><input class="rn" data-testid="vt-box-name" aria-label="${esc(X.naming.what)}" placeholder="${esc(X.naming.what)}" autocomplete="off" spellcheck="false"></div>`;
+    }
+    if ((view.problems || []).length) {
+      h += `<div class="boxprob" data-testid="vt-tree-problems" title="${esc(view.problems.join('\n'))}">${esc(view.problems.length === 1 ? view.problems[0] : `${view.problems.length} problems in the tree file`)}</div>`;
+    }
+    return h;
+  };
+
+  // ------------------------------------------------------------------ writes: POST act/tree, then read the file again
+  async function tree(body, quiet) {
+    let answer;
+    try { answer = await VT.B.act('tree', body); } catch (e) { answer = { ok: false, body: { error: e.message || String(e) } }; }
+    await poll();
+    if (!answer.ok) { VT.toast(`Not done: ${(answer.body && answer.body.error) || 'HTTP ' + answer.status}`); return null; }
+    if (!quiet && answer.body && answer.body.said) VT.toast(answer.body.said);
+    return answer.body;
+  }
+  X.rename = async (id, label) => {
+    const said = await tree({ op: 'rename', id, label }, true);
+    return said ? null : null;
+  };
+
+  // ------------------------------------------------------------------ the row menu (sidebar.js asks for a box's)
+  const svg = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    pin: svg('<path d="M9 3h6l-1 6 4 3v1H6v-1l4-3z"/><path d="M12 13v8"/>'),
+    archive: svg('<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8M10 12h4"/>'),
+    trash: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
+    up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+    down: svg('<path d="M12 5v14M6 13l6 6 6-6"/>'),
+    section: svg('<path d="M4 6h16M4 12h10M4 18h7"/>'),
+    view: svg('<path d="M4 7h16M7 12h10M10 17h4"/>'),
+  };
+  function item(icon, text, act, extra = '', key = '', cls = '') {
+    return `<button class="mi${cls ? ' ' + cls : ''}" role="menuitem" data-act="${act}"${extra}${key ? ` data-key="${key}" aria-keyshortcuts="${key}"` : ''}><span class="sd">${icon}</span><span>${esc(text)}</span>${key ? `<span class="r mk">${key}</span>` : ''}</button>`;
+  }
+  /** The visible siblings a row sits among in the tree section (Move up / Move down), or null outside it. */
+  function siblingsOf(id) {
+    const L = layout(), t = L.here.get(id);
+    if (!t || L.place(t)) return null;
+    const p = L.parentOf.get(id);
+    const list = p ? L.kids.get(p) : L.roots(null);
+    return { list: list.map((x) => x.id), parent: p };
+  }
+  X.menu = (m) => {
+    const t = byId.get(m.id);
+    if (!t) return '';
+    const can = VT.B && VT.B.can('edit');
+    const pinned = view.pinned.includes(t.id);
+    const at = ` data-id="${esc(t.id)}"`;
+    let items = '';
+    if (can) {
+      items += pinned ? item(ICON.pin, 'Unpin', 'boxunpin', at, 'P') : item(ICON.pin, 'Pin', 'boxpin', at, 'P');
+      if (VT.canRename()) items += item(VT.ui.icon({ name: 'pencil' }), 'Rename', 'boxrename', at, 'R');
+      const sib = siblingsOf(t.id);
+      if (sib) {
+        const i = sib.list.indexOf(t.id);
+        if (i > 0) items += item(ICON.up, 'Move up', 'boxmoveup', at);
+        if (i >= 0 && i < sib.list.length - 1) items += item(ICON.down, 'Move down', 'boxmovedown', at);
+      }
+      items += item(ICON.section, 'Move to section', 'boxsub', `${at} data-boxsub="section" aria-haspopup="menu"`).replace('</button>', '<span class="r">›</span></button>');
+      items += t.archived ? item(ICON.archive, 'Unarchive', 'boxunarchive', at, 'A') : item(ICON.archive, 'Archive', 'boxarchive', at, 'A');
+      items += item(ICON.trash, 'Delete', 'boxdeleteask', at, 'D', 'danger');
+    }
+    if (!items) items = '<div class="mi faint">Nothing to do here: this page cannot write</div>';
+    const anchor = document.querySelector(`[data-testid="vt-side-more"][data-node="${CSS.escape(m.key)}"]`);
+    const b = m.at ? { left: m.at.x, bottom: m.at.y - 4 } : anchor ? anchor.getBoundingClientRect() : { left: m.left, bottom: m.bottom };
+    const w = 220;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, b.left));
+    const top = Math.max(8, Math.min(b.bottom + 4, window.innerHeight - 260));
+    let h = `<div class="menu rowmenu" data-pop data-testid="vt-side-rowmenu" role="menu" aria-label="Actions" style="left:${left}px;top:${top}px;width:${w}px">${items}</div>`;
+    if (X.sub && X.sub.id === t.id) h += sectionMenu(t);
+    return h;
+  };
+  function sectionMenu(t) {
+    const s = X.sub, w = 200;
+    let items = view.sections.map((name) => item(ICON.section, name, 'boxsection', ` data-id="${esc(t.id)}" data-name="${esc(name)}"${t.section === name ? ' aria-checked="true"' : ''}`)).join('');
+    if (t.section) items += item(VT.ui.icon({ name: 'back' }), 'Back to the tree', 'boxsection', ` data-id="${esc(t.id)}" data-name=""`);
+    items += `<div class="sep" role="separator"></div>${item(VT.ui.icon({ name: 'plus' }), 'New section…', 'boxnaming', ` data-kind="section" data-then="${esc(t.id)}"`)}`;
+    const left = s.x + w + 8 > window.innerWidth ? Math.max(8, s.left - w - 4) : s.x;
+    const top = Math.max(8, Math.min(s.y - 5, window.innerHeight - 40 - 30 * (view.sections.length + 2)));
+    return `<div class="menu rowmenu boxsubmenu" data-pop data-testid="vt-box-sections" role="menu" aria-label="Move to section" style="left:${left}px;top:${top}px;width:${w}px">${items}</div>`;
+  }
+  /** Hovering "Move to section ›" opens its submenu beside it; hovering another item of the menu closes it. */
+  document.addEventListener('pointerover', (ev) => {
+    if (VT.pop !== 'rowmenu' || !VT.rowMenu || !X.has(VT.rowMenu.id)) return;
+    const mi = ev.target.closest && ev.target.closest('[data-testid="vt-side-rowmenu"] .mi');
+    if (!mi) return;
+    if (mi.dataset.boxsub) {
+      if (X.sub && X.sub.id === mi.dataset.id) return;
+      const r = mi.getBoundingClientRect(), menu = mi.closest('.menu').getBoundingClientRect();
+      X.sub = { id: mi.dataset.id, x: menu.right - 2, y: r.top, left: menu.left };
+      VT.render();
+    } else if (X.sub) { X.sub = null; VT.render(); }
+  });
+
+  // ------------------------------------------------------------------ the view menu, the delete confirmation
+  X.overlay = (pop) => {
+    if (pop === 'boxview' && view) {
+      const v = X.viewAt || { left: 8, bottom: 80 };
+      const items = (VT.B && VT.B.can('edit') ? item(VT.ui.icon({ name: 'plus' }), 'New section', 'boxnaming', ' data-kind="section"') : '')
+        + item(ICON.archive, VT.S.boxArchived ? 'Hide archived' : 'Show archived', 'boxshowarchived', ` aria-checked="${!!VT.S.boxArchived}"`);
+      return `<div class="menu rowmenu" data-pop data-testid="vt-box-viewmenu" role="menu" aria-label="View" style="left:${Math.max(8, v.left)}px;top:${v.bottom + 4}px;width:220px">${items}</div>`;
+    }
+    if (pop === 'boxdelete' && X.deleting && byId.has(X.deleting)) {
+      const t = byId.get(X.deleting);
+      return `<div class="dialog-scrim"><div class="dialog" data-pop role="dialog" aria-modal="true" data-testid="vt-box-delete" aria-label="${esc('Delete ' + X.nameOf(t.id))}">
+        <div class="dh"><b>Delete ${esc(X.nameOf(t.id))}?</b></div>
+        <p class="dsub">It leaves Vibe Tracks only. The box's folder <code>${esc(t.path)}</code> and its repo stay exactly as they are; its sub-tracks move up to its place. <code>vt add ${esc(t.path)}</code> lists it again.</p>
+        <div class="dfoot"><button class="btn" data-act="boxcancel">Cancel</button><button class="btn primary danger" data-act="boxdelete" data-id="${esc(t.id)}" data-testid="vt-box-delete-confirm">Delete</button></div></div></div>`;
+    }
+    return null;
+  };
+
+  /** New track's other half (sidebar.js's dialog): `vt add` for a box that already exists, under the dialog's Under. */
+  X.addBlock = () => (VT.B && VT.B.can('edit') ? `<div class="fl">Or add a box that exists <span class="faint">· its folder, or a git URL to clone (vt add)</span></div>
+      <div class="boxadd"><input data-testid="vt-box-add" aria-label="A box's folder or git URL" placeholder="~/kestrel_grasp_agent or https://github.com/…" autocomplete="off" spellcheck="false"><button class="btn" data-act="boxadd" data-testid="vt-box-add-go">Add</button></div>` : '');
+
+  // ------------------------------------------------------------------ the actions (app.js calls VT.actions[data-act])
+  const idOf = (el) => el.dataset.id || (VT.rowMenu && VT.rowMenu.id);
+  Object.assign(VT.actions, {
+    boxpin(el) { VT.pop = null; tree({ op: 'pin', id: idOf(el) }, true); },
+    boxunpin(el) { VT.pop = null; tree({ op: 'unpin', id: idOf(el) }, true); },
+    boxrename(el) { const id = idOf(el); VT.pop = null; X.sub = null; VT.startRename('track', id, 'side'); return false; },
+    boxarchive(el) { VT.pop = null; tree({ op: 'archive', id: idOf(el) }); },
+    boxunarchive(el) { VT.pop = null; tree({ op: 'unarchive', id: idOf(el) }); },
+    boxsection(el) { VT.pop = null; X.sub = null; tree({ op: 'section', id: idOf(el), name: el.dataset.name || '' }, true); },
+    boxsectionremove(el) { tree({ op: 'section-remove', name: el.dataset.name }); },
+    boxdeleteask(el) { X.deleting = idOf(el); X.sub = null; VT.pop = 'boxdelete'; },
+    boxdelete(el) { const id = el.dataset.id || X.deleting; X.deleting = null; VT.pop = null; tree({ op: 'remove', id }); },
+    boxcancel() { X.deleting = null; VT.pop = null; },
+    boxmoveup(el) { VT.pop = null; step(idOf(el), -1); },
+    boxmovedown(el) { VT.pop = null; step(idOf(el), 1); },
+    boxsub(el) {
+      const r = el.getBoundingClientRect(), menu = el.closest('.menu').getBoundingClientRect();
+      X.sub = X.sub ? null : { id: el.dataset.id, x: menu.right - 2, y: r.top, left: menu.left };
+    },
+    boxviewmenu(el) {
+      const r = el.getBoundingClientRect();
+      X.viewAt = { left: r.left, bottom: r.bottom };
+      VT.pop = VT.pop === 'boxview' ? null : 'boxview';
+    },
+    boxshowarchived() { VT.S.boxArchived = !VT.S.boxArchived; VT.pop = null; },
+    boxfold(el) { VT.S.boxFold = Object.assign({}, VT.S.boxFold); if (VT.S.boxFold[el.dataset.id]) delete VT.S.boxFold[el.dataset.id]; else VT.S.boxFold[el.dataset.id] = true; },
+    /** Opens the name field of a new section (the view menu's New section, or Move to section's New section…). */
+    boxnaming(el) { VT.pop = null; X.sub = null; X.naming = { kind: el.dataset.kind || 'section', then: el.dataset.then || null, what: 'New section name' }; X.focusNaming = true; },
+    boxsectionadd(name) {
+      const then = X.naming && X.naming.then;
+      X.naming = null;
+      tree({ op: 'section-add', name }, true).then((done) => { if (done && then) tree({ op: 'section', id: then, name }, true); });
+      return false;
+    },
+    boxadd(el) {
+      const input = el.closest('.boxadd').querySelector('input');
+      const source = input ? input.value.trim() : '';
+      if (!source) { VT.toast('Give a box\'s folder, or a git URL'); return false; }
+      const parentSel = document.querySelector('[data-testid="vt-newtrack-parent"]');
+      const parent = parentSel && X.has(parentSel.value) ? parentSel.value : null;
+      tree(Object.assign({ op: 'add', source }, parent ? { parent } : {})).then((said) => { if (said) { VT.pop = null; VT.render(); } });
+      return false;
+    },
+    /** The end of a drag: one move, as `vt tree move` would make it. */
+    boxdrop(target) { if (target && target.ok) tree(target.body, true); return false; },
+  });
+  function step(id, by) {
+    const sib = siblingsOf(id);
+    if (!sib) return;
+    const i = sib.list.indexOf(id), j = i + by;
+    if (i < 0 || j < 0 || j >= sib.list.length) return;
+    tree(Object.assign({ op: 'move', id, parent: sib.parent }, by < 0 ? { before: sib.list[j] } : { after: sib.list[j] }), true);
+  }
+  // The new section's name field: Enter makes it, Esc (or leaving it empty) does not
+  document.addEventListener('keydown', (ev) => {
+    const input = ev.target && ev.target.dataset && ev.target.dataset.testid === 'vt-box-name' ? ev.target : null;
+    if (!input) return;
+    if (ev.key === 'Enter') {
+      ev.preventDefault(); ev.stopPropagation();
+      const name = input.value.trim();
+      if (name) VT.actions.boxsectionadd(name); else X.naming = null;
+      VT.render();
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault(); ev.stopPropagation();
+      X.naming = null;
+      VT.render();
+    } else ev.stopPropagation();
+  }, true);
+  // The menu's letters (Claude's: P pin, R rename, A archive, D delete), while a box's menu is open
+  document.addEventListener('keydown', (ev) => {
+    if (VT.pop !== 'rowmenu' || !VT.rowMenu || !X.has(VT.rowMenu.id) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.target && ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable]')) return;
+    const key = (ev.key || '').toUpperCase();
+    if (!/^[A-Z]$/.test(key)) return;
+    const el = document.querySelector(`[data-testid="vt-side-rowmenu"] [data-key="${key}"]`);
+    if (!el) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    el.click();
+  }, true);
+  // Alt+↑ / Alt+↓: Move up / Move down among its siblings, for the focused box row, else (focus elsewhere in the
+  // sidebar, or nowhere) the open box: the selected row is the track a person is on
+  document.addEventListener('keydown', (ev) => {
+    if (!ev.altKey || ev.ctrlKey || ev.metaKey || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;
+    const at = ev.target && ev.target.closest ? ev.target : null;
+    const row = at && at.closest('[data-box-section] [role="treeitem"][data-node^="track:"]');
+    let id = row ? row.dataset.node.slice('track:'.length) : null;
+    if (!id && (!at || at === document.body || (at.closest('[data-testid="vt-home-sidebar"]') && !at.closest('input, textarea, select, [contenteditable]')))
+      && VT.route.name === 'track') id = VT.route.id;
+    if (!id || !X.has(id)) return;
+    ev.preventDefault();
+    step(id, ev.key === 'ArrowUp' ? -1 : 1);
+  });
+
+  // ------------------------------------------------------------------ drag: between two rows, or onto one
+  // WHY a pointer handler and not the browser's drag-and-drop: a row is a link, whose native drag carries its URL and
+  // shows no drop line; the pointer gives the line Claude and Notion draw, and the same move as act/tree.
+  let drag = null;
+  const bar = document.createElement('div');
+  bar.className = 'boxdropline';
+  bar.hidden = true;
+  document.body.appendChild(bar);
+  function rowsOf(section) {
+    return [...section.querySelectorAll('[role="treeitem"][data-node^="track:"]')].map((el) => {
+      const t = el.querySelector('.t');
+      return { el, id: el.dataset.node.slice('track:'.length), depth: +el.dataset.depth || 0, parent: el.dataset.parent || null,
+        r: el.getBoundingClientRect(), tx: (t || el).getBoundingClientRect().left };
+    });
+  }
+  /** Where a drop at (x, y) lands in the tree section: {ok, body (act/tree's move), line | onto}. */
+  function dropAt(x, y) {
+    const section = document.querySelector('[data-box-section="Tracks"]');
+    if (!section) return null;
+    const rows = rowsOf(section);
+    if (!rows.length) return null;
+    const me = rows.findIndex((w) => w.id === drag.id);
+    const mine = new Set([drag.id]);
+    if (me >= 0) for (let k = me + 1; k < rows.length && rows[k].depth > rows[me].depth; k++) mine.add(rows[k].id);
+    const deep = rows.find((w) => w.depth > 0), flat = rows.find((w) => w.depth === 0);
+    const step = deep && flat ? Math.max(8, (deep.tx - flat.tx) / deep.depth) : 16;
+    const side = section.getBoundingClientRect();
+    let i = rows.findIndex((w) => y >= w.r.top && y < w.r.bottom);
+    if (i >= 0) {
+      const w = rows[i], rel = (y - w.r.top) / w.r.height;
+      if (rel >= 0.25 && rel <= 0.75) {
+        const ok = !mine.has(w.id);
+        return { ok, onto: w, body: { op: 'move', id: drag.id, parent: w.id } };
+      }
+      if (rel > 0.75) i += 1;
+    } else {
+      i = rows.findIndex((w) => y < w.r.top);
+      if (i < 0) i = rows.length;
+    }
+    const above = rows[i - 1] || null, below = rows[i] || null;
+    const lo = below ? below.depth : 0;
+    const hi = Math.max(lo, above ? above.depth : 0);
+    const base = above ? above.tx - above.depth * step : below.tx - below.depth * step;
+    let d = lo;
+    for (let k = hi; k >= lo; k--) if (x >= base + k * step - step / 2) { d = k; break; }
+    let body;
+    if (below && d === below.depth) body = { op: 'move', id: drag.id, parent: below.parent, before: below.id };
+    else {
+      let s = i - 1;
+      while (s >= 0 && rows[s].depth > d) s--;
+      const anchor = rows[s];
+      body = { op: 'move', id: drag.id, parent: anchor.parent, after: anchor.id };
+    }
+    const lineY = above && below ? (above.r.bottom + below.r.top) / 2 : above ? above.r.bottom + 1 : below.r.top - 1;
+    const ok = !mine.has(body.parent) && body.before !== drag.id && body.after !== drag.id
+      && !(body.after && mine.has(body.after) && body.after !== drag.id);
+    return { ok, body, line: { x: base + d * step - 4, y: lineY, w: side.right - (base + d * step - 4) - 6 } };
+  }
+  function show(target) {
+    document.querySelectorAll('.boxdroponto').forEach((el) => el.classList.remove('boxdroponto'));
+    bar.hidden = true;
+    if (!target || !target.ok) return;
+    if (target.onto) { target.onto.el.classList.add('boxdroponto'); return; }
+    bar.style.left = `${Math.round(target.line.x)}px`;
+    bar.style.top = `${Math.round(target.line.y - 1)}px`;
+    bar.style.width = `${Math.max(40, Math.round(target.line.w))}px`;
+    bar.hidden = false;
+  }
+  document.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0 || !X.active() || !(VT.B && VT.B.can('edit'))) return;
+    const row = ev.target.closest && ev.target.closest('[data-box-section="Tracks"] [role="treeitem"][data-node^="track:"]');
+    if (!row || row.classList.contains('editing') || ev.target.closest('[data-act="rowmenu"], [data-act="treefold"], input')) return;
+    drag = { id: row.dataset.node.slice('track:'.length), x0: ev.clientX, y0: ev.clientY, active: false, target: null };
+  });
+  document.addEventListener('pointermove', (ev) => {
+    if (!drag) return;
+    if (!drag.active) {
+      if (Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 4) return;
+      drag.active = true;
+      document.documentElement.classList.add('vt-boxdragging');
+    }
+    ev.preventDefault();
+    drag.target = dropAt(ev.clientX, ev.clientY);
+    show(drag.target);
+  });
+  function endDrag(ev, cancel) {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    show(null);
+    document.documentElement.classList.remove('vt-boxdragging');
+    if (!d.active) return;
+    // the click that ends a drag must not open the row it ends on (and a drag that ends with no click eats nothing later)
+    const eat = (e) => { e.preventDefault(); e.stopPropagation(); window.removeEventListener('click', eat, true); };
+    window.addEventListener('click', eat, true);
+    setTimeout(() => window.removeEventListener('click', eat, true), 400);
+    setTimeout(() => VT.render(), 0);
+    if (!cancel && d.target) VT.actions.boxdrop(d.target);
+  }
+  document.addEventListener('pointerup', (ev) => endDrag(ev, false));
+  document.addEventListener('pointercancel', (ev) => endDrag(ev, true));
+  document.addEventListener('dragstart', (ev) => {
+    if (X.active() && ev.target && ev.target.closest && ev.target.closest('[data-box-section]')) ev.preventDefault();
+  });
+  document.addEventListener('keydown', (ev) => { if (drag && drag.active && ev.key === 'Escape') { drag.target = null; endDrag(ev, true); } }, true);
+
+  // ------------------------------------------------------------------ a box's own site in the main pane
+  const pane = document.createElement('div');
+  pane.id = 'vt-boxpane';
+  pane.dataset.testid = 'vt-box-pane';
+  pane.hidden = true;
+  const frame = document.createElement('iframe');
+  frame.title = 'The box\'s own site';
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  pane.appendChild(frame);
+  document.body.appendChild(pane);
+  /** The box's site on the other loopback name: another origin than this page's, the same vt serve. */
+  function siteOf(t, version) {
+    const host = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+    const origin = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? `${location.protocol}//${host}${location.port ? ':' + location.port : ''}` : '';
+    return `${origin}/box/${encodeURIComponent(t.id)}/${version ? `?v=${version}` : ''}`;
+  }
+  function go(url) {
+    // WHY replace: moving the frame must not add a history entry (Back leaves the box page, not the frame's last box)
+    try { if (frame.contentWindow && frame.dataset.box) { frame.contentWindow.location.replace(url); return; } } catch (e) { /* not loaded */ }
+    frame.src = url;
+  }
+  function sync() {
+    const r = VT.route;
+    const t = r && r.name === 'track' ? byId.get(r.id) : null;
+    const main = document.querySelector('#vt-home > main.main');
+    // a row is a link: its own drag would carry the URL and hide the drop line (the pointer handler above draws it)
+    document.querySelectorAll('[data-box-section] a[role="treeitem"]').forEach((a) => { a.draggable = false; });
+    if (!t || !X.active() || !main) { pane.hidden = true; return; }
+    if (frame.dataset.box !== t.id) { go(siteOf(t)); frame.dataset.box = t.id; frame.dataset.v = String(t.site_version || ''); }
+    const m = main.getBoundingClientRect();
+    const bar = main.querySelector('.topbar');
+    const top = bar && bar.offsetParent && bar.getBoundingClientRect().height ? bar.getBoundingClientRect().bottom : Math.max(0, m.top);
+    Object.assign(pane.style, { left: `${Math.round(m.left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(m.width)}px`, height: `${Math.round(window.innerHeight - top)}px` });
+    pane.hidden = false;
+  }
+  /** S1.4: the open box's site changed on disk: reload the frame only, in place. */
+  function live(was) {
+    const id = frame.dataset.box;
+    const t = id ? byId.get(id) : null;
+    if (!t || pane.hidden) return;
+    const v = String(t.site_version || '');
+    if (v !== frame.dataset.v) { frame.dataset.v = v; go(siteOf(t, v)); }
+  }
+  const home = document.getElementById('vt-home');
+  if (home && window.MutationObserver) new MutationObserver(sync).observe(home, { childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+  window.addEventListener('resize', sync);
+  document.addEventListener('pointermove', () => { if (document.documentElement.classList.contains('vt-resizing')) sync(); });
+
+  // ------------------------------------------------------------------ the route: #/track/<id> is a box's page when a box has the id
+  const notePage = VT.pages.track || {};
+  VT.page('track', Object.assign({}, notePage, {
+    render(r) { return X.has(r.id) ? `<div class="boxmain" data-testid="vt-box-main" data-track-id="${esc(r.id)}"></div>` : notePage.render(r); },
+    title(r) { return X.has(r.id) ? X.nameOf(r.id) : notePage.title ? notePage.title(r) : 'Track'; },
+    enter(r) { if (X.has(r.id)) { VT.markSeen(r.id); return; } if (notePage.enter) notePage.enter(r); },
+    after(main, r) { if (X.has(r.id)) { sync(); return; } if (notePage.after) notePage.after(main, r); },
+    key(ev, r) { return X.has(r.id) ? false : notePage.key ? notePage.key(ev, r) : false; },
+  }));
+  if (notePage.popover) VT.pages.track.popover = (pop, r) => (X.has(r.id) ? '' : notePage.popover(pop, r));
+
+  // the name field of a new section takes the focus once it is drawn
+  if (home && window.MutationObserver) {
+    new MutationObserver(() => {
+      if (!X.focusNaming) return;
+      const input = document.querySelector('[data-testid="vt-box-name"]');
+      if (input) { X.focusNaming = false; input.focus(); }
+    }).observe(home, { childList: true, subtree: true });
+  }
+  document.addEventListener('focusout', (ev) => {
+    if (ev.target && ev.target.dataset && ev.target.dataset.testid === 'vt-box-name' && X.naming && !ev.target.value.trim()) {
+      setTimeout(() => { if (X.naming && document.activeElement && document.activeElement.dataset.testid !== 'vt-box-name') { X.naming = null; VT.render(); } }, 150);
+    }
+  });
+
+  poll();
+  setInterval(poll, POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+})();

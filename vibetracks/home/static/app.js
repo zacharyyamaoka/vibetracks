@@ -7,6 +7,7 @@
   const VT = window.VT;
   const root = document.getElementById('vt-home');
   let inflight = false, again = false;
+  let lastSidebar = null;   // the sidebar markup on screen: VT.render keeps its nodes while it stays the same
   VT.pop = null;          // the open popover: 'display' | 'acct' | 'newtrack' | 'rowmenu' | 'share' | null
   VT.drawer = false;      // the phone drawer
 
@@ -37,11 +38,22 @@
     const sidebar = VT.pages.sidebar ? VT.pages.sidebar.render(r) : '';
     // WHY: the page is re-rendered whole every 10 s; a <details data-keep="key"> the reader opened stays open
     const kept = VT.keptOpen(root), held = VT.keptFocus(root);
-    root.innerHTML =`${sidebar}<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
+    const rest = `<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
       + `<div class="topbar"><button class="btn icon" data-testid="vt-home-menu" data-act="drawer" aria-label="Open the sidebar">${VT.ui.icon({ name: 'menu' })}</button><b class="ell">${VT.esc(title())}</b></div>`
       + `${main()}${VT.doc && VT.pop && area.popover ? area.popover(VT.pop, r) : ''}</main>`
       + `${VT.doc && VT.pages.sidebar && VT.pages.sidebar.overlay ? VT.pages.sidebar.overlay(VT.pop) : ''}`
       + `${VT.toastMsg ? `<div class="toast" role="status">${VT.esc(VT.toastMsg)}</div>` : ''}`;
+    // WHY the sidebar's own nodes stay when its markup is the same (PEP 0024): the whole page re-renders every 10 s
+    // and on every push, and a new sidebar lost its scroll position each time (a box's page changing on disk must
+    // leave the sidebar where it was, S1.4). A sidebar whose markup changed is drawn anew, as before.
+    const side = root.firstElementChild;
+    if (sidebar && side && side.matches('aside.side') && lastSidebar === sidebar) {
+      while (side.nextSibling) side.nextSibling.remove();
+      side.insertAdjacentHTML('afterend', rest);
+    } else {
+      root.innerHTML = sidebar + rest;
+      lastSidebar = sidebar;
+    }
     VT.reopen(root, kept);
     VT.refocus(root, held);   // a field being typed in keeps focus, value and caret across the 10 s re-render (core.js)
     if (!VT._keepScroll) window.scrollTo(0, y);

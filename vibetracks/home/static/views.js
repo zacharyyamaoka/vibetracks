@@ -64,7 +64,7 @@
    *  row with sub-tracks says its subtree's activity (V-11: state.json's rollup worked_s_24h and last_activity). */
   function movingCell(t, sub) {
     const mv = (t.answer && t.answer.moving) || {};
-    const f = VT.B.track(t.id).data;
+    const f = t.box ? null : VT.B.track(t.id).data;   // a box has no track file (PEP 0024: its own page has its activity)
     const strip = VT.ui.spinStrip({ days: f ? f.worked_daily || [] : null, lastWrite: t.last_producer_write || null, observed: mv.word != null });
     // WHY "agents not ingested" (V-10, contract F): with state.json's inputs [] no agent event was read on this machine,
     // so "no activity in 7 d" would claim a quiet week nobody observed
@@ -113,6 +113,8 @@
   // WHY four words (V-10; polish W-10, K-07): nothing ingested here is "not ingested", a live file past its ttl is "live
   // unknown" (vt state's why in the tooltip), and only a known 0 is "no agents": unknown is never idle and never 0
   function agentsText(t) {
+    // PEP 0024: a box's agents are its own agents/ folder's, read by vt serve (status: working)
+    if (t.box) return t.box.agents_working ? `${t.box.agents_working} working` : 'none working';
     const live = t.sessions_live, working = t.sessions_working;
     if (live == null && notShared(t)) return 'not in this share';
     if (VT.B.notIngested(t)) return 'not ingested';
@@ -123,7 +125,8 @@
   function agentsCell(t) {
     const live = t.sessions_live;
     const why = (t.summary && t.summary.sessions && t.summary.sessions.why) || null;
-    const title = live == null && notShared(t) ? 'this share leaves agent sessions out'
+    const title = t.box ? "the box's own agents/ folder: its notes that say status: working"
+      : live == null && notShared(t) ? 'this share leaves agent sessions out'
       : VT.B.notIngested(t) ? why || `no agent events ingested on ${VT.B.machine()} yet (vt serve or vt tick ingests)`
         : live == null ? VT.B.liveWhy(t)
           : live ? `${live} live session${live === 1 ? '' : 's'} joined this track (the Agents tab lists them)` : 'no live session joined this track';
@@ -259,11 +262,13 @@
   const treeOf = (t) => [t].concat(VT.B.descendants(t.id));
   function tree() {
     let h = `<div class="tree" data-testid="vt-home-tree" style="${colStyle()}"><div class="thead"><div>Name</div>${COLS.filter(([k]) => S.props[k]).map(([k, l]) => `<div class="c-${k}">${l}</div>`).join('')}</div>`;
-    const all = VT.tracks().filter(visible);
+    // PEP 0024: the boxes first (the tree Vibe Tracks' own file holds), then the tracks of notes
+    const list = VT.boxes && VT.boxes.active() ? VT.boxes.homeTracks().concat(VT.tracks()) : VT.tracks();
+    const all = list.filter(visible);
     // WHY "Tree" is the tree itself (PEP 0011 §14: one concept, a track): a top-level track's row is a track's row,
     // with vt state's roll-up on its dot, and its sub-tracks nest under it, at any depth.
     if (S.view === 'table' || S.group === 'none' || S.group === 'tree') {
-      h += nested(VT.tracks(), 0);
+      h += nested(list, 0);
     } else if (S.group === 'health' || S.group === 'state') {
       const key = S.group;
       const groups = key === 'health' ? ['red', 'yellow', 'green', 'none'] : Object.keys(VT.RANK);

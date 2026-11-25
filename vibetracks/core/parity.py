@@ -95,3 +95,24 @@ RAW_FILE = {"feedback": {"add": "a new note in the folder", "edit": "the note", 
 
 __all__ = ["NOTE_FILES", "PROPERTY_TYPE", "VIEW_FILES", "VIEW_PREFERENCES", "EXCEPTIONS", "FEEDBACK_CLI_ONLY", "FEEDBACK_FIELDS", "ITERATION_CLI_ONLY", "ITERATION_FIELDS", "PAGE_ONLY", "RAW_FILE",
            "READS", "SPEC_CLI_ONLY", "SPEC_FIELDS", "WRITES"]
+
+#: PEP 0024: Vibe Tracks' own tree file over the boxes. (act/tree op, CLI verb, page control in ``home/static/boxes.js``); each op is
+#: one ``core.boxes.apply``, so the page, the shell and a hand edit of ``<vt home>/tree.json`` (the third half) say the same thing.
+TREE_WRITES = (
+    ("add", "add", "boxadd"),
+    ("move", "tree move", "boxdrop"),
+    ("pin", "tree pin", "boxpin"),
+    ("unpin", "tree unpin", "boxunpin"),
+    ("rename", "tree rename", "boxrename"),
+    ("archive", "tree archive", "boxarchive"),
+    ("unarchive", "tree unarchive", "boxunarchive"),
+    ("section-add", "tree section-add", "boxsectionadd"),
+    ("section-remove", "tree section-remove", "boxsectionremove"),
+    ("section", "tree section", "boxsection"),
+    ("remove", "tree remove", "boxdelete"),
+)
+#: The ``data-act`` names in boxes.js that are no write of their own: menus and fields opening, folds, and the extra controls of a write
+#: above (Move up / Move down are ``move``). A new one must be listed here or in TREE_WRITES.
+TREE_PAGE_ONLY = frozenset(("""
+    boxmenu boxsub boxfold boxviewmenu boxnaming boxdeleteask boxshowarchived boxmoveup boxmovedown boxcancel
+""").split())
