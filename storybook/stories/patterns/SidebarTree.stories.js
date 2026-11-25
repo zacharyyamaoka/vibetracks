@@ -257,20 +257,20 @@ export const MenuOpen = {
   },
 };
 
-/** Renaming keeps the input in its own 26 px row with the next row 28 px below. Before the fix a top-level row's
+/** Renaming keeps the input in its own 32 px row with the next row 34 px below. Before the fix a top-level row's
  *  rename left its row open, and the whole tree was laid out inside it, over the input (Zach's Oct 16 screenshot,
  *  Sources/Images/Pasted image 20261016074518.png). */
 const renameGeometry = async ({ canvasElement }) => {
   const input = await until(() => canvasElement.querySelector('[data-testid="vt-rename"]'), 'the rename input');
   const own = input.closest('.srow');
   const b = own.getBoundingClientRect(), ib = input.getBoundingClientRect();
-  await expect(Math.round(b.height)).toBe(26);
+  await expect(Math.round(b.height)).toBe(32);
   await expect(ib.top).toBeGreaterThanOrEqual(b.top - 0.5);
   await expect(ib.bottom).toBeLessThanOrEqual(b.bottom + 0.5);
   await expect(ib.width).toBeGreaterThan(100);
   await expect(own.querySelector('[data-testid="vt-side-track"]')).toBeNull();
   const next = rows(canvasElement).find((r) => !r.classList.contains('editing') && r.getBoundingClientRect().top > b.top);
-  await expect(Math.round(next.getBoundingClientRect().top - b.top)).toBe(28);
+  await expect(Math.round(next.getBoundingClientRect().top - b.top)).toBe(34);
   window.VT.editing = null;
 };
 // Regression checks (docs/peps/0007, "Bugs"; VT-012): the rename stories are the failing-first tests for Zach's Oct 16
@@ -279,7 +279,7 @@ export const RenameTopLevel = {
   // debugShot: in a spec run's debug mode the story's screenshot goes to its test peek (storybook/lib/spec-debug.js)
   name: 'Rename a top-level track', args: { renaming: 'top' }, play: debugShot(renameGeometry), tags: ['proves:VT-012'],
   parameters: { proves: { 'VT-012': {
-    purpose: 'A top-level track renamed in the sidebar keeps its input in its own 26 px row, with its sub-tracks below it and not laid out over the input',
+    purpose: 'A top-level track renamed in the sidebar keeps its input in its own 32 px row, with its sub-tracks below it and not laid out over the input',
     bug: 'Renaming of project is glitching out', reported: '2026-10-16',
     source: '/home/bam/zach_brain/Sources/Daily Notes/Daily Note - Oct 16 2026.md#Bottom Up',
   } } },
@@ -287,7 +287,7 @@ export const RenameTopLevel = {
 export const RenameTrack = {
   name: 'Rename a track', args: { renaming: 'track' }, play: renameGeometry, tags: ['proves:VT-012'],
   parameters: { proves: { 'VT-012': {
-    purpose: 'A track renamed in the sidebar keeps its input in its own 26 px row, with the next row 28 px below',
+    purpose: 'A track renamed in the sidebar keeps its input in its own 32 px row, with the next row 34 px below',
     bug: 'Renaming of project is glitching out', reported: '2026-10-16',
     source: '/home/bam/zach_brain/Sources/Daily Notes/Daily Note - Oct 16 2026.md#Bottom Up',
   } } },

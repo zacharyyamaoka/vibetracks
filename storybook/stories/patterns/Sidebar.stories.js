@@ -28,7 +28,7 @@ function render({ selected, width, folded, menu }, ctx) {
 export default {
   title: 'Patterns/Sidebar',
   tags: ['autodocs'],
-  parameters: { ...PART, layout: 'fullscreen', docs: { description: { component: 'Claude Desktop\'s sidebar, copied (Zach, Oct 9: "I don\'t want to relearn a new sidebar"): 26 px rows, '
+  parameters: { ...PART, layout: 'fullscreen', docs: { description: { component: 'Claude Desktop\'s sidebar, copied (Zach, Oct 9: "I don\'t want to relearn a new sidebar"): 32 px rows, '
     + 'Home, Review and New track, then every track as one tree with its status dots (a top-level track first, its sub-tracks under it, at any depth), then the count of "Other sessions" no track\'s rules join. '
     + 'A leaf track is simply a row (Oct 25). The right edge drags between 220 and 480 px; the footer opens the account menu (Settings, theme, accounts). `VT.ui.sidebar({ doc, route, width, folded })`; '
     + 'the host applies the width as `--side-w`, so a drag never waits for a render.' } } },
@@ -49,8 +49,8 @@ export const Default = {
   name: 'Sidebar',
   play: async ({ canvasElement, args, globals }) => {
     const side = canvasElement.querySelector('[data-testid="vt-home-sidebar"]');
-    // Claude's row pitch: 26 px rows (tokens.css --row-h), measured
-    await expect(Math.round(side.querySelector('[data-testid="vt-side-home"]').getBoundingClientRect().height)).toBe(26);
+    // Claude's row pitch: 32 px rows (S2.2) (tokens.css --row-h), measured
+    await expect(Math.round(side.querySelector('[data-testid="vt-side-home"]').getBoundingClientRect().height)).toBe(32);
     await expect(side.querySelector('[data-testid="vt-side-resize"]').getAttribute('aria-valuenow')).toBe(String(args.width));
     await expect(side.querySelector('[data-testid="vt-side-home"]').classList.contains('sel')).toBe(true);
     // one tree, one kind of row: every row a track, never a "project" row or a "nothing below" line
