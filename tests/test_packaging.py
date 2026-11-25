@@ -215,7 +215,10 @@ class WheelTest(unittest.TestCase):
         dataui = len([p for p in (static / "vendor" / "data-ui").rglob("*") if p.is_file() and "__pycache__" not in p.parts])
         self.assertGreater(dataui, 5)
         viewer = len([p for p in (static / "vendor" / "like-obsidian").rglob("*") if p.is_file()])
-        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]), 23 + dataui + viewer)
+        # PEP 0025: the blackbox_agent viewer's parts the roll-up pages draw with (bb-needs-you, its core, feedback.base)
+        box_viewer = len([p for p in (static / "vendor" / "blackbox-viewer").rglob("*") if p.is_file()])
+        self.assertGreater(box_viewer, 5)
+        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]), 23 + dataui + viewer + box_viewer)
         for path in static.iterdir():
             if path.is_file():
                 self.assertIn(f"vibetracks/home/static/{path.name}", self.names)
