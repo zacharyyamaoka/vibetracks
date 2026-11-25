@@ -92,8 +92,8 @@
   const GROUP_ORDER = ['none', 'parent', 'state'];   // Claude's submenu order: None, Parent, State
   const SORTS = [['manual', 'Manual'], ['updated', 'Last updated'], ['created', 'Created'], ['name', 'Name']];
   /** The state groups, in the order a person acts on them; a paused track (PEP 0027 §3) sits under Paused. WHY
-   *  "Blocked" for needs_you: it is status.json's own word for it (core/boxes.py STATE_WORDS). */
-  const STATES = [['needs_you', 'Blocked'], ['working', 'Working'], ['idle', 'Idle'], ['paused', 'Paused'], ['done', 'Done'], ['unknown', 'Unknown']];
+   *  "Blocked" for needs_you: it is status.json's own word for it (core/box_states.py WORDS). */
+  const STATES = [['needs_you', 'Blocked'], ['error', 'Error'], ['working', 'Working'], ['idle', 'Idle'], ['paused', 'Paused'], ['done', 'Done'], ['unknown', 'Unknown']];
   const stateOf = (t) => (t.paused ? 'paused' : STATES.some(([w]) => w === t.state.word) ? t.state.word : 'unknown');
   /** Sort by: Manual is the file's order; Last updated and Created newest first (unknown last); Name A to Z. */
   function sorter(sort) {

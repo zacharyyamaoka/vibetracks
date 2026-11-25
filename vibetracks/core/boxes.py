@@ -45,9 +45,6 @@ REQUIRED = ("README.md", "OBJECTIVES.md", "AGENTS.md", "ledger.jsonl", "status.j
 #: A track's id is its box folder's basename (the name the CLI takes, ``--parent kestrel_grasp_agent``).
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
 ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived", "status")
-#: status.json's ``status`` (ai-team-status/1) as the page's state words. WHY blocked reads as Needs you: a blocked box
-#: waits on someone, and Claude's amber dot is "waits on you"; the box's own word stays in ``why``.
-STATE_WORDS = {"working": "working", "blocked": "needs_you", "idle": "idle", "done": "done", "paused": "paused"}
 #: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``, ``new`` is ``vt new``, PEP 0026;
 #: ``pause`` / ``resume`` are ``vt pause`` / ``vt resume``, PEP 0027) and an ``act/tree`` op (PEP 0024 §4). In the tree,
 #: ``new`` is an ``add`` of the box it has just made.
@@ -271,7 +268,7 @@ def facts(folder: Path) -> dict[str, Any]:
     """What a box says about itself, read from its own files (never from a Vibe Tracks file): its README's first
     heading, status.json's state and time, whether it has a built site. Kept per folder until one of them changes."""
 
-    from . import rollups  # noqa: PLC0415
+    from . import box_states, rollups  # noqa: PLC0415
 
     folder = Path(folder)
     key, sig = str(folder), _signature(folder)
@@ -282,7 +279,7 @@ def facts(folder: Path) -> dict[str, Any]:
     status = _json(folder / "status.json")
     status = status if isinstance(status, dict) else {}
     raw = status.get("status") if isinstance(status.get("status"), str) else None
-    word = STATE_WORDS.get(raw or "", "unknown")
+    word = box_states.word(raw)
     blocked = status.get("blocked_on") if isinstance(status.get("blocked_on"), str) else None
     why = f"status.json says {raw}" + (f": blocked on {blocked}" if blocked else "") if raw else "no state in status.json"
     site = folder / "site" / "index.html"

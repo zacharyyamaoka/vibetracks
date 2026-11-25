@@ -87,9 +87,9 @@ class Family(unittest.TestCase):
 class RollUpTest(Family):
     def test_a_parent_sums_its_subtrees_agents_and_names_a_blocked_child_as_worse(self) -> None:
         v = self.view()
-        self.assertEqual(v["p_agent"]["rollup"], {"agents": 3, "below": 3, "worse": "needs_you",
+        self.assertEqual(v["p_agent"]["rollup"], {"agents": 3, "below": 3, "worse": "needs_you", "blocked": 1,
                                                   "counts": {"blocked": 1, "working": 1, "done": 1}})
-        self.assertEqual(v["b_agent"]["rollup"], {"agents": 2, "below": 0, "worse": None, "counts": {}})
+        self.assertEqual(v["b_agent"]["rollup"], {"agents": 2, "below": 0, "worse": None, "blocked": 0, "counts": {}})
         self.assertEqual(v["l_agent"]["rollup"]["agents"], 0)
 
     def test_a_busy_child_is_not_worse_and_the_change_is_read_from_disk(self) -> None:
@@ -291,7 +291,8 @@ class ServeRollupsTest(unittest.TestCase):
 
     def test_tree_json_carries_the_roll_up_and_the_feedback_count(self) -> None:
         view = json.loads(self.server.request("GET", "/tree.json")[2])
-        self.assertEqual(view["tracks"][0]["rollup"], {"agents": 2, "below": 1, "worse": "needs_you", "counts": {"blocked": 1}})
+        self.assertEqual(view["tracks"][0]["rollup"], {"agents": 2, "below": 1, "worse": "needs_you", "blocked": 1,
+                                                       "counts": {"blocked": 1}})
         self.assertEqual(view["feedback_open"], 1)
 
     def test_review_and_feedback_json(self) -> None:
