@@ -14,7 +14,10 @@
      lives outside the page's re-rendered root (so the 10 s re-render never reloads it) on the OTHER loopback name, so a
      box's code can neither read this page's token nor call act/*; its site changing on disk reloads only the frame;
      on its dashboard when the site has one (PEP 0028 §8: #/track/<id>/landing is the landing), and the frame host
-     (box-frame.html) tells this page where the box's page went, so the address follows it (boxpage.js);
+     (box-frame.html) tells this page where the box's page went, so the address follows it (boxpage.js); each box
+     opened keeps its frame, parked out of the pane while another is shown, so opening it again is instant (PEP 0028
+     §8.1; at most KEEP, by measured memory); a box's frame starts loading on the press of its row (§8.2), and the
+     last box stays on screen until the new one has drawn itself, never a blank pane (§8.3);
    - the row menu's tree verbs, a drag that moves a row between rows, onto one or out to the left (Headless Tree's, PEP
      0030: boxtree.js), the view menu's New section, the
      Delete confirmation, and vt add's half in the New track dialog: each is POST act/tree, the same core.boxes.apply as
@@ -843,15 +846,40 @@
   document.addEventListener('pointermove', () => { if (dragging() && !byKeys()) { ht.applySubStateUpdate('dnd', null); endDrag(); } });
 
   // ------------------------------------------------------------------ a box's own site in the main pane
+  // Zach, 2026-11-25: "how fast the screens apper when you click them right now they take wayyyyy to long to load". Each
+  // box opened keeps its own frame (PEP 0028 §8.1): a box opened again is shown at once, as it was left (its page, its
+  // tab, its scroll), instead of loading its site anew (94-112 requests, 2.5-5 MB, 0.9-7.6 s measured on his Preview).
+  // The frames not shown are parked outside the pane, where the browser does not render them.
   const pane = document.createElement('div');
   pane.id = 'vt-boxpane';
   pane.dataset.testid = 'vt-box-pane';
   pane.hidden = true;
-  const frame = document.createElement('iframe');
-  frame.title = 'The box\'s own site';
-  frame.setAttribute('referrerpolicy', 'no-referrer');
-  pane.appendChild(frame);
+  // PEP 0028 §8.3: while the box clicked draws itself, the last box stays on screen with a thin line moving along the
+  // pane's top; with no box to keep (the first opened from Home), the pane in the page's own colours says which box is
+  // opening. Both only after 100 ms (boxes.css), so a switch that is done by then shows neither.
+  const wait = document.createElement('div');
+  wait.className = 'boxwait';
+  wait.dataset.testid = 'vt-box-wait';
+  wait.hidden = true;
+  wait.innerHTML = '<div class="boxwaitbar"></div><div class="boxwaitname"></div>';
+  pane.appendChild(wait);
   document.body.appendChild(pane);
+  /** How many box frames are kept, the one shown included. WHY 8: the 7 parked ones together cost about what the Vibe
+   *  Tracks page itself does, so keeping them at most doubles the app's renderer memory. Measured 2026-11-25 (Chromium
+   *  of Playwright 1.63, site isolation on, a forced GC before each reading, PSS of every browser process from
+   *  /proc/<pid>/smaps_rollup, 12 of Zach's boxes opened one after another with every frame kept): each kept dashboard
+   *  adds 14 MB (the box renderer went 80 → 230 MB from 1 to 12 frames; the browser 307 → 464 MB), and the page's own
+   *  renderer is 98 MB, so 7 × 14 MB ≈ 98 MB. It also stays well under the 16 box sites vt serve keeps built (PEP 0028
+   *  §3), so a new box's build rarely removes a kept box's. */
+  const KEEP = 8;
+  X.KEEP = KEEP;
+  /** box id -> { el: its iframe, box, onPage: the page of its site it shows, as its frame host last said ({box, path,
+   *  search, hash}) or as last asked, v: the site_version it was loaded at, used: when it was last the route's, ready:
+   *  its page has drawn itself (its frame host says so, PEP 0028 §8.3) }. */
+  const frames = new Map();
+  let current = null;   // the frame the route names
+  let onScreen = null;  // the frame on screen: the route's once it has drawn itself, the last one until then
+  let clock = 0;
   /** The other loopback name: another origin than this page's, the same vt serve ('' off loopback: this origin). */
   function boxOrigin() {
     const host = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
@@ -863,20 +891,96 @@
     const src = VT.boxPage.hrefOf(t.id, path, version, keep);
     return `${boxOrigin()}/static/box-frame.html?src=${encodeURIComponent(src)}&parent=${encodeURIComponent(location.origin)}`;
   }
-  /** onPage: the page of its site the frame shows, as the frame host last said ({box, path, search, hash}), or as last asked. */
-  let onPage = null;
-  function go(t, path, version, keep) {
+  function make(t) {
+    const el = document.createElement('iframe');
+    el.title = 'The box\'s own site';
+    el.setAttribute('referrerpolicy', 'no-referrer');
+    el.dataset.box = t.id;
+    const f = { el, box: t.id, onPage: null, v: String(t.site_version || ''), used: 0, ready: false };
+    frames.set(t.id, f);
+    return f;
+  }
+  /** WHY 17 s: the frame host's own bound (box-frame.html: the stock dashboard's longest wait before it says ready). A
+   *  frame whose host never says it has drawn (vt serve restarting under it, an error page) is shown after it, as is. */
+  const MOST_MS = 17000;
+  function go(f, t, path, version, keep) {
     const url = siteOf(t, path, version, keep);
-    onPage = { box: t.id, path, search: keep ? keep.search : '', hash: keep ? keep.hash : '' };
-    frame.dataset.box = t.id;
-    frame.dataset.page = path;
-    // WHY replace: moving the frame must not add a history entry (Back leaves the box page, not the frame's last box)
-    try { if (frame.contentWindow && frame.dataset.loaded) { frame.contentWindow.location.replace(url); return; } } catch (e) { /* not loaded */ }
-    frame.dataset.loaded = '1';
-    frame.src = url;
+    f.onPage = { box: t.id, path, search: keep ? keep.search : '', hash: keep ? keep.hash : '' };
+    f.el.dataset.page = path;
+    f.ready = false;
+    const gen = (f.gen = (f.gen || 0) + 1);
+    setTimeout(() => { if (f.gen === gen && !f.ready && frames.get(f.box) === f) { f.ready = true; present(); } }, MOST_MS);
+    // WHY replace: moving the frame must not add a history entry (Back leaves the box page, not the frame's last page)
+    try { if (f.el.isConnected && f.el.contentWindow && f.el.dataset.loaded) { f.el.contentWindow.location.replace(url); return; } } catch (e) { /* not loaded */ }
+    f.el.dataset.loaded = '1';
+    // set before it joins the page, so its first page replaces the frame's blank one: no history entry of its own
+    f.el.src = url;
+    if (!f.el.isConnected) pane.appendChild(f.el);
+  }
+  /** Which frame is on screen (data-frame): the route's once its page has drawn itself (§8.3); until then the one that
+   *  was on screen, held as it is (inert: it is no longer the route's) under the moving line, or, with none, the pane
+   *  saying which box is opening. A frame moving within its own box (a link, Back, a live reload) stays on screen. Every
+   *  other frame is out of sight and reached by nothing (a click, a Tab, a screen reader): parked out of the pane, where
+   *  the browser does not render it, once its page has drawn; in the pane but invisible while it draws (a press's
+   *  frame, the one clicked, a parked one's live reload), so it is ready when it is shown. WHY not parked then: the
+   *  browser runs no animation frame in a frame out of the viewport, and the stock dashboard waits on them before it
+   *  draws (measured: parked, it never got ready). */
+  function present() {
+    if (onScreen && frames.get(onScreen.box) !== onScreen) onScreen = null;
+    if (current && (current.ready || current === onScreen)) onScreen = current;
+    for (const f of frames.values()) {
+      const on = f === onScreen;
+      f.el.dataset.frame = on ? 'shown' : f.ready ? 'parked' : 'loading';
+      const live = on && f === current;
+      f.el.inert = !live;
+      if (live) f.el.removeAttribute('aria-hidden'); else f.el.setAttribute('aria-hidden', 'true');
+    }
+    const waiting = !!current && current !== onScreen;
+    wait.hidden = !waiting;
+    wait.classList.toggle('alone', waiting && !onScreen);
+    if (waiting) {
+      const name = `Opening ${X.nameOf(current.box)}…`;
+      const label = wait.lastElementChild;
+      if (label.textContent !== name) label.textContent = name;
+    }
+  }
+  /** At most KEEP frames: the least recently opened go first; the route's and the one on screen are always kept. */
+  function evict() {
+    if (frames.size <= KEEP) return;
+    const old = [...frames.values()].filter((f) => f !== current && f !== onScreen).sort((a, b) => a.used - b.used);
+    while (frames.size > KEEP && old.length) {
+      const f = old.shift();
+      f.el.remove();
+      frames.delete(f.box);
+    }
   }
   /** The page of the open box's site the route names: its default page (site_default: the dashboard when it has one). */
   const wanted = (t, r) => VT.boxPage.pathOf(r && r.page, t.site_default);
+  /** PEP 0028 §8.2: a box's frame starts loading on the press of a link that opens it (a sidebar row, a row on Home),
+   *  not on the click that follows, so its site loads while the button is down. A box already kept is left as it is
+   *  (the click shows it, or moves it to the page the link names). A press that turns into a drag or goes nowhere
+   *  leaves a frame loaded unseen, which is kept like any other, within KEEP. */
+  function prepare(id, page) {
+    const t = byId.get(id);
+    if (!t || !X.active() || frames.has(id)) return;
+    const f = make(t);
+    go(f, t, wanted(t, { page }));
+    f.v = String(t.site_version || '');
+    f.used = ++clock;
+    present();
+    evict();
+  }
+  // WHY mousedown, not pointerdown: the same press for a mouse or a trackpad, sent in the same input task; and no
+  // pointerdown handler may come back here (the hand-rolled drag it drove is gone for Headless Tree's, PEP 0030,
+  // tests/test_stock_tree.py)
+  document.addEventListener('mousedown', (ev) => {
+    if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || !ev.target || !ev.target.closest) return;
+    const a = ev.target.closest('a[href^="#/track/"]');
+    // a row's own controls (its ··· menu, its fold) open no page
+    if (!a || ev.target.closest('[data-act]') !== a.closest('[data-act]')) return;
+    const r = VT.routeOf(a.getAttribute('href'));
+    if (r && r.name === 'track' && X.has(r.id)) prepare(r.id, r.page);
+  }, true);
   function sync() {
     const r = VT.route;
     const t = r && r.name === 'track' ? byId.get(r.id) : null;
@@ -884,41 +988,71 @@
     // a box row is a link, and drags only where Headless Tree reads it (mountTree: the manual tree's section)
     document.querySelectorAll('[data-box-section] a[role="treeitem"]').forEach((a) => { a.draggable = false; });
     mountTree();
-    if (!t || !X.active() || !main) { pane.hidden = true; return; }
+    if (!t || !X.active() || !main) {
+      // every kept frame parks with the pane (display: none renders nothing), and none is the route's; a box opened
+      // from here next starts on the pane's own colours, never on the page of a box left before
+      if (current || onScreen) { current = null; onScreen = null; present(); }
+      pane.hidden = true;
+      return;
+    }
     const path = wanted(t, r);
-    if (!onPage || onPage.box !== t.id || onPage.path !== path) { go(t, path); frame.dataset.v = String(t.site_version || ''); }
+    const f = frames.get(t.id) || make(t);
+    if (!f.onPage || f.onPage.path !== path) { go(f, t, path); f.v = String(t.site_version || ''); }
+    f.used = ++clock;
+    if (current !== f) { current = f; present(); }
+    evict();
     const m = main.getBoundingClientRect();
     const bar = main.querySelector('.topbar');
     const top = bar && bar.offsetParent && bar.getBoundingClientRect().height ? bar.getBoundingClientRect().bottom : Math.max(0, m.top);
     Object.assign(pane.style, { left: `${Math.round(m.left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(m.width)}px`, height: `${Math.round(window.innerHeight - top)}px` });
     pane.hidden = false;
   }
-  /** S1.4: the open box's site changed on disk: reload the frame only, in place, on the page the reader is on (its tab
-   *  kept); a box whose first build just landed moves from "building" to the page its track opens on. */
+  /** S1.4: a kept box's site changed on disk: its frame reloads in place, shown or not, on the page the reader left it on
+   *  (its tab kept), so a box opened again is current; a box whose first build just landed moves from "building" to
+   *  the page its track opens on. A box gone from the tree loses its frame. */
   function live(was) {
-    const id = frame.dataset.box;
-    const t = id ? byId.get(id) : null;
-    if (!t || pane.hidden) return;
-    const v = String(t.site_version || '');
-    if (v === frame.dataset.v) return;
-    frame.dataset.v = v;
-    const r = VT.route;
-    const path = r && r.name === 'track' && r.id === id ? wanted(t, r) : (onPage ? onPage.path : '');
-    go(t, path, v, onPage && onPage.box === id && onPage.path === path ? onPage : null);
+    const before = new Map((was ? was.tracks : []).map((t) => [t.id, t]));
+    for (const f of [...frames.values()]) {
+      const t = byId.get(f.box);
+      if (!t) { if (f !== current) { f.el.remove(); frames.delete(f.box); } continue; }
+      const v = String(t.site_version || '');
+      if (v === f.v) continue;
+      // WHY a parked frame waits for a build: vt serve keeps 16 sites built (PEP 0028 §3), so a new box's build can remove
+      // a kept box's; reloading it then would ask for that build again and remove the next one's, round the kept boxes
+      if (f !== current && !v) continue;
+      f.v = v;
+      const r = VT.route;
+      let path;
+      if (f === current && r && r.name === 'track' && r.id === f.box) path = wanted(t, r);
+      else {
+        // a parked frame on the page its track opened on follows that page (the landing while it built → the dashboard)
+        const old = before.get(f.box);
+        const at = f.onPage ? f.onPage.path : '';
+        path = old && VT.boxPage.pageOf(at, old.site_default) === '' ? wanted(t, null) : at;
+      }
+      go(f, t, path, v, f.onPage && f.onPage.path === path ? f.onPage : null);
+    }
+    present();
   }
   /** The frame host says where the box's page went (a link in the box's own site, Back, a tab): the address follows,
    *  in place (replaceState: the frame's own navigation is the one history entry, and the frame is not moved again). */
   window.addEventListener('message', (ev) => {
-    if (ev.source !== frame.contentWindow || ev.origin !== boxOrigin()) return;
+    if (ev.origin !== boxOrigin()) return;
+    let f = null;
+    for (const x of frames.values()) if (ev.source === x.el.contentWindow) { f = x; break; }
+    if (!f) return;
     const m = ev.data;
     if (!m || m.vt !== 'box-frame' || typeof m.href !== 'string') return;
     const here = VT.boxPage.at(m.href);
     // WHY the box is the frame's, never the message's alone: a late word from a page the frame already left is not news
-    if (!here || here.box !== frame.dataset.box) return;
-    onPage = here;
-    frame.dataset.page = here.path;
+    if (!here || here.box !== f.box) return;
+    f.onPage = here;
+    f.el.dataset.page = here.path;
+    // §8.3: has its page drawn itself (a host that does not say is taken at its word: drawn)
+    const ready = m.ready !== false;
+    if (ready !== f.ready) { f.ready = ready; present(); }
     const r = VT.route, t = byId.get(here.box);
-    if (!t || !r || r.name !== 'track' || r.id !== here.box) return;
+    if (f !== current || !t || !r || r.name !== 'track' || r.id !== here.box) return;
     const query = (location.hash.split('?')[1]) || '';
     const hash = VT.boxPage.hashOf(here.box, VT.boxPage.pageOf(here.path, t.site_default), query);
     if (hash === location.hash) return;

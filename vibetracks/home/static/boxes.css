@@ -3,9 +3,30 @@
    WHY :where() on the headers: home.css's .sgh is the list header's look (S2.2, Claude's measurements); these are only
    the fallbacks under it, at no specificity, so a header looks like the sidebar's whatever .sgh says. */
 
-#vt-boxpane { position: fixed; z-index: 20; background: var(--page); }
+#vt-boxpane { position: fixed; z-index: 20; background: var(--page); overflow: hidden; }
 #vt-boxpane[hidden] { display: none; }
-#vt-boxpane iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--page); }
+#vt-boxpane iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: var(--page); }
+/* a kept box's frame while another is shown (PEP 0028 §8.1): its own size, so its page keeps its layout and scroll, but
+   out of the pane, so the browser does not render it (measured: a cross-origin frame out of the viewport runs no
+   animation frames) and it is clipped from every hit test; visibility too, so it is never painted on top */
+#vt-boxpane iframe[data-frame="parked"] { transform: translateX(calc(-100% - 100vw)); visibility: hidden; }
+/* a frame loading unseen (PEP 0028 §8.2: a press's, a parked frame's live reload): in the pane, so the browser renders
+   it (the stock dashboard waits on animation frames before it draws), but invisible and hit-tested by nothing */
+#vt-boxpane iframe[data-frame="loading"] { visibility: hidden; }
+/* PEP 0028 §8.3, while the box clicked draws itself: a thin line moving along the pane's top over the last box's page,
+   kept as it was; with no box to keep, the pane in the page's own colours and which box is opening. WHY 100 ms before
+   either shows: under 0.1 s a change reads as instantaneous (Nielsen, Usability Engineering, 1993, ch. 5), so a switch
+   done by then (a kept box, a press's frame already drawn) shows no line and no label, nothing that flickers */
+#vt-boxpane .boxwait { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+#vt-boxpane .boxwait[hidden] { display: none; }
+#vt-boxpane .boxwait.alone { background: var(--page); }
+.boxwait .boxwaitbar { position: absolute; left: 0; right: 0; top: 0; height: 2px; overflow: hidden; opacity: 0; animation: boxwait-in 0s 100ms forwards; }
+.boxwait .boxwaitbar::before { content: ''; position: absolute; top: 0; bottom: 0; left: -30%; width: 30%; background: var(--accent); animation: boxwait-run 1.2s ease-in-out infinite; }
+.boxwait .boxwaitname { display: none; }
+.boxwait.alone .boxwaitname { display: block; padding: 22px 28px; font-size: var(--fs-caption, 12px); color: var(--ink-3); opacity: 0; animation: boxwait-in 0s 100ms forwards; }
+@keyframes boxwait-in { to { opacity: 1; } }
+@keyframes boxwait-run { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .boxwait .boxwaitbar::before { animation: none; left: 0; width: 100%; opacity: .5; } }
 /* the frame must not take the pointer from a sidebar resize or a drag that crosses it */
 .vt-resizing #vt-boxpane, .vt-boxdragging #vt-boxpane { pointer-events: none; }
 .boxmain { min-height: 100vh; }

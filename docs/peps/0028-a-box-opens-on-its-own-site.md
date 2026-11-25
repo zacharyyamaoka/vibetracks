@@ -2,10 +2,10 @@
 
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
   ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes). Amended
-  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) §9 (every box built before it is
-  clicked, the tree bounds the cache) , §10 (`GET /tree.json` reads no box that has not moved), §11
-  (answers leave at once: no Nagle) and §12 (a box page's files are served from the kept view); lane S,
-  `vt/speed-prebuild`.
+  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`), §8.1-8.3 (a track's page shows
+  fast when it is clicked; lane F, `vt/speed-frames`), §9 (every box built before it is clicked, the tree bounds
+  the cache), §10 (`GET /tree.json` reads no box that has not moved), §11 (answers leave at once: no Nagle) and §12
+  (a box page's files are served from the kept view); lane S, `vt/speed-prebuild`.
 - **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
   computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
   ends up showing"; "The cool thing is beacuse its local, we can literatly like see the data updating live." Seen
@@ -154,6 +154,91 @@ he reads. Lane D (`vt/dash-first`); scored by ruler v2 as `dash-first-1` against
 - **Not here:** the dashboard's own tab (`dashboard/#spec`) is not in the address, so a reload of the page opens the
   dashboard on its first tab (a live reload keeps it); a box whose `nav.json` names another home dashboard
   (`site.home`) still opens on `dashboard/` (all of Zach's boxes on 2026-11-25 name it).
+
+## 8.1 Amendment, 2026-11-25: a track's page shows fast when it is clicked
+
+Zach, 2026-11-25: "how fast the screens apper when you click them right now they take wayyyyy to long to load"; his
+screenshot showed the main pane blank white after a click. Measured on his Preview (headless Chromium): every click built
+the box's frame anew, so even a box opened a second earlier loaded in full, 94-112 requests and 2.5-5 MB (the stock
+dashboard is ~90 ES modules, each revalidated, none shared between boxes), 0.9-1.2 s from the click to the dashboard at
+best and 7.6 s with a slow server. Lane F (`vt/speed-frames`) changes only the page's side; vt serve's side (prebuilt
+sites, a cheaper `tree.json`) is lane `vt/speed-prebuild`.
+
+- **Each box opened keeps its frame** (`static/boxes.js`). The pane holds one frame (and frame host) per box opened, not
+  one for all: the box the route names is shown, the others are parked out of the pane (their own size, so their page
+  keeps its layout, tab and scroll; out of the viewport, so the browser renders nothing of them, runs no animation
+  frame and hit-tests none; `inert`, `aria-hidden`). Opening a kept box shows its frame as it was left, asking vt serve
+  for nothing; a route naming another page of its site moves it there as before. At most `KEEP` (8) frames are kept,
+  the least recently opened going first. WHY 8: each kept dashboard frame measured 14 MB (PSS of every browser process,
+  site isolation on, a forced GC before each reading, 12 of Zach's boxes kept one after another) and the page's own
+  renderer 98 MB, so the 7 parked frames at most double the app's renderer memory; and 8 stays well under the 16 box
+  sites vt serve keeps built (§3), so a new box's build rarely removes a kept box's.
+- **A kept frame follows its box** (S1.4): when `tree.json`'s `site_version` for a kept box moves to a new build, its
+  frame reloads in place (`location.replace`, so no history entry), shown or parked, on the page and tab it was left
+  on; a parked frame that was on the page its track opens on follows that page (the "building" landing → the dashboard).
+  A parked frame whose build vt serve removed (`site_version` back to none) is left as it is until a build lands. WHY:
+  reloading it would ask for that build again, which removes the next kept box's build, round the kept boxes.
+- **The address and history are §8's, per frame:** the frame host of the box on screen says where its page went and
+  the address follows with `replaceState`; a parked frame's word never moves the address. A row's click is the one new
+  entry (a hash change); Back and Forward between two boxes show each kept frame as it was; a frame's own navigation
+  stays its one entry. A box removed from the tree loses its frame.
+- **Measured** (2026-11-25, a scratch `vt serve` over a copy of Zach's tree and builds, 8 of his boxes, headless
+  Chromium, the time from the row's `pointerdown` to that box's dashboard painted in the pane, the median of 8 opens;
+  the machine was shared, load 50 on 24 cores): opening a box again went from 494 ms and 100 requests (all 304s) to
+  148 ms and none of its site (the requests left are the page's own one-second polls; the click's own press, 90 ms in
+  the probe, is inside both numbers).
+- **A box starts loading on the press** (§8.2, `static/boxes.js` `prepare`): the press (`mousedown`) of a link that opens
+  a box (a sidebar row, a row on Home; the primary button, no modifier key, not on the row's own ··· menu or fold) makes
+  that box's frame and starts its site loading, so the load overlaps the press (however long the button is down) instead
+  of starting at the click. The press moves nothing on screen: the frame loads unseen, in the pane but invisible
+  (`data-frame="loading"`), so the browser renders it (out of the viewport it would not run the animation frames the
+  stock dashboard waits on before it draws); the click then shows it. A box already kept is left as it is. A press that
+  turns into a drag or goes nowhere leaves a frame kept like any other, within `KEEP`. WHY not on hover: a
+  pointer on its way down the list crosses many rows, each a ~100-request load on the one vt serve, and loads at once
+  slow each other (measured: 6 dashboards loading together took 4.5 s each, against 1.1 s alone), so a hover would slow
+  the box actually clicked; the press is the first moment the box is chosen. Measured (the probe's 90 ms press): the first
+  request for the box's site went from 120-170 ms after the press to 8-12 ms (medians per pass, 4 of Zach's boxes); the
+  time to the drawn page moves by the same amount but was inside the shared machine's noise (load 50-90 on 24 cores).
+- **No blank pane while a box draws itself** (§8.3). The frame host says, with each word, whether the box's page has
+  drawn itself yet: `{vt: 'box-frame', href, ready}`. The stock dashboard says so itself (`window.__dash.ready`, the word
+  blackbox_agent's `dashboard.js` names "what a headless check waits on", or an error in `__dash.errors`); any other page
+  (a landing, a README, the "building" line) has drawn itself by its `load`. `ready` is per page of the frame: once
+  true it stays true for that page (the dashboard's own tab changes say nothing new). A page that never says is taken
+  as drawn after 17 s, the dashboard's own longest wait before it says ready (400 animation frames, ~6.7 s at 60 Hz, then
+  up to 10 s for a note); the page gives a frame whose host never speaks (vt serve restarting under it, an error page)
+  the same 17 s. A host that sends no `ready` is taken at its word: drawn.
+  - **From a box:** the box clicked loads in the pane, invisible, and the last box's page stays on screen exactly as it
+    was until the new one has drawn, then the two swap in one frame. The kept page is `inert` meanwhile (it is no longer
+    the route's: nothing in it can be clicked), and a thin line in the accent colour moves along the pane's top.
+  - **From Home** (no box on screen to keep): the pane in the page's own colours says "Opening <name>…" until the page
+    has drawn.
+  - The address, the sidebar's selection and the page title move at the click, as before; a frame moving within its own
+    box (a link in it, Back, a live reload) stays on screen as before. The line and the label show only after 100 ms,
+    so a switch done by then (a kept box, a press's frame already drawn) shows neither: under 0.1 s a change reads as
+    instantaneous (Nielsen, *Usability Engineering*, 1993, ch. 5).
+  - WHY keep the last page rather than a placeholder each time: the white Zach saw was the dashboard's own empty
+    `<body>` (`background: #fff`) waiting for its ~90 modules, and a placeholder in the page's colours is as blank in the
+    light theme (`--page` is `#fcfcfb`); a held page then one swap is one change on screen where a placeholder is two,
+    and it is how Chrome itself moves between two pages of one site (paint holding: the old page stays until the new
+    one's first paint).
+- **Measured, §8.1-8.3 together** (2026-11-25, a scratch `vt serve` over a copy of Zach's tree and builds, 8 of his boxes,
+  headless Chromium; the time from the row's `pointerdown`, a 90 ms press, to that box's dashboard drawn and on top of
+  the pane, stamped in the pages; the machine was shared, load 50-70 on 24 cores, so main and this lane were driven
+  in one browser, one open each in turn, 16 opens per row):
+
+  | Open | main | §8.1-8.3 | paired difference (median) |
+  |---|---|---|---|
+  | again, in the same page | 1079 ms (max 2244), 101 requests, 31 kB | 143 ms (max 226), none of its site | -864 ms |
+  | first, cold HTTP cache | 1360 ms (max 2415), 101 requests, 2.7 MB | 1303 ms (max 2239), the same | -160 ms |
+  | first after a reload, warm cache | 974 ms (max 2147), 101 requests, 31 kB | 762 ms (max 2109), the same | -166 ms |
+  | the first request for the box's site | 121-137 ms after the press | 5-7 ms after the press | |
+
+  The pane is never blank on the way (`tests/test_box_frames_kept.py` `NoBlankPaneTest`: the last page's pixels are
+  unchanged until the new one has drawn). A first open still asks vt serve for the box's ~100 files (the stock
+  dashboard's ES modules, each revalidated), which is vt serve's side (lane `vt/speed-prebuild`). Tried and not kept:
+  hearing the dashboard's `ready` through a MutationObserver as well as the frame host's 16 ms timer, and painting the
+  loading frame at opacity 0.001 rather than hiding it; neither moved the 30-150 ms from "drawn" to "on screen"
+  (measured both ways).
 
 ## 9. Amendment, 2026-11-25: every box is built before it is clicked, and the tree bounds the cache
 
