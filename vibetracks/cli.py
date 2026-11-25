@@ -335,7 +335,7 @@ def usage(prog: str) -> str:
 
     from . import __version__  # noqa: PLC0415
 
-    verbs = sorted({*CORE_VERBS, "serve", "init", "new", "spec"})
+    verbs = sorted({*CORE_VERBS, "serve", "init", "new", "spec"} | ({"create"} if prog == "vt" else set()))
     lines, line = [], " "
     for verb in verbs:
         if len(line) + len(verb) > 78:
@@ -366,6 +366,10 @@ def vt_main(argv: list[str] | None = None) -> None:
         from .views.serve import main as serve_main  # noqa: PLC0415
 
         raise SystemExit(serve_main(arguments[1:]))
+    if verb == "create":
+        # WHY an alias: Zach, 2026-11-25, "the agent should have access to the vt cli where it can go like vt create
+        # NEW_TRACK_NAME". `vt create` is `vt new` (PEP 0026), word for word; the /vibetrack skill uses it.
+        arguments[0] = verb = "new"
     if verb in AUG25_ONLY:
         raise SystemExit(f"vt: `{verb}` is the Aug 25 panel's verb, not a vt command; it still runs as "
                          f"`vibetracks {verb}` until close-out. `vt --help` lists vt's commands.")

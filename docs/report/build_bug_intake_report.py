@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-SKILL = Path(__file__).resolve().parents[2] / "agent/claude/vibetracks/SKILL.md"
+SKILL = Path(__file__).resolve().parents[2] / "agent/claude/vibetrack/SKILL.md"
 
 CAPTIONS = {
     "red-tab": "Red, on the scratch commit: the project header's rename branch leaves its row open. VT-012 is red with \"1 bug · 1 still failing\"; its three regression checks carry a bug glyph, one fails, and the area and the track turn red with it.",
@@ -93,7 +93,7 @@ def build(assets: Path, out: Path) -> None:
 <h3><code>spec gaps</code> on a synthetic fixture with one reported, unguarded bug</h3><pre>{html.escape((assets / 'gaps-synthetic.txt').read_text())}</pre>
 <h3><code>spec gaps</code> on this repo (the rename bug is guarded, so nothing is listed)</h3><pre>{html.escape(chr(10).join((assets / 'gaps-real.txt').read_text().splitlines()[-4:]))}</pre>
 
-<h2>The skill's procedure (read from <code>agent/claude/vibetracks/SKILL.md</code>)</h2>
+<h2>The skill's procedure (read from <code>agent/claude/vibetrack/SKILL.md</code>)</h2>
 <pre>{procedure()}</pre>
 
 <h2>How a regression check is marked</h2>

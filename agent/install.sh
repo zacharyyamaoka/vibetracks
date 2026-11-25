@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install Vibe Tracks for interactive agent use:
 #   1. the `vibetracks` CLI (editable, so repo updates propagate)
-#   2. the /vibetracks skill for Claude Code   (~/.claude/skills/vibetracks)
-#   3. the /vibetracks prompt for Codex        (~/.codex/prompts/vibetracks.md)
+#   2. the /vibetrack skill for Claude Code    (~/.claude/skills/vibetrack)
+#   3. the /vibetrack prompt for Codex         (~/.codex/prompts/vibetrack.md)
 # Symlinks point back into this checkout; re-running is idempotent.
 set -euo pipefail
 
@@ -17,10 +17,13 @@ else
 fi
 
 mkdir -p "$HOME/.claude/skills" "$HOME/.codex/prompts"
-ln -sfn "$REPO/agent/claude/vibetracks" "$HOME/.claude/skills/vibetracks"
-echo "Claude skill: ~/.claude/skills/vibetracks -> $REPO/agent/claude/vibetracks"
-ln -sf "$REPO/agent/codex/vibetracks.md" "$HOME/.codex/prompts/vibetracks.md"
-echo "Codex prompt: ~/.codex/prompts/vibetracks.md -> $REPO/agent/codex/vibetracks.md"
+# WHY renamed (Zach, 2026-11-25): "/vibetrack as it sounds like I am tracking something"; the old link goes
+[ -L "$HOME/.claude/skills/vibetracks" ] && rm "$HOME/.claude/skills/vibetracks"
+ln -sfn "$REPO/agent/claude/vibetrack" "$HOME/.claude/skills/vibetrack"
+echo "Claude skill: ~/.claude/skills/vibetrack -> $REPO/agent/claude/vibetrack"
+[ -L "$HOME/.codex/prompts/vibetracks.md" ] && rm "$HOME/.codex/prompts/vibetracks.md"
+ln -sf "$REPO/agent/codex/vibetrack.md" "$HOME/.codex/prompts/vibetrack.md"
+echo "Codex prompt: ~/.codex/prompts/vibetrack.md -> $REPO/agent/codex/vibetrack.md"
 
 vibetracks agent >/dev/null 2>&1 && echo "OK: 'vibetracks agent' points at the agent's protocol, vt brief <track>" \
   || echo "NOTE: open a new shell if 'vibetracks' is not on PATH yet"

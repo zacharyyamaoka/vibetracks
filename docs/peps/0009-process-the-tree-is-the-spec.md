@@ -15,7 +15,7 @@ What AI changes is the cost of each part. Estimates, sprints for agents, ticket 
 
 ## Decision
 
-Every input from Zach ends as exactly one of four things, and never as a ticket. The full procedure is the "Intake" section of `agent/claude/vibetracks/SKILL.md`.
+Every input from Zach ends as exactly one of four things, and never as a ticket. The full procedure is the "Intake" section of `agent/claude/vibetrack/SKILL.md`.
 
 | Input | Ends as |
 |---|---|
