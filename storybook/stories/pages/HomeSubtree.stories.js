@@ -59,7 +59,7 @@ export const SubtreeFirst = {
     await expect(side.dataset.dot).toBe('awaiting');
     await expect(side.dataset.ownDot).toBe('running');
     await expect(side.getAttribute('title')).toMatch(/^Needs you across \d+ sub-tracks · subtree Needs you \(.*\) · own state Working: /);
-    const dot = side.querySelector('.lead-slot > .sd');
+    const dot = side.querySelector('.tail > .sd');   // the status at the row's right end (Nov 25, Obsidian + Claude row)
     await expect(dot.className).toContain('awaiting');
     const r = dot.getBoundingClientRect();
     await expect(r.width).toBeGreaterThan(0);

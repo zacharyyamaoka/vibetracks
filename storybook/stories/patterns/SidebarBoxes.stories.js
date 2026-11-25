@@ -63,7 +63,7 @@ export default {
   title: 'Patterns/Sidebar over boxes',
   tags: ['autodocs'],
   parameters: { ...PART, layout: 'fullscreen', a11y: { test: 'error', config: { rules: [{ id: 'color-contrast', enabled: false }, { id: 'aria-required-children', enabled: false }] } },
-    docs: { description: { component: 'The sidebar when the tree file lists boxes (PEP 0024): Claude\'s ··· menu item for item, a paused row (the pause glyph in the dot\'s slot, a muted title), and Claude\'s view menu: Group by, Sort by, Show (PEP 0027).' } } },
+    docs: { description: { component: 'The sidebar when the tree file lists boxes (PEP 0024): Claude\'s ··· menu item for item, a paused row (the pause glyph where the status dot sits, at the row\'s right end, and a muted title), and Claude\'s view menu: Group by, Sort by, Show (PEP 0027).' } } },
   args: { view: {} },
   render,
   // WHY: the next story in this frame must read no tree file
@@ -102,7 +102,8 @@ export const FirstRow = {
     await expect(items).toContain('Move down');
   },
 };
-/** Z pauses: the row wears two bars in its dot's slot and a muted title; the menu then reads Resume, and Z resumes. */
+/** Z pauses: the row wears two bars in its dot's place (the row's right end) and a muted title; the menu then reads
+ *  Resume, and Z resumes. */
 export const PauseResume = {
   name: 'Pause Z · a paused row, then Resume Z',
   play: async ({ canvasElement }) => {
@@ -110,7 +111,8 @@ export const PauseResume = {
     await userEvent.keyboard('z');
     const glyph = await until(() => rowOf(canvasElement, 'plover_agent') && rowOf(canvasElement, 'plover_agent').querySelector('[data-testid="vt-side-paused"] svg[aria-label="Paused"]'), 'the pause glyph');
     const row = rowOf(canvasElement, 'plover_agent');
-    await expect(row.querySelector('.lead-slot .sd i')).toBeNull();
+    await expect(row.querySelector('.tail .sd i')).toBeNull();
+    await expect(glyph.closest('.tail')).not.toBeNull();
     const bars = [...glyph.querySelectorAll('rect')].map((r) => r.getBoundingClientRect());
     await expect(bars.length).toBe(2);
     await expect(bars[0].height).toBeGreaterThan(bars[0].width * 1.6);
@@ -121,7 +123,7 @@ export const PauseResume = {
     await expect(menuItems(canvasElement, 'vt-side-rowmenu')).toContain('Resume Z');
     await userEvent.keyboard('z');
     await until(() => (rowOf(canvasElement, 'plover_agent').querySelector('[data-testid="vt-side-paused"]') ? null : true), 'the dot back');
-    await expect(rowOf(canvasElement, 'plover_agent').querySelector('.lead-slot .sd i')).not.toBeNull();
+    await expect(rowOf(canvasElement, 'plover_agent').querySelector('.tail .sd i')).not.toBeNull();
   },
 };
 /** U flips Mark as unread / Mark as read (this viewer's blue dot). */

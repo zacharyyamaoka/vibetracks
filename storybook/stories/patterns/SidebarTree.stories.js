@@ -4,9 +4,10 @@
 // VT.ui.sidebar renders it from a synthetic state.json built here (this repo is public: synthetic data only), in the
 // shape vt state writes (vt-state/1: flat tracks with parent, children and, on a parent, its rollup). Nest Lab is a
 // top-level track, with Alpha, Foxtrot (and the chain under Alpha) below it.
-// Notion's row (Zach, Oct 16): the dot and the fold chevron share one leading slot, the chevron showing on hover or
-// focus; the title opens, the chevron folds. One concept, a track (Zach, Oct 25; PEP 0011 §14): a top-level track is a
-// row like any other at the first level, and a leaf is simply a row (no chevron, no "No sub-tracks" line).
+// Obsidian + Claude row (Zach, Nov 25; superseding Oct 16's hover chevron): a row with sub-tracks leads with its fold
+// chevron, always shown; its status dot sits at the row's right end, where `···` takes its place on hover or focus; the
+// title opens, the chevron folds. One concept, a track (Zach, Oct 25; PEP 0011 §14): a top-level track is a row like any
+// other at the first level, and a leaf is simply a row (an empty leading slot, no chevron, no "No sub-tracks" line).
 import { expect, userEvent } from 'storybook/test';
 import { debugShot } from '../../lib/spec-debug.js';
 import { live, until, fixtureSet, useFixture, chip } from '../_shared/parts.js';
@@ -219,33 +220,41 @@ export const FoldVersusOpen = {
   },
 };
 
-/** Keyboard focus shows what hover shows: the chevron in the dot's slot (same centre), the dot hidden, `···` on the right. */
+/** At rest a parent's chevron shows left of its title and its dot sits at the row's right end, `···` hidden; keyboard
+ *  focus shows what hover shows: the chevron unmoved, `···` in the dot's place (same centre), the dot hidden. */
 export const FocusedRow = {
   name: 'Focused row (the hover look)',
   args: { depth: 2 },
   play: async ({ canvasElement }) => {
     await until(() => row(canvasElement, 'foxtrot'), 'the rows');
     const r = row(canvasElement, 'alpha');
-    const dot = r.querySelector('.lead-slot > .sd'), chev = r.querySelector('.lchev'), more = r.querySelector('.more');
-    await expect(+getComputedStyle(dot).opacity).toBe(1);
-    await expect(+getComputedStyle(chev).opacity).toBe(0);
+    const dot = r.querySelector('.tail > .sd'), chev = r.querySelector('.lchev'), more = r.querySelector('.more');
+    const title = r.querySelector('.t');
+    await expect(getComputedStyle(dot).visibility).toBe('visible');
+    await expect(+getComputedStyle(chev).opacity).toBe(1);
+    await expect(getComputedStyle(chev).visibility).toBe('visible');
+    await expect(chev.getBoundingClientRect().right).toBeLessThanOrEqual(title.getBoundingClientRect().left);
+    await expect(dot.getBoundingClientRect().left).toBeGreaterThanOrEqual(title.getBoundingClientRect().right);
+    await expect(r.getBoundingClientRect().right - dot.getBoundingClientRect().right).toBeLessThanOrEqual(16);
     await expect(getComputedStyle(more).display).toBe('none');
-    const at = centre(dot);
+    const at = centre(dot), chevAt = centre(chev);
     r.focus();
     await userEvent.keyboard('{ArrowDown}');
     await userEvent.keyboard('{ArrowUp}');
     await until(() => document.activeElement === row(canvasElement, 'alpha'), 'Alpha focused from the keyboard');
     const f = row(canvasElement, 'alpha');
-    await until(() => +getComputedStyle(f.querySelector('.lchev')).opacity === 1, 'the chevron shown');
-    await expect(+getComputedStyle(f.querySelector('.lead-slot > .sd')).opacity).toBe(0);
-    await expect(getComputedStyle(f.querySelector('.more')).display).not.toBe('none');
+    await until(() => getComputedStyle(f.querySelector('.more')).display !== 'none', 'the ··· shown');
+    await expect(getComputedStyle(f.querySelector('.tail > .sd')).visibility).toBe('hidden');
+    const m = centre(f.querySelector('.more'));
+    await expect(Math.abs(m.x - at.x)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(m.y - at.y)).toBeLessThanOrEqual(1);
     const c = centre(f.querySelector('.lchev'));
-    await expect(Math.abs(c.x - at.x)).toBeLessThanOrEqual(1);
-    await expect(Math.abs(c.y - at.y)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(c.x - chevAt.x)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(c.y - chevAt.y)).toBeLessThanOrEqual(1);
   },
 };
 
-/** Alpha's `···` menu open: the row keeps its hover look (chevron and `···`), as Notion's does. */
+/** Alpha's `···` menu open: the row keeps its hover look (chevron and `···`, the dot hidden under it). */
 export const MenuOpen = {
   name: 'Row menu open',
   args: { depth: 2, menuOpen: true },
@@ -254,6 +263,7 @@ export const MenuOpen = {
     await expect(r.classList.contains('menu-open')).toBe(true);
     await expect(+getComputedStyle(r.querySelector('.lchev')).opacity).toBe(1);
     await expect(getComputedStyle(r.querySelector('.more')).display).not.toBe('none');
+    await expect(getComputedStyle(r.querySelector('.tail > .sd')).visibility).toBe('hidden');
   },
 };
 

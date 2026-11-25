@@ -78,7 +78,7 @@ h1.editing { flex: 1; min-width: 0; }
 [data-rename] { cursor: default; }
 a[data-rename], button[data-rename] { cursor: pointer; }
 /* nested tracks (docs/peps/0005): each level steps the row in by --tree-ind; the fold chevron lives in the leading slot
-   (Notion's row, below) */
+   at rest (Obsidian's row, below) */
 :root { --tree-ind: 14px; }
 .srow.tnode { padding-left: calc(var(--row-px) + var(--tree-ind) * var(--depth, 0)); }
 .srow.tnode .meta { margin-left: auto; }
@@ -104,20 +104,26 @@ a[data-rename], button[data-rename] { cursor: pointer; }
 .sd > .pip.running { background: var(--ink-3); }
 .sd > .pip.ready { background: var(--accent); }
 .sd > .pip.idle { background: none; border: 1px solid var(--ink-3); }
-/* Notion's row (sidebar.js, Zach Oct 16): the status dot and, on hover or keyboard focus, the fold chevron share ONE
-   leading slot (same x, same y, the 28 px Claude slot); the title opens, the chevron folds; `···` on the right holds the
-   row's actions. Row height, type and indentation stay Claude's (26 px, 13 px, --tree-ind). */
+/* Obsidian + Claude row (sidebar.js, Zach Nov 25: "we show the vheron on the left side ... and then on the right now we
+   put the status icon"): a row with sub-tracks leads with its fold chevron, always shown, in the 28 px Claude slot (a
+   leaf's slot stays, empty, so titles at one depth line up); its status sits in the row's tail at the right end, and
+   on hover, keyboard focus or with its menu open `···` takes that same place. The title opens, the chevron folds. Row
+   height, type and indentation stay Claude's (--row-h, --row-font, --tree-ind). WHY always shown: hidden until hover,
+   a reader could not tell which rows fold (it supersedes Oct 16's hover chevron in the dot's slot). */
 .lead-slot { position: relative; flex: none; display: inline-grid; place-items: center; width: var(--leading-slot); height: 16px; }
-.lead-slot > .sd { transition: opacity .08s; }
 .lchev { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; display: grid; place-items: center;
-  border-radius: 4px; color: var(--ink-3); opacity: 0; cursor: pointer; transition: opacity .08s; }
+  border-radius: 4px; color: var(--ink-3); cursor: pointer; }
 .lchev svg.i { width: 12px; height: 12px; transition: transform .12s; }
 .lchev.open svg.i { transform: rotate(90deg); }
 .lchev:hover { background: var(--alpha-2); color: var(--ink); }
-.nrow:hover .lchev, .nrow:focus-visible .lchev, .nrow.menu-open .lchev { opacity: 1; }
-/* only where the chevron can take its place: a row being renamed keeps its dot */
-.nrow:not(.editing):hover .lead-slot > .sd, .nrow:focus-visible .lead-slot > .sd, .nrow.menu-open .lead-slot > .sd { opacity: 0; }
+.lchev.inert { cursor: default; pointer-events: none; }
 .srow.nrow .t { flex: 1 1 auto; }
+/* the tail: one 24 px cell at the row's right end, the status and `···` stacked in it, one shown at a time */
+.tail { flex: none; display: inline-grid; place-items: center; width: var(--row-ctl); height: var(--row-ctl); }
+.tail > * { grid-area: 1 / 1; }
+/* the status takes the cell's width (a .sd is the 28 px leading slot's width elsewhere), so the dot and `···` share one centre */
+.tail > .sd { width: var(--row-ctl); }
+.nrow:not(.editing):hover .tail > .sd, .nrow:focus-visible .tail > .sd, .nrow.menu-open .tail > .sd { visibility: hidden; }
 .more { flex: none; display: none; width: var(--row-ctl); height: var(--row-ctl); place-items: center; border-radius: 6px; color: var(--ink-3); cursor: pointer; }
 .more svg.i { width: 16px; height: 16px; stroke-width: 2.6; }
 .more:hover { background: var(--more-hover); color: var(--ink); }

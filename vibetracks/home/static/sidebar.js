@@ -8,10 +8,11 @@
    WHY one kind of row (Zach, Oct 25: "lets just have one concept. that of a track. tracks can have children tracks.
    that is all that is needed to know"; PEP 0011 §14): a top-level track is a row like any other, never a heavier
    "project" row with a page of its own, and "New track" makes a top-level track or a sub-track (vt new --parent).
-   Notion rows (Zach, Oct 16: "on hover the chevron shows as a button … instead of an icon we show the status thing";
-   Sources/Images/Pasted image 20261016112636.png): a tree row leads with its status dot, and on hover or focus that same
-   slot shows the chevron that folds it; the title opens, the chevron folds, never the other way round; `···` on the right
-   holds the row's actions. A row with nothing below is simply a row: no chevron, no "nothing inside" line (Oct 25).
+   Obsidian + Claude rows (Zach, Nov 25, superseding Oct 16's hover chevron; ruler v4, PEP 0004 of vibetracks_agent): a
+   tree row with sub-tracks leads with its fold chevron, always shown (Obsidian's file explorer); its status sits at the
+   row's right end (Claude's sidebar), where `···` takes its place on hover; the title opens, the chevron folds, never the
+   other way round. A row with nothing below is simply a row: an empty leading slot, no chevron, no "nothing inside"
+   line (Oct 25).
    Sessions no track's rules join are a count only ("Other sessions", PEP 0011 §2.4), never listed. No account chip.
    WHY one model and no switch: Zach picked the tree, V1, from the Oct 16 prototype; V2 (section headers) and V3 (V1
    plus a "Needs you" shelf) and the bottom-right drop-down that switched them were cut at the bar (PEP 0011 §10.4,
@@ -134,9 +135,10 @@
     const counts = countsText(roll.counts);
     return `${all.length} sub-track${all.length === 1 ? '' : 's'}${roll.word ? ` · subtree ${VT.WORD[roll.word] || roll.word}${counts ? ` (${counts})` : ''}` : ''}`;
   };
-  /** The leading slot: the status dot (plus the roll-up pip when a sub-track is worse), or for a group (a parent with
-   *  nothing of its own) the folder glyph wearing its subtree's dot as a badge, so a group's title lines up with every
-   *  other row's (Storybook's folder rows). `tree` is optional: it only says when this viewer last looked (seenAt). */
+  /** A tree row's status: the status dot (plus the roll-up pip when a sub-track is worse), or for a group (a parent with
+   *  nothing of its own) the folder glyph wearing its subtree's dot as a badge (Storybook's folder rows). The sidebar
+   *  draws it at the row's right end (trackRow's tail). `tree` is optional: it only says when this viewer last looked
+   *  (seenAt). */
   VT.treeLead = (t, dot, tree) => {
     if (t.tree && t.tree.group) {
       return `<span class="sd tgroup" data-dot="${dot}" data-testid="vt-tree-folder" title="A group: no KPIs or work of its own">${VT.ui.icon({ name: 'folder' })}<span class="badge">${VT.ui.statusDot({ kind: dot })}</span></span>`;
@@ -153,22 +155,30 @@
   VT.setNodeOpen = (id, kids, open) => { if (kids) VT.treeFold(id, !open); };
   const viewerFolds = () => ({ folded: VT.S.tree || {} });
 
-  /** The leading slot: the row's status dot; on hover or keyboard focus the SAME slot (same x, same y) shows the chevron
-   *  that folds or unfolds the row. The chevron is its own target and never follows the row's link. `fold` null: the row
-   *  cannot fold right now (it is being renamed). */
-  // WHY one slot and not a caret after the name (Zach, Oct 16: on the project page "it became hard to click to open vs
-  // click to fold/unfold. I think Notion has the solution here: on hover the chevron shows as a button"): the fold
-  // target is always at the row's left edge, and the title is always the open target.
-  function leadSlot(lead, fold) {
-    if (!fold) return `<span class="lead-slot">${lead}</span>`;
+  /** The leading slot: a row with sub-tracks shows its fold chevron here, always (▸ folded, ▾ open); a leaf leaves the
+   *  slot empty, so titles at one depth line up. The chevron is its own target and never follows the row's link. `fold`
+   *  null: a leaf. `fold.inert`: the row cannot fold right now (it is being renamed), so the glyph stays and does nothing. */
+  // WHY the chevron always shows, left (Zach, Daily Note - Nov 25 2026, # Issues with vibe tracks: "Its not clear from
+  // the outside what has things where you can fold ... one option here is to swithc to like obisdan we show the vheron
+  // on the left side ... and then on the right now we put the status icon"; his image: Obsidian's file explorer). It
+  // supersedes the Oct 16 / Nov 25-morning hover chevron in the dot's slot (S2.9 of ruler v3): hidden until hover, a
+  // reader could not tell which rows fold. The fold target stays at the row's left edge and the title stays the open
+  // target (Oct 16: "it became hard to click to open vs click to fold/unfold").
+  function leadSlot(fold) {
+    if (!fold) return '<span class="lead-slot"></span>';
+    if (fold.inert) return `<span class="lead-slot"><span class="lchev inert${fold.open ? ' open' : ''}" aria-hidden="true">${VT.ui.icon({ name: 'caret' })}</span></span>`;
     const what = fold.kids ? `${fold.kids} ${fold.noun}${fold.kids === 1 ? '' : 's'}` : fold.name;
     const label = `${fold.open ? 'Fold' : 'Unfold'} ${what}`;
-    return `<span class="lead-slot">${lead}<span class="lchev${fold.open ? ' open' : ''}" role="button" tabindex="-1" data-act="treefold" data-kind="${fold.kind}"`
+    return `<span class="lead-slot"><span class="lchev${fold.open ? ' open' : ''}" role="button" tabindex="-1" data-act="treefold" data-kind="${fold.kind}"`
       + ` data-id="${esc(fold.id)}" data-kids="${fold.kids}" data-testid="vt-tree-toggle" aria-label="${esc(label)}" title="${esc(label)} (← →)">${VT.ui.icon({ name: 'caret' })}</span></span>`;
   }
   /** `···`: the row's actions, shown on hover (Notion's). Only what works today is in it (rowMenu). */
   const more = (kind, id, name) => `<span class="more" role="button" tabindex="-1" data-pop data-act="rowmenu" data-kind="${kind}" data-id="${esc(id)}"`
     + ` data-node="${esc(kind + ':' + id)}" data-testid="vt-side-more" aria-haspopup="menu" aria-label="${esc('More for ' + name)}" title="Rename, share, a new sub-track">${VT.ui.icon({ name: 'dots' })}</span>`;
+  /** The row's right end: its status (the dot, the dot with its roll-up pip, a group's folder, a paused row's glyph) at
+   *  rest, and `···` in the same place on hover, focus or with its menu open, as Claude's sidebar does. `moreHtml` ''
+   *  for a row with no actions (being renamed). */
+  const tail = (status, moreHtml) => `<span class="tail" data-testid="vt-side-status">${status}${moreHtml}</span>`;
 
   /** PEP 0025: a box's roll-up as vt serve computed it (tree.json `rollup`): the pip when a sub-track is worse (waits on
    *  you, or is broken), with the words that name it; null for no pip. */
@@ -212,7 +222,7 @@
     // own dot with vt state's roll-up pip
     const leadHtml = sub ? VT.ui.statusDot({ kind: dot }) : boxRoll ? VT.withPip(VT.ui.statusDot({ kind: dot }), VT.boxPip(boxRoll)) : VT.treeLead(t, dot, tree);
     if (VT.isRenaming('track', t.id, 'side')) {
-      return `<div class="srow tnode nrow sel editing" data-testid="vt-side-track" data-track-id="${esc(t.id)}" data-dot="${dot}"${tree_}>${leadSlot(leadHtml, null)}${VT.rnInput()}</div>`;
+      return `<div class="srow tnode nrow sel editing" data-testid="vt-side-track" data-track-id="${esc(t.id)}" data-dot="${dot}"${tree_}>${leadSlot(nkids ? { inert: true, open } : null)}${VT.rnInput()}${tail(leadHtml, '')}</div>`;
     }
     const sel = r.name === 'track' && r.id === t.id;
     const title = boxRoll ? `${boxTitle(t, boxRoll)} · double-click to rename`
@@ -222,12 +232,13 @@
       : n ? `<span class="n" data-live="${n}" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>`
         : unknown ? `<span class="n unk" data-live="unknown" title="${esc(liveWhy)}">?</span>` : '';
     const fold = nkids ? { kind: 'track', id: t.id, kids: nkids, open, noun: 'sub-track', name: t.title } : null;
-    // PEP 0027 §3: a paused box wears the pause glyph in its dot's slot and a muted title; its hover says who paused it
+    // PEP 0027 §3: a paused box wears the pause glyph in its status's place (the row's right end) and a muted title; its
+    // hover says who paused it
     const paused = t.box && t.box.paused && VT.boxes && VT.boxes.pausedLead ? t.box.paused : null;
     // WHY the full title on the text itself (truthful rendering): the row ellipsizes a long title, the text keeps it
     return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_}${paused ? ' data-paused="1"' : ''} title="${esc(paused ? `${VT.boxes.pausedWhy(paused)} · ${title}` : title)}">`
-      + `${leadSlot(paused ? VT.boxes.pausedLead(paused) : leadHtml, fold)}<span class="t${paused ? ' paused' : ''}" title="${esc(t.title)}">${esc(t.title)}</span>`
-      + `<span class="meta">${age}${count}</span>${more('track', t.id, t.title)}</a>`;
+      + `${leadSlot(fold)}<span class="t${paused ? ' paused' : ''}" title="${esc(t.title)}">${esc(t.title)}</span>`
+      + `<span class="meta">${age}${count}</span>${tail(paused ? VT.boxes.pausedLead(paused) : leadHtml, more('track', t.id, t.title))}</a>`;
   }
 
   /** Every track as one tree, depth-first: a top-level track at level 1, its sub-tracks one level deeper each, an

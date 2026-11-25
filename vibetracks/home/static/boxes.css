@@ -72,12 +72,10 @@
 .menu.clmenu .mi .mcheck { flex: none; width: 14px; height: 14px; color: var(--ink-2); }
 .menu.clmenu a.mi:hover, .menu.clmenu .mi:focus-visible { background: var(--hover); outline: none; }
 .menu.clmenu .sep { margin: 5px 6px; }
-/* a paused row (PEP 0027 §3): the pause glyph in the status dot's slot, the title in the muted ink */
+/* a paused row (PEP 0027 §3): the pause glyph where the status dot sits (the row's right end, where `···` takes its
+   place on hover, as for every row; the muted title still says paused), the title in the muted ink */
 .sd.pausedot { color: var(--ink-3); }
 .sd.pausedot svg { display: block; width: 10px; height: 10px; fill: currentColor; }
-/* WHY it stays on hover and focus in a leaf row: home.css hides the dot there for the fold chevron, and a leaf has none,
-   so a focused paused row (a right-click focuses it) would show nothing at all where it says paused */
-.srow.nrow .lead-slot:not(:has(> .lchev)) > .sd.pausedot { opacity: 1; }
 .srow.nrow .t.paused { color: var(--ink-3); }
 .btn.primary.danger { background: var(--danger-ink); border-color: var(--danger-ink); color: #fff; }
 .boxadd { display: flex; gap: 8px; margin-bottom: 8px; }

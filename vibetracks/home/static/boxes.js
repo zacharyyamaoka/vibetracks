@@ -25,7 +25,7 @@
    - the New track dialog itself where the tree lists boxes (PEP 0026): the `vt new` its fields make, Copy, and Create,
      which is act/tree new (core.boxes.make, the function `vt new` runs); a track new to the tree unfolds its parent;
    - Claude's ··· menu item for item (PEP 0027 §2: Open in ›, Pin P, Mark as unread U, Rename R, Fork F, Move up/down,
-     Move to section ›, Pause Z, Archive A, Delete D), and a paused row's look (§3: the pause glyph in the dot's slot).
+     Move to section ›, Pause Z, Archive A, Delete D), and a paused row's look (§3: the pause glyph in the status's place).
    NOT here: the roll-ups (a parent's pip and agents, PEP 0025) are vt serve's (tree.json `rollup`); sidebar.js draws
    them, rollups.js the pages. The drag's model and behaviour are Headless Tree's (vendor/headless-tree, PEP 0030); this
    file hands it the rows sidebar.js drew and draws its drop line. */
@@ -383,7 +383,7 @@
     setTimeout(() => { VT.pop = null; X.sub = null; VT.render(); }, 0);
   });
 
-  /** A paused row's lead (PEP 0027 §3): two bars in the status dot's slot, in the muted ink; the hover says who paused
+  /** A paused row's status (PEP 0027 §3): two bars where the status dot sits (the row's right end), in the muted ink; the hover says who paused
    *  it. WHY a glyph and not a grey dot: Claude has no paused row, and an idle dot is already a grey ring. */
   X.pausedLead = (rec) => `<span class="sd pausedot" data-testid="vt-side-paused">`
     + `<svg viewBox="0 0 10 10" width="10" height="10" role="img" aria-label="Paused"><title>Paused</title>`
