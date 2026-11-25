@@ -68,11 +68,15 @@ committed `site/`) and a `site/index.html`, so they stay `files`.
   failed build is not retried by the same vt serve until HEAD moves.
 - **While it builds:** the older build is served (the page stays on the last commit, then moves); before the first one,
   a one-line page says it is being built. A box whose build fails shows its README with the reason above it.
-- **Bounded:** one finished build per box (the previous one is removed when the next lands), at most 16 box folders (the
-  least recently built go first), so about 280 MB at the most at 0.1.8's 17 MB a site; a `.tmp-*` older than an hour (a
-  build whose process died) is removed. vt serve keeps no site in memory: each file is read from disk per request, as a
-  `files` box's are. The cache is a cache: deleting `<vt home>/cache/box-sites/` loses nothing.
-- **Measured on Zach's boxes (2026-11-25):** a build takes 0.6-1.2 s.
+- **Bounded:** one finished build per box (the previous one is removed when the next lands), at most 16 box folders and
+  512 MiB in all (the least recently built go first; the newest build is always kept); a `.tmp-*` older than an hour (a
+  build whose process died) is removed. WHY bytes, not only a count: most sites are 17 MB (the stock dashboard), but a box
+  that commits its own media is more (trajectory_tracking_agent: 167 MB), and this machine's disk is 97 % full. vt serve
+  keeps no site in memory: each file is read from disk per request, as a `files` box's are. The cache is a cache:
+  deleting `<vt home>/cache/box-sites/` loses nothing.
+- **Measured on Zach's boxes (2026-11-25):** a build takes 0.7-2.2 s (trajectory_tracking_agent 15.7 s, 167 MB);
+  claude_party_agent's does not build at all with blackbox-agent 0.1.8 (its fold divides by a zero objective,
+  `fold/lib/ideas_model.py` `_pct`), so it shows its README with that reason above it until the package is fixed.
 
 ## 4. `GET /tree.json`, per box
 

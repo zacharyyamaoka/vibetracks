@@ -198,6 +198,18 @@ class BuildTest(Root):
                          sorted(box_sites.box_dir(self.cache, b).name for b in made[1:]))
         self.assertGreaterEqual(box_sites.MAX_BOXES, 8)
 
+    def test_the_cache_keeps_its_bytes_under_the_budget_and_always_the_newest(self) -> None:
+        made = [make_package_box(self.root, f"big{n}_agent", f"Big {n} Agent") for n in range(3)]
+        for box in made:
+            self.assertTrue(box_sites.build(box, self.cache)["ok"])
+            time.sleep(0.02)
+        one = json.loads((box_sites.box_dir(self.cache, made[2]) / "build.json").read_text(encoding="utf-8"))["bytes"]
+        self.assertGreater(one, 1_000_000, "a build records its size (the stock dashboard alone is megabytes)")
+        removed = box_sites.prune(self.cache, budget=int(one * 1.5))
+        self.assertEqual(sorted(removed), sorted(box_sites.box_dir(self.cache, b).name for b in made[:2]))
+        self.assertEqual(box_sites.prune(self.cache, budget=1), [], "the most recently built is kept, whatever its size")
+        self.assertTrue(box_sites.box_dir(self.cache, made[2]).is_dir())
+
     def test_a_failed_build_says_why_and_leaves_nothing_half_built(self) -> None:
         box = make_package_box(self.root, "fail_agent", "Fail Agent")
         bad = {"argv": ["/bin/sh", "-c", "echo 'site.py: the fold refused this box' >&2; exit 1", "blackbox"],
@@ -284,6 +296,23 @@ class ServeTest(unittest.TestCase):
         self.until_built(sha)     # the page's 1 s read of tree.json is what notices HEAD moved
         self.assertIn("Served Agent Renamed", self.get("/box/served_agent/")[2].decode("utf-8"))
         self.assertEqual(git(self.box, "status", "--porcelain"), "")
+
+    def test_a_box_whose_site_cannot_build_shows_its_readme_and_says_why(self) -> None:
+        empty = make_package_box(self.root, "empty_agent", "Empty Agent")
+        (empty / ".git").rename(self.root / "empty-git")
+        git(empty, "init", "-q", "-b", "main")              # a repo with no commit: nothing to build
+        path = boxes.tree_path(self.server.config.vt_home)
+        tree, _ = boxes.apply(boxes.read(path), "add", {"path": str(empty)})
+        boxes.write(path, tree)
+        row = self.track("empty_agent")
+        self.assertEqual((row["site_build"]["phase"], row["site"]), ("failed", False))
+        self.assertTrue(row["site_version"], "a version of its own, so an open frame moves to the README")
+        status, _, body = self.get("/box/empty_agent/")
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8")
+        self.assertIn("README line of empty_agent.", text)
+        self.assertIn("did not build", text)
+        self.assertIn("no commit", text)
 
     def test_a_box_with_its_own_built_site_is_served_as_before(self) -> None:
         row = self.track("files_agent")

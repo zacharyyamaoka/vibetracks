@@ -238,8 +238,8 @@ def _agents_working(folder: Path) -> int:
     return count
 
 
-def _signature(folder: Path) -> tuple:
-    from . import rollups  # noqa: PLC0415 - rollups imports this module for its write
+def _signature(folder: Path, sites: Path | None = None) -> tuple:
+    from . import box_sites, rollups  # noqa: PLC0415 - rollups imports this module for its write
 
     out = []
     for rel in ("README.md", "status.json", "site/index.html", "site/data/state.json", "agents", "ideas.md", "feedback"):
@@ -249,7 +249,9 @@ def _signature(folder: Path) -> tuple:
         except OSError:
             out.append((rel, None, None))
     # PEP 0025: an agent note's status or a feedback note edited in place moves neither its folder's size nor its time
-    return tuple(out) + (rollups.dir_signature(folder / "agents"), rollups.dir_signature(folder / "feedback"))
+    # PEP 0028: how the box builds its site, its HEAD and its build in the cache
+    return tuple(out) + (rollups.dir_signature(folder / "agents"), rollups.dir_signature(folder / "feedback"),
+                         box_sites.signature(folder, sites or box_sites.root()))
 
 
 def _objective(status: dict[str, Any]) -> dict[str, Any] | None:
@@ -264,14 +266,16 @@ def _objective(status: dict[str, Any]) -> dict[str, Any] | None:
 _FACTS: dict[str, tuple[tuple, dict[str, Any]]] = {}
 
 
-def facts(folder: Path) -> dict[str, Any]:
+def facts(folder: Path, sites: Path | None = None) -> dict[str, Any]:
     """What a box says about itself, read from its own files (never from a Vibe Tracks file): its README's first
-    heading, status.json's state and time, whether it has a built site. Kept per folder until one of them changes."""
+    heading, status.json's state and time, its site (PEP 0028: as it builds it; ``sites`` is the build cache,
+    ``<vt home>/cache/box-sites``). Kept per folder until one of them changes."""
 
-    from . import box_states, rollups  # noqa: PLC0415
+    from . import box_sites, box_states, rollups  # noqa: PLC0415
 
     folder = Path(folder)
-    key, sig = str(folder), _signature(folder)
+    sites = Path(sites) if sites is not None else box_sites.root()
+    key, sig = str(folder), _signature(folder, sites)
     hit = _FACTS.get(key)
     if hit and hit[0] == sig:
         return dict(hit[1])
@@ -282,17 +286,24 @@ def facts(folder: Path) -> dict[str, Any]:
     word = box_states.word(raw)
     blocked = status.get("blocked_on") if isinstance(status.get("blocked_on"), str) else None
     why = f"status.json says {raw}" + (f": blocked on {blocked}" if blocked else "") if raw else "no state in status.json"
-    site = folder / "site" / "index.html"
-    try:
-        site_version = site.stat().st_mtime_ns if site.is_file() else None
-    except OSError:
-        site_version = None
+    # PEP 0028: a package box's version is the commit of the build being served (a failed first build has its own, so
+    # the open frame moves from "building" to the README that says why); a files box's, its index's time
+    build = box_sites.state(folder, sites)
+    site_version: Any = None
+    if build["kind"] == "package":
+        site_version = build.get("built") or (f"failed {build.get('head')}" if build.get("phase") == "failed" else None)
+    elif build["kind"] == "files":
+        try:
+            site_version = (folder / "site" / "index.html").stat().st_mtime_ns
+        except OSError:
+            site_version = None
     out = {
         "title": _title(folder) or folder.name,
         "state": {"word": word, "why": why},
         "updated": _iso(status.get("updated_t")),
-        "site": site_version is not None,
+        "site": bool(build.get("built")) if build["kind"] == "package" else site_version is not None,
         "site_version": site_version,
+        "site_build": build,
         "agents_working": _agents_working(folder),
         # PEP 0025: the length of the very list Review draws for this box, so the two never disagree
         "waits": len(rollups.needs_of(folder)),
@@ -645,9 +656,9 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
 # ------------------------------------------------------------------------------------------------ what the page reads
 
 
-def view(tree: dict[str, Any]) -> dict[str, Any]:
+def view(tree: dict[str, Any], sites: Path | None = None) -> dict[str, Any]:
     """``GET /tree.json``: the tree with what each box says about itself, a hand edit's mistakes drawn as absent and
-    named in ``problems``, and a ``version`` that changes with any of it."""
+    named in ``problems``, and a ``version`` that changes with any of it. ``sites``: the box-site cache (PEP 0028)."""
 
     problems: list[str] = []
     seen: set[str] = set()
@@ -700,7 +711,7 @@ def view(tree: dict[str, Any]) -> dict[str, Any]:
             problems.append(bad)
         out_tracks.append({"id": raw["id"], "path": raw["path"], "folder": str(folder), "parent": parent_of[raw["id"]],
                            "label": label, "section": section, "archived": raw.get("archived") is True,
-                           "pinned": raw["id"] in pinned, **facts(folder), "paused": paused,
+                           "pinned": raw["id"] in pinned, **facts(folder, sites), "paused": paused,
                            "created": created(folder), "repo_url": repo_url(folder)})
     from . import rollups  # noqa: PLC0415
 
