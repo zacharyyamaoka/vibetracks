@@ -122,8 +122,8 @@ TREE_WRITES = (
 #: The ``data-act`` names in boxes.js that are no write of their own: menus and fields opening, folds, and the extra controls of a write
 #: above (Move up / Move down are ``move``). A new one must be listed here or in TREE_WRITES.
 TREE_PAGE_ONLY = frozenset(("""
-    boxmenu boxsub boxfold boxviewmenu boxnaming boxdeleteask boxshowarchived boxmoveup boxmovedown boxcancel
-    boxmarkunread boxmarkread boxfork
+    boxmenu boxsub boxfold boxviewmenu boxnaming boxdeleteask boxmoveup boxmovedown boxcancel
+    boxmarkunread boxmarkread boxfork boxviewsub boxviewpick boxviewshow boxviewreset boxviewall
 """).split())
 
 #: PEP 0025: the one write into a box, a feedback note in its own feedback/ (act route, CLI verb, page control in
@@ -143,9 +143,14 @@ ROLLUP_PAGE_ONLY = frozenset(("""
 BOX_VIEW_PREFERENCES = {
     "vt-home-seen-v1": "when this viewer last opened each track (Claude's blue dot) and which they marked unread: Claude's "
                        "Mark as unread is per viewer too, and a track with new activity reads as new by itself",
+    "vt-home-ui-v1": "the view menu's picks (boxView: Group by, Sort by, Show done; boxArchived: Show archived), kept with "
+                     "the folds: Claude keeps its view per app, and the tree file says the same whatever is picked",
 }
 #: PEP 0027: why each of the ··· menu's new page-only controls has no verb of its own. Mark as unread / read is this
 #: viewer's "new since you looked" (``vt-home-seen-v1``, BOX_VIEW_PREFERENCES); Open in is links, it writes nothing; Fork
 #: opens New track's dialog with its source, whose Create is PEP 0026's ``new`` (``vt new --from``, ``boxnew``).
 TREE_PAGE_ONLY_WHY = {"boxmarkunread": "this viewer's unread mark", "boxmarkread": "this viewer's seen time",
-                      "boxfork": "opens New track's dialog with the box as its source (vt new --from)"}
+                      "boxfork": "opens New track's dialog with the box as its source (vt new --from)",
+                      "boxviewsub": "opens a view submenu", "boxviewpick": "this viewer's Group by / Sort by",
+                      "boxviewshow": "this viewer's Show", "boxviewreset": "this viewer's picks back to the defaults",
+                      "boxviewall": "goes to Home"}

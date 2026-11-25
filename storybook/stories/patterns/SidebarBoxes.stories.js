@@ -1,0 +1,187 @@
+// boxes.js over sidebar.js (PEP 0024, PEP 0027): the sidebar when Vibe Tracks' own tree file lists boxes, with Claude's
+// ··· menu (Open in › | Pin P, Mark as unread U, Rename R, Fork F | Move up/down, Move to section › | Pause Z, Archive A,
+// Delete D), a paused row's look, and Claude's view menu (Group by, Sort by, Show | New section | Reset, View all).
+// GET tree.json is answered here from a small tree of six boxes, and act/tree's pause / resume from the same object, so
+// the page's own code runs end to end; nothing is sent anywhere.
+import { expect, userEvent } from 'storybook/test';
+import '@home/boxes.css';
+import '@home/boxes.js';
+import { PART, live, fixtureSet, useFixture, until } from '../_shared/parts.js';
+
+const BOX = { tree: null, n: 0 };
+// WHY answered here for every story: a story that never sets a tree must read none (404), as on a machine with no file
+const realFetch = window.fetch.bind(window);
+window.fetch = (url, opts) => (url === 'tree.json'
+  ? Promise.resolve(BOX.tree ? new Response(JSON.stringify(BOX.tree), { status: 200, headers: { 'Content-Type': 'application/json' } }) : new Response('{}', { status: 404 }))
+  : realFetch(url, opts));
+
+const box = (id, title, word, updated, parent = null) => ({ id, path: `~/${id}`, folder: `/home/someone/${id}`, parent, label: null,
+  section: null, archived: false, pinned: false, title, state: { word, why: `status.json says ${word}` }, updated, created: updated,
+  site: true, site_version: 1, agents_working: 0, waits: 0, problem: null, paused: null, repo_url: null });
+function tree() {
+  return { schema: 'vt-tree/1', pinned: [], sections: [], problems: [], openers: ['vscode'], version: `v${++BOX.n}`, tracks: [
+    box('heron_agent', 'Heron Agent', 'idle', '2026-10-05T10:00:00Z'),
+    box('petrel_agent', 'Petrel Agent', 'needs_you', '2026-10-08T10:00:00Z', 'heron_agent'),
+    box('plover_agent', 'Plover Agent', 'working', '2026-10-07T10:00:00Z', 'heron_agent'),
+    box('kestrel_agent', 'Kestrel Agent', 'idle', '2026-10-09T10:00:00Z'),
+    box('avocet_agent', 'Avocet Agent', 'done', '2026-10-01T10:00:00Z'),
+    box('dunlin_agent', 'Dunlin Agent', 'working', '2026-10-06T10:00:00Z'),
+  ] };
+}
+/** act/tree as core.boxes.apply answers it, for the two ops these stories press: one record on the status list. */
+function act(verb, body) {
+  const t = BOX.tree && BOX.tree.tracks.find((x) => x.id === body.id);
+  if (verb !== 'tree' || !t || !['pause', 'resume'].includes(body.op)) return Promise.resolve({ ok: false, status: 501, body: { error: 'not in this story' } });
+  t.paused = body.op === 'pause' ? { at: '2026-10-09T19:00:00Z', status: 'paused', by: { person: 'owner@example.com', via: 'page' } } : null;
+  BOX.tree.version = `v${++BOX.n}`;
+  return Promise.resolve({ ok: true, status: 202, body: { ok: true, id: t.id, said: `${body.op}d ${t.id}` } });
+}
+
+function render(args, ctx) {
+  const VT = window.VT;
+  const set = fixtureSet(ctx.globals);
+  useFixture(set);
+  VT.B.actHook = act;
+  VT.S.tree = {};
+  VT.S.boxView = Object.assign({}, args.view);
+  VT.S.boxArchived = false;
+  VT.pop = null;
+  BOX.tree = tree();
+  const root = live(() => VT.ui.sidebar({ doc: set.doc, route: { name: 'home' }, width: 288, folded: VT.S.tree, menu: VT.pop === 'rowmenu' && VT.rowMenu ? VT.rowMenu.key : null })
+    + (VT.pop ? VT.pages.sidebar.overlay(VT.pop) : ''), { bare: true });
+  root.style.minHeight = '640px';
+  VT.boxes.refresh();
+  return root;
+}
+
+export default {
+  title: 'Patterns/Sidebar over boxes',
+  tags: ['autodocs'],
+  parameters: { ...PART, layout: 'fullscreen', a11y: { test: 'error', config: { rules: [{ id: 'color-contrast', enabled: false }, { id: 'aria-required-children', enabled: false }] } },
+    docs: { description: { component: 'The sidebar when the tree file lists boxes (PEP 0024): Claude\'s ··· menu item for item, a paused row (the pause glyph in the dot\'s slot, a muted title), and Claude\'s view menu: Group by, Sort by, Show (PEP 0027).' } } },
+  args: { view: {} },
+  render,
+  // WHY: the next story in this frame must read no tree file
+  beforeEach: () => () => { BOX.tree = null; window.VT.boxes.refresh(); },
+};
+
+const rowOf = (root, id) => root.querySelector(`[data-testid="vt-side-track"][data-track-id="${id}"]`);
+const shownIds = (root) => [...root.querySelectorAll('[data-testid="vt-side-track"]')].map((r) => r.dataset.trackId);
+const menuItems = (root, testid) => [...root.querySelectorAll(`[data-testid="${testid}"] > *`)]
+  .map((el) => (el.getAttribute('role') === 'separator' ? '|' : el.querySelector('.ml').textContent + (el.dataset.key ? ` ${el.dataset.key}` : '')));
+async function openRowMenu(root, id) {
+  await until(() => rowOf(root, id), `the row of ${id}`);
+  await userEvent.click(rowOf(root, id).querySelector('[data-testid="vt-side-more"]'));
+  return until(() => root.querySelector('[data-testid="vt-side-rowmenu"]'), 'the ··· menu');
+}
+
+/** Claude's ··· menu (Zach's screenshot, Nov 24), with Pause Z before Archive (vibetracks_agent PEP 0002). */
+export const RowMenu = {
+  name: '··· menu · Claude\'s items, order, letters and separators',
+  play: async ({ canvasElement }) => {
+    await openRowMenu(canvasElement, 'kestrel_agent');
+    const rename = window.VT.canRename() ? ['Rename R'] : [];
+    await expect(menuItems(canvasElement, 'vt-side-rowmenu')).toEqual(['Open in', '|', 'Pin P', 'Mark as unread U', ...rename, 'Fork F', '|',
+      'Move up', 'Move down', 'Move to section', '|', 'Pause Z', 'Archive A', 'Delete D']);
+    await expect(canvasElement.querySelector('[data-testid="vt-side-rowmenu"] .mi.danger .ml').textContent).toBe('Delete');
+    await expect(canvasElement.querySelectorAll('[data-testid="vt-side-rowmenu"] svg').length).toBe(0);
+  },
+};
+/** The first row has no Move up; a child's menu moves it among its siblings. */
+export const FirstRow = {
+  name: '··· menu · no Move up on the first row',
+  play: async ({ canvasElement }) => {
+    await openRowMenu(canvasElement, 'heron_agent');
+    const items = menuItems(canvasElement, 'vt-side-rowmenu');
+    await expect(items).not.toContain('Move up');
+    await expect(items).toContain('Move down');
+  },
+};
+/** Z pauses: the row wears two bars in its dot's slot and a muted title; the menu then reads Resume, and Z resumes. */
+export const PauseResume = {
+  name: 'Pause Z · a paused row, then Resume Z',
+  play: async ({ canvasElement }) => {
+    await openRowMenu(canvasElement, 'plover_agent');
+    await userEvent.keyboard('z');
+    const glyph = await until(() => rowOf(canvasElement, 'plover_agent') && rowOf(canvasElement, 'plover_agent').querySelector('[data-testid="vt-side-paused"] svg[aria-label="Paused"]'), 'the pause glyph');
+    const row = rowOf(canvasElement, 'plover_agent');
+    await expect(row.querySelector('.lead-slot .sd i')).toBeNull();
+    const bars = [...glyph.querySelectorAll('rect')].map((r) => r.getBoundingClientRect());
+    await expect(bars.length).toBe(2);
+    await expect(bars[0].height).toBeGreaterThan(bars[0].width * 1.6);
+    const title = row.querySelector('.t'), other = rowOf(canvasElement, 'dunlin_agent').querySelector('.t');
+    await expect(getComputedStyle(title).color).not.toBe(getComputedStyle(other).color);
+    await expect(row.getAttribute('title')).toMatch(/^Paused by owner@example\.com from the page/);
+    await openRowMenu(canvasElement, 'plover_agent');
+    await expect(menuItems(canvasElement, 'vt-side-rowmenu')).toContain('Resume Z');
+    await userEvent.keyboard('z');
+    await until(() => (rowOf(canvasElement, 'plover_agent').querySelector('[data-testid="vt-side-paused"]') ? null : true), 'the dot back');
+    await expect(rowOf(canvasElement, 'plover_agent').querySelector('.lead-slot .sd i')).not.toBeNull();
+  },
+};
+/** U flips Mark as unread / Mark as read (this viewer's blue dot). */
+export const MarkUnread = {
+  name: 'Mark as unread U · the blue dot, then Mark as read',
+  play: async ({ canvasElement }) => {
+    await openRowMenu(canvasElement, 'kestrel_agent');
+    await userEvent.keyboard('u');
+    await until(() => rowOf(canvasElement, 'kestrel_agent').dataset.dot === 'ready' || null, 'the unread dot');
+    await openRowMenu(canvasElement, 'kestrel_agent');
+    await expect(menuItems(canvasElement, 'vt-side-rowmenu')).toContain('Mark as read U');
+    await userEvent.keyboard('u');
+    await until(() => rowOf(canvasElement, 'kestrel_agent').dataset.dot === 'idle' || null, 'read again');
+  },
+};
+/** Claude's view menu: its entries, each submenu's pick on the right, the defaults (today's tree). */
+export const ViewMenu = {
+  name: 'View menu · Group by, Sort by, Show, New section, Reset, View all',
+  play: async ({ canvasElement }) => {
+    await until(() => rowOf(canvasElement, 'heron_agent'), 'the rows');
+    await expect(shownIds(canvasElement)).toEqual(['heron_agent', 'petrel_agent', 'plover_agent', 'kestrel_agent', 'avocet_agent', 'dunlin_agent']);
+    await userEvent.click(canvasElement.querySelector('[data-act="boxviewmenu"]'));
+    const menu = await until(() => canvasElement.querySelector('[data-testid="vt-box-viewmenu"]'), 'the view menu');
+    await expect(menuItems(canvasElement, 'vt-box-viewmenu')).toEqual(['Group by', 'Sort by', 'Show', '|', 'New section', '|', 'Reset to defaults', 'View all']);
+    await expect([...menu.querySelectorAll('.mval')].map((v) => v.textContent)).toEqual(['Parent', 'Manual']);
+    await userEvent.hover(menu.querySelector('[data-viewsub="group"]'));
+    const sub = await until(() => canvasElement.querySelector('[data-testid="vt-box-view-group"]'), 'Group by ›');
+    await expect([...sub.querySelectorAll('.ml')].map((x) => x.textContent)).toEqual(['None', 'Parent', 'State']);
+    await expect(sub.querySelector('[aria-checked="true"] .ml').textContent).toBe('Parent');
+  },
+};
+/** Group by None + Sort by Last updated: every track flat, newest first (Zach, Nov 24: "all of them flat shorted by recent"). */
+export const FlatByRecent = {
+  name: 'Group by None, Sort by Last updated · flat, newest first',
+  args: { view: { group: 'none', sort: 'updated' } },
+  play: async ({ canvasElement }) => {
+    await until(() => rowOf(canvasElement, 'heron_agent'), 'the rows');
+    await expect(shownIds(canvasElement)).toEqual(['kestrel_agent', 'petrel_agent', 'plover_agent', 'dunlin_agent', 'heron_agent', 'avocet_agent']);
+    const xs = new Set([...canvasElement.querySelectorAll('[data-testid="vt-side-track"] .t')].map((t) => Math.round(t.getBoundingClientRect().left)));
+    await expect(xs.size).toBe(1);
+    await openRowMenu(canvasElement, 'plover_agent');
+    await expect(menuItems(canvasElement, 'vt-side-rowmenu')).not.toContain('Move up');
+  },
+};
+/** Group by State: a header per state word, each track under its own. */
+export const ByState = {
+  name: 'Group by State · under the state words',
+  args: { view: { group: 'state', sort: 'name' } },
+  play: async ({ canvasElement }) => {
+    await until(() => rowOf(canvasElement, 'heron_agent'), 'the rows');
+    const heads = [...canvasElement.querySelectorAll('[data-key^="state:"] .boxsech')].map((h) => h.textContent);
+    await expect(heads).toEqual(['Blocked', 'Working', 'Idle', 'Done']);
+    await expect(shownIds(canvasElement)).toEqual(['petrel_agent', 'dunlin_agent', 'plover_agent', 'heron_agent', 'kestrel_agent', 'avocet_agent']);
+  },
+};
+/** Show › Done off hides the done tracks; Reset to defaults puts Parent, Manual and done back. */
+export const ShowAndReset = {
+  name: 'Show › Done, then Reset to defaults',
+  args: { view: { group: 'none', sort: 'name', done: false } },
+  play: async ({ canvasElement }) => {
+    await until(() => rowOf(canvasElement, 'heron_agent'), 'the rows');
+    await expect(shownIds(canvasElement)).not.toContain('avocet_agent');
+    await userEvent.click(canvasElement.querySelector('[data-act="boxviewmenu"]'));
+    await userEvent.click(await until(() => canvasElement.querySelector('[data-act="boxviewreset"]'), 'Reset to defaults'));
+    await until(() => (shownIds(canvasElement).join() === 'heron_agent,petrel_agent,plover_agent,kestrel_agent,avocet_agent,dunlin_agent') || null, 'the tree back');
+    await expect(window.VT.S.boxView).toEqual({ group: 'parent', sort: 'manual', done: true });
+  },
+};

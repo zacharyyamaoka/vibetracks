@@ -73,7 +73,41 @@
   X.nameOf = (id) => { const t = byId.get(id); return t ? (t.label || t.title) : id; };
   /** PEP 0025: the sidebar Feedback row's count, vt serve's sum of every listed box's open feedback notes (null: no tree). */
   X.feedbackOpen = () => (view && typeof view.feedback_open === 'number' ? view.feedback_open : null);
-  const shown = () => (view ? view.tracks.filter((t) => !t.archived || VT.S.boxArchived) : []);
+  // ------------------------------------------------------------------ the view menu's picks (PEP 0027 §4)
+  // Zach, Nov 24: "so one goruping is for example all of them flat shorted by recent / One could be to group it by like
+  // the parents, etc..." Claude's view menu: Group by, Sort by, Show. WHY this viewer's (VT.S, localStorage, like the
+  // folds): a grouping changes how one person draws the list, not the tree (core/parity.py BOX_VIEW_PREFERENCES).
+  // WHY these defaults: today's tree (Parent, Manual), so nothing moves until he picks otherwise.
+  const VIEW_DEFAULTS = { group: 'parent', sort: 'manual', done: true };
+  X.prefs = () => Object.assign({}, VIEW_DEFAULTS, VT.S.boxView || {});
+  /** The tree as the file orders it, the one view where a drag or Move up / Move down means what it shows. */
+  X.manual = () => { const v = X.prefs(); return v.group === 'parent' && v.sort === 'manual'; };
+  /** The boxes listed: archived ones only when Show › Archived is on; done ones hidden by Show › Done only in the
+   *  sidebar (`side`), never on Home, whose own Done preset lists them. */
+  const shown = (side = false) => {
+    const v = X.prefs();
+    return view ? view.tracks.filter((t) => (!t.archived || VT.S.boxArchived) && (!side || v.done || t.state.word !== 'done')) : [];
+  };
+  const GROUPS = [['parent', 'Parent'], ['none', 'None'], ['state', 'State']];
+  const GROUP_ORDER = ['none', 'parent', 'state'];   // Claude's submenu order: None, Parent, State
+  const SORTS = [['manual', 'Manual'], ['updated', 'Last updated'], ['created', 'Created'], ['name', 'Name']];
+  /** The state groups, in the order a person acts on them; a paused track (PEP 0027 §3) sits under Paused. WHY
+   *  "Blocked" for needs_you: it is status.json's own word for it (core/boxes.py STATE_WORDS). */
+  const STATES = [['needs_you', 'Blocked'], ['working', 'Working'], ['idle', 'Idle'], ['paused', 'Paused'], ['done', 'Done'], ['unknown', 'Unknown']];
+  const stateOf = (t) => (t.paused ? 'paused' : STATES.some(([w]) => w === t.state.word) ? t.state.word : 'unknown');
+  /** Sort by: Manual is the file's order; Last updated and Created newest first (unknown last); Name A to Z. */
+  function sorter(sort) {
+    const at = new Map((view ? view.tracks : []).map((t, i) => [t.id, i]));
+    const time = (v) => { const n = v ? Date.parse(v) : NaN; return Number.isFinite(n) ? n : -Infinity; };
+    const name = (t) => (t.label || t.title || t.id);
+    const by = {
+      manual: () => 0,
+      updated: (a, b) => time(b.updated) - time(a.updated),
+      created: (a, b) => time(b.created) - time(a.created),
+      name: (a, b) => name(a).localeCompare(name(b), undefined, { sensitivity: 'base', numeric: true }),
+    }[sort] || (() => 0);
+    return (a, b) => by(a, b) || at.get(a.id) - at.get(b.id);
+  }
 
   // ------------------------------------------------------------------ boxes as the rows sidebar.js draws
   /** A box as a track object for sidebar.js's trackRow and VT.treeOf: its own title and state (the box's files, read by
@@ -83,9 +117,10 @@
       last_action: t.updated ? { ts: t.updated } : null, summary: { sessions: { total_7d: null } }, sessions_live: null,
       rollup: null, needs_you: { open: t.waits || 0 } };
   }
-  /** Where each shown box is drawn: 'pinned', 'section:<name>', or in the tree under its parent (null: a root). */
-  function layout() {
-    const list = shown();
+  /** Where each shown box is drawn: 'pinned', 'section:<name>', or in the tree under its parent (null: a root).
+   *  `side`: the sidebar's, in the view menu's Sort by and Show; else every box in the file's order (Home). */
+  function layout(side = false) {
+    const list = side ? shown(true).sort(sorter(X.prefs().sort)) : shown();
     const here = new Map(list.map((t) => [t.id, t]));
     const vparent = (t) => {
       let p = t.parent;
@@ -121,13 +156,15 @@
 
   const folded = (key) => !!((VT.S.boxFold || {})[key]);
   /** Every row of a section, depth-first, through trackRow (sidebar.js), and the tree object trackRow reads. */
-  function sectionRows(roots, L, r, ui, trackRow, key, cls = '') {
-    const below = (t) => L.kids.get(t.id).flatMap((k) => [k, ...below(k)]);
+  function sectionRows(roots, L, r, ui, trackRow, key, cls = '', flat = false) {
+    // flat (Group by None or State): every row at one indent, none folding, none under a parent
+    const kidsOf = (t) => (flat ? [] : L.kids.get(t.id));
+    const below = (t) => kidsOf(t).flatMap((k) => [k, ...below(k)]);
     const tree = { kept: (x) => !x.box.archived, all: (x) => below(x.box).map((k) => asTrack(k, L.parentOf.get(k.id))),
-      seenAt: ui.seenAt, kids: (x) => L.kids.get(x.id) };
+      seenAt: ui.seenAt, kids: (x) => kidsOf(x) };
     let h = '';
     const walk = (t, depth) => {
-      const kids = L.kids.get(t.id);
+      const kids = kidsOf(t);
       const open = VT.nodeOpen(t.id, kids.length, ui);
       h += trackRow(asTrack(t, depth ? L.parentOf.get(t.id) : null), r, depth, kids.length, open, tree, ui.doc, ui);
       if (open) kids.forEach((k) => walk(k, depth + 1));
@@ -137,30 +174,45 @@
   }
   function header(key, label, opts = {}) {
     const fold = folded(key);
-    const tools = opts.view ? `<span class="boxtools"><span class="boxview" role="button" tabindex="0" data-act="boxviewmenu" data-pop aria-haspopup="menu" aria-label="View options" title="View options: New section, show archived">${ICON.view}</span></span>`
+    const tools = opts.view ? `<span class="boxtools"><span class="boxview" role="button" tabindex="0" data-act="boxviewmenu" data-pop aria-haspopup="menu" aria-label="View options" title="Group by, sort by, show; a new section">${ICON.view}</span></span>`
       : opts.remove ? `<span class="boxtools"><span class="boxsecx" role="button" tabindex="0" data-act="boxsectionremove" data-name="${esc(opts.remove)}" aria-label="${esc('Remove the section ' + opts.remove)}" title="Remove this section (its tracks go back to the tree)">${VT.ui.icon({ name: 'x' })}</span></span>` : '';
     return `<div class="sgh boxsec" data-testid="${key === 'tracks' ? 'vt-side-tracks-header' : 'vt-side-section'}" data-key="${esc(key)}"><span class="boxsech" role="button" tabindex="0" data-act="boxfold" data-id="${esc(key)}" aria-expanded="${!fold}">${esc(label)}</span>${tools}</div>`;
   }
   /** The sidebar's tracks in box mode (sidebar.js calls this in place of its tree of notes). */
   X.rows = (r, ui, trackRow) => {
-    const L = layout();
+    const L = layout(true);
+    const v = X.prefs(), flat = v.group !== 'parent';
+    // Group by None or State: every track not pinned and in no section, flat (its place in the tree kept in the file)
+    const rest = flat ? L.list.filter((t) => !L.place(t)) : L.roots(null);
     let h = '';
+    const byState = () => {
+      let out = '';
+      for (const [word, text] of STATES) {
+        const rows = rest.filter((t) => stateOf(t) === word);
+        if (!rows.length) continue;
+        const key = `state:${word}`;
+        out += header(key, text);
+        if (!folded(key)) out += sectionRows(rows, L, r, ui, trackRow, `Tracks: ${text}`, '', true);
+      }
+      return out;
+    };
     // WHY no second header under Pinned: the pinned rows head the one list of tracks, the rest right below them past a
     // faint line that takes no height, so every top-level row of the list sits at Claude's pitch from the next (S2.2
     // measures it from a pinned row to the row after it). The list's header is Pinned while anything is pinned, else
-    // Tracks; either carries the view button. Named sections, below the list, have their own headers.
+    // Tracks; either carries the view button. Named sections, below the list, have their own headers. Pinned stays on
+    // top in every grouping, and Group by State puts a header per state word under it (PEP 0027 §4).
     if (L.pinned.length) {
       h += header('pinned', 'Pinned', { view: true });
-      if (!folded('pinned')) h += sectionRows(L.pinned, L, r, ui, trackRow, 'Pinned');
-      h += sectionRows(L.roots(null), L, r, ui, trackRow, 'Tracks', 'boxafterpins');
+      if (!folded('pinned')) h += sectionRows(L.pinned, L, r, ui, trackRow, 'Pinned', '', flat);
+      h += v.group === 'state' ? byState() : sectionRows(rest, L, r, ui, trackRow, 'Tracks', 'boxafterpins', flat);
     } else {
       h += header('tracks', 'Tracks', { view: true });
-      if (!folded('tracks')) h += sectionRows(L.roots(null), L, r, ui, trackRow, 'Tracks');
+      if (!folded('tracks')) h += v.group === 'state' ? byState() : sectionRows(rest, L, r, ui, trackRow, 'Tracks', '', flat);
     }
     for (const name of view.sections) {
       const key = `section:${name}`;
       h += header(key, name, { remove: name });
-      if (!folded(key)) h += sectionRows(L.roots(key), L, r, ui, trackRow, name);
+      if (!folded(key)) h += sectionRows(L.roots(key), L, r, ui, trackRow, name, '', flat);
     }
     if (X.naming) {
       h += `<div class="srow boxnaming"><span class="lead-slot"></span><input class="rn" data-testid="vt-box-name" aria-label="${esc(X.naming.what)}" placeholder="${esc(X.naming.what)}" autocomplete="off" spellcheck="false"></div>`;
@@ -188,17 +240,9 @@
   // ------------------------------------------------------------------ the row menu (sidebar.js asks for a box's)
   const svg = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const ICON = {
-    pin: svg('<path d="M9 3h6l-1 6 4 3v1H6v-1l4-3z"/><path d="M12 13v8"/>'),
-    archive: svg('<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8M10 12h4"/>'),
-    trash: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
-    up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
-    down: svg('<path d="M12 5v14M6 13l6 6 6-6"/>'),
-    section: svg('<path d="M4 6h16M4 12h10M4 18h7"/>'),
+    // Claude's view button: the filter glyph, three lines narrowing
     view: svg('<path d="M4 7h16M7 12h10M10 17h4"/>'),
   };
-  function item(icon, text, act, extra = '', key = '', cls = '') {
-    return `<button class="mi${cls ? ' ' + cls : ''}" role="menuitem" data-act="${act}"${extra}${key ? ` data-key="${key}" aria-keyshortcuts="${key}"` : ''}><span class="sd">${icon}</span><span>${esc(text)}</span>${key ? `<span class="r mk">${key}</span>` : ''}</button>`;
-  }
   // Claude's menus (PEP 0027 §2, Zach's screenshot of Claude Desktop, Nov 24): a word, its letter on the right, a › for a
   // submenu, separators between the groups, Delete in red, and no icons
   const SEP = '<div class="sep" role="separator"></div>';
@@ -213,7 +257,7 @@
   const groups = (...gs) => gs.filter(Boolean).join(SEP);
   /** The visible siblings a row sits among in the tree section (Move up / Move down), or null outside it. */
   function siblingsOf(id) {
-    const L = layout(), t = L.here.get(id);
+    const L = layout(true), t = L.here.get(id);
     if (!t || L.place(t)) return null;
     const p = L.parentOf.get(id);
     const list = p ? L.kids.get(p) : L.roots(null);
@@ -239,7 +283,8 @@
     if (can) mine += citem('Fork', 'boxfork', { extra: at, key: 'F' });
     let place = '';
     if (can) {
-      const sib = siblingsOf(t.id);
+      // WHY only in the manual tree: elsewhere the list's order is the view's, and a move there would be one nobody sees
+      const sib = X.manual() ? siblingsOf(t.id) : null;
       if (sib) {
         const i = sib.list.indexOf(t.id);
         if (i > 0) place += citem('Move up', 'boxmoveup', { extra: at });
@@ -324,13 +369,51 @@
   };
 
   // ------------------------------------------------------------------ the view menu, the delete confirmation
+  // ------------------------------------------------------------------ the view menu (PEP 0027 §4)
+  /** Claude's view menu (Zach's screenshot, Nov 24): Group by › · Sort by › · Show › | New section | Reset to defaults ·
+   *  View all; each submenu's pick on the right of its item, checked in the submenu. */
+  const labelOf = (list, key) => (list.find(([k]) => k === key) || [key, key])[1];
+  const CHECK = '<svg class="mcheck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function viewMenu() {
+    const v = X.prefs(), at = X.viewAt || { left: 8, bottom: 80 };
+    const sub = (text, kind, value) => `<button class="mi" role="menuitem" data-act="boxviewsub" data-viewsub="${kind}" aria-haspopup="menu"><span class="ml">${esc(text)}</span>${value ? `<span class="mval">${esc(value)}</span>` : ''}<span class="r mchev" aria-hidden="true">›</span></button>`;
+    const shows = sub('Group by', 'group', labelOf(GROUPS, v.group)) + sub('Sort by', 'sort', labelOf(SORTS, v.sort)) + sub('Show', 'show', '');
+    const make = VT.B && VT.B.can('edit') ? citem('New section', 'boxnaming', { extra: ' data-kind="section"' }) : '';
+    const reset = citem('Reset to defaults', 'boxviewreset') + citem('View all', 'boxviewall');
+    const w = 248, left = Math.max(8, Math.min(window.innerWidth - w - 8, at.left));
+    let h = `<div class="menu rowmenu clmenu boxviewmenu" data-pop data-testid="vt-box-viewmenu" role="menu" aria-label="View" style="left:${left}px;top:${at.bottom + 4}px;width:${w}px">${groups(shows, make, reset)}</div>`;
+    if (X.viewSub) h += viewSubmenu(X.viewSub, v);
+    return h;
+  }
+  function viewSubmenu(s, v) {
+    const pick = (kind, key, text) => `<button class="mi" role="menuitemradio" aria-checked="${v[kind] === key}" data-act="boxviewpick" data-kind="${kind}" data-value="${key}"><span class="ml">${esc(text)}</span>${v[kind] === key ? CHECK : ''}</button>`;
+    const flag = (key, text, on) => `<button class="mi" role="menuitemcheckbox" aria-checked="${on}" data-act="boxviewshow" data-value="${key}"><span class="ml">${esc(text)}</span>${on ? CHECK : ''}</button>`;
+    const items = s.kind === 'group' ? GROUP_ORDER.map((k) => pick('group', k, labelOf(GROUPS, k))).join('')
+      : s.kind === 'sort' ? SORTS.map(([k, text]) => pick('sort', k, text)).join('')
+        : flag('archived', 'Archived', !!VT.S.boxArchived) + flag('done', 'Done', !!v.done);
+    const w = 180, n = s.kind === 'sort' ? 4 : s.kind === 'group' ? 3 : 2;
+    const left = s.x + w + 8 > window.innerWidth ? Math.max(8, s.left - w - 4) : s.x;
+    const top = Math.max(8, Math.min(s.y - 6, window.innerHeight - 16 - 32 * n));
+    return `<div class="menu rowmenu clmenu boxsubmenu" data-pop data-testid="vt-box-view-${s.kind}" role="menu" aria-label="${s.kind === 'group' ? 'Group by' : s.kind === 'sort' ? 'Sort by' : 'Show'}" style="left:${left}px;top:${top}px;width:${w}px">${items}</div>`;
+  }
+  function subOf(mi, kind) {
+    const r = mi.getBoundingClientRect(), menu = mi.closest('.menu').getBoundingClientRect();
+    return { kind, x: menu.right - 2, y: r.top, left: menu.left };
+  }
+  /** Hovering Group by, Sort by or Show opens its submenu beside it; hovering New section, Reset or View all closes it. */
+  document.addEventListener('pointerover', (ev) => {
+    if (VT.pop !== 'boxview') return;
+    const mi = ev.target.closest && ev.target.closest('[data-testid="vt-box-viewmenu"] .mi');
+    if (!mi) return;
+    const kind = mi.dataset.viewsub || null;
+    if (kind && X.viewSub && X.viewSub.kind === kind) return;
+    if (!kind && !X.viewSub) return;
+    X.viewSub = kind ? subOf(mi, kind) : null;
+    VT.render();
+  });
+
   X.overlay = (pop) => {
-    if (pop === 'boxview' && view) {
-      const v = X.viewAt || { left: 8, bottom: 80 };
-      const items = (VT.B && VT.B.can('edit') ? item(VT.ui.icon({ name: 'plus' }), 'New section', 'boxnaming', ' data-kind="section"') : '')
-        + item(ICON.archive, VT.S.boxArchived ? 'Hide archived' : 'Show archived', 'boxshowarchived', ` aria-checked="${!!VT.S.boxArchived}"`);
-      return `<div class="menu rowmenu" data-pop data-testid="vt-box-viewmenu" role="menu" aria-label="View" style="left:${Math.max(8, v.left)}px;top:${v.bottom + 4}px;width:220px">${items}</div>`;
-    }
+    if (pop === 'boxview' && view) return viewMenu();
     if (pop === 'boxdelete' && X.deleting && byId.has(X.deleting)) {
       const t = byId.get(X.deleting);
       return `<div class="dialog-scrim"><div class="dialog" data-pop role="dialog" aria-modal="true" data-testid="vt-box-delete" aria-label="${esc('Delete ' + X.nameOf(t.id))}">
@@ -456,9 +539,25 @@
     boxviewmenu(el) {
       const r = el.getBoundingClientRect();
       X.viewAt = { left: r.left, bottom: r.bottom };
+      X.viewSub = null;
       VT.pop = VT.pop === 'boxview' ? null : 'boxview';
     },
-    boxshowarchived() { VT.S.boxArchived = !VT.S.boxArchived; VT.pop = null; },
+    /** A click on Group by / Sort by / Show opens (or closes) its submenu, as hovering does. */
+    boxviewsub(el) { const kind = el.dataset.viewsub; X.viewSub = X.viewSub && X.viewSub.kind === kind ? null : subOf(el, kind); },
+    /** Group by › / Sort by › pick: this viewer's, kept with the page's other choices (VT.save, after every action). */
+    boxviewpick(el) {
+      VT.S.boxView = Object.assign({}, VT.S.boxView || {}, { [el.dataset.kind]: el.dataset.value });
+      VT.pop = null; X.viewSub = null;
+    },
+    /** Show › Archived / Done: whether those rows are listed. */
+    boxviewshow(el) {
+      if (el.dataset.value === 'archived') VT.S.boxArchived = !VT.S.boxArchived;
+      else VT.S.boxView = Object.assign({}, VT.S.boxView || {}, { done: !X.prefs().done });
+      VT.pop = null; X.viewSub = null;
+    },
+    boxviewreset() { VT.S.boxView = Object.assign({}, VIEW_DEFAULTS); VT.S.boxArchived = false; VT.pop = null; X.viewSub = null; },
+    /** View all: Home, the table of every track (Claude's opens its full list). */
+    boxviewall() { VT.pop = null; X.viewSub = null; VT.go('#/'); return false; },
     boxfold(el) { VT.S.boxFold = Object.assign({}, VT.S.boxFold); if (VT.S.boxFold[el.dataset.id]) delete VT.S.boxFold[el.dataset.id]; else VT.S.boxFold[el.dataset.id] = true; },
     /** Opens the name field of a new section (the view menu's New section, or Move to section's New section…). */
     boxnaming(el) { VT.pop = null; X.sub = null; X.naming = { kind: el.dataset.kind || 'section', then: el.dataset.then || null, what: 'New section name' }; X.focusNaming = true; },
@@ -560,7 +659,7 @@
     let id = row ? row.dataset.node.slice('track:'.length) : null;
     if (!id && (!at || at === document.body || (at.closest('[data-testid="vt-home-sidebar"]') && !at.closest('input, textarea, select, [contenteditable]')))
       && VT.route.name === 'track') id = VT.route.id;
-    if (!id || !X.has(id)) return;
+    if (!id || !X.has(id) || !X.manual()) return;
     ev.preventDefault();
     step(id, ev.key === 'ArrowUp' ? -1 : 1);
   });
@@ -634,7 +733,9 @@
     bar.hidden = false;
   }
   document.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0 || !X.active() || !(VT.B && VT.B.can('edit'))) return;
+    // WHY only in the manual tree (Group by Parent, Sort by Manual): elsewhere the rows are not in the file's order, so a
+    // drop between two of them would mean a place nobody sees
+    if (ev.button !== 0 || !X.active() || !(VT.B && VT.B.can('edit')) || !X.manual()) return;
     const row = ev.target.closest && ev.target.closest('[data-box-section="Tracks"] [role="treeitem"][data-node^="track:"]');
     if (!row || row.classList.contains('editing') || ev.target.closest('[data-act="rowmenu"], [data-act="treefold"], input')) return;
     drag = { id: row.dataset.node.slice('track:'.length), x0: ev.clientX, y0: ev.clientY, active: false, target: null };
