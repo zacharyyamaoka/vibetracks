@@ -469,3 +469,11 @@ __all__ = ["Config", "ConfigError", "HOST_ID", "SOURCE_CHECKOUT", "SPACE_NAME", 
            "encode_host", "ensure_host", "font_dirs", "host_file", "legacy_workspace", "load_host", "local_dir",
            "normalise_remote", "read_config", "render_config", "repo_checkout", "repo_identity", "resolve_space",
            "scan_repos", "this_host", "this_host_or_none", "write_config"]
+
+
+def launch_cwd() -> str:
+    """The folder vt was started in: ``$VT_LAUNCH_CWD`` (vt serve records it before it leaves that folder), else the
+    working directory. WHY: vt serve does not stay in the folder it was started in (views/serve.py ``main``), so what
+    defaulted to the working directory (the sps checkout, the roadmap's workspace) reads it here."""
+
+    return os.environ.get("VT_LAUNCH_CWD") or os.getcwd()

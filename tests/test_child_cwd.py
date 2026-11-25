@@ -10,7 +10,10 @@ HOME, a test's temp dir.
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -45,6 +48,28 @@ class ChildCwdTest(unittest.TestCase):
         self.addCleanup(watch.close)
         self.assertIsNotNone(cwd_of(watch.proc.pid))
         self.assertNotEqual(cwd_of(watch.proc.pid), self.here)
+
+    def test_vt_serve_itself_leaves_the_folder_it_was_started_in(self) -> None:
+        # WHY (vibetracks-dev run 45698376148, windows): under a venv the test's process is a launcher and vt serve the
+        # real interpreter below it, which lives ~0.4 s after the launcher is killed; started in the test's temp folder,
+        # it held that folder past the cleanup (WinError 32). vt serve leaves the folder it was started in once its
+        # config is read, so no process it is or starts pins a folder someone may delete.
+        repo = Path(__file__).resolve().parents[1]
+        env = {**os.environ, "VT_HOME": str(self.here / "vthome"), "HOME": str(self.here), "PYTHONPATH": str(repo),
+               "PYTHONDONTWRITEBYTECODE": "1"}
+        bundle = self.here / "bundle"
+        bundle.mkdir()
+        serve = subprocess.Popen([sys.executable, "-m", "vibetracks.views", "serve", "--port", "0", "--bundle", str(bundle)],
+                                 cwd=str(self.here), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(serve.wait, 10)
+        self.addCleanup(serve.terminate)
+        line, end = "", time.time() + 30
+        while "http://127.0.0.1:" not in line and time.time() < end:
+            line = serve.stdout.readline()
+            if not line:
+                break
+        self.assertIn("http://127.0.0.1:", line, "vt serve did not start")
+        self.assertNotEqual(cwd_of(serve.pid), self.here)
 
 
 if __name__ == "__main__":

@@ -240,7 +240,9 @@ def _registry_roadmap(track: str) -> tuple[bool, dict | None]:
         from vibetracks.dashboard.registry import find_registry, load_registry
     except ImportError:
         return False, None
-    workspace = os.environ.get("VIBETRACKS_WORKSPACE") or os.getcwd()
+    from ..core.config import launch_cwd  # noqa: PLC0415
+
+    workspace = os.environ.get("VIBETRACKS_WORKSPACE") or launch_cwd()
     if find_registry(workspace) is None:
         return False, None
     for entry in load_registry(workspace):

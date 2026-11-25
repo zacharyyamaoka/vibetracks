@@ -1407,6 +1407,13 @@ def main(argv: list[str] | None = None) -> int:
     names = act.session_env_names()
     names += [("env", name) for name in args.clear_env if act.ENV_NAME.match(name)]
     cleared = act.clear_session_env(names)
+    # WHY leave the folder it was started in (its config is read, every path in it absolute): a process that is (or
+    # was) vt serve must not pin a folder someone may delete. Under a Windows venv the caller holds a launcher and vt
+    # serve is the real interpreter below it, alive ~0.4 s after the launcher is killed (vibetracks-dev run
+    # 45698376148): started in a test's temp folder, it held that folder past the cleanup (WinError 32). What used to
+    # default to the working directory reads config.launch_cwd(). tests/test_child_cwd.py
+    os.environ.setdefault("VT_LAUNCH_CWD", os.getcwd())
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
     tick = args.tick
     if args.as_share:
         if args.bundle:
