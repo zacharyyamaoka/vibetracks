@@ -219,4 +219,22 @@ sites, a cheaper `tree.json`) is lane `vt/speed-prebuild`.
     light theme (`--page` is `#fcfcfb`); a held page then one swap is one change on screen where a placeholder is two,
     and it is how Chrome itself moves between two pages of one site (paint holding: the old page stays until the new
     one's first paint).
+- **Measured, §8.1-8.3 together** (2026-11-25, a scratch `vt serve` over a copy of Zach's tree and builds, 8 of his boxes,
+  headless Chromium; the time from the row's `pointerdown`, a 90 ms press, to that box's dashboard drawn and on top of
+  the pane, stamped in the pages; the machine was shared, load 50-70 on 24 cores, so main and this lane were driven
+  in one browser, one open each in turn, 16 opens per row):
+
+  | Open | main | §8.1-8.3 | paired difference (median) |
+  |---|---|---|---|
+  | again, in the same page | 1079 ms (max 2244), 101 requests, 31 kB | 143 ms (max 226), none of its site | -864 ms |
+  | first, cold HTTP cache | 1360 ms (max 2415), 101 requests, 2.7 MB | 1303 ms (max 2239), the same | -160 ms |
+  | first after a reload, warm cache | 974 ms (max 2147), 101 requests, 31 kB | 762 ms (max 2109), the same | -166 ms |
+  | the first request for the box's site | 121-137 ms after the press | 5-7 ms after the press | |
+
+  The pane is never blank on the way (`tests/test_box_frames_kept.py` `NoBlankPaneTest`: the last page's pixels are
+  unchanged until the new one has drawn). A first open still asks vt serve for the box's ~100 files (the stock
+  dashboard's ES modules, each revalidated), which is vt serve's side (lane `vt/speed-prebuild`). Tried and not kept:
+  hearing the dashboard's `ready` through a MutationObserver as well as the frame host's 16 ms timer, and painting the
+  loading frame at opacity 0.001 rather than hiding it; neither moved the 30-150 ms from "drawn" to "on screen"
+  (measured both ways).
 
