@@ -1,0 +1,371 @@
+"""``GET /tree.json`` without the per-box work on every read (PEP 0028 §10): a child process looks at every box's files,
+and vt serve recomputes a box's facts only when the child says one of them moved.
+
+Two parts:
+
+- :class:`BoxWatch`, a process of its own (stdlib, ``-S``, no module of ours), given the tree's box folders and their
+  cache folders on stdin. Every ``LOOK_S`` it takes each box's signature: the size and time of every file the box's
+  facts read (README.md, status.json, the other required files, site/index.html, site/dashboard/index.html,
+  site/data/state.json, ideas.md, .git/config), every ``*.md`` in agents/ and feedback/, every workflow in
+  .github/workflows/, HEAD and the ref and packed-refs it names (the box's git files, never a process), and the box's
+  cache folder and its build.json; and it prints the folders whose signature moved, then ``=<generation>`` once a look
+  of the newest list is done. WHY a process (the same reason as live.NotesWatch, measured there): each ``stat`` in vt
+  serve's own process gives up the GIL to the tick's pass running beside it, which keeps it for 5 ms, and a read of the
+  tree stats ~15 files per box. With 24 boxes a 304 took 0.3-2.6 s under the tick (measured on Zach's Preview,
+  2026-11-25), and every other request, the box page's own ~95 files included, waited behind it.
+- :class:`TreeView`, the view ``/tree.json`` answers with. A read stats the tree file once; when it, the boxes the child
+  reported, and this process's own builds (``box_sites.epochs``) are all as they were, the last view is the answer (a
+  304 when the page has it) and nothing is recomputed. Otherwise the boxes that moved are read again and the rest come
+  from ``boxes.facts``' cache as the child last saw them. With no child (it could not start, or it died), every read
+  computes the view as before: exact, only slower.
+
+A box's change reaches ``/tree.json`` within ``LOOK_S`` of the write (the page asks every second); a tree edit, at
+once; a note filed by act/boxfeedback, at once.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+#: How often the child looks. WHY 1 s: the page's own ask (boxes.js reads tree.json every second), so a box's change shows
+#: in at most ~2 s and ~1 s on average (it was at most ~1 s); and it keeps the child cheap: one look of Zach's 47 boxes
+#: takes it 5-6 ms (measured 2026-11-25, load average 30+), 0.6 % of one core, outside vt serve's GIL. A look every
+#: 0.25 s (the notes' NOTES_S) would cost four times that for a sidebar word that agents change every few minutes.
+LOOK_S = 1.0
+
+#: The child. It reads lines of JSON on stdin ({"gen", "boxes": [[folder, cache folder], ...]}) and ends when stdin closes.
+LOOK = r"""
+import json, os, sys, threading, time
+pause = float(sys.argv[1])
+FILES = ("README.md", "OBJECTIVES.md", "AGENTS.md", "ledger.jsonl", "status.json", "ideas.md", "site/index.html",
+         "site/dashboard/index.html", "site/data/state.json", ".git/config", ".git", "agents", "feedback")
+lock = threading.Lock()
+want = {"gen": 0, "boxes": []}
+def listen():
+    for line in sys.stdin:
+        try:
+            got = json.loads(line)
+        except ValueError:
+            continue
+        with lock:
+            want.update(got)
+    os._exit(0)
+threading.Thread(target=listen, daemon=True).start()
+def stamp(path):
+    try:
+        info = os.stat(path)
+        return (info.st_size, info.st_mtime_ns, info.st_ino)
+    except OSError:
+        return None
+def listing(folder, ends):
+    try:
+        with os.scandir(folder) as entries:
+            out = []
+            for e in entries:
+                if e.name.endswith(ends):
+                    try:
+                        info = e.stat()
+                        out.append((e.name, info.st_size, info.st_mtime_ns))
+                    except OSError:
+                        pass
+            return frozenset(out)
+    except OSError:
+        return None
+def text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read(4096).strip()
+    except OSError:
+        return None
+heads = {}
+def git(folder, paths):
+    dot = paths["dot"]
+    if os.path.isdir(dot):
+        gitdir = common = dot
+    else:
+        said = text(dot) or ""
+        if not said.startswith("gitdir:"):
+            return None
+        gitdir = said[7:].strip()
+        gitdir = gitdir if os.path.isabs(gitdir) else os.path.join(folder, gitdir)
+        rel = text(os.path.join(gitdir, "commondir"))
+        common = os.path.join(gitdir, rel) if rel else gitdir
+    where = os.path.join(gitdir, "HEAD")
+    at = stamp(where)
+    hit = heads.get(where)
+    if hit is None or hit[0] != at:
+        hit = heads[where] = (at, text(where) or "")      # HEAD is read again only when it moved
+    head, refs = hit[1], ()
+    if head.startswith("ref: "):
+        ref = head[5:].strip()
+        refs = (stamp(os.path.join(gitdir, ref)), stamp(os.path.join(common, ref)) if common != gitdir else None)
+    return (head, refs, stamp(os.path.join(common, "packed-refs")))
+known = {}
+def signature(folder, cache):
+    paths = known.get((folder, cache))
+    if paths is None:
+        paths = known[(folder, cache)] = {
+            "files": [os.path.join(folder, rel) for rel in FILES], "agents": os.path.join(folder, "agents"),
+            "feedback": os.path.join(folder, "feedback"), "flows": os.path.join(folder, ".github", "workflows"),
+            "dot": os.path.join(folder, ".git"), "build": os.path.join(cache, "build.json")}
+    return (stamp(folder), tuple(stamp(p) for p in paths["files"]), listing(paths["agents"], ".md"),
+            listing(paths["feedback"], ".md"), listing(paths["flows"], (".yml", ".yaml")), git(folder, paths),
+            stamp(cache), stamp(paths["build"]))
+seen, gen = {}, -1
+while True:
+    with lock:
+        now_gen, boxes = want["gen"], list(want["boxes"])
+    moved = []
+    for folder, cache in boxes:
+        sig = signature(folder, cache)
+        if seen.get(folder) != sig:
+            moved.append(folder)
+        seen[folder] = sig
+    listed = {f for f, _ in boxes}
+    for gone in set(seen) - listed:
+        del seen[gone]
+    for gone in [k for k in known if k[0] not in listed]:
+        del known[gone]
+    if moved or now_gen != gen:
+        sys.stdout.write("".join(f + "\n" for f in moved) + f"={now_gen}\n")
+        sys.stdout.flush()
+        gen = now_gen
+    time.sleep(pause)
+"""
+
+
+class BoxWatch:
+    """The box-looking child and what it has said: the folders whose files moved since they were last taken, and the
+    newest list generation it has looked at in full. ``changed()`` runs on this object's reader thread after each
+    report."""
+
+    def __init__(self, changed: Callable[[], None] | None = None, interval: float = LOOK_S) -> None:
+        self.changed = changed
+        self.lock = threading.Lock()
+        self.dirty: set[str] = set()
+        #: the list the child was last sent, its generation, and the generation each folder joined at
+        self.boxes: list[tuple[str, str]] = []
+        self.gen = 0
+        self.joined: dict[str, int] = {}
+        #: the newest generation the child has looked at in full (-1: none yet)
+        self.looked = -1
+        self.proc = subprocess.Popen([sys.executable, "-S", "-c", LOOK, str(interval)], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+        self.thread = threading.Thread(target=self._run, name="vt-serve-boxes", daemon=True)
+
+    def start(self) -> "BoxWatch":
+        self.thread.start()
+        return self
+
+    @property
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def watch(self, boxes: list[tuple[str, str]]) -> None:
+        """Look at these (box folder, its cache folder) from now on; a no-op when they are the list already."""
+
+        with self.lock:
+            if boxes == self.boxes:
+                return
+            self.gen += 1
+            self.boxes = list(boxes)
+            for folder, _cache in boxes:
+                if folder not in self.joined:
+                    self.joined[folder] = self.gen
+            for gone in set(self.joined) - {f for f, _ in boxes}:
+                del self.joined[gone]
+            line = json.dumps({"gen": self.gen, "boxes": self.boxes}) + "\n"
+        try:
+            self.proc.stdin.write(line)
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            pass                            # the child is gone: ``trusted`` is empty from now on
+
+    def trusted(self) -> set[str]:
+        """The folders whose facts may be taken from the cache without a look: the child has looked at them since they
+        joined the list, and has reported no change since they were last taken. Empty while the child is not running."""
+
+        if not self.alive:
+            return set()
+        with self.lock:
+            return {f for f, g in self.joined.items() if g <= self.looked} - self.dirty
+
+    def give_back(self, folders: set[str]) -> None:
+        with self.lock:
+            self.dirty |= folders
+
+    def take(self) -> set[str]:
+        """The folders reported moved since the last ``take`` (they are recomputed now)."""
+
+        with self.lock:
+            out, self.dirty = self.dirty, set()
+            return out
+
+    def _run(self) -> None:
+        for line in self.proc.stdout:
+            line = line.rstrip("\n")
+            if not line:
+                continue
+            with self.lock:
+                if line.startswith("="):
+                    try:
+                        self.looked = int(line[1:])
+                    except ValueError:
+                        continue
+                else:
+                    self.dirty.add(line)
+                    continue
+            if self.changed is not None:
+                try:
+                    self.changed()
+                except Exception:  # noqa: BLE001 - the next read computes the same view and says what is wrong
+                    pass
+
+    def close(self) -> None:
+        try:
+            self.proc.stdin.close()
+            self.proc.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            self.proc.kill()
+
+
+def _stamp(path: Path) -> tuple | None:
+    try:
+        info = os.stat(path)
+        return (info.st_size, info.st_mtime_ns, info.st_ino)
+    except OSError:
+        return None
+
+
+class TreeView:
+    """``GET /tree.json``'s view, kept between reads (see the module's docstring).
+
+    ``current()`` (a read) answers ``(view, body, changed)``. It computes only when there is no view yet, the tree file
+    moved (a tree edit is on the next read), a box was written here (``moved``), or the child is not running; then it
+    waits for the lock. Otherwise it answers the kept view at once: the boxes the child reported and this process's own
+    builds are read again by a thread of its own (``refresh``), woken by each report, page open or not, and the page's
+    next read gets that view. WHY the read never waits for that thread: under the tick a box's facts cost up to ~5 ms per
+    file it stats, and a read stuck behind 47 boxes read again (the child's first look reports every box) took 4.3 s.
+    ``after(view)`` runs, outside the lock, each time a view is computed from a tree that parsed: vt serve's background
+    builds (PEP 0028 §9)."""
+
+    def __init__(self, vt_home: Path, after: Callable[[dict[str, Any]], None] | None = None,
+                 watch: bool = True) -> None:
+        from ..core import box_sites, boxes  # noqa: PLC0415
+
+        self.path = boxes.tree_path(vt_home)
+        self.sites = box_sites.root(vt_home)
+        self.after = after
+        self.lock = threading.Lock()
+        self.view: dict[str, Any] | None = None
+        self.body: bytes | None = None
+        self.tree_stamp: tuple | None = None
+        self.epochs: dict[str, int] = {}
+        #: a box this process wrote into: the next read computes (read-your-writes for act/boxfeedback)
+        self.forced = False
+        #: the last view whose tree file parsed: shown while a hand edit of the file does not
+        self.last_good: dict[str, Any] | None = None
+        self.wake = threading.Event()
+        self.stop = threading.Event()
+        self.watch: BoxWatch | None = None
+        if watch:
+            try:
+                self.watch = BoxWatch(self.wake.set).start()
+            except OSError:
+                self.watch = None           # no child: every read computes the view, as before
+        box_sites.listen(self.wake.set)
+        self.thread = threading.Thread(target=self._run, name="vt-serve-tree", daemon=True)
+
+    def start(self) -> "TreeView":
+        self.thread.start()
+        return self
+
+    def close(self) -> None:
+        from ..core import box_sites  # noqa: PLC0415
+
+        self.stop.set()
+        self.wake.set()
+        box_sites.unlisten(self.wake.set)
+        if self.watch is not None:
+            self.watch.close()
+
+    def moved(self, folder: str) -> None:
+        """A box this process wrote into (act/boxfeedback): read again at the next read, without waiting for the look."""
+
+        if self.watch is not None:
+            self.watch.give_back({folder})
+        self.forced = True
+
+    def current(self) -> tuple[dict[str, Any], bytes, bool]:
+        """A read: the kept view when the tree file has not moved (one stat), else a view computed now."""
+
+        watching = self.watch is not None and self.watch.alive
+        if watching and self.view is not None and not self.forced and _stamp(self.path) == self.tree_stamp:
+            return self.view, self.body, False
+        return self.refresh()
+
+    def refresh(self) -> tuple[dict[str, Any], bytes, bool]:
+        """Compute the view now, reading again only the boxes that moved (all of them while the child is not running)."""
+
+        from ..core import box_sites, boxes  # noqa: PLC0415
+
+        done = False
+        with self.lock:
+            self.forced = False
+            stamp = _stamp(self.path)
+            epochs = box_sites.epochs()
+            watch = self.watch if self.watch is not None and self.watch.alive else None
+            moved = watch.take() if watch is not None else set()
+            builds = {f for f in set(epochs) | set(self.epochs) if epochs.get(f) != self.epochs.get(f)}
+            if (self.view is not None and watch is not None and stamp is not None and stamp == self.tree_stamp
+                    and not moved and not builds):
+                return self.view, self.body, False
+            trusted = (watch.trusted() - moved - builds) if watch is not None else set()
+            try:
+                try:
+                    tree = boxes.read(self.path)
+                    view = boxes.view(tree, self.sites, trusted=trusted)
+                    self.last_good = view
+                    if watch is not None:
+                        watch.watch(self._boxes(tree))
+                    done = True
+                except boxes.TreeError as error:
+                    # WHY the last good tree: a hand edit half-typed in an editor must not empty the sidebar
+                    good = self.last_good or {**boxes.empty(), "problems": []}
+                    view = {**good, "problems": [str(error)] + list(good.get("problems") or [])}
+                    view["version"] = hashlib.sha256(json.dumps(view, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+            finally:
+                if not done and watch is not None:
+                    watch.give_back(moved)      # not read this time: still moved for the next read
+            body = json.dumps(view, ensure_ascii=False).encode("utf-8")
+            changed = self.view is None or view["version"] != self.view["version"]
+            self.view, self.body, self.tree_stamp = view, body, stamp
+            if done:
+                self.epochs = epochs
+        if done and self.after is not None:
+            self.after(view)
+        return view, body, changed
+
+    def _boxes(self, tree: dict[str, Any]) -> list[tuple[str, str]]:
+        from ..core import box_sites, boxes  # noqa: PLC0415
+
+        folders = [boxes.full_path(t["path"]) for t in tree["tracks"] if isinstance(t.get("path"), str) and t["path"]]
+        return [(str(f), str(box_sites.box_dir(self.sites, f))) for f in folders]
+
+    def _run(self) -> None:
+        while not self.stop.is_set():
+            self.wake.wait()
+            self.wake.clear()
+            if self.stop.is_set():
+                return
+            try:
+                self.refresh()
+            except Exception:  # noqa: BLE001 - a read computes the same view and answers what is wrong
+                pass

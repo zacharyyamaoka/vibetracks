@@ -47,7 +47,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from .. import oslock
 
@@ -248,6 +248,11 @@ _FAILED: dict[str, str] = {}
 _QUEUE: list[tuple[Path, Path, str]] = []
 #: cache -> the cache folder names of the boxes in vt serve's tree (``prebuild``): what ``prune`` keeps.
 _LISTED: dict[str, frozenset[str]] = {}
+#: folder -> a count that moves whenever this process's own build state of the box moves (queued, done, failed, dropped):
+#: what vt serve's tree view compares, since its box watch sees only files (PEP 0028 §10). One entry per box folder.
+_EPOCHS: dict[str, int] = {}
+#: Called (no arguments, outside the lock) after any of those moves: vt serve's tree view wakes and reads again.
+_LISTENERS: list[Callable[[], None]] = []
 _LOCK = threading.Lock()
 _WAKE = threading.Condition(_LOCK)
 #: Background worker threads alive, and the background builds running now (never more than PREBUILD_AT_ONCE).
@@ -501,18 +506,23 @@ def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
                 _QUEUE[:] = [item for item in _QUEUE if (str(item[0]), item[2]) != key]
             _PENDING.add(key)
             _RUNNING.add(key)
+            _moved(key[0])
             # WHY a thread per opened box and not the front of the queue: every background worker may be inside a
             # build of its own (trajectory_tracking_agent takes ~20 s), and a click must not wait for one to finish
             threading.Thread(target=_build_one, args=(folder, Path(cache), key[1]), name="vt-box-sites-open",
                              daemon=True).start()
         elif not queued:
             _PENDING.add(key)
+            _moved(key[0])
             _QUEUE.append((folder, Path(cache), key[1]))
             if _WORKERS < PREBUILD_AT_ONCE:
                 _WORKERS += 1
                 threading.Thread(target=_work, name="vt-box-sites", daemon=True).start()
             else:
                 _WAKE.notify()
+        else:
+            return {**now, "phase": "building"}
+    _tell()
     return {**now, "phase": "building"}
 
 
@@ -560,6 +570,8 @@ def _build_one(folder: Path, cache: Path, sha: str) -> None:
                 _FAILED.pop(str(folder), None)
             else:
                 _FAILED[str(folder)] = sha
+            _moved(str(folder))
+        _tell()
 
 
 def _work() -> None:
@@ -588,10 +600,44 @@ def _work() -> None:
                 with _WAKE:
                     _PENDING.discard(key)
                     _RUNNING.discard(key)
+                    _moved(key[0])
+                _tell()
         finally:
             with _WAKE:
                 _BACKGROUND -= 1
                 _WAKE.notify()
+
+
+def _moved(folder: str) -> None:
+    """Under ``_LOCK``: the box's build state in this process moved."""
+
+    _EPOCHS[folder] = _EPOCHS.get(folder, 0) + 1
+
+
+def _tell() -> None:
+    for listener in list(_LISTENERS):
+        try:
+            listener()
+        except Exception:  # noqa: BLE001 - a listener's trouble is never a build's
+            pass
+
+
+def epochs() -> dict[str, int]:
+    """folder -> how many times this process's build state of the box has moved (PEP 0028 §10)."""
+
+    with _LOCK:
+        return dict(_EPOCHS)
+
+
+def listen(listener: Callable[[], None]) -> None:
+    with _LOCK:
+        _LISTENERS.append(listener)
+
+
+def unlisten(listener: Callable[[], None]) -> None:
+    with _LOCK:
+        if listener in _LISTENERS:
+            _LISTENERS.remove(listener)
 
 
 def wait(timeout: float = 60.0) -> bool:

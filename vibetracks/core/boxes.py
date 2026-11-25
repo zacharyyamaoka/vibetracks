@@ -262,17 +262,22 @@ def _objective(status: dict[str, Any]) -> dict[str, Any] | None:
 _FACTS: dict[str, tuple[tuple, dict[str, Any]]] = {}
 
 
-def facts(folder: Path, sites: Path | None = None) -> dict[str, Any]:
+def facts(folder: Path, sites: Path | None = None, trust: bool = False) -> dict[str, Any]:
     """What a box says about itself, read from its own files (never from a Vibe Tracks file): its README's first
     heading, status.json's state and time, its site (PEP 0028: as it builds it; ``sites`` is the build cache,
-    ``<vt home>/cache/box-sites``). Kept per folder until one of them changes."""
+    ``<vt home>/cache/box-sites``). Kept per folder until one of them changes. ``trust``: the caller knows none of them
+    changed since they were last read (vt serve's box watch, PEP 0028 §10), so the kept facts are the answer without a
+    look at the files."""
 
     from . import box_sites, box_states, rollups  # noqa: PLC0415
 
     folder = Path(folder)
-    sites = Path(sites) if sites is not None else box_sites.root()
-    key, sig = str(folder), _signature(folder, sites)
+    key = str(folder)
     hit = _FACTS.get(key)
+    if trust and hit:
+        return dict(hit[1])
+    sites = Path(sites) if sites is not None else box_sites.root()
+    sig = _signature(folder, sites)
     if hit and hit[0] == sig:
         return dict(hit[1])
     lack = missing(folder)
@@ -324,13 +329,16 @@ EDITORS = (("vscode", "code"), ("cursor", "cursor"))
 GITHUB = re.compile(r"^(?:https?://|ssh://git@|git@)github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
 
-def created(folder: Path) -> str | None:
+def created(folder: Path, trust: bool = False) -> str | None:
     """When the box began, in its own words: the first row of its ledger.jsonl (``t``), else its first commit. Kept
-    once known (neither changes); None when the box says neither, never a guess."""
+    once known (neither changes); None when the box says neither, never a guess. ``trust`` (vt serve's box watch: its
+    ledger.jsonl and git files are as when last asked): a box that said neither is not asked again."""
 
     key = str(folder)
     if key in _CREATED:
         return _CREATED[key]
+    if trust and key in _CREATED_MISS:
+        return None                     # WHY: no git process on a read that nothing moved (the watch says when to ask)
     if time.monotonic() - _CREATED_MISS.get(key, -60.0) < 60:
         return None                     # WHY: a box with neither is asked again in a minute, not on every 1 s read
     when = None
@@ -359,15 +367,20 @@ def created(folder: Path) -> str | None:
     return when
 
 
-def repo_url(folder: Path) -> str | None:
+def repo_url(folder: Path, trust: bool = False) -> str | None:
     """The box's GitHub repo, from its own ``origin`` remote (``.git/config``, read, never run): ``https://github.com/
-    <owner>/<repo>``, or None when it has none or another host (Open in › GitHub shows only for one)."""
+    <owner>/<repo>``, or None when it has none or another host (Open in › GitHub shows only for one). ``trust``: its
+    .git/config is as when last read (vt serve's box watch), so the kept answer is the answer."""
 
+    hit = _REPO.get(str(folder))
+    if trust and hit:
+        return hit[1]
     config = Path(folder) / ".git" / "config"
     try:
         info = config.stat()
         sig: Any = (info.st_size, info.st_mtime_ns)
     except OSError:
+        _REPO[str(folder)] = (None, None)
         return None
     hit = _REPO.get(str(folder))
     if hit and hit[0] == sig:
@@ -654,9 +667,13 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
 # ------------------------------------------------------------------------------------------------ what the page reads
 
 
-def view(tree: dict[str, Any], sites: Path | None = None) -> dict[str, Any]:
+def view(tree: dict[str, Any], sites: Path | None = None, trusted: set[str] | None = None) -> dict[str, Any]:
     """``GET /tree.json``: the tree with what each box says about itself, a hand edit's mistakes drawn as absent and
-    named in ``problems``, and a ``version`` that changes with any of it. ``sites``: the box-site cache (PEP 0028)."""
+    named in ``problems``, and a ``version`` that changes with any of it. ``sites``: the box-site cache (PEP 0028).
+    ``trusted``: the box folders whose files the caller knows are as when last read (vt serve's box watch, PEP 0028
+    §10); their facts are taken as kept, without a look."""
+
+    trusted = trusted or set()
 
     problems: list[str] = []
     seen: set[str] = set()
@@ -709,8 +726,9 @@ def view(tree: dict[str, Any], sites: Path | None = None) -> dict[str, Any]:
             problems.append(bad)
         out_tracks.append({"id": raw["id"], "path": raw["path"], "folder": str(folder), "parent": parent_of[raw["id"]],
                            "label": label, "section": section, "archived": raw.get("archived") is True,
-                           "pinned": raw["id"] in pinned, **facts(folder, sites), "paused": paused,
-                           "created": created(folder), "repo_url": repo_url(folder)})
+                           "pinned": raw["id"] in pinned, **facts(folder, sites, trust=str(folder) in trusted),
+                           "paused": paused, "created": created(folder, trust=str(folder) in trusted),
+                           "repo_url": repo_url(folder, trust=str(folder) in trusted)})
     from . import rollups  # noqa: PLC0415
 
     # PEP 0025: each track's subtree (agents working, how many below, the worst of them when worse), and the sidebar

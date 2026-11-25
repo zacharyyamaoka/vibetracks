@@ -2,8 +2,9 @@
 
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
   ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes). Amended
-  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) and §9 (every box built before it is
-  clicked, the tree bounds the cache; lane S, `vt/speed-prebuild`).
+  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) §9 (every box built before it is
+  clicked, the tree bounds the cache) and §10 (`GET /tree.json` reads no box that has not moved); lane S,
+  `vt/speed-prebuild`.
 - **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
   computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
   ends up showing"; "The cool thing is beacuse its local, we can literatly like see the data updating live." Seen
@@ -181,3 +182,30 @@ cache kept 16 boxes, fewer than his tree, so a box opened again later was often 
   line on this machine (gsd-housekeeping `free-size-gb-no-notify` = 1); a box being opened still builds.
 - **Unchanged:** what is served, the cache's layout and lock (Stable and Preview never build one box twice), the older
   build served while a new one builds, `GET /tree.json`'s fields.
+
+## 10. Amendment, 2026-11-25: `GET /tree.json` reads no box that has not moved
+
+Measured the same day: the page asks for `/tree.json` every second, and each read computed every box's facts again
+(~15 stats and a few small reads per box) before it could answer even a 304. Idle that is 10 ms; but every stat in vt
+serve's process gives up the GIL to the tick's pass beside it, which keeps it for 5 ms (the reason `live.NotesWatch` is a
+process), so under the tick a 304 took 0.3-2.6 s on his Preview, and every other request, the box page's own ~95 files
+included, waited behind it. Lane S (`vt/speed-prebuild`).
+
+- **A child process looks at the boxes** (`views/boxwatch.py` `BoxWatch`; stdlib, `-S`, no module of ours): every 1 s
+  (the page's own ask) it takes each box's signature, the size and time of every file the box's facts read (the required
+  files, site/index.html, site/dashboard/index.html, site/data/state.json, ideas.md, .git/config), every `*.md` in
+  agents/ and feedback/, every workflow, HEAD and the ref it names (read from the git files), and the box's cache folder
+  and build.json, and prints the boxes whose signature moved. One look of his 47 boxes costs it 5-6 ms.
+- **A read stats the tree file and answers** (`TreeView.current`): when the tree file has not moved, the kept view is the
+  answer (a 304 for the page's ETag) and no box is read. The boxes the child reported, and the boxes whose build state
+  moved in this process (`box_sites.epochs`: queued, built, failed), are read again by a thread of vt serve's own,
+  woken by each report, page open or not; the other boxes' facts are taken as kept (`boxes.view(..., trusted=...)`).
+  The page's next read gets that view. WHY a read never waits for that thread: a read stuck behind 47 boxes read again
+  (the child's first look reports every box) took 4.3 s under a tick-like load.
+- **Unchanged contract:** the ETag (a 304 until something changed), the fields, live updates, S1.4. A box's change shows
+  within ~2 s of the write (at most one look and one ask; it was one ask). A tree edit (`vt tree`, act/tree, a hand edit)
+  shows on the very next read, and so does a note filed by act/boxfeedback. With no child (it could not start, or died),
+  every read computes the view exactly, as before. Each new view queues the background builds of §9 (it replaces the
+  per-read check). `/rollup/*.json` start from the same view.
+- **Measured** (his 47-box tree in a scratch vt home, a thread holding the GIL in vt serve as the tick's pass does):
+  a 304 took p50 291 ms / max 1.2 s before, 15 ms / 92 ms after; idle, ~10 ms before, 1.5-2 ms after.

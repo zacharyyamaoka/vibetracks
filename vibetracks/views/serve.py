@@ -45,7 +45,8 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /shares.json                 which shares cover which track (shares.py), owner bundle only: the Sharing part
     /tree.json                   PEP 0024: Vibe Tracks' own tree file over the boxes, each box with what its own files
                                  say (README title, status.json state, a built site); an ETag, so the page's 1 s ask is
-                                 a 304 until something changed; owner bundle only
+                                 a 304 until something changed; a read reads no box that has not moved (PEP 0028 §10:
+                                 a child process looks, boxwatch.py); owner bundle only
     /rollup/review.json          PEP 0025: every box's open asks, each with its track (Review); owner bundle only
     /rollup/feedback.json        PEP 0025: every box's feedback/*.md, one row each, with its track (Feedback)
     /box/<id>/<path>             a box's built site/ as files (its README, rendered, when it has none); a package box's
@@ -97,7 +98,6 @@ page is the runtime's Stable server's, which forwards here, so its loopback orig
 from __future__ import annotations
 
 import argparse
-import hashlib
 import hmac
 import json
 import os
@@ -245,6 +245,9 @@ class Server(ThreadingHTTPServer):
             self.watcher.close()
         if self.notes_watcher is not None:
             self.notes_watcher.close()
+        served = getattr(self, "served", None)
+        if served is not None and served.tree_view is not None:
+            served.tree_view.close()
         try:
             super().server_close()
         finally:
@@ -299,8 +302,22 @@ class Served:
         #: whether this launch serves the owner bundle (``<vt home>/bundle``), ticking or not: its pages mark READ_MARK
         self.owner_bundle = False
         self._marked_at: float | None = None
-        #: PEP 0024: the last /tree.json that parsed, shown while a hand edit of the file does not
-        self.last_tree: dict[str, Any] | None = None
+        #: PEP 0028 §10: /tree.json's view, kept between reads (boxwatch.TreeView), made at the first owner read
+        self.tree_view: Any = None
+        self._tree_lock = threading.Lock()
+
+    def tree(self) -> Any:
+        """The tree view /tree.json answers with (PEP 0028 §10: a child process looks at the boxes; each new view queues
+        the background builds, §9). Made once, at the first ask."""
+
+        with self._tree_lock:
+            if self.tree_view is None:
+                from ..core import box_sites  # noqa: PLC0415
+                from .boxwatch import TreeView  # noqa: PLC0415
+
+                sites = box_sites.root(self.config.vt_home)
+                self.tree_view = TreeView(self.config.vt_home, after=lambda view: prebuild(view, sites)).start()
+            return self.tree_view
 
     def reader(self) -> bool:
         """Whether a page reads the bundle now: an open ``/api/events`` stream, or a bundle file read over HTTP in the
@@ -518,17 +535,9 @@ def prebuild_at_start(config: ServeConfig, served: "Served") -> None:
     """PEP 0028 §9: soon after vt serve starts, every package box of its tree is built in the background, page open or
     not (a thread, so the first request never waits for it)."""
 
-    from ..core import box_sites, boxes  # noqa: PLC0415
-
     if not served.owner():
         return
-    sites = box_sites.root(config.vt_home)
-    try:
-        view = boxes.view(boxes.read(boxes.tree_path(config.vt_home)), sites)
-    except boxes.TreeError:
-        return
-    served.last_tree = served.last_tree or view
-    prebuild(view, sites)
+    served.tree().current()             # a new view queues every unbuilt box (TreeView's ``after``)
 
 
 def make_handler(served: Served):
@@ -732,26 +741,14 @@ def make_handler(served: Served):
             if not served.owner():
                 # WHY: the tree is this machine's own list of folders; a share's viewer sees only what it carries
                 return self._json(404, {"error": "a share bundle has no tree"})
-            from ..core import box_sites, boxes  # noqa: PLC0415
-
-            path = boxes.tree_path(config.vt_home)
-            sites = box_sites.root(config.vt_home)
-            try:
-                view = boxes.view(boxes.read(path), sites)
-                served.last_tree = view
-                # PEP 0028 §9: a box that joined the tree or has a new HEAD is built in the background, so an open box's
-                # page follows its commits and a click finds its box built
-                prebuild(view, sites)
-            except boxes.TreeError as error:
-                # WHY the last good tree: a hand edit half-typed in an editor must not empty the sidebar
-                good = served.last_tree or {**boxes.empty(), "problems": []}
-                view = {**good, "problems": [str(error)] + list(good.get("problems") or [])}
-                view["version"] = hashlib.sha256(json.dumps(view, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+            # PEP 0028 §10: the kept view when nothing moved (one stat of the tree file); a new view also queues the
+            # background builds of every box that joined the tree or has a new HEAD (§9)
+            view, body, _changed = served.tree().current()
             etag = f'"{view["version"]}"'
             headers = {"Content-Type": "application/json; charset=utf-8", "ETag": etag, "Cache-Control": "no-cache"}
             if (self.headers.get("If-None-Match") or "") == etag:
                 return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
-            return self._send(200, json.dumps(view, ensure_ascii=False).encode("utf-8"), headers, head)
+            return self._send(200, body, headers, head)
 
         def _rollup(self, what: str, head: bool) -> None:
             """PEP 0025: Review's waits and Feedback's notes across every box, computed from the boxes' own files on
@@ -759,12 +756,9 @@ def make_handler(served: Served):
 
             if not served.owner():
                 return self._json(404, {"error": "a share bundle has no boxes"})
-            from ..core import box_sites, boxes, rollups  # noqa: PLC0415
+            from ..core import rollups  # noqa: PLC0415
 
-            try:
-                view = boxes.view(boxes.read(boxes.tree_path(config.vt_home)), box_sites.root(config.vt_home))
-            except boxes.TreeError:
-                view = served.last_tree or {**boxes.empty(), "problems": []}
+            view = served.tree().current()[0]
             answer = rollups.review(view) if what == "review" else rollups.feedback(view)
             etag = f'"{answer["version"]}"'
             headers = {"Content-Type": "application/json; charset=utf-8", "ETag": etag, "Cache-Control": "no-cache"}
@@ -783,6 +777,12 @@ def make_handler(served: Served):
                 said = rollups.add_feedback(config.vt_home, payload)
             except boxes.TreeError as error:
                 return self._json(error.status, {"error": str(error)})
+            try:
+                folder = boxes.find(boxes.read(boxes.tree_path(config.vt_home)), said["track"])
+            except boxes.TreeError:
+                folder = None
+            if folder is not None:
+                served.tree().moved(str(folder))    # PEP 0028 §10: the next tree.json counts the new note
             return self._json(202, {"ok": True, **said})
 
         def _box(self, rest: str, head: bool) -> None:
@@ -1234,6 +1234,7 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
         raise SystemExit(f"refusing to bind {host}: vt serve is loopback only")
     served = Served(config, port, session_names, cleared, token)
     server = Server((host, port), make_handler(served))
+    server.served = served
     served.hub = server.hub = live.Hub(config.bundle).start()
     if port == 0:
         served.port = server.server_address[1]
