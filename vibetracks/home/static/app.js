@@ -51,8 +51,13 @@
       while (side.nextSibling) side.nextSibling.remove();
       side.insertAdjacentHTML('afterend', rest);
     } else {
+      // PEP 0028 §6: a sidebar drawn anew (a box's state or a new commit changed a row) keeps the list's scroll
+      const list = side && side.querySelector ? side.querySelector('.side-list') : null;
+      const listTop = list ? list.scrollTop : 0;
       root.innerHTML = sidebar + rest;
       lastSidebar = sidebar;
+      const fresh = root.querySelector('aside.side .side-list');
+      if (fresh && listTop) fresh.scrollTop = listTop;
     }
     VT.reopen(root, kept);
     VT.refocus(root, held);   // a field being typed in keeps focus, value and caret across the 10 s re-render (core.js)
@@ -65,6 +70,23 @@
     // the panel lives outside #vt-home (panel.js, keep-alive); it only follows where the main area now starts
     if (VT.panel) VT.panel.sync();
   };
+
+  /** PEP 0028 §6: when the window gets shorter, the selected row is scrolled back into the sidebar list's view (the
+   *  nearest edge), so it never sits under the account footer. Only on a resize: a person's own scroll is never moved.
+   *  WHY (S1.4, 2026-11-25): at 1400x420 the box a click opens sat half under the footer, so the click hit the footer. */
+  let resizing = 0;
+  window.addEventListener('resize', () => {
+    if (resizing) return;
+    resizing = requestAnimationFrame(() => {
+      resizing = 0;
+      const list = root.querySelector('aside.side .side-list');
+      const row = list && list.querySelector('.srow.sel');
+      if (!row) return;
+      const l = list.getBoundingClientRect(), r = row.getBoundingClientRect();
+      if (r.top < l.top) list.scrollTop -= Math.ceil(l.top - r.top);
+      else if (r.bottom > l.bottom) list.scrollTop += Math.ceil(r.bottom - l.bottom);
+    });
+  });
 
   let panelMounted = false;
   /** The run panel only where the bundle shows processes (a local capability; an export has none): absent otherwise. */

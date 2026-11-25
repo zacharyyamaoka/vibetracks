@@ -1,0 +1,120 @@
+# 0028 — A box opens on its own site: built by blackbox_agent into Vibe Tracks' cache, live, and its state word read right
+
+- **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
+  ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes).
+- **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
+  computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
+  ends up showing"; "The cool thing is beacuse its local, we can literatly like see the data updating live." Seen
+  2026-11-25 by serving Vibe Tracks main over six of his real boxes: each opened on its README, and robot_viz_agent
+  (`watching`) and agent_activity_agent (`running`) read Unknown.
+- **Builds on:** 0024 (boxes are the tracks; `GET /box/<id>/`, the iframe on the other loopback name, a site change
+  reloading only the frame), 0025 (a parent's roll-up), 0026 (`blackbox new` vendored and pinned; an installed newer
+  `blackbox` wins).
+- **Changes:** what `GET /box/<id>/` serves for a box that builds its site with blackbox_agent, `GET /tree.json`'s
+  `site_version` / `site_build` for it, the state words a box's `status.json` may use, a parent roll-up's `blocked`, and
+  the vendored copy of blackbox_agent (now the whole release). A box with a committed `site/index.html` (the acceptance
+  fixture's) and a box with neither are served exactly as before.
+
+## 1. Criteria
+
+| # | Criterion | Weight |
+|---|---|---|
+| C1 | The page is exactly the box's own: what its own Pages workflow deploys, from the stock part, never a look of ours | 30 |
+| C2 | A box holds nothing for Vibe Tracks and nothing here writes one (S1.2) | 25 |
+| C3 | Live: a new commit shows on the open page within seconds, the sidebar untouched (S1.4) | 15 |
+| C4 | Bounded: vt serve's memory does not grow with the sites (lane M is shrinking it); the disk cache has a ceiling | 15 |
+| C5 | Works offline and in the acceptance stage (no network, no `blackbox` on PATH), and follows blackbox_agent releases | 15 |
+
+| Where the site comes from | C1 | C2 | C3 | C4 | C5 | Total |
+|---|---|---|---|---|---|---|
+| **A. `blackbox build --box <folder> --ref <HEAD> --out <vt home>/cache/…`, the vendored release (an installed newer `blackbox` wins), one build per box, served from disk** | 5 | 5 | 4 | 4 | 5 | **93** |
+| B. `blackbox serve` per open box, framed by its port | 5 | 5 | 2 | 1 | 3 | 69 |
+| C. Fetch the box's GitHub Pages site | 4 | 5 | 1 | 5 | 0 | 62 |
+| D. Draw the box's `state.json` with Vibe Tracks' own parts | 1 | 5 | 4 | 4 | 4 | 66 |
+
+B is a long-lived process per box (memory per box, a port each, a restart on every commit). C is behind every push by a
+CI run, and private boxes have no Pages at all. D is the second look PEP 0024 retired.
+
+## 2. How a box builds its site: read from the box, first match wins (`core/box_sites.py` `kind`)
+
+| kind | when | served from |
+|---|---|---|
+| `package` | a `.github/workflows/*.yml` line (comments aside) uses `…/blackbox_agent/.github/workflows/site.yml@…` or runs `blackbox build` | `<vt home>/cache/box-sites/<folder name>-<hash>/<HEAD sha>/`, what `blackbox build` wrote |
+| `files` | its `site/index.html` | the box's `site/`, as files (PEP 0024 §5, unchanged) |
+| `readme` | neither | its README, rendered (PEP 0024 §5, unchanged) |
+
+WHY the workflow decides, and before `site/index.html`: the workflow is the box's own statement of how its live page is
+built, so the local page is the one it deploys; and the package never uses a box's `site/index.html` (`blackbox check`
+calls it stray), so a leftover one must not shadow the real landing. All of Zach's boxes on 2026-11-25 (vibetracks_agent,
+trajectory_tracking_agent, claude_party_agent, robot_sdk_agent, robot_viz_agent, agent_activity_agent,
+blackbox_agent_agent) are `package`; the ruler's fixture boxes carry the pre-package template's workflow (it publishes the
+committed `site/`) and a `site/index.html`, so they stay `files`.
+
+## 3. The build and its cache
+
+- **What builds:** `blackbox build --box <folder> --ref <sha> --out <tmp>` then a rename to `<sha>/`. It reads the box
+  through `git archive` / `git show` at that commit and writes only `--out` (blackbox_agent's own rule), so nothing lands
+  in the box. Which `blackbox`: PEP 0026's rule, now for every verb: an installed `blackbox` whose `--version` is newer
+  than the vendored copy, else the copy, run `python3 -I -B`.
+- **The vendored copy is now the whole release** (`tools/vendor_blackbox.py --repo <release checkout> --ref v0.1.8`):
+  every file of `src/blackbox_agent/` at the tag (the CLI, `scaffold/`, `fold/`, `dashboard/`, `template/`, `skill/`),
+  425 files, 17 MB on disk (5 MB in git), byte for byte the package `uvx --from git+…@v0` installs, with a sha256 per
+  file in `VENDOR.json`. One copy serves `vt new` (PEP 0026) and the build; `blackbox new`'s files are unchanged from
+  0.1.7 (0.1.8 changed only the reusable workflow).
+- **When:** vt serve queues a build when a package box is opened (`GET /box/<id>/`) and its HEAD is not built, and when
+  the page's one-second `GET /tree.json` finds that a box with a build has a newer HEAD (HEAD is read from the box's git
+  files, never a process). One worker thread per vt serve builds the queue in order, one `blackbox build` process at a
+  time; a box folder's build holds an OS lock, so Stable and Preview (one vt home) never build the same box twice. A
+  failed build is not retried by the same vt serve until HEAD moves.
+- **Trust:** the build runs the box's own fold tools at that commit when it has them (`ablations/costs.py`,
+  `ablations/study.py`, run by blackbox_agent's fold as a subprocess on a `git archive`), exactly as `blackbox serve` and
+  the box's own CI do. So listing a box is trusting its code, as running its tests would be. All of Zach's boxes are his
+  own; a box `vt add`-ed from someone else's URL keeps its page sandboxed on the other origin (PEP 0024 §5), but its build
+  runs here. An opt-out key on the tree entry (build it never, show its README) is left for when a foreign box is listed.
+- **While it builds:** the older build is served (the page stays on the last commit, then moves); before the first one,
+  a one-line page says it is being built. A box whose build fails shows its README with the reason above it.
+- **Bounded:** one finished build per box (the previous one is removed when the next lands), at most 16 box folders and
+  512 MiB in all (the least recently built go first; the newest build is always kept); a `.tmp-*` older than an hour (a
+  build whose process died) is removed. WHY bytes, not only a count: most sites are 17 MB (the stock dashboard), but a box
+  that commits its own media is more (trajectory_tracking_agent: 167 MB), and this machine's disk is 97 % full. vt serve
+  keeps no site in memory: each file is read from disk per request, as a `files` box's are. The cache is a cache:
+  deleting `<vt home>/cache/box-sites/` loses nothing.
+- **Measured on Zach's boxes (2026-11-25):** a build takes 0.7-2.2 s (trajectory_tracking_agent 15.7 s, 167 MB);
+  claude_party_agent's does not build at all with blackbox-agent 0.1.8 (its fold divides by a zero objective,
+  `fold/lib/ideas_model.py` `_pct`), so it shows its README with that reason above it until the package is fixed.
+
+## 4. `GET /tree.json`, per box
+
+- `site_version`: for `package`, the commit of the build being served (null before the first); for `files`, its
+  `site/index.html`'s mtime (unchanged). The page already reloads the frame, and only the frame, when it changes (PEP
+  0024 §5), so a new commit reaches the open page as: commit → build → `site_version` moves → `location.replace`.
+- `site_build`: `{"kind": "package", "head", "built", "phase": built | building | pending | failed, "error"}`, or
+  `{"kind": "files" | "readme"}`. `site` is true when there is a site to show.
+
+## 5. One state vocabulary (`core/box_states.py`)
+
+ai-team-status/1 names no closed list of `status` words, so the words in use are mapped in one table:
+
+| `status.json` says | the page shows | whose word |
+|---|---|---|
+| `working`, `on_track`, `running` | Working | the format; the AI Team directory; agent_activity_agent (its loop is running) |
+| `idle`, `watching` | Idle | the format; robot_viz_agent ("asleep … done until an input moves") |
+| `blocked`, `waiting_on_zach`, `needs_you` | Needs you | PEP 0024; the AI Team directory |
+| `done`, `paused`, `error` | Done, Paused, Error | the page's own words |
+| anything else, or none | Unknown | |
+
+Case, spaces and dashes are forgiven ("Waiting on Zach"). The box's own word stays in `raw_state` and in the state's
+`why`. A parent's roll-up keeps `counts` in the boxes' own words (PEP 0025) and gains `blocked`: how many descendants
+wait on Zach, whatever word each wrote; the sidebar's and Home's "N blocked below" read it.
+
+## 6. The sidebar at a short window (S1.4)
+
+The list keeps its scroll when the sidebar is drawn anew, and when the window gets shorter the selected row is scrolled
+back into the list's view (only then, so a person's own scroll is never moved). WHY: at 1400×420 the box S1.4 opens sat
+half under the account footer, so its row could not be clicked.
+
+## 7. Out of scope
+
+Watching a box's working tree (the package builds commits, never uncommitted files, so a rebuild would show nothing
+new); building boxes never opened; sharing the 17 MB dashboard between builds (hard links); moving the ruler's fixture
+boxes to the package format (ruler v3, Zach's call).

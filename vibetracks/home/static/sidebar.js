@@ -173,11 +173,11 @@
   /** PEP 0025: a box's roll-up as vt serve computed it (tree.json `rollup`): the pip when a sub-track is worse (waits on
    *  you, or is broken), with the words that name it; null for no pip. */
   VT.boxPip = (roll) => (roll && roll.worse ? { dot: roll.worse === 'needs_you' ? 'awaiting' : 'error', word: roll.worse,
-    counts: roll.worse === 'needs_you' ? { blocked: roll.counts.blocked || 0 } : {} } : null);
+    counts: roll.worse === 'needs_you' ? { blocked: roll.blocked || 0 } : {} } : null);
   /** A box row's hover: its own state, then its subtree (how many, the worse one) and the agents working across it. */
   const boxTitle = (t, roll) => {
     const pip = VT.boxPip(roll);
-    const below = roll.below ? ` · ${roll.below} sub-track${roll.below === 1 ? '' : 's'}${pip ? (roll.worse === 'needs_you' ? `, ${roll.counts.blocked || 0} blocked below` : ', one broken below') : ''}` : '';
+    const below = roll.below ? ` · ${roll.below} sub-track${roll.below === 1 ? '' : 's'}${pip ? (roll.worse === 'needs_you' ? `, ${roll.blocked || 0} blocked below` : ', one broken below') : ''}` : '';
     const agents = roll.agents ? ` · ${roll.agents} agent${roll.agents === 1 ? '' : 's'} working${roll.below ? ' across it and its sub-tracks' : ''}` : '';
     return `${VT.dotTitle(t)}${below}${agents}`;
   };

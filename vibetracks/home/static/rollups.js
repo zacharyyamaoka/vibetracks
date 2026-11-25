@@ -87,7 +87,7 @@
     const b = t.box, roll = b.rollup || { agents: b.agents_working || 0, below: 0, worse: null, counts: {} };
     const word = (b.state || {}).word || 'unknown';
     const k = b.objective;
-    const below = roll.below ? `${roll.below}${roll.worse === 'needs_you' ? ` · ${roll.counts.blocked || 1} needs you` : roll.worse === 'error' ? ' · one broken' : ''}` : null;
+    const below = roll.below ? `${roll.below}${roll.worse === 'needs_you' ? ` · ${roll.blocked || 1} needs you` : roll.worse === 'error' ? ' · one broken' : ''}` : null;
     return {
       id: t.id, kind: 'box', title: t.title, parent: t.tree.parent || null, href: `#/track/${encodeURIComponent(t.id)}`,
       phase: PHASE(word), state: { value: STATE_WORD(word), note: (b.state || {}).why || '' },

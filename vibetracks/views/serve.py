@@ -455,11 +455,14 @@ def _box_type(path: str) -> str:
     return BOX_TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream")
 
 
-def _readme_page(track: str, name: str, text: str) -> str:
+def _readme_page(track: str, name: str, text: str, why: str | None = None) -> str:
     """The page a box with no built site shows: its README, parsed by marked and sanitised by DOMPurify (both vendored
-    under static/vendor, PEP 0006), plain text until they load. Nothing of Vibe Tracks' own is drawn on it."""
+    under static/vendor, PEP 0006), plain text until they load. Nothing of Vibe Tracks' own is drawn on it, but for
+    ``why`` (PEP 0028: the box's own site did not build), one line above it."""
 
     from html import escape  # noqa: PLC0415
+
+    note = f'<p class="why" data-box-why>{escape(why)}</p>' if why else ""
 
     data = json.dumps(text, ensure_ascii=False).replace("</", "<\\/")
     return f"""<!doctype html>
@@ -474,10 +477,11 @@ h1, h2, h3 {{ line-height: 1.25; }} h1 {{ font-size: 28px; margin: 0 0 16px; }} 
 a {{ color: #2f6fdf; }} img, video {{ max-width: 100%; }} code {{ background: var(--code); padding: 1px 4px; border-radius: 4px; }}
 pre {{ background: var(--code); padding: 12px; border-radius: 8px; overflow: auto; }} pre.raw {{ white-space: pre-wrap; background: none; padding: 0; }}
 table {{ border-collapse: collapse; }} td, th {{ border: 1px solid var(--line); padding: 4px 8px; }}
+p.why {{ max-width: 860px; margin: 16px auto 0; padding: 0 28px; color: var(--faint); font-size: 13px; }}
 </style>
 <script src="/static/vendor/marked/marked.umd.js"></script>
 <script src="/static/vendor/dompurify/purify.min.js"></script>
-</head><body><main id="readme"><pre class="raw">{escape(text)}</pre></main>
+</head><body>{note}<main id="readme"><pre class="raw">{escape(text)}</pre></main>
 <script type="application/json" id="readme-md">{data}</script>
 <script>
 (function () {{
@@ -692,12 +696,19 @@ def make_handler(served: Served):
             if not served.owner():
                 # WHY: the tree is this machine's own list of folders; a share's viewer sees only what it carries
                 return self._json(404, {"error": "a share bundle has no tree"})
-            from ..core import boxes  # noqa: PLC0415
+            from ..core import box_sites, boxes  # noqa: PLC0415
 
             path = boxes.tree_path(config.vt_home)
+            sites = box_sites.root(config.vt_home)
             try:
-                view = boxes.view(boxes.read(path))
+                view = boxes.view(boxes.read(path), sites)
                 served.last_tree = view
+                # PEP 0028: a box that has a build and a newer HEAD is built again (the page asks every second), so an
+                # open box's page follows its commits; a box never opened is built only when it is opened
+                for track in view["tracks"]:
+                    build = track.get("site_build") or {}
+                    if build.get("kind") == "package" and build.get("built") and build.get("phase") == "pending":
+                        box_sites.ensure(Path(track["folder"]), sites)
             except boxes.TreeError as error:
                 # WHY the last good tree: a hand edit half-typed in an editor must not empty the sidebar
                 good = served.last_tree or {**boxes.empty(), "problems": []}
@@ -715,10 +726,10 @@ def make_handler(served: Served):
 
             if not served.owner():
                 return self._json(404, {"error": "a share bundle has no boxes"})
-            from ..core import boxes, rollups  # noqa: PLC0415
+            from ..core import box_sites, boxes, rollups  # noqa: PLC0415
 
             try:
-                view = boxes.view(boxes.read(boxes.tree_path(config.vt_home)))
+                view = boxes.view(boxes.read(boxes.tree_path(config.vt_home)), box_sites.root(config.vt_home))
             except boxes.TreeError:
                 view = served.last_tree or {**boxes.empty(), "problems": []}
             answer = rollups.review(view) if what == "review" else rollups.feedback(view)
@@ -744,7 +755,7 @@ def make_handler(served: Served):
         def _box(self, rest: str, head: bool) -> None:
             if not served.owner():
                 return self._json(404, {"error": "a share bundle has no boxes"})
-            from ..core import boxes  # noqa: PLC0415
+            from ..core import box_sites, boxes  # noqa: PLC0415
 
             track, _, sub = rest.partition("/")
             track = unquote(track)
@@ -758,12 +769,27 @@ def make_handler(served: Served):
             # WHY refuse rather than normalise: a dotted segment is either a climb out or a hidden file (.git, .env)
             if any(p.startswith(".") or "/" in p or "\\" in p or "\x00" in p for p in parts if p):
                 return self._json(404, {"error": "no such file"})
-            site = folder / "site"
-            built = (site / "index.html").is_file()
-            base = site if built else folder
             rel = [p for p in parts if p]
-            if not rel and not built:
-                return self._readme(track, folder, head)
+            how = box_sites.kind(folder)
+            if how == "package":
+                # PEP 0028: what blackbox build made of the box's HEAD, from Vibe Tracks' cache (never the box); the
+                # build is queued here when HEAD is not built yet, and the older build is served meanwhile
+                sites = box_sites.root(config.vt_home)
+                now = box_sites.ensure(folder, sites)
+                base = box_sites.served_dir(folder, sites)
+                if base is None:
+                    if rel and rel != ["index.html"]:
+                        return self._json(404, {"error": f"{track}'s site is not built yet"})
+                    if now.get("phase") == "failed":
+                        return self._readme(track, folder, head, why=f"Its site did not build ({now.get('error')}), "
+                                                                       "so this is its README.")
+                    return self._building(track, folder, now, head)
+            else:
+                site = folder / "site"
+                built = how == "files"
+                base = site if built else folder
+                if not rel and not built:
+                    return self._readme(track, folder, head)
             if not rel or sub.endswith("/"):
                 rel.append("index.html")
             root = os.path.realpath(base)
@@ -785,15 +811,31 @@ def make_handler(served: Served):
                 return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
             return self._send(200, body, headers, head)
 
-        def _readme(self, track: str, folder: Path, head: bool) -> None:
+        def _readme(self, track: str, folder: Path, head: bool, why: str | None = None) -> None:
             """A box with no built site: its README, rendered by the page's own vendored marked + DOMPurify (PEP 0006),
-            with the box's folder as the base so its relative images resolve here."""
+            with the box's folder as the base so its relative images resolve here. ``why``: a line above it saying why
+            the box's own site is not shown (PEP 0028: its build failed)."""
 
             try:
                 text = (folder / "README.md").read_text(encoding="utf-8", errors="replace")
             except OSError:
                 text = f"# {folder.name}\n\nThis box has no README.md and no built site/.\n"
-            body = _readme_page(track, folder.name, text).encode("utf-8")
+            body = _readme_page(track, folder.name, text, why).encode("utf-8")
+            return self._send(200, body, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache"}, head)
+
+        def _building(self, track: str, folder: Path, now: dict, head: bool) -> None:
+            """PEP 0028: a package box before its first build is in: one line saying so. The page's tree.json read moves
+            ``site_version`` when the build lands, and the frame is replaced in place (PEP 0024 §5)."""
+
+            from html import escape  # noqa: PLC0415
+
+            sha = str(now.get("head") or "")[:7]
+            body = (f'<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>{escape(folder.name)}</title>'
+                    '<style>:root{color-scheme:light dark}body{margin:0;font:15px/1.6 "Anthropic Sans",system-ui,'
+                    'sans-serif}main{max-width:860px;margin:0 auto;padding:32px 28px}p{opacity:.7}</style></head>'
+                    f'<body><main data-box-building="{escape(track)}"><p>Building its site at <code>{escape(sha)}</code> '
+                    'with blackbox_agent\'s <code>blackbox build</code>, as its own Pages workflow does.</p></main>'
+                    '</body></html>\n').encode("utf-8")
             return self._send(200, body, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache"}, head)
 
         def _tree_write(self, payload: dict) -> None:

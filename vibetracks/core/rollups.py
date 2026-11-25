@@ -49,10 +49,10 @@ def _severity(track: dict[str, Any]) -> str | None:
 
 def roll_up(tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Adds ``rollup`` to each of the view's tracks, in place: ``agents`` (its own and every descendant's agents working),
-    ``below`` (how many descendants), ``counts`` (their status.json words) and ``worse`` (the worst descendant's word when
-    it waits on someone or is broken and the track itself is not already that bad, else None). Archived descendants are
-    out of it. Pure over the tracks: it reads ``id``, ``parent``, ``state``, ``raw_state``, ``agents_working``, ``archived``
-    and ``problem``."""
+    ``below`` (how many descendants), ``counts`` (their status.json words), ``blocked`` (how many descendants wait on
+    someone, whatever word each wrote: PEP 0028 §5) and ``worse`` (the worst descendant's word when it waits on someone
+    or is broken and the track itself is not already that bad, else None). Archived descendants are out of it. Pure over
+    the tracks: it reads ``id``, ``parent``, ``state``, ``raw_state``, ``agents_working``, ``archived`` and ``problem``."""
 
     by_id = {t["id"]: t for t in tracks}
     kids: dict[str | None, list[dict[str, Any]]] = {}
@@ -66,13 +66,14 @@ def roll_up(tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     def walk(track: dict[str, Any], seen: frozenset) -> dict[str, Any]:
         if track["id"] in done:
             return done[track["id"]]
-        agents, below, counts, worst = int(track.get("agents_working") or 0), 0, {}, None
+        agents, below, counts, worst, blocked = int(track.get("agents_working") or 0), 0, {}, None, 0
         for kid in kids.get(track["id"], []):
             if kid["id"] in seen:          # a cycle the view already broke; never walk it twice
                 continue
             sub = walk(kid, seen | {kid["id"]})
             agents += sub["agents"]
             below += 1 + sub["below"]
+            blocked += sub["blocked"] + ((kid.get("state") or {}).get("word") == "needs_you")
             word = kid.get("raw_state") or (kid.get("state") or {}).get("word") or "unknown"
             counts[word] = counts.get(word, 0) + 1
             for k, n in sub["counts"].items():
@@ -82,7 +83,7 @@ def roll_up(tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     worst = w
         own = _severity(track)
         worse = worst if worst and (own is None or WORSE.index(worst) < WORSE.index(own)) else None
-        out = {"agents": agents, "below": below, "worse": worse, "counts": counts, "_worst": worst}
+        out = {"agents": agents, "below": below, "worse": worse, "counts": counts, "blocked": blocked, "_worst": worst}
         done[track["id"]] = out
         return out
 

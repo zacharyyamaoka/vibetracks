@@ -1,0 +1,165 @@
+<!doctype html>
+<!-- The box's landing page, from blackbox_agent's template (template/site/index.html; tools/apply_template.py fills the
+     name and the repo, then the box owns this file). WHY a page of its own before the dashboard (Zach, 2026-11-24: "I 100%
+     like the separate landing page and then the open the dashboard button"; blackbox_agent proposals-landing 02): the
+     goal first, the progress, "Open the dashboard →" in the bar and under the goal. The dashboard (dashboard/, the
+     black-box viewer, vendored by tools/vendor_viewer.py) and every domain dashboard share one site bar (nav.json); its
+     box name links back here. Grow this page with the box's own story (trajectory_tracking_agent's plays its saved runs).
+     WHY a hero that always draws (Zach, 2026-11-24, on a box born with a hand-written page: "there is no hero image …
+     even if the data is not there then I think it should like render empty.... at least"): #hero plays the box's saved
+     runs (bb-evidence) when its state lists any, else it is the progress view from the ledger (the Ticker, which says
+     what it will plot when nothing is scored yet); "How it's scored" is the objective and every gate as the box
+     declares them, judged or not. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{name}}</title>
+<meta name="description" content="{{name}}: a black-box agent. The goal, the progress, and the dashboard one click away.">
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; background: var(--bb-bg, #fff); color: var(--bb-fg, #18181b); }
+  body { font: 15px/1.55 var(--bb-font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); -webkit-font-smoothing: antialiased; }
+  a { color: var(--bb-accent, #2563eb); text-decoration: none; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; box-sizing: border-box; }
+  .top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bb-bg, #fff) 90%, transparent); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--bb-border, #e4e4e7); }
+  .top .wrap { display: flex; align-items: center; gap: 16px; height: 52px; }
+  /* WHY (review 2026-11-25): ?run=…#run scrolled the run's title and verdict under this sticky bar (52 px + its border),
+     leaving only the footer's record id to say which run opened. Any jump to an anchor stops clear of the bar. */
+  html { scroll-padding-top: 64px; }
+  .brand { font-weight: 650; color: var(--bb-fg, #18181b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .top nav { display: flex; gap: 16px; }
+  .top nav a { color: var(--bb-muted, #71717a); font-size: 14px; white-space: nowrap; }
+  .cta-top { margin-left: auto; display: flex; gap: 6px; align-items: center; flex: none; }
+  .btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 600;
+    white-space: nowrap; border: 1px solid transparent; box-sizing: border-box; }
+  .btn-primary { background: var(--bb-fg, #18181b); color: var(--bb-bg, #fff); }
+  .btn-secondary { color: var(--bb-fg, #18181b); border-color: var(--bb-border, #e4e4e7); }
+  .btn-icon { width: 34px; padding: 0; justify-content: center; color: var(--bb-muted, #71717a); }
+  .btn-lg { height: 44px; padding: 0 20px; font-size: 15px; }
+  .btn .short { display: none; }
+  .hero { padding: 40px 0 18px; }
+  .eyebrow { margin: 0 0 8px; color: var(--bb-accent, #2563eb); font-size: 12.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.06; letter-spacing: -0.025em; margin: 0 0 12px; }
+  .goal { font-size: clamp(16.5px, 1.9vw, 19px); margin: 0 0 6px; max-width: 760px; }
+  .from { margin: 0 0 18px; color: var(--bb-muted, #71717a); font-size: 12.5px; }
+  .cta { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 28px; }
+  .block { padding: 8px 0 28px; }
+  .block h2 { font-size: 20px; letter-spacing: -0.01em; margin: 0 0 6px; }
+  .lede { margin: 0 0 14px; color: var(--bb-muted, #71717a); max-width: 760px; }
+  .hero-visual { margin: 0; }
+  .hero-cap { margin: 8px 0 0; color: var(--bb-muted, #71717a); font-size: 13px; max-width: 760px; }
+  .objective-line { margin: 0 0 14px; }
+  footer { border-top: 1px solid var(--bb-border, #e4e4e7); padding: 20px 0 48px; color: var(--bb-muted, #71717a); font-size: 13.5px; }
+  footer h4 { margin: 0 0 6px; color: var(--bb-fg, #18181b); font-size: 13px; }
+  footer ul { margin: 0; padding: 0; list-style: none; }
+  footer li { margin: 3px 0; }
+  @media (max-width: 560px) {
+    .top nav { display: none; }
+    .btn .long { display: none; }
+    .btn .short { display: inline; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#goal">{{name}}</a>
+    <nav aria-label="On this page"><a href="#goal">Goal</a><a href="#headliner">Progress</a><a href="#scoring">How it's scored</a></nav>
+    <div class="cta-top">
+      <a class="btn btn-primary" href="dashboard/#overview" data-open-dashboard><span class="long">Open the dashboard</span><span class="short">Dashboard</span> <span aria-hidden="true">→</span></a>
+      <a class="btn btn-icon" href="https://github.com/{{owner}}/{{repo}}" aria-label="{{repo}} on GitHub" title="{{repo}} on GitHub"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <section class="hero" id="goal">
+    <p class="eyebrow">The goal</p>
+    <h1>{{name}}</h1>
+    <p class="goal" id="remit">A black-box agent: a frozen ruler, a scored population, one number that goes down.</p>
+    <p class="from" id="remit-from">The template's sentence, until the box's <code>status.json</code> names its <code>remit</code></p>
+    <div class="cta">
+      <a class="btn btn-primary btn-lg" href="dashboard/#overview" data-open-dashboard>Open the dashboard <span aria-hidden="true">→</span></a>
+      <a class="btn btn-secondary btn-lg" href="https://github.com/{{owner}}/{{repo}}">GitHub</a>
+    </div>
+    <figure class="hero-visual" id="hero">
+      <bb-headliner id="headliner" state-src="data/state.json" links='{"solution":"dashboard/#solution={id}"}'></bb-headliner>
+      <figcaption class="hero-cap" id="hero-cap">The progress, from the box's ledger: every scored solution a dot, the best admissible one so far the line. No saved run to replay yet: once the box's export writes bb-run/1 records and lists them in <code>playback.runs</code>, the replay plays here.</figcaption>
+    </figure>
+  </section>
+  <section class="block" id="progress" hidden>
+    <h2>Progress</h2>
+  </section>
+  <section class="block" id="scoring">
+    <h2>How it's scored</h2>
+    <p class="objective-line" id="objective">The objective and the gates, from <code>OBJECTIVES.md</code>.</p>
+    <bb-gates state-src="data/state.json" settings='{"view":"tiles","toggle":false,"title":"Gates","show_why":true}'></bb-gates>
+  </section>
+</main>
+<footer class="wrap">
+  <h4>Open the dashboard</h4>
+  <ul id="dashboards"><li><a href="dashboard/#overview">Black box</a></li></ul>
+</footer>
+<script type="module" src="dashboard/viewer/src/components/bb-headliner.js"></script>
+<script type="module" src="dashboard/viewer/src/components/bb-gates.js"></script>
+<script type="module">
+  // the goal in the box's own words (its fold's about.remit) and every dashboard nav.json lists, so this page never
+  // goes stale when the box adds one
+  const json = (u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${u}: HTTP ${r.status}`))));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  json('data/state.json').then((s) => {
+    if (s.about && s.about.remit) {
+      document.getElementById('remit').textContent = s.about.remit.replace(/^./, (c) => c.toUpperCase()) + '.';
+      document.getElementById('remit-from').innerHTML = 'From <code>status.json</code> (its <code>remit</code>), as the box\'s fold reads it (<code>data/state.json</code>)';
+    }
+    // the objective as the box declares it; what it does not declare is said, never filled in
+    const o = s.objective || {};
+    const dir = o.direction === 'higher' ? 'higher' : 'lower';
+    const target = Number.isFinite(o.target) ? `target ${dir === 'lower' ? '≤' : '≥'} ${o.target}${o.unit ? ` ${o.unit}` : ''}` : 'no target declared';
+    document.getElementById('objective').innerHTML = `<b>${o.name ? `<code>${esc(o.name)}</code>` : 'No objective named in OBJECTIVES.md yet'}</b>`
+      + ` (${[o.unit && `in ${esc(o.unit)}`, `${dir} is better`, esc(target)].filter(Boolean).join(', ')})`
+      + `${o.ruler ? ` · ruler ${esc(o.ruler)}${o.frozen ? `, frozen ${esc(o.frozen)}` : ''}` : ''}. A solution counts only when it passes every gate below.`;
+    // the hero: the box's saved runs when its state lists any (the replay, as trajectory_tracking_agent's landing plays
+    // them), the Ticker moving down to Progress; else the Ticker stays the hero
+    const runs = (s.playback && s.playback.runs) || [];
+    if (runs.length) {
+      // WHY the picker is off unless the box's nav.json turns it on with "landing": {"evidence": {"picker": true}}
+      // (the TTA dispatcher, 2026-11-24): a box with a few runs keeps the simple hero, and a box with many opts in.
+      // It's a setting in the box's own data, not an override.
+      Promise.all([import('./dashboard/viewer/src/components/bb-evidence.js'), json('nav.json').catch(() => ({}))]).then(([, nav]) => {
+        const hero = document.getElementById('hero'), progress = document.getElementById('progress');
+        // WHY ?run=<record path>#run (the TTA dispatcher, 2026-11-25): a page that links one (solution, task) run, like
+        // TTA's Model x Dataset cells, opens THAT run. A run the box doesn't have is said, never swapped silently for
+        // the default run (truthful rendering).
+        const want = new URLSearchParams(location.search).get('run') || '';
+        const found = want && runs.find((r) => r.path === want || r.solution === want);
+        const ev = document.createElement('bb-evidence');
+        ev.id = 'run';
+        ev.setAttribute('settings', JSON.stringify({ picker: ((nav.landing || {}).evidence || {}).picker === true, ...(found ? { run: found.path } : {}) }));
+        ev.setAttribute('state-src', 'data/state.json');
+        progress.append(document.getElementById('headliner'));
+        progress.hidden = false;
+        hero.replaceChildren(ev);
+        if (want && !found) {
+          ev.insertAdjacentHTML('beforebegin', `<p class="hero-cap" id="hero-notice" role="status">The link asked for run <code>${esc(want)}</code>, which is not one of this box's ${runs.length} saved runs; showing <b>${esc(runs[0].solution)}</b> on <code>${esc(runs[0].task || '')}</code> instead.</p>`);
+        }
+        hero.insertAdjacentHTML('beforeend', `<figcaption class="hero-cap">${runs.length === 1 ? 'The one saved run' : `One of ${runs.length} saved runs`}, replayed from the box's export: every number is the ruler's, from the run's own record.</figcaption>`);
+        // the element exists only now, so the browser's own #run jump already missed it: scroll once it has drawn
+        if (location.hash === '#run') {
+          let tries = 0;
+          const wait = setInterval(() => {
+            if (ev.querySelector('.bbe-title') || ++tries > 50) { clearInterval(wait); ev.scrollIntoView({ block: 'start' }); }
+          }, 100);
+        }
+      }).catch(() => {});
+    }
+  }).catch(() => {});
+  json('nav.json').then((nav) => {
+    const by = Object.fromEntries(nav.dashboards.map((d) => [d.id, d]));
+    document.getElementById('dashboards').innerHTML = (nav.order || nav.dashboards.map((d) => d.id)).map((id) => by[id])
+      .map((d) => `<li><a href="${esc(d.tabs ? `${d.href}#overview` : d.href)}">${esc(d.label)}</a>${d.about ? `: ${esc(d.about)}` : ''}</li>`).join('');
+  }).catch(() => {});
+</script>
+</body>
+</html>

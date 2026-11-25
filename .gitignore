@@ -3,6 +3,8 @@ __pycache__/
 .pytest_cache/
 .venv/
 dist/
+# blackbox_agent's dashboard ships its built components in dashboard/viewer/dist/ (vendored whole, PEP 0028)
+!vibetracks/vendor/blackbox_agent/dashboard/viewer/dist/
 build/
 *.egg-info/
 .vibetracks.lock
