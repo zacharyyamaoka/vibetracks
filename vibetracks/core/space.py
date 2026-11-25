@@ -389,7 +389,8 @@ def _adopt(root: Path, old: str, force: bool) -> tuple[list[str], list[str]]:
         elif origin.is_dir():
             for path in sorted(p for p in origin.rglob("*") if p.is_file()):
                 pairs.append((path, root / item / path.relative_to(origin)))
-    conflicts = [str(target.relative_to(root)) for origin, target in pairs
+    # WHY as_posix: these are space-relative names in a report, the same on every OS (they sync), never C:\\ style
+    conflicts = [target.relative_to(root).as_posix() for origin, target in pairs
                  if target.exists() and target.read_bytes() != origin.read_bytes()]
     if conflicts and not force:
         return [], conflicts
@@ -399,7 +400,7 @@ def _adopt(root: Path, old: str, force: bool) -> tuple[list[str], list[str]]:
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(origin, target)
-        copied.append(str(target.relative_to(root)))
+        copied.append(target.relative_to(root).as_posix())
     return copied, conflicts
 
 

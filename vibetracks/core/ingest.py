@@ -50,6 +50,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
+from .. import oslock
 from . import config as cfg
 from . import rules, schema
 from . import space as spaces_mod
@@ -350,17 +351,10 @@ def ingest_lock(local: Path) -> Iterator[None]:
     locked = False
     try:
         try:
-            if os.name == "nt":
-                import msvcrt  # noqa: PLC0415
-
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl  # noqa: PLC0415
-
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            locked = True
+            locked = oslock.try_lock(handle)
         except OSError:
+            locked = False
+        if not locked:
             try:
                 handle.seek(0)
                 holder = handle.read().strip()
@@ -375,15 +369,7 @@ def ingest_lock(local: Path) -> Iterator[None]:
     finally:
         if locked:
             try:
-                if os.name == "nt":
-                    import msvcrt  # noqa: PLC0415
-
-                    handle.seek(0)
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    import fcntl  # noqa: PLC0415
-
-                    fcntl.flock(handle, fcntl.LOCK_UN)
+                oslock.unlock(handle)
             except OSError:
                 pass
         handle.close()

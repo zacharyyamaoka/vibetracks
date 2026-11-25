@@ -57,6 +57,18 @@ EVENT = schema.validator("vt-event-1")
 ADAPTER = schema.validator("vt-adapter-1")
 
 
+def has_zone(name: str) -> bool:
+    """Whether this Python has the IANA zone (Windows has no system database; only the tzdata package gives one)."""
+
+    try:
+        from zoneinfo import ZoneInfo  # noqa: PLC0415
+
+        ZoneInfo(name)
+    except Exception:  # noqa: BLE001 - ZoneInfoNotFoundError, or no zoneinfo at all
+        return False
+    return True
+
+
 def sid(n: int) -> str:
     return f"claude-code:11111111-0000-4000-8000-{n:012x}"
 
@@ -608,6 +620,8 @@ class LivenessTest(unittest.TestCase):
 class ErrorsTest(unittest.TestCase):
     """``parse_reset`` and the error kinds moved here from derive.py; the same card forms test_home_rules.py pins."""
 
+    @unittest.skipUnless(has_zone("America/Vancouver"), "no IANA zone database here (Windows without tzdata): "
+                                                         "parse_reset reads the card in this machine's own zone then")
     def test_parse_reset_reads_both_card_forms(self) -> None:
         from vt_adapters.claude_code.errors import parse_reset  # noqa: PLC0415
 
@@ -630,6 +644,8 @@ class ErrorsTest(unittest.TestCase):
                                                    "invalid_request", "unknown", None)],
                          ["rate_limit", "auth", "overloaded", "invalid_request", "other", "other"])
 
+    @unittest.skipUnless(has_zone("America/Vancouver"), "no IANA zone database here (Windows without tzdata): the "
+                                                         "card's reset is read in this machine's own zone then")
     def test_a_card_without_quota_limits_still_gives_its_reset(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home, proc = copy_fixture(Path(tmp))

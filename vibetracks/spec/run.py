@@ -62,8 +62,8 @@ harnesses keep a Playwright trace and a video per context and a screenshot per c
 ``debugShot`` (storybook/lib/spec-debug.js) keeps a screenshot. Vitest keeps a screenshot of every failing story in
 either mode (``--attachmentsDir``). ``headless`` is the default.
 
-One run at a time per results directory: ``.lock`` is held (``fcntl.flock``) for the whole run; a second run exits
-75 and says who holds it.
+One run at a time per results directory: ``.lock`` is held (``oslock``: ``flock``, ``msvcrt.locking`` on Windows) for
+the whole run; a second run exits 75 and says who holds it.
 
 Every run is a process in the registry (vibetracks/spec/registry.py; docs/peps/0007, "Processes"): the runner keeps its
 record's ``progress`` (the suite running, the suites done with their counts) and writes its final state. Its combined
@@ -77,7 +77,6 @@ the record say ``cancelled``.
 from __future__ import annotations
 
 import dataclasses
-import fcntl
 import json
 import os
 import re
@@ -96,6 +95,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
+from .. import oslock
 from . import artifacts, history, registry
 from . import grid as grid_mod
 from .collect import harness_features, harness_marks, story_marks, story_name
@@ -253,21 +253,19 @@ def held(out: Path, what: str) -> Iterator[None]:
     out.mkdir(parents=True, exist_ok=True)
     handle = open(out / ".lock", "a+", encoding="utf-8")
     try:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if not oslock.try_lock(handle):
             handle.seek(0)
             raise Busy(f"another spec run holds {out / '.lock'}: {handle.read().strip() or 'unknown'}") from None
-        handle.seek(0)
-        handle.truncate()
-        handle.write(f"pid {os.getpid()} since {now_iso()}: {what}\n")
-        handle.flush()
-        yield
-    finally:
         try:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            handle.seek(0)
+            handle.truncate()
+            handle.write(f"pid {os.getpid()} since {now_iso()}: {what}\n")
+            handle.flush()
+            yield
         finally:
-            handle.close()
+            oslock.unlock(handle)
+    finally:
+        handle.close()
 
 
 def is_busy(out: Path) -> str | None:
@@ -277,12 +275,10 @@ def is_busy(out: Path) -> str | None:
     if not path.exists():
         return None
     with open(path, "a+", encoding="utf-8") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if not oslock.try_lock(handle):
             handle.seek(0)
             return handle.read().strip() or "a spec run"
-        fcntl.flock(handle, fcntl.LOCK_UN)
+        oslock.unlock(handle)
     return None
 
 
@@ -1427,11 +1423,11 @@ def gpu_held(say=print) -> Iterator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+", encoding="utf-8") as handle:
         say(f"waiting for {path}…")
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        oslock.lock(handle)
         try:
             yield
         finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            oslock.unlock(handle)
 
 
 def _git_run(root: Path, *args: str) -> subprocess.CompletedProcess:

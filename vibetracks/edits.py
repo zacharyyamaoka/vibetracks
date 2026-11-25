@@ -27,14 +27,10 @@ from typing import Callable, Iterable
 
 import yaml
 
+from . import oslock
 from .errors import InvalidTransition, RevisionConflict, UnknownFeature, VibeTracksError
 from .notes import FRONTMATTER, normalize_status, note_revision, parse_frontmatter
 from .project import TrackItem, TrackProject, load_project
-
-try:
-    import fcntl
-except ImportError:  # Windows: no advisory locks; the revision fence still holds
-    fcntl = None
 
 LOCK_FILENAME = ".vibetracks.lock"
 
@@ -44,20 +40,18 @@ def _write_lock(directory: Path):
     """Serialize writers within one source folder via an advisory lock.
 
     Closes the check-then-replace window between concurrent fenced writers and
-    the id-allocation race between concurrent `vibetracks new` calls. On
-    platforms without fcntl the revision fence alone still refuses stale
-    writes; only the simultaneous-commit interleaving remains theoretical.
+    the id-allocation race between concurrent `vibetracks new` calls, on
+    Windows too (``oslock``: msvcrt.locking there, flock elsewhere).
     """
-    if fcntl is None:
-        yield
-        return
     lock_path = directory / LOCK_FILENAME
     handle = open(lock_path, "a+")
     try:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        yield
+        oslock.lock(handle)
+        try:
+            yield
+        finally:
+            oslock.unlock(handle)
     finally:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
         handle.close()
 
 

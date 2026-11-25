@@ -26,6 +26,11 @@ from unittest import mock
 
 from vibetracks.core import check, config as cfg, ingest, init as vt_init, schema, service, space
 
+try:
+    from .executables import script
+except ImportError:  # imported as a top-level module by a sibling (tests/test_release_channels.py does)
+    from executables import script
+
 REPO = Path(__file__).resolve().parents[1]
 T0 = datetime(2026, 10, 20, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -119,7 +124,8 @@ class HostFileTest(TempCase):
                                '  "created_at": "%s"\n}\n' % (host["id"], host["name"], host["created_at"])).encode())
         self.assertRegex(host["id"], cfg.HOST_ID)
         self.assertRegex(host["created_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
-        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        if os.name != "nt":  # WHY: Windows has no POSIX mode bits (the profile folder's ACL keeps it private there)
+            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
         again, minted_again = cfg.ensure_host(path)
         self.assertFalse(minted_again)
         self.assertEqual(again["id"], host["id"])
@@ -179,7 +185,8 @@ class ConfigTest(TempCase):
             self.assertEqual(cfg.resolve_space(self.tmp / "elsewhere"), self.tmp / "elsewhere")
             other = self.tmp / "other-vt-home"
             other.mkdir()
-            (other / "config.toml").write_text(f'home = "w"\n[spaces.w]\npath = "{self.tmp / "w"}"\n')
+            # WHY json.dumps: a TOML basic string is JSON's, so a Windows path's backslashes are escaped, not read as \U
+            (other / "config.toml").write_text(f'home = "w"\n[spaces.w]\npath = {json.dumps(str(self.tmp / "w"))}\n')
             with mock.patch.dict(os.environ, {"VT_HOME": str(other)}):
                 self.assertEqual(cfg.resolve_space(), self.tmp / "w", "$VT_HOME/config.toml wins over ~/.vibetracks")
 
@@ -363,9 +370,11 @@ class IngestTest(TempCase):
         (self.local / "ingest.lock").write_text("pid 999999 since 2026-01-01T00:00:00Z\n")
         self.assertIsNotNone(ingest.run_once(now=T0, poll=False), "a lock file nobody holds is just a file")
         holder = subprocess.Popen([sys.executable, "-c", textwrap.dedent(f'''
-            import fcntl, sys, time
+            import sys, time
+            sys.path.insert(0, {str(REPO)!r})
+            from vibetracks import oslock
             handle = open({str(self.local / "ingest.lock")!r}, "a+")
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            oslock.lock(handle)
             print("held", flush=True)
             time.sleep(30)
             ''')], stdout=subprocess.PIPE, text=True)
@@ -449,9 +458,7 @@ class IngestTest(TempCase):
         bin_dir.mkdir()
         state = self.tmp / "open.json"
         state.write_text(json.dumps(["fake:s1"]))
-        adapter = bin_dir / "vt-adapter-fake"
-        adapter.write_text(textwrap.dedent(f'''\
-            #!{sys.executable}
+        script(bin_dir / "vt-adapter-fake", textwrap.dedent(f'''\
             import json, os, sys
             assert sys.argv[1:] == ["poll"]
             host = os.environ["VT_HOST_ID"]
@@ -461,10 +468,7 @@ class IngestTest(TempCase):
             print(json.dumps({{"schema": "vt-adapter/1", "name": "fake", "ok": True, "sees_all": True,
                                "open": opened, "unsure": [], "session_env": "FAKE_SESSION"}}))
             '''))
-        adapter.chmod(0o755)
-        broken = bin_dir / "vt-adapter-broken"
-        broken.write_text(f"#!{sys.executable}\nimport sys\nprint('boom', file=sys.stderr)\nsys.exit(3)\n")
-        broken.chmod(0o755)
+        script(bin_dir / "vt-adapter-broken", "import sys\nprint('boom', file=sys.stderr)\nsys.exit(3)\n")
         with mock.patch.dict(os.environ, {"PATH": str(bin_dir)}):   # only these adapters, never a real one
             first = ingest.run_once(now=T0)
             local_live = json.loads((self.local / "live.json").read_text())
@@ -631,9 +635,7 @@ class BundledAdapterTest(TempCase):
         with Machine(self.tmp, "m") as machine, mock.patch.dict(os.environ, {"PATH": str(self.tmp / "bin")}):
             machine.init()
             (self.tmp / "bin").mkdir()
-            exe = self.tmp / "bin" / "vt-adapter-codex"
-            exe.write_text("#!/bin/sh\nexit 0\n")
-            exe.chmod(0o755)
+            exe = script(self.tmp / "bin" / "vt-adapter-codex", "raise SystemExit(0)\n")
             found = ingest.find_adapters()
             self.assertEqual(found["codex"], exe, "an executable on PATH comes first")
             self.assertTrue(ingest.is_bundled(found["claude-code"]))

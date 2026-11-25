@@ -37,6 +37,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from .. import oslock
+
 SCHEMA = "vt-tree/1"
 FILE = "tree.json"
 #: The files every box on this machine has (blackbox_agent's README format table). WHY not specs/ and feedback/: a box
@@ -140,14 +142,7 @@ def locked(path: Path) -> Iterator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "a+b") as handle:
         try:
-            if os.name == "nt":
-                import msvcrt  # noqa: PLC0415
-
-                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-            else:
-                import fcntl  # noqa: PLC0415
-
-                fcntl.flock(handle, fcntl.LOCK_EX)
+            oslock.lock(handle)
         except OSError:
             pass                        # best effort: the write itself is still whole (a rename)
         yield

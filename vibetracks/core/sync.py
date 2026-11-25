@@ -61,6 +61,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import oslock
 from . import config as cfg
 from . import online
 from . import space as spaces_mod
@@ -657,31 +658,14 @@ def _pass_lock_held() -> Any:
     locked = False
     try:
         try:
-            if os.name == "nt":
-                import msvcrt  # noqa: PLC0415
-
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl  # noqa: PLC0415
-
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            locked = True
+            locked = oslock.try_lock(handle)
         except OSError:
             pass
         yield locked
     finally:
         if locked:
             with contextlib.suppress(OSError):
-                if os.name == "nt":
-                    import msvcrt  # noqa: PLC0415
-
-                    handle.seek(0)
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    import fcntl  # noqa: PLC0415
-
-                    fcntl.flock(handle, fcntl.LOCK_UN)
+                oslock.unlock(handle)
         handle.close()
 
 

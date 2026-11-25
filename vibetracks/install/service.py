@@ -165,7 +165,7 @@ def _unit_word(text: str, exec_line: bool = False) -> str:
 def render_systemd(shim: str, environ: Mapping[str, str]) -> str:
     env = [f"PATH={service_path(str(PurePosixPath(shim).parent), environ, ':', SYSTEM_DIRS['systemd'])}"]
     if environ.get("VT_HOME"):
-        env.append(f"VT_HOME={vt_home(environ)}")
+        env.append(f"VT_HOME={vt_home(environ).as_posix()}")   # WHY as_posix: a systemd unit's path, wherever rendered
     lines = [
         f"# {HEADER}",
         "[Unit]",
@@ -188,7 +188,7 @@ def render_systemd(shim: str, environ: Mapping[str, str]) -> str:
 def render_launchd(shim: str, environ: Mapping[str, str], log: str) -> bytes:
     env = {"PATH": service_path(str(PurePosixPath(shim).parent), environ, ":", SYSTEM_DIRS["launchd"])}
     if environ.get("VT_HOME"):
-        env["VT_HOME"] = str(vt_home(environ))
+        env["VT_HOME"] = vt_home(environ).as_posix()             # a launchd agent's path, wherever it is rendered
     agent = {
         "Label": LABEL,
         "ProgramArguments": [shim, "service", "run"],

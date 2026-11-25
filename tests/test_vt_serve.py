@@ -39,6 +39,11 @@ from vibetracks.views.config import load
 from vibetracks.views.serve import TOKEN_HEADER, serve
 from vibetracks.views.serve import main as serve_main
 
+try:
+    from .executables import script
+except ImportError:  # imported as a top-level module by a sibling (tests/test_release_channels.py does)
+    from executables import script
+
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "fixtures"
 HOST = "b55e9683-7854-4121-a56a-9bae7c3ab1da"
@@ -375,8 +380,9 @@ class SpoolSeamTest(unittest.TestCase):
         self.assertEqual(logged[0]["by"], {"person": PERSON, "via": "page"})
 
 
-FAKE_ADAPTER = """#!/bin/sh
-if [ "$1" = "session-env" ]; then echo '{"schema":"vt-adapter/1","name":"fake","ok":true,"sees_all":true,"open":[],"session_env":"FAKE_AGENT_SESSION"}'; fi
+FAKE_ADAPTER = """import sys
+if sys.argv[1:2] == ["session-env"]:
+    print('{"schema":"vt-adapter/1","name":"fake","ok":true,"sees_all":true,"open":[],"session_env":"FAKE_AGENT_SESSION"}')
 """
 
 
@@ -389,9 +395,7 @@ class SessionEnvTest(unittest.TestCase):
         self.root = Path(folder.name)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
-        adapter = bin_dir / "vt-adapter-fake"
-        adapter.write_text(FAKE_ADAPTER, encoding="utf-8")
-        adapter.chmod(0o755)
+        script(bin_dir / "vt-adapter-fake", FAKE_ADAPTER)
         self.env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", "FAKE_AGENT_SESSION": "sess-123"}
 
     def test_the_adapter_names_its_variable_and_clearing_it_is_what_stamps_the_person(self) -> None:
@@ -445,11 +449,10 @@ class SessionEnvTest(unittest.TestCase):
 
 #: What the bundled adapters' ``session-env`` mode prints, in their own shape: ``env`` names the variable, the Claude
 #: Code one adds ``clear`` (every variable that marks its session), and it exits 1 when this shell is in no session.
-SHAPED_ADAPTER = """#!/bin/sh
-if [ "$1" = "session-env" ]; then
-  echo '{"agent":"shaped","env":"SHAPED_AGENT_SESSION","clear":["SHAPED_AGENT_SESSION","SHAPED_AGENT_MARKER"],"sid":null}'
-  exit 1
-fi
+SHAPED_ADAPTER = """import sys
+if sys.argv[1:2] == ["session-env"]:
+    print('{"agent":"shaped","env":"SHAPED_AGENT_SESSION","clear":["SHAPED_AGENT_SESSION","SHAPED_AGENT_MARKER"],"sid":null}')
+    sys.exit(1)
 """
 #: Fixture values only: never a real session id in this public repo.
 FIXTURE_SESSION, FIXTURE_THREAD = "fixture-session-0001", "fixture-thread-0001"
@@ -490,11 +493,12 @@ class BundledSessionEnvTest(unittest.TestCase):
         self.bin.mkdir()
         path = no_adapter_path()
         patch = mock.patch.dict(os.environ, {"PATH": path, "VT_HOME": str(self.vt_home),
-                                             "HOME": str(self.root / "machine")})
+                                             "HOME": str(self.root / "machine"), "USERPROFILE": str(self.root / "machine")})
         patch.start()
         self.addCleanup(patch.stop)
+        # WHY USERPROFILE: on Windows Path.home() reads it, not HOME, and without it the codex adapter has no home
         self.environ = {"PATH": f"{self.bin}{os.pathsep}{path}", "HOME": str(self.root / "machine"),
-                        "VT_HOME": str(self.vt_home), "CLAUDE_CODE_SESSION_ID": FIXTURE_SESSION,
+                        "USERPROFILE": str(self.root / "machine"), "VT_HOME": str(self.vt_home), "CLAUDE_CODE_SESSION_ID": FIXTURE_SESSION,
                         "CODEX_THREAD_ID": FIXTURE_THREAD}
 
     def test_with_no_adapter_on_path_the_bundled_ones_name_their_variables(self) -> None:
@@ -509,9 +513,7 @@ class BundledSessionEnvTest(unittest.TestCase):
         self.assertEqual(act.stamp(config, names, environ=environ), {"person": PERSON, "via": "page"})
 
     def test_the_session_env_line_the_adapters_print_names_every_variable_to_clear(self) -> None:
-        adapter = self.bin / "vt-adapter-shaped"
-        adapter.write_text(SHAPED_ADAPTER, encoding="utf-8")
-        adapter.chmod(0o755)
+        script(self.bin / "vt-adapter-shaped", SHAPED_ADAPTER)
         environ = {**self.environ, "SHAPED_AGENT_SESSION": "fixture-shaped", "SHAPED_AGENT_MARKER": "1"}
         names = act.session_env_names(environ)
         self.assertEqual(names[:2], [("shaped", "SHAPED_AGENT_SESSION"), ("shaped", "SHAPED_AGENT_MARKER")],
@@ -627,7 +629,7 @@ class LocalRefTest(unittest.TestCase):
         (root / "secret.json").write_text('{"secret": true}\n', encoding="utf-8")
         (self.kpi / "leak.json").symlink_to(root / "secret.json")
         self.readme = outside / "README.md"
-        self.readme.write_text("# Local readme\n", encoding="utf-8")
+        self.readme.write_text("# Local readme\n", encoding="utf-8", newline="\n")
         reports = outside / "reports"
         reports.mkdir()
         for name in ("a.html", "b.html", "notes.txt"):
@@ -635,7 +637,7 @@ class LocalRefTest(unittest.TestCase):
         self.reports = reports
         self.repo = root / "kpi-repo"
         (self.repo / "kpi").mkdir(parents=True)
-        (self.repo / "kpi" / "kpi_catalog.json").write_text('{"from": "repo"}\n', encoding="utf-8")
+        (self.repo / "kpi" / "kpi_catalog.json").write_text('{"from": "repo"}\n', encoding="utf-8", newline="\n")
         self.spec_repo = root / "spec-repo"
         (self.spec_repo / "tests").mkdir(parents=True)
         (self.spec_repo / "kpi_catalog.json").write_text('{"spec": "never served"}\n', encoding="utf-8")
@@ -763,8 +765,7 @@ class ReservedSpaceTest(unittest.TestCase):
 
 
 TICK_SID = "test:serve-tick-0001"
-TICK_ADAPTER = '''#!{python}
-import datetime, json, os, sys
+TICK_ADAPTER = '''import datetime, json, os, sys
 if sys.argv[1:] != ["poll"]:
     print(json.dumps({{"schema": "vt-adapter/1", "name": "test", "ok": True, "sees_all": True, "open": [],
                       "session_env": None}}))
@@ -813,10 +814,7 @@ class TickMachine:
                       for name, path in self.spaces.items())
             # WHY only the fake adapter: a real one would read this machine's real agent logs
             + '\n[ingest]\nadapters = ["test"]\n', encoding="utf-8")
-        adapter = self.bin / "vt-adapter-test"
-        adapter.write_text(TICK_ADAPTER.format(python=sys.executable, marker=str(self.marker), sid=TICK_SID),
-                           encoding="utf-8")
-        adapter.chmod(0o755)
+        script(self.bin / "vt-adapter-test", TICK_ADAPTER.format(marker=str(self.marker), sid=TICK_SID))
         self.env = {"HOME": str(self.home), "USERPROFILE": str(self.home), "VT_HOME": str(self.vt_home),
                     "TMPDIR": str(self.tmp), "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}"}
         self.before = self.snapshot()
@@ -904,8 +902,14 @@ class TickTest(unittest.TestCase):
                         "the owner bundle is written while vt serve is open")
         self.assertIn(TICK_SID, wait_for(lambda: self.sessions(served, "t-busy"), 25) or [],
                       "the adapter's session is on its track, joined by branch")
-        tick = json.loads(self.get(served, "/health")[1])["tick"]
-        self.assertTrue(tick["running"], tick)
+        # WHY wait: the bundle is written mid-pass (state), and last_pass is when the pass ENDS (after project, the
+        # notes and sync's start); on the Windows runner that end was still to come when the session first showed
+        def ended() -> dict | None:
+            now = json.loads(self.get(served, "/health")[1])["tick"]
+            return now if now["last_pass"] else None
+
+        tick = wait_for(ended, 25)
+        self.assertTrue(tick and tick["running"], tick)
         self.assertRegex(tick["last_pass"] or "", r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$")
         for space in self.machine.spaces.values():
             self.assertFalse((space / "exports").exists(), "vt serve never exports")
@@ -1013,6 +1017,8 @@ class TickTest(unittest.TestCase):
         self.assertFalse(self.machine.marker.exists(), "no adapter was polled")
         self.assertEqual(self.machine.written(), [], "--no-tick: nothing ingested, applied or computed")
 
+    @unittest.skipIf(os.name == "nt", "POSIX only: Windows has no SIGTERM to send (send_signal is TerminateProcess, as "
+                                      "schtasks /End is), and every write a pass makes is a rename, so a kill tears none")
     def test_sigterm_ends_the_tick_after_its_pass(self) -> None:
         process, port = self.run_cli()
         self.assertTrue(wait_for(lambda: self.health(port)["tick"]["last_pass"], 25))

@@ -1229,7 +1229,7 @@ def clear(folder: Path) -> None:
 
 def write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path.write_text(text, encoding="utf-8", newline="\n")  # WHY LF: the same bytes on every OS (tests compare them)
 
 
 def copy_producer(dest: Path) -> None:

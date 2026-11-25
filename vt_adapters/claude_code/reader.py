@@ -236,13 +236,14 @@ def verify(session: SessionFile, proc_root: str | os.PathLike[str] = "/proc", do
         return "foreign"
     explicit = platform is not None
     platform = platform or sys.platform
-    if platform.startswith("win"):
+    # WHY a proc_root that exists beats a Windows or Mac host: a fixture's fake pids go to the host's own probe and read
+    # dead otherwise (a Mac 2026-10-25, 28 tests; the windows CI job 2026-11-25, 21 tests); an explicit platform= still
+    # wins, so those branches stay testable anywhere. A Windows host has no /proc, so there it never exists by itself.
+    if platform.startswith("win") and (explicit or not Path(proc_root).is_dir()):
         # WHY unsure, never open, on Windows: what Claude Code writes as procStart there is unknown until a real
         # session file from the Windows box is a fixture (build plan, lane B), so an alive pid is not yet proof.
         alive = _windows_alive(session.pid)
         return "dead" if alive is False else "unsure"
-    # WHY a proc_root that exists beats a Mac host: a fixture's fake pids go to ps and read dead otherwise (found on a
-    # Mac 2026-10-25, 28 tests); an explicit platform= still wins, so the ps branch stays testable anywhere.
     if platform == "darwin" and (explicit or not Path(proc_root).is_dir()):
         # WHY ps: macOS has no /proc. Claude Code's procStart there is ps's lstart, so the same proof as Linux's
         # applies: the same start time is the same process, and a different one is a reused pid.
@@ -326,6 +327,10 @@ def walk_transcripts(homes: Iterable[Path]) -> tuple[list[Transcript], int]:
                         # to read (7 on the workstation, 2026-10-20), and a standing problem would hide real ones.
                         continue
                     info = os.stat(entry.path) if link else entry.stat(follow_symlinks=False)
+                    if not info.st_ino:
+                        # WHY: on Windows a DirEntry's stat has st_ino and st_dev 0, so every transcript had the one
+                        # key below and all but the first were dropped as its links (the windows CI job, 2026-11-25)
+                        info = os.stat(entry.path)
                 except OSError:
                     failed += 1
                     continue
