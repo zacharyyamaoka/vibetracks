@@ -11,7 +11,7 @@ What must hold, in a browser (Playwright from storybook/node_modules, skipped wh
 - a kept box's frame follows the box while it is not shown (S1.4): a new commit reloads it in place, unseen, with no
   history entry, and opening the box then shows the new commit on the tab it was on;
 - at most ``VT.boxes.KEEP`` frames are kept, the least recently opened going first;
-- a box's site starts loading on the press of its row (pointerdown), before the click; the press alone moves nothing on
+- a box's site starts loading on the press of its row (mousedown), before the click; the press alone moves nothing on
   screen, and a press on the row's own ··· menu loads nothing;
 - no blank pane while a box loads: the last box's page stays on screen exactly as it was, under a thin moving line,
   until the new one has drawn itself; opened from Home (no box to keep), the pane says "Opening <name>…" in the page's

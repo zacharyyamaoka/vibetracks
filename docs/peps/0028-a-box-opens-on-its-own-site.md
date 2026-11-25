@@ -185,9 +185,9 @@ sites, a cheaper `tree.json`) is lane `vt/speed-prebuild`.
   the machine was shared, load 50 on 24 cores): opening a box again went from 494 ms and 100 requests (all 304s) to
   148 ms and none of its site (the requests left are the page's own one-second polls; the click's own press, 90 ms in
   the probe, is inside both numbers).
-- **A box starts loading on the press** (§8.2, `static/boxes.js` `prepare`): the `pointerdown` of a link that opens a box
-  (a sidebar row, a row on Home; the primary button, no modifier key, not on the row's own ··· menu or fold) makes that
-  box's frame and starts its site loading, so the load overlaps the press (however long the button is down) instead
+- **A box starts loading on the press** (§8.2, `static/boxes.js` `prepare`): the press (`mousedown`) of a link that opens
+  a box (a sidebar row, a row on Home; the primary button, no modifier key, not on the row's own ··· menu or fold) makes
+  that box's frame and starts its site loading, so the load overlaps the press (however long the button is down) instead
   of starting at the click. The press moves nothing on screen: the frame loads unseen, in the pane but invisible
   (`data-frame="loading"`), so the browser renders it (out of the viewport it would not run the animation frames the
   stock dashboard waits on before it draws); the click then shows it. A box already kept is left as it is. A press that

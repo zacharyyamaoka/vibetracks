@@ -970,7 +970,10 @@
     present();
     evict();
   }
-  document.addEventListener('pointerdown', (ev) => {
+  // WHY mousedown, not pointerdown: the same press for a mouse or a trackpad, sent in the same input task; and no
+  // pointerdown handler may come back here (the hand-rolled drag it drove is gone for Headless Tree's, PEP 0030,
+  // tests/test_stock_tree.py)
+  document.addEventListener('mousedown', (ev) => {
     if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || !ev.target || !ev.target.closest) return;
     const a = ev.target.closest('a[href^="#/track/"]');
     // a row's own controls (its ··· menu, its fold) open no page
