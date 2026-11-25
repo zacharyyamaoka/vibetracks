@@ -92,7 +92,13 @@
 /* ================================================================== track: header + tabs */
 .pg-titlerow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pg-mode { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: var(--fs-footnote); font-weight: 500; background: var(--alpha-2); color: var(--ink-2); cursor: help; }
-.pg-tsub { line-height: 1.9; }
+/* the state line under the title: vt state's words, which change with every pass. Two lines' height whatever it says
+   (the rest after an ellipsis, its whole text in its title, track.js): a why that wrapped onto another line moved
+   everything under the head (Zach, 2026-10-29, fb-b64dda95: "randomly shifts and moves"). The freshness line under it
+   is one line the same way. */
+.pg-tsub { line-height: 1.9; height: calc(2 * 1.9em); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; line-clamp: 2; }
+.pg-fresh { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pg-tsub .stw { vertical-align: middle; }
 .pg-purpose { color: var(--ink-3); font-size: var(--fs-footnote); margin: -8px 0 12px; max-width: 780px; overflow-wrap: anywhere; }
 .pg-tabs { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin: 14px 0 10px; }

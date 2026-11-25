@@ -550,6 +550,67 @@
     el.scrollTop = kept.scrollTop;
   };
 
+  // ------------------------------------------------------------------ the reader's place across a re-render
+  /* WHY (Zach, 2026-10-29, fb-b64dda95: "The dashboard randomly shifts and moves while I'm reading it"; vibetracks.1):
+     the page is re-rendered whole on every push and every 10 s. That removes the node the browser's own scroll
+     anchoring holds (CSS Scroll Anchoring), so whatever above the reader grew or shrank in the new markup (a claim
+     landing in the column beside the dashboard, a rule of the road, a sub-track's line) moved everything the reader
+     was looking at: 84 px per claim for a reader at the README (tests/browser/still_while_read.mjs, Nov 25). So the
+     render (app.js, and the stories' copy of it) keeps the reader's place the way the browser would: before the new markup, the parts that start on screen
+     and name themselves uniquely (a section, a KPI, a test id, a heading's or paragraph's words); after it (and after
+     the area's own after(), which puts the kept dashboard back), the window scrolls by however far the first of them
+     that is still there moved. At the very top (scrollY 0) nothing is above the reader and nothing is done: the head's
+     own lines keep their height instead (pages.css .pg-tsub). A row added on screen still pushes what is under it:
+     it lands in place, where the reader sees it. */
+  const PLACE = '[data-section], [data-kpi], [data-testid], h1, h2, h3, p';
+  const placeSig = (el) => (el.dataset.section ? `[data-section="${CSS.escape(el.dataset.section)}"]`
+    : el.dataset.kpi ? `[data-kpi="${CSS.escape(el.dataset.kpi)}"]${el.dataset.testid ? `[data-testid="${CSS.escape(el.dataset.testid)}"]` : ''}`
+      : el.dataset.testid ? `[data-testid="${CSS.escape(el.dataset.testid)}"]` : el.tagName.toLowerCase());
+  // WHY no words for a section or a KPI row: its words are the live part (a value, an age); its name is enough
+  const placeKey = (el) => (el.dataset.section || el.dataset.kpi ? '' : (el.textContent || '').trim().slice(0, 60));
+  /** The parts that start on screen and name themselves uniquely under scope, top first (at most eight; none at the
+   *  top), and the scroll of each inner scroller that asks to keep it (data-keep-scroll="<key>", the claims column). */
+  VT.readerPlace = (scope) => {
+    const out = [];
+    out.scrollers = scope ? [...scope.querySelectorAll('[data-keep-scroll]')].filter((el) => el.scrollTop > 0).map((el) => ({ key: el.dataset.keepScroll, top: el.scrollTop })) : [];
+    if (!scope || window.scrollY <= 0) return out;
+    const onScreen = [];
+    for (const el of scope.querySelectorAll(PLACE)) {
+      const r = el.getBoundingClientRect();
+      if (r.height > 0 && r.top >= 0 && r.top < window.innerHeight) onScreen.push({ el, top: r.top });
+      if (onScreen.length >= 40) break;
+    }
+    onScreen.sort((a, b) => a.top - b.top);
+    for (const { el, top } of onScreen) {
+      const sig = placeSig(el), key = placeKey(el);
+      const same = [...scope.querySelectorAll(sig)].filter((x) => placeKey(x) === key);
+      if (same.length === 1) out.push({ sig, key, top });
+      if (out.length >= 8) break;
+    }
+    return out;
+  };
+  /** After the new markup: each kept scroller back where it was, then the window scrolled by the smallest move among
+   *  those parts that are still there. WHY the smallest: a part above the reader that grew moves every one of them by
+   *  the same amount, which is what is taken back; a row added on screen moves only the parts under it, and the ones
+   *  above it, which did not move, say the window must stay (taking back the larger move would lift what the reader
+   *  sees above the new row instead). */
+  VT.keepPlace = (scope, place) => {
+    if (!scope || !place) return;
+    for (const s of place.scrollers || []) {
+      const el = scope.querySelector(`[data-keep-scroll="${CSS.escape(s.key)}"]`);
+      if (el) el.scrollTop = s.top;
+    }
+    let moved = null;
+    for (const p of place) {
+      const same = [...scope.querySelectorAll(p.sig)].filter((x) => placeKey(x) === p.key && x.getBoundingClientRect().height > 0);
+      if (same.length !== 1) continue;
+      const d = same[0].getBoundingClientRect().top - p.top;
+      if (moved == null || Math.abs(d) < Math.abs(moved)) moved = d;
+    }
+    if (moved != null && Math.abs(moved) >= 0.5) window.scrollTo({ top: window.scrollY + moved, left: window.scrollX, behavior: 'instant' });
+  };
+
+
   // ------------------------------------------------------------------ routing + areas
   VT.pages = {};
   VT.page = (name, spec) => { VT.pages[name] = spec; };
