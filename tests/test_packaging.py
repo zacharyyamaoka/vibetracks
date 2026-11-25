@@ -218,7 +218,10 @@ class WheelTest(unittest.TestCase):
         # PEP 0025: the blackbox_agent viewer's parts the roll-up pages draw with (bb-needs-you, its core, feedback.base)
         box_viewer = len([p for p in (static / "vendor" / "blackbox-viewer").rglob("*") if p.is_file()])
         self.assertGreater(box_viewer, 5)
-        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]), 23 + dataui + viewer + box_viewer)
+        # PEP 0030: Headless Tree's core under the sidebar's tree and drag (index.mjs, package.json, LICENSE, manifest, VENDOR)
+        tree = len([p for p in (static / "vendor" / "headless-tree").rglob("*") if p.is_file()])
+        self.assertEqual(tree, 5)
+        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]), 23 + dataui + viewer + box_viewer + tree)
         for path in static.iterdir():
             if path.is_file():
                 self.assertIn(f"vibetracks/home/static/{path.name}", self.names)

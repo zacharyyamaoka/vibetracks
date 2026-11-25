@@ -1,0 +1,12 @@
+{
+ "package": "@headless-tree/core",
+ "version": "1.8.1",
+ "tarball": "https://registry.npmjs.org/@headless-tree/core/-/core-1.8.1.tgz",
+ "integrity": "sha512-SdHt9wuKpdenb4HT3d07alT3lor/8qStUNnCx1uw9z4ATghfnpC6JkpBeziWWtB7r/d0DC04oVcrVS/aq17h2Q==",
+ "repo": "https://github.com/lukasbach/headless-tree",
+ "commit": "800f3a95b816af41dfa906d06e40e477da8e0345",
+ "copied": "package/dist/index.mjs and package/package.json from the npm tarball (checked against its integrity), and the repo's LICENSE at the commit npm names as the tarball's gitHead",
+ "manifest_sha256": "417a775c4809d14cbea4a926b74cbd53254325368c792669a9a590fd0f83fb11",
+ "files": 3,
+ "license": "MIT (LICENSE, Copyright (c) 2023 Lukas Bach)"
+}

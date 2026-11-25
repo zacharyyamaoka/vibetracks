@@ -1,4 +1,4 @@
-"""PEP 0028: the sidebar's tree of boxes and its drag are Headless Tree's (``@headless-tree/core``), a stock part.
+"""PEP 0030: the sidebar's tree of boxes and its drag are Headless Tree's (``@headless-tree/core``), a stock part.
 
 Zach, Nov 24 2026: "and it supports that easily we can just like drag to reorder the tracks in the side bar. (So I think
 we should deinftily use like a stock tree here etc to get thoose nice folder/drag and drop reordering interactions)".
@@ -105,8 +105,10 @@ class PageTest(unittest.TestCase):
         text = (STATIC / "boxes.js").read_text(encoding="utf-8")
         self.assertRegex(text, r"vendor/headless-tree@\$\{")
         self.assertRegex(text, r"import\(")
+        # the module comes from vt serve, relative to the page: no CDN, no other host (the stage has no network)
+        self.assertRegex(text, r"new URL\(metaOf\('vt-tree'\)[^;]*document\.baseURI\)")
         for name in ("boxes.js", "boxtree.js"):
-            self.assertNotRegex((STATIC / name).read_text(encoding="utf-8"), r"https?://(?!127\.0\.0\.1|localhost)[a-z]", name)
+            self.assertNotRegex((STATIC / name).read_text(encoding="utf-8"), r"unpkg|jsdelivr|esm\.sh|cdnjs|skypack|registry\.npmjs", name)
         index = (STATIC / "index.html").read_text(encoding="utf-8")
         self.assertLess(index.index('src="static/boxtree.js"'), index.index('src="static/boxes.js"'))
 
@@ -141,7 +143,7 @@ tree.rebuildTree();
 // rows as sidebar.js draws them: 32 px tall at a 34 px pitch, the full width of the list
 const LEFT = 8, WIDTH = 272, TOP = 100, H = 32, PITCH = 34;
 const rect = (top, h = H) => ({ top, bottom: top + h, left: LEFT, right: LEFT + WIDTH, width: WIDTH, height: h, x: LEFT, y: top });
-class El extends EventTarget { constructor(r) { super(); this.r = r; } getBoundingClientRect() { return this.r; } }
+class El extends EventTarget { constructor(r) { super(); this.r = r; } getBoundingClientRect() { return this.r; } focus() {} scrollIntoView() {} }
 const treeEl = new El(rect(TOP, PITCH * 6));
 tree.registerElement(treeEl);
 tree.getItems().forEach((item, i) => item.registerElement(new El(rect(TOP + i * PITCH))));
