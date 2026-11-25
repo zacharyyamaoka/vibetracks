@@ -2,7 +2,8 @@
 
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
   ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes). Amended
-  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`).
+  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) and §8.1 (a track's page shows fast
+  when it is clicked; lane F, `vt/speed-frames`).
 - **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
   computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
   ends up showing"; "The cool thing is beacuse its local, we can literatly like see the data updating live." Seen
@@ -151,3 +152,37 @@ he reads. Lane D (`vt/dash-first`); scored by ruler v2 as `dash-first-1` against
 - **Not here:** the dashboard's own tab (`dashboard/#spec`) is not in the address, so a reload of the page opens the
   dashboard on its first tab (a live reload keeps it); a box whose `nav.json` names another home dashboard
   (`site.home`) still opens on `dashboard/` (all of Zach's boxes on 2026-11-25 name it).
+
+## 8.1 Amendment, 2026-11-25: a track's page shows fast when it is clicked
+
+Zach, 2026-11-25: "how fast the screens apper when you click them right now they take wayyyyy to long to load"; his
+screenshot showed the main pane blank white after a click. Measured on his Preview (headless Chromium): every click built
+the box's frame anew, so even a box opened a second earlier loaded in full, 94-112 requests and 2.5-5 MB (the stock
+dashboard is ~90 ES modules, each revalidated, none shared between boxes), 0.9-1.2 s from the click to the dashboard at
+best and 7.6 s with a slow server. Lane F (`vt/speed-frames`) changes only the page's side; vt serve's side (prebuilt
+sites, a cheaper `tree.json`) is lane `vt/speed-prebuild`.
+
+- **Each box opened keeps its frame** (`static/boxes.js`). The pane holds one frame (and frame host) per box opened, not
+  one for all: the box the route names is shown, the others are parked out of the pane (their own size, so their page
+  keeps its layout, tab and scroll; out of the viewport, so the browser renders nothing of them, runs no animation
+  frame and hit-tests none; `inert`, `aria-hidden`). Opening a kept box shows its frame as it was left, asking vt serve
+  for nothing; a route naming another page of its site moves it there as before. At most `KEEP` (8) frames are kept,
+  the least recently opened going first. WHY 8: each kept dashboard frame measured 14 MB (PSS of every browser process,
+  site isolation on, a forced GC before each reading, 12 of Zach's boxes kept one after another) and the page's own
+  renderer 98 MB, so the 7 parked frames at most double the app's renderer memory; and 8 stays well under the 16 box
+  sites vt serve keeps built (§3), so a new box's build rarely removes a kept box's.
+- **A kept frame follows its box** (S1.4): when `tree.json`'s `site_version` for a kept box moves to a new build, its
+  frame reloads in place (`location.replace`, so no history entry), shown or parked, on the page and tab it was left
+  on; a parked frame that was on the page its track opens on follows that page (the "building" landing → the dashboard).
+  A parked frame whose build vt serve removed (`site_version` back to none) is left as it is until a build lands. WHY:
+  reloading it would ask for that build again, which removes the next kept box's build, round the kept boxes.
+- **The address and history are §8's, per frame:** the frame host of the box on screen says where its page went and
+  the address follows with `replaceState`; a parked frame's word never moves the address. A row's click is the one new
+  entry (a hash change); Back and Forward between two boxes show each kept frame as it was; a frame's own navigation
+  stays its one entry. A box removed from the tree loses its frame.
+- **Measured** (2026-11-25, a scratch `vt serve` over a copy of Zach's tree and builds, 8 of his boxes, headless
+  Chromium, the time from the row's `pointerdown` to that box's dashboard painted in the pane, the median of 8 opens;
+  the machine was shared, load 50 on 24 cores): opening a box again went from 494 ms and 100 requests (all 304s) to
+  148 ms and none of its site (the requests left are the page's own one-second polls; the click's own press, 90 ms in
+  the probe, is inside both numbers).
+

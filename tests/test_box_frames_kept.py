@@ -1,0 +1,204 @@
+"""A track's page shows fast when it is clicked (PEP 0028 §8.1).
+
+Zach, 2026-11-25: "how fast the screens apper when you click them right now they take wayyyyy to long to load"; he
+clicked a track and the main pane stayed blank white while it loaded. Every click built the box's frame anew: 94-112
+requests and 2.5-5 MB per open, 0.9-7.6 s from the click to the dashboard on his Preview.
+
+What must hold, in a browser (Playwright from storybook/node_modules, skipped where it is not installed):
+- each box opened keeps its frame: opened again, it is shown at once, as it was left (the same page, its tab), with no
+  request for its site; Back and Forward between two boxes show each as it was; the address and history are as before
+  (the row's click is the one entry);
+- a kept box's frame follows the box while it is not shown (S1.4): a new commit reloads it in place, unseen, with no
+  history entry, and opening the box then shows the new commit on the tab it was on;
+- at most ``VT.boxes.KEEP`` frames are kept, the least recently opened going first.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import unittest
+
+from .test_box_dashboard_first import STORYBOOK, Served, add_to_tree, playwright_ready
+from .test_boxes import GIT_ENV, make_box
+
+COMMON = r"""
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+const [storybook, base, box, gitEnv] = process.argv.slice(1);
+const require = createRequire(storybook + '/package.json');
+const { chromium } = require('playwright');
+const git = (...args) => execFileSync('git', ['-C', box, ...args], { env: JSON.parse(gitEnv), encoding: 'utf-8' }).trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const urlOf = (f) => { try { return new URL(f.url()); } catch (e) { return null; } };
+const address = (page) => decodeURIComponent(new URL(page.url()).hash);
+/** The box page on screen: the one whose host frame is the element at the pane's centre. */
+async function shown(page) {
+  for (const f of page.frames()) {
+    const u = urlOf(f);
+    if (!u || !u.pathname.startsWith('/box/') || !f.parentFrame()) continue;
+    try {
+      const el = await f.parentFrame().frameElement();
+      if (await el.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e; })) return { frame: f, url: u };
+    } catch (e) { /* between two pages */ }
+  }
+  return null;
+}
+/** Wait until the box page on screen is at `path` and, when asked, shows `text` (or, for 'ready', the dashboard says so). */
+async function until(page, path, text, ms = 20000) {
+  const end = Date.now() + ms;
+  let s = null;
+  while (Date.now() < end) {
+    s = await shown(page);
+    if (s && s.url.pathname === path) {
+      if (!text) return { ok: true, at: path };
+      try {
+        const ok = text === 'ready' ? await s.frame.evaluate(() => !!(window.__dash && window.__dash.ready)) : await s.frame.locator(`text=${text}`).first().isVisible();
+        if (ok) return { ok: true, at: path };
+      } catch (e) { /* loading */ }
+    }
+    await sleep(25);
+  }
+  return { ok: false, at: s ? s.url.pathname : null };
+}
+const row = (page, id) => page.locator(`[data-testid="vt-side-track"][data-track-id="${id}"]`).first();
+"""
+
+KEPT = COMMON + r"""
+const browser = await chromium.launch();
+const out = {};
+try {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const asked = [];
+  page.on('request', (r) => asked.push(r.url()));
+  await page.goto(`${base}/#/track/served_agent`);
+  out.open = await until(page, '/box/served_agent/dashboard/', 'ready');
+  await (await shown(page)).frame.evaluate(() => { window.__vtKept = 'served'; location.hash = 'spec'; });
+  await sleep(300);
+  await row(page, 'files_agent').click();
+  out.files = await until(page, '/box/files_agent/', 'site of files_agent');
+  await (await shown(page)).frame.evaluate(() => { window.__vtKept = 'files'; });
+  const before = await page.evaluate(() => history.length);
+  asked.length = 0;
+  await row(page, 'served_agent').click();
+  out.revisit = await until(page, '/box/served_agent/dashboard/', null, 5000);
+  let s = await shown(page);
+  out.revisit.kept = s && await s.frame.evaluate(() => window.__vtKept);
+  out.revisit.hash = s && s.url.hash;
+  out.revisit.asked = asked.filter((u) => u.includes('/box/served_agent/') || u.includes('/static/box-frame.html')).length;
+  out.revisit.history = (await page.evaluate(() => history.length)) - before;
+  out.revisit.address = address(page);
+  await page.evaluate(() => history.back());
+  out.back = await until(page, '/box/files_agent/', null, 5000);
+  s = await shown(page);
+  out.back.kept = s && await s.frame.evaluate(() => window.__vtKept);
+  out.back.address = address(page);
+  await page.evaluate(() => history.forward());
+  out.forward = await until(page, '/box/served_agent/dashboard/', null, 5000);
+  s = await shown(page);
+  out.forward.kept = s && await s.frame.evaluate(() => window.__vtKept);
+  out.forward.address = address(page);
+  // S1.4 for a parked frame: files_agent on screen, a new commit to served_agent reloads its kept frame in place
+  await row(page, 'files_agent').click();
+  await until(page, '/box/files_agent/');
+  const length = await page.evaluate(() => history.length);
+  git('commit', '-q', '--allow-empty', '-m', 'live');
+  const sha = git('rev-parse', 'HEAD');
+  out.liveParked = { ok: false };
+  for (const end = Date.now() + 60000; Date.now() < end; await sleep(150)) {
+    const f = page.frames().find((x) => { const u = urlOf(x); return u && u.pathname === '/box/served_agent/dashboard/' && u.searchParams.get('v') === sha; });
+    if (f) {
+      s = await shown(page);
+      out.liveParked = { ok: true, shown: s && s.url.pathname, hash: urlOf(f).hash, history: (await page.evaluate(() => history.length)) - length };
+      break;
+    }
+  }
+  await sleep(500);
+  await row(page, 'served_agent').click();
+  out.liveOpened = await until(page, '/box/served_agent/dashboard/', 'ready');
+  s = await shown(page);
+  out.liveOpened.v = s && s.url.searchParams.get('v') === sha;
+  out.liveOpened.hash = s && s.url.hash;
+} finally {
+  await browser.close();
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
+CAP = COMMON + r"""
+const ids = JSON.parse(process.argv[5]);
+const browser = await chromium.launch();
+const out = { opened: [] };
+try {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await page.goto(`${base}/#/`);
+  await page.waitForSelector('[data-testid="vt-side-track"]');
+  for (const id of ids) {
+    await page.evaluate((id) => { location.hash = `#/track/${id}`; }, id);
+    out.opened.push({ id, ...(await until(page, `/box/${id}/`, `site of ${id}`)) });
+  }
+  out.keep = await page.evaluate(() => window.VT.boxes.KEEP);
+  out.frames = await page.evaluate(() => [...document.querySelectorAll('#vt-boxpane iframe')].map((f) => f.dataset.box));
+} finally {
+  await browser.close();
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def run(script: str, server, package, *extra: str) -> dict:
+    env = {**GIT_ENV, "HOME": str(package.parent)}
+    out = subprocess.run(["node", "--input-type=module", "-e", script, str(STORYBOOK), f"http://127.0.0.1:{server.port}",
+                          str(package), json.dumps(env), *extra], capture_output=True, text=True, timeout=240)
+    if out.returncode != 0:
+        raise AssertionError(out.stderr)
+    return json.loads(out.stdout)
+
+
+@unittest.skipUnless(playwright_ready(), "no Playwright with a browser in storybook/node_modules")
+class KeptFrameTest(Served):
+    def test_a_box_opened_again_is_shown_as_it_was_left(self) -> None:
+        self.build()
+        seen = run(KEPT, self.server, self.package)
+        for step in ("open", "files", "revisit", "back", "forward", "liveOpened"):
+            self.assertTrue(seen[step]["ok"], f"{step}: {seen[step]}")
+        revisit = seen["revisit"]
+        self.assertEqual(revisit["kept"], "served", f"the box's page was loaded anew, not kept: {revisit}")
+        self.assertEqual(revisit["hash"], "#spec", "kept on the tab it was left on")
+        self.assertEqual(revisit["asked"], 0, f"opening a kept box asks for nothing of its site: {revisit}")
+        self.assertEqual(revisit["history"], 1, "the row's click is the one entry")
+        self.assertEqual(revisit["address"], "#/track/served_agent")
+        self.assertEqual((seen["back"]["kept"], seen["back"]["address"]), ("files", "#/track/files_agent"), seen["back"])
+        self.assertEqual((seen["forward"]["kept"], seen["forward"]["address"]), ("served", "#/track/served_agent"),
+                         seen["forward"])
+
+    def test_a_kept_box_follows_a_new_commit_while_it_is_not_shown(self) -> None:
+        self.build()
+        seen = run(KEPT, self.server, self.package)
+        live = seen["liveParked"]
+        self.assertTrue(live["ok"], f"the parked frame did not reload on the new commit: {live}")
+        self.assertEqual(live["shown"], "/box/files_agent/", "the box on screen stays on screen")
+        self.assertEqual(live["history"], 0, "a live reload adds no history entry")
+        self.assertEqual(live["hash"], "#spec", "the reload keeps the tab it was on")
+        opened = seen["liveOpened"]
+        self.assertTrue(opened["v"], f"opened again, the box shows the new commit: {opened}")
+        self.assertEqual(opened["hash"], "#spec")
+
+
+@unittest.skipUnless(playwright_ready(), "no Playwright with a browser in storybook/node_modules")
+class KeptFrameCapTest(Served):
+    def test_at_most_keep_frames_the_least_recently_opened_go_first(self) -> None:
+        extra = [make_box(self.root, f"extra_{n:02d}_agent", f"Extra {n:02d} Agent") for n in range(10)]
+        add_to_tree(self.server, *extra)
+        ids = [folder.name for folder in extra]
+        seen = run(CAP, self.server, self.package, json.dumps(ids))
+        for step in seen["opened"]:
+            self.assertTrue(step["ok"], step)
+        keep = seen["keep"]
+        self.assertIsInstance(keep, int)
+        self.assertLess(keep, len(ids), "the test opens more boxes than are kept")
+        self.assertEqual(sorted(seen["frames"]), sorted(ids[-keep:]), f"the {keep} most recently opened are kept")
+
+
+if __name__ == "__main__":
+    unittest.main()

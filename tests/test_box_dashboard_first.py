@@ -194,18 +194,30 @@ try {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // a frame between two pages has no address yet ('')
   const urlOf = (f) => { try { return new URL(f.url()); } catch (e) { return null; } };
-  const inner = () => page.frames().map(urlOf).find((u) => u && u.pathname.startsWith('/box/'));
-  const where = () => { const u = inner(); return { frame: u ? u.pathname : null, address: decodeURIComponent(new URL(page.url()).hash) }; };
+  // the box page on screen: each box opened keeps its frame (PEP 0028 §8.1), so it is the one whose host frame is the
+  // element at the pane's centre (a kept one is parked out of the pane, a loading one is invisible)
+  async function inner() {
+    for (const f of page.frames()) {
+      const u = urlOf(f);
+      if (!u || !u.pathname.startsWith('/box/') || !f.parentFrame()) continue;
+      try {
+        const el = await f.parentFrame().frameElement();
+        if (await el.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e; })) return u;
+      } catch (e) { /* between two pages */ }
+    }
+    return null;
+  }
+  const where = async () => { const u = await inner(); return { frame: u ? u.pathname : null, address: decodeURIComponent(new URL(page.url()).hash) }; };
   const frameOf = (prefix) => {
     const f = page.frames().find((x) => { const u = urlOf(x); return u && u.pathname === prefix; });
-    if (!f) throw new Error(`no frame at ${prefix}; the page is at ${JSON.stringify(where())}; so far ${JSON.stringify(out)}`);
+    if (!f) throw new Error(`no frame at ${prefix}; so far ${JSON.stringify(out)}`);
     return f;
   };
   async function until(frame, address, text) {
     const end = Date.now() + 20000;
-    let now = where();
+    let now = await where();
     while (Date.now() < end) {
-      now = where();
+      now = await where();
       if (now.frame === frame && now.address === address) {
         if (!text) return { ok: true, ...now };
         try { if (await frameOf(frame).locator(`text=${text}`).first().isVisible()) return { ok: true, ...now }; } catch (e) { /* loading */ }
@@ -223,7 +235,7 @@ try {
   await frameOf('/box/served_agent/index.html').evaluate(() => { window.__vtInner = 'kept'; });
   await sleep(2500);    // two reads of tree.json and the page's re-renders: nothing may move the frame again
   out.brandKept = {
-    ...where(),
+    ...(await where()),
     page: await page.evaluate(() => window.__vtMark),
     inner: await frameOf('/box/served_agent/index.html').evaluate(() => window.__vtInner),
     history: (await page.evaluate(() => history.length)) - before,
@@ -248,9 +260,9 @@ try {
   const sha = git('rev-parse', 'HEAD');
   out.live = { ok: false };
   for (const end = Date.now() + 60000; Date.now() < end; await sleep(150)) {
-    const u = inner();
+    const u = await inner();
     if (u && u.pathname === '/box/served_agent/dashboard/' && u.searchParams.get('v') === sha) {
-      out.live = { ok: true, ...where(), hash: u.hash, history: (await page.evaluate(() => history.length)) - length, page: await page.evaluate(() => window.__vtMark) };
+      out.live = { ok: true, ...(await where()), hash: u.hash, history: (await page.evaluate(() => history.length)) - length, page: await page.evaluate(() => window.__vtMark) };
       break;
     }
   }

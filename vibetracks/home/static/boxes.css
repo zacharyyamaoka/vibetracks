@@ -3,9 +3,13 @@
    WHY :where() on the headers: home.css's .sgh is the list header's look (S2.2, Claude's measurements); these are only
    the fallbacks under it, at no specificity, so a header looks like the sidebar's whatever .sgh says. */
 
-#vt-boxpane { position: fixed; z-index: 20; background: var(--page); }
+#vt-boxpane { position: fixed; z-index: 20; background: var(--page); overflow: hidden; }
 #vt-boxpane[hidden] { display: none; }
-#vt-boxpane iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--page); }
+#vt-boxpane iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: var(--page); }
+/* a kept box's frame while another is shown (PEP 0028 §8.1): its own size, so its page keeps its layout and scroll, but
+   out of the pane, so the browser does not render it (measured: a cross-origin frame out of the viewport runs no
+   animation frames) and it is clipped from every hit test; visibility too, so it is never painted on top */
+#vt-boxpane iframe[data-frame="parked"] { transform: translateX(calc(-100% - 100vw)); visibility: hidden; }
 /* the frame must not take the pointer from a sidebar resize or a drag that crosses it */
 .vt-resizing #vt-boxpane, .vt-boxdragging #vt-boxpane { pointer-events: none; }
 .boxmain { min-height: 100vh; }
