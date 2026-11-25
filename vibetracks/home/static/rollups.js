@@ -168,7 +168,8 @@
     loadKit();
     const n = VT.boxes.homeTracks().length;
     let h = `<div class="page wide ru-page" data-testid="vt-home-page" data-view="rollup"><div class="crumb">Home</div>${homeTabs()}`
-      + `<p class="sub" data-testid="vt-home-freshness">${esc(plural(n, 'box', 'boxes'))} in this machine's tree · each row is what the box says of itself; a parent rolls up its sub-tracks</p>`;
+      + `<p class="sub" data-testid="vt-home-freshness">${esc(plural(n, 'box', 'boxes'))} in this machine's tree · each row is what the box says of itself; a parent rolls up its sub-tracks</p>`
+      + VT.boxes.foundLine();   // PEP 0032: boxes on this machine the tree does not list, with Add all
     if (kit.failed) return `${h}<p class="pg-note" data-testid="vt-rollup-kit-error">The table could not load (${esc(kit.failed)}).</p></div>`;
     return `${h}${VT.keep.slot('ru:home', { mode: 'host', cls: 'ru-slot', testid: 'vt-rollup-home-slot' })}</div>`;
   }

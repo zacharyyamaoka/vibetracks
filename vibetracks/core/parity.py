@@ -118,6 +118,11 @@ TREE_WRITES = (
     # and the agent when an agent's session ran the verb); the third half is that list in the file
     ("pause", "pause", "boxpause"),
     ("resume", "resume", "boxresume"),
+    # PEP 0032: list the boxes on this machine the tree does not list, at the top level. Home's "N boxes found on this
+    # machine · Add all" is `vt tree discover --add`; a vt serve that ticks lists a box that appears by itself within
+    # 30 s. The third half is the file: a person lists a found box with an entry, and keeps one out with its folder in
+    # "removed"
+    ("discover", "tree discover", "boxdiscover"),
 )
 #: The ``data-act`` names in boxes.js that are no write of their own: menus and fields opening, folds, and the extra controls of a write
 #: above (Move up / Move down are ``move``). A new one must be listed here or in TREE_WRITES.

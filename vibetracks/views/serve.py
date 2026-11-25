@@ -46,7 +46,9 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /tree.json                   PEP 0024: Vibe Tracks' own tree file over the boxes, each box with what its own files
                                  say (README title, status.json state, a built site); an ETag, so the page's 1 s ask is
                                  a 304 until something changed; a read reads no box that has not moved (PEP 0028 §10:
-                                 a child process looks, boxwatch.py); owner bundle only
+                                 a child process looks, boxwatch.py); owner bundle only. On the owner bundle's launch
+                                 also ``found``, the boxes on this machine the tree does not list that discovery
+                                 offers rather than lists (PEP 0032: the launch that ticks lists a new box itself)
     /rollup/review.json          PEP 0025: every box's open asks, each with its track (Review); owner bundle only
     /rollup/feedback.json        PEP 0025: every box's feedback/*.md, one row each, with its track (Feedback)
     /box/<id>/<path>             a box's built site/ as files (its README, rendered, when it has none); a package box's
@@ -318,7 +320,11 @@ class Served:
                 from .boxwatch import TreeView  # noqa: PLC0415
 
                 sites = box_sites.root(self.config.vt_home)
-                self.tree_view = TreeView(self.config.vt_home, after=lambda view: prebuild(view, sites)).start()
+                # PEP 0032: the owner bundle's launch looks for boxes the tree does not list; the one that ticks lists
+                # them (WHY only it: a lane's --no-tick writes nothing of Zach's, so it only draws them as found)
+                discover = ("add" if self.ticker is not None else "list") if self.owner_bundle else None
+                self.tree_view = TreeView(self.config.vt_home, after=lambda view: prebuild(view, sites),
+                                          discover=discover).start()
             return self.tree_view
 
     def reader(self) -> bool:

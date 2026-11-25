@@ -7,6 +7,7 @@
     vt new "<title>" [--parent <track>] [--dir <folder>] [--from <track>] [--publish [--public]] [--json]   (PEP 0026)
     vt tree list [--json] | move | pin | unpin | rename | archive | unarchive | section-add | section-remove | section
             | remove                                                            (``vt tree <verb> --help`` says what each takes)
+    vt tree discover [--add] [--json]       (PEP 0032: the boxes on this machine the tree does not list; --add lists them)
     vt pause <track> [--why "<text>"] | vt resume <track> [--why "<text>"]     (PEP 0027: the track's ``status`` list)
 
 A box is a folder in the blackbox_agent format (README.md, OBJECTIVES.md, AGENTS.md, ledger.jsonl, status.json, then
@@ -23,6 +24,8 @@ from __future__ import annotations
 
 import argparse
 import copy
+import fnmatch
+import glob
 import hashlib
 import json
 import os
@@ -51,7 +54,7 @@ ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived", "status")
 #: ``pause`` / ``resume`` are ``vt pause`` / ``vt resume``, PEP 0027) and an ``act/tree`` op (PEP 0024 §4). In the tree,
 #: ``new`` is an ``add`` of the box it has just made.
 OPS = ("add", "new", "move", "pin", "unpin", "rename", "archive", "unarchive", "section-add", "section-remove",
-       "section", "remove", "pause", "resume")
+       "section", "remove", "pause", "resume", "discover")
 #: The ops that are a verb of ``vt`` itself rather than of ``vt tree`` (PEP 0027: ``vt pause``, the name his ask used).
 TOP_VERBS = ("add", "new", "pause", "resume")
 #: The CLI verbs that write the tree (``core/parity.py`` TREE_WRITES names one per op).
@@ -65,6 +68,21 @@ STATUS_WORDS = ("paused", "active")
 WHY_MAX = 4000
 URL = re.compile(r"^(https?://|ssh://|git://|file://|git@[^:/\s]+:)")
 LABEL_MAX = 200
+#: PEP 0032: where discovery looks when ``<vt home>/config.toml``'s ``[boxes] roots`` says nothing: every folder directly
+#: in HOME, where Zach's boxes live (``~/<name>_agent``). A root is a glob of folders; ``roots = []`` turns discovery off.
+DISCOVER_ROOTS = ("~/*",)
+#: How often a vt serve that ticks looks (PEP 0032; views/boxwatch.py TreeView). WHY 30 s: a box made with ``blackbox new``
+#: is in the sidebar within half a minute, and a look is one stat per folder (~2 ms for HOME's ~300), off the request path.
+DISCOVER_EVERY_S = 30.0
+#: vt serve's memory of its first look on this machine (PEP 0032 §4): ``<vt home>/discovery.json``, vt-discovery/1.
+DISCOVERY_FILE = "discovery.json"
+DISCOVERY_SCHEMA = "vt-discovery/1"
+#: A folder discovery never lists, by any part of its path: package and build trees, caches, git's own folder, and a
+#: track workflow's worktrees (``*-worktrees`` below; ``.claude/worktrees`` in ``_skipped``).
+SKIP_PARTS = frozenset(("node_modules", "__pycache__", "site-packages", "dist-packages", ".git", ".cache", ".venv", "venv"))
+#: The required files in the order discovery stats them: the rarest first, so a folder that is no box costs one stat
+#: (OBJECTIVES.md is in no ordinary repo; README.md is in most).
+_PROBE = ("OBJECTIVES.md", "ledger.jsonl", "status.json", "AGENTS.md", "README.md")
 
 
 class TreeError(ValueError):
@@ -107,7 +125,9 @@ def read(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         raise TreeError(f"{path} is not a {SCHEMA} file (its \"schema\" must be {SCHEMA!r})", 500)
     out = empty()
-    out.update({k: v for k, v in data.items() if k in out})
+    # PEP 0032: ``removed`` (the folders a person took out, which discovery never adds back) is kept when present and
+    # never written when empty, so a tree with none reads and writes exactly as before
+    out.update({k: v for k, v in data.items() if k in out or k == "removed"})
     for key in ("pinned", "sections", "tracks"):
         if not isinstance(out[key], list):
             raise TreeError(f"{path}: {key!r} must be a list", 500)
@@ -573,25 +593,11 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
         parent = args.get("parent") or None
         if parent is not None:
             _need(tree, parent)
-        for entry in tree["tracks"]:
-            try:
-                same = full_path(entry.get("path", "")).resolve() == folder.resolve()
-            except (OSError, RuntimeError):
-                same = False
-            if same:
-                where = entry.get("parent")
-                note = "" if where == parent else f" (under {where or 'the top level'}; `vt tree move` moves it)"
-                return tree, {"id": entry["id"], "already": True, "said": f"{entry['id']} is listed already{note}"}
-        base = folder.name if ID.match(folder.name) else re.sub(r"[^A-Za-z0-9._+-]+", "-", folder.name).strip("-") or "box"
-        taken, track, n = set(_by_id(tree)), base, 1
-        while track in taken:
-            n += 1
-            track = f"{base}-{n}"
-        entry = {"id": track, "path": short_path(folder)}
-        if parent:
-            entry["parent"] = parent
-        _place(tree, [entry], parent)
-        return tree, {"id": track, "already": False, "said": f"added {track}" + (f" under {parent}" if parent else "")}
+        # PEP 0032: listing a box by hand takes it off the removed list, so discovery sees it as listed again
+        _unremove(tree, folder)
+        return _add(tree, folder, parent)
+    if op == "discover":
+        return _discovered(tree, args.get("paths"))
     if op in ("section-add", "section-remove"):
         name = _one_line(args.get("name"), "a section's name", 80).strip()
         if not name:
@@ -651,6 +657,9 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
         _set(entry, "section", name or None)
         return tree, {"id": track, "said": f"{track} is in {name}" if name else f"{track} is back in the tree"}
     # remove: the track leaves Vibe Tracks; its children take its place under its parent; its folder stays
+    removed = tree.get("removed")
+    if removed is not None and not isinstance(removed, list):
+        raise TreeError("the tree file's \"removed\" is not a list of folders (a hand edit?): nothing is written over it", 409)
     tracks = tree["tracks"]
     at = tracks.index(entry)
     kids = [t for t in tracks if t.get("parent") == track]
@@ -661,17 +670,104 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
     at = min(at, len(tracks))
     tracks[at:at] = kids
     tree["pinned"] = [p for p in tree["pinned"] if p != track]
-    return tree, {"id": track, "said": f"removed {track} from Vibe Tracks; its folder {entry.get('path')} is untouched"}
+    # PEP 0032: the folder goes on the removed list, so discovery never lists it again; `vt add` takes it off
+    path = entry.get("path")
+    if isinstance(path, str) and path and _key(path) not in {_key(p) for p in removed or [] if isinstance(p, str)}:
+        tree["removed"] = [*(removed or []), path]
+    return tree, {"id": track, "said": f"removed {track} from Vibe Tracks; its folder {entry.get('path')} is untouched "
+                                       f"(discovery leaves it out; `vt add {entry.get('path')}` lists it again)"}
+
+
+def _key(path: str | Path) -> str:
+    """A folder as discovery and the removed list compare it: absolute, ``~`` expanded, links not followed (no syscall)."""
+
+    return os.path.normpath(os.path.abspath(os.path.expanduser(str(path))))
+
+
+def _unremove(tree: dict[str, Any], folder: Path) -> None:
+    """Take ``folder`` off the removed list (PEP 0032), by its own spelling or the folder it resolves to; an emptied
+    list leaves the file. A ``removed`` that is not a list (a hand edit) is left as it is."""
+
+    removed = tree.get("removed")
+    if not isinstance(removed, list):
+        return
+    keys = {_key(folder)}
+    try:
+        keys.add(str(Path(folder).resolve()))
+    except (OSError, RuntimeError):
+        pass
+    kept = []
+    for written in removed:
+        if isinstance(written, str):
+            try:
+                real = str(full_path(written).resolve())
+            except (OSError, RuntimeError):
+                real = None
+            if _key(written) in keys or real in keys:
+                continue
+        kept.append(written)
+    if kept:
+        tree["removed"] = kept
+    else:
+        tree.pop("removed", None)
+
+
+def _add(tree: dict[str, Any], folder: Path, parent: str | None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """List ``folder`` (a box, checked by the caller) under ``parent``: last among its siblings, its id its folder's name
+    (``-2`` when that is taken). A box listed already changes nothing and says where it is."""
+
+    for entry in tree["tracks"]:
+        try:
+            same = full_path(entry.get("path", "")).resolve() == folder.resolve()
+        except (OSError, RuntimeError):
+            same = False
+        if same:
+            where = entry.get("parent")
+            note = "" if where == parent else f" (under {where or 'the top level'}; `vt tree move` moves it)"
+            return tree, {"id": entry["id"], "already": True, "said": f"{entry['id']} is listed already{note}"}
+    base = folder.name if ID.match(folder.name) else re.sub(r"[^A-Za-z0-9._+-]+", "-", folder.name).strip("-") or "box"
+    taken, track, n = set(_by_id(tree)), base, 1
+    while track in taken:
+        n += 1
+        track = f"{base}-{n}"
+    entry = {"id": track, "path": short_path(folder)}
+    if parent:
+        entry["parent"] = parent
+    _place(tree, [entry], parent)
+    return tree, {"id": track, "already": False, "said": f"added {track}" + (f" under {parent}" if parent else "")}
+
+
+def _discovered(tree: dict[str, Any], paths: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``discover``'s write (PEP 0032): each folder discovery found, listed at the top level, unless it is no box (any
+    more), is listed already, or is on the removed list (a person took it out). ``paths`` comes from ``discover``, never
+    from a caller's body: act/tree's ``discover`` looks for itself."""
+
+    if not isinstance(paths, list) or not all(isinstance(p, str) and p for p in paths):
+        raise TreeError("discover takes the folders discovery found (vt tree discover --add looks for them)")
+    removed = {_key(p) for p in tree.get("removed") or [] if isinstance(p, str)} \
+        if isinstance(tree.get("removed"), list) else set()
+    added = []
+    for raw in paths:
+        folder = Path(_key(raw))
+        if missing(folder) or _key(folder) in removed:
+            continue
+        tree, said = _add(tree, folder, None)
+        if not said["already"]:
+            added.append(said["id"])
+    said = f"added {', '.join(added)} at the top level" if added else "nothing new: every box found is listed"
+    return tree, {"added": added, "said": said}
 
 
 # ------------------------------------------------------------------------------------------------ what the page reads
 
 
-def view(tree: dict[str, Any], sites: Path | None = None, trusted: set[str] | None = None) -> dict[str, Any]:
+def view(tree: dict[str, Any], sites: Path | None = None, trusted: set[str] | None = None,
+         found: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """``GET /tree.json``: the tree with what each box says about itself, a hand edit's mistakes drawn as absent and
     named in ``problems``, and a ``version`` that changes with any of it. ``sites``: the box-site cache (PEP 0028).
     ``trusted``: the box folders whose files the caller knows are as when last read (vt serve's box watch, PEP 0028
-    §10); their facts are taken as kept, without a look."""
+    §10); their facts are taken as kept, without a look. ``found``: what vt serve's discovery last found (PEP 0032),
+    drawn as ``found`` less what the tree lists or removed since."""
 
     trusted = trusted or set()
 
@@ -737,6 +833,11 @@ def view(tree: dict[str, Any], sites: Path | None = None, trusted: set[str] | No
     feedback_open = sum(t["feedback_open"] for t in out_tracks if not t["archived"])
     out = {"schema": SCHEMA, "pinned": pinned, "sections": sections, "tracks": out_tracks, "problems": problems,
            "feedback_open": feedback_open, "openers": openers()}
+    if found is not None:
+        # PEP 0032: a box listed or removed since discovery last looked leaves the line at once (an Add all, a Delete)
+        removed = tree.get("removed") if isinstance(tree.get("removed"), list) else []
+        gone = {_key(t["path"]) for t in out_tracks} | {_key(p) for p in removed if isinstance(p, str)}
+        out["found"] = [dict(f) for f in found if _key(f["folder"]) not in gone]
     out["version"] = hashlib.sha256(json.dumps(out, sort_keys=True).encode("utf-8")).hexdigest()[:16]
     return out
 
@@ -746,6 +847,179 @@ def find(tree: dict[str, Any], track: str) -> Path | None:
 
     entry = _by_id(tree).get(track)
     return full_path(entry["path"]) if entry and isinstance(entry.get("path"), str) else None
+
+
+# ------------------------------------------------------------------------------------------------ discovery (PEP 0032)
+# Zach, 2026-11-25: "So one thing is making the blackbox agents another is adding them to vibe tracks." Every box was made
+# with `blackbox new`, which knows nothing of Vibe Tracks (PEP 0024 C1), and listing it was a second step each builder
+# had to remember; two were missed. Vibe Tracks owns the tree, so Vibe Tracks looks.
+
+
+def discover_roots(vt_home: Path | None = None) -> list[str]:
+    """Where discovery looks: ``<vt home>/config.toml``'s ``[boxes] roots`` (globs of folders), else DISCOVER_ROOTS.
+    An empty list turns discovery off; a value that is not a list of text, or a config that does not parse, reads as the
+    default (vt serve says what is wrong with a config elsewhere)."""
+
+    from . import config  # noqa: PLC0415
+
+    path = Path(vt_home if vt_home is not None else config.local_dir()) / config.CONFIG_NAME
+    try:
+        roots = config.read_config(path).section("boxes").get("roots")
+    except config.ConfigError:
+        return list(DISCOVER_ROOTS)
+    if not isinstance(roots, list) or not all(isinstance(r, str) for r in roots):
+        return list(DISCOVER_ROOTS)
+    return [r for r in roots if r.strip()]
+
+
+def _folders(root: str) -> Iterator[str]:
+    """The folders a root names (``~/*``: every folder directly in HOME), from one ``scandir`` of its parent: a folder's
+    type comes from the listing (no stat), and a dotted name only when the pattern starts with a dot (glob's rule)."""
+
+    pattern = os.path.normpath(os.path.abspath(os.path.expanduser(root)))
+    parent, last = os.path.split(pattern)
+    parents = sorted(glob.glob(parent)) if re.search(r"[*?[]", parent) else [parent]
+    for base in parents:
+        try:
+            with os.scandir(base) as entries:
+                for entry in entries:
+                    if entry.name.startswith(".") and not last.startswith("."):
+                        continue
+                    if not fnmatch.fnmatchcase(entry.name, last):
+                        continue
+                    try:
+                        if entry.is_dir():
+                            yield entry.path
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+
+def _has_box_files(folder: str) -> bool:
+    """``missing(folder) == []`` for a folder known to exist, the rarest file first (one stat for most folders)."""
+
+    return all(os.path.isfile(os.path.join(folder, name)) for name in _PROBE)
+
+
+def _skipped(folder: str) -> bool:
+    """A folder discovery never lists by where it is: under a cache, a package tree or git's own folder, or a track
+    workflow's worktrees (``*-worktrees``, ``.claude/worktrees``)."""
+
+    parts = Path(folder).parts
+    for i, part in enumerate(parts):
+        if part in SKIP_PARTS or part.endswith("-worktrees") or (part == "worktrees" and i and parts[i - 1] == ".claude"):
+            return True
+    return False
+
+
+def discover(tree: dict[str, Any], roots: list[str] | None = None, vt_home: Path | None = None) -> list[dict[str, Any]]:
+    """PEP 0032: every box on this machine the tree does not list, by folder name: each folder a root names that holds
+    the files every box has (``missing(folder) == []``), except
+
+    - one the tree lists (by its own path or the folder it resolves to) or a person removed (tree.json ``removed``);
+    - a git worktree (its ``.git`` is a file: the box it checks out lives elsewhere) and a track workflow's worktrees;
+    - one inside another box (``blackbox_agent_agent/outputs/boxes/*``), inside vt home (its build cache), or under a
+      cache or package tree (``node_modules`` …).
+
+    Stat-level work only, and no process: one ``scandir`` per root and one stat per folder that is no box (~2 ms for
+    Zach's ~300 folders in HOME). Returns ``[{folder, path, title}]``, by path."""
+
+    roots = discover_roots(vt_home) if roots is None else roots
+    from . import config  # noqa: PLC0415
+
+    home = os.path.realpath(vt_home if vt_home is not None else config.local_dir())
+    listed: set[str] = set()
+    for entry in tree.get("tracks") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("path"), str) and entry["path"]:
+            listed |= {_key(entry["path"]), os.path.realpath(_key(entry["path"]))}
+    removed: set[str] = set()
+    if isinstance(tree.get("removed"), list):
+        for written in tree["removed"]:
+            if isinstance(written, str) and written:
+                removed |= {_key(written), os.path.realpath(_key(written))}
+    is_box: dict[str, bool] = {}
+
+    def inside_a_box(real: str) -> bool:
+        at = os.path.dirname(real)
+        while True:
+            if at not in is_box:
+                is_box[at] = _has_box_files(at)
+            if is_box[at]:
+                return True
+            up = os.path.dirname(at)
+            if up == at:
+                return False
+            at = up
+
+    out, seen = [], set()
+    for root in roots:
+        for folder in _folders(root):
+            if not _has_box_files(folder) or _key(folder) in listed or _key(folder) in removed or _skipped(folder):
+                continue
+            if os.path.isfile(os.path.join(folder, ".git")):
+                continue                        # a git worktree: the box it checks out is listed (or found) elsewhere
+            real = os.path.realpath(folder)
+            if real in seen or real in listed or real in removed or _skipped(real):
+                continue
+            if real == home or real.startswith(home + os.sep) or inside_a_box(real):
+                continue
+            seen.add(real)
+            out.append({"folder": _key(folder), "path": short_path(Path(_key(folder))),
+                        "title": _title(Path(folder)) or os.path.basename(folder)})
+    return sorted(out, key=lambda f: f["folder"])
+
+
+def _new_since_first_look(vt_home: Path | None, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What vt serve's own look may list unasked (PEP 0032 §4): the boxes found that were not lying there, unlisted, at
+    its first look on this machine. That first look writes ``<vt home>/discovery.json`` (vt-discovery/1: when, and what
+    it offered) and lists nothing; a later look lists every box found that it did not offer. An offered box stays on
+    Home's line until a person adds it (Add all, ``vt add``); one that is listed, removed or gone leaves the record.
+
+    WHY a first look that only offers: boxes already on disk and unlisted when discovery first runs were left out by
+    someone, or are waiting for a parent (the vibetracks_agent ruler hands its tree over with ``vt add --parent`` while
+    ``vt serve`` runs); listing them at the top level unasked would take that choice away. A box that appears after it
+    (``blackbox new``, a clone) is the one that used to be forgotten. A record that is absent or unreadable is a new
+    first look: the boxes found are offered, never lost."""
+
+    from . import config  # noqa: PLC0415
+
+    file = Path(vt_home if vt_home is not None else config.local_dir()) / DISCOVERY_FILE
+    record = _json(file)
+    if not (isinstance(record, dict) and record.get("schema") == DISCOVERY_SCHEMA
+            and isinstance(record.get("offered"), list)):
+        write(file, {"schema": DISCOVERY_SCHEMA, "since": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                     "offered": [f["path"] for f in found]})
+        return []
+    offered = [p for p in record["offered"] if isinstance(p, str)]
+    keys = {_key(p) for p in offered}
+    still = [p for p in offered if _key(p) in {_key(f["folder"]) for f in found}]
+    if still != record["offered"]:
+        write(file, {**record, "offered": still})
+    return [f for f in found if _key(f["folder"]) not in keys]
+
+
+def adopt(vt_home: Path | None = None, roots: list[str] | None = None, setup: bool = False,
+          new_only: bool = False) -> dict[str, Any]:
+    """Discover and list what was found, at the top level (``vt tree discover --add``, act/tree ``discover``, and vt
+    serve's own look every DISCOVER_EVERY_S, PEP 0032). One read, one write under the tree's lock; nothing written when
+    nothing was found. ``setup``: set the machine up first when this is its first write (as ``vt add``). ``new_only``
+    (vt serve's own look): only the boxes that appeared since its first look (``_new_since_first_look``); a person's
+    Add all lists every one."""
+
+    path = tree_path(vt_home)
+    with locked(path) if path.parent.is_dir() else _nolock():
+        before = read(path)
+        found = discover(before, roots, vt_home)
+        adding = _new_since_first_look(vt_home, found) if new_only else found
+        after, said = apply(before, "discover", {"paths": [f["folder"] for f in adding]})
+        if after != before:
+            if setup:
+                done_setup = _ensure_machine()
+                if done_setup:
+                    print(done_setup, file=sys.stderr)
+            write(path, after)
+    return {**said, "found": found}
 
 
 # ------------------------------------------------------------------------------------------------ adding from a URL
@@ -1011,6 +1285,12 @@ def act(vt_home: Path, payload: dict[str, Any], by: dict[str, Any] | None = None
             raise TreeError("name the box's folder, or a git URL")
         folder, _ = fetch(source.strip(), args.pop("dir", None))
         args["path"] = str(folder)
+    if op == "discover":
+        # PEP 0032: Home's "Add all" is `vt tree discover --add`: vt serve looks now, with this machine's roots, and
+        # lists what it finds; the body names nothing (a page never chooses which folders of the machine are read)
+        if args:
+            raise TreeError(f"discover takes no fields ({', '.join(sorted(args))}): vt serve looks for itself")
+        return adopt(vt_home)
     return update(tree_path(vt_home), op, args)
 
 
@@ -1142,6 +1422,14 @@ def tree_parser() -> argparse.ArgumentParser:
     section = verbs.add_parser("section", help="show a track in a named section ('' takes it out)")
     section.add_argument("id")
     section.add_argument("name")
+    discovering = verbs.add_parser(
+        "discover", help="the boxes on this machine the tree does not list (PEP 0032); --add lists them",
+        description="Every folder under the roots (config.toml [boxes] roots, default ~/*) that holds a box's five files "
+                    "and the tree does not list: never a git worktree, a box inside another box, or one you removed "
+                    "(`vt tree remove`; `vt add` lists it again). While it ticks, vt serve lists a box that appears by "
+                    f"itself within {int(DISCOVER_EVERY_S)} s; one already there, unlisted, at its first look on this "
+                    "machine it only offers (Home: Add all).")
+    discovering.add_argument("--add", action="store_true", help="list each at the top level of the tree")
     for sub in verbs.choices.values():
         if sub.prog.split()[-1] != "list":
             sub.add_argument("--json", action="store_true", help="print what was done as JSON")
@@ -1168,6 +1456,15 @@ def _listing(tree_view: dict[str, Any]) -> str:
     return "\n".join(lines) if lines else "no box listed yet: `vt add <folder>` lists one"
 
 
+def _found_listing(found: list[dict[str, Any]]) -> str:
+    if not found:
+        return (f"nothing to add: every box under {', '.join(discover_roots())} is listed, or was removed" if discover_roots()
+                else "nothing to add: discovery is off (config.toml [boxes] roots = [])")
+    width = max(len(f["path"]) for f in found)
+    return "\n".join([f"{f['path']:<{width}}  {f['title']}" for f in found]
+                     + [f"{len(found)} not in the tree: `vt tree discover --add` lists them at the top level"])
+
+
 def tree_main(argv: list[str] | None = None) -> int:
     args = tree_parser().parse_args(argv)
     path = tree_path()
@@ -1175,6 +1472,16 @@ def tree_main(argv: list[str] | None = None) -> int:
         if args.verb == "list":
             tree_view = view(read(path))
             print(json.dumps(tree_view, indent=2, ensure_ascii=False) if args.json else _listing(tree_view))
+            return 0
+        if args.verb == "discover":
+            if args.add:
+                said = adopt(setup=True)
+            else:
+                tree = read(path)
+                found = discover(tree)
+                said = {"found": found, "roots": discover_roots(), "removed": tree.get("removed") or [],
+                        "said": _found_listing(found)}
+            print(json.dumps(said, ensure_ascii=False) if args.json else said["said"])
             return 0
         body: dict[str, Any] = {}
         if args.verb == "move":
@@ -1240,7 +1547,8 @@ def resume_main(argv: list[str] | None = None) -> int:
     return status_main(argv, "resume")
 
 
-__all__ = ["CLI_VERBS", "OPS", "REQUIRED", "SCHEMA", "STATUS_WORDS", "TreeError", "act", "add_main", "apply",
-           "children", "created", "empty", "facts", "fetch", "find", "full_path", "latest_status", "make", "missing",
+__all__ = ["CLI_VERBS", "DISCOVER_EVERY_S", "DISCOVER_ROOTS", "OPS", "REQUIRED", "SCHEMA", "STATUS_WORDS", "TreeError",
+           "act", "add_main", "adopt", "apply", "children", "created", "discover", "discover_roots", "empty", "facts",
+           "fetch", "find", "full_path", "latest_status", "make", "missing",
            "new_main", "openers", "pause_main", "read", "repo_url", "resume_main", "short_path", "slug", "starter",
            "starter_version", "tree_main", "tree_path", "update", "view", "write"]

@@ -21,6 +21,12 @@ Two parts:
 
 A box's change reaches ``/tree.json`` within ``LOOK_S`` of the write (the page asks every second); a tree edit, at
 once; a note filed by act/boxfeedback, at once.
+
+PEP 0032: the same thread looks for boxes the tree does not list (``boxes.discover``) every ``boxes.DISCOVER_EVERY_S``,
+at start first. A launch that ticks (``discover="add"``) lists, at the top level, every box that appeared since its
+first look on this machine, and the new view queues their builds like any other; what was already there, unlisted, at
+that first look is drawn as ``found`` (Home's "N boxes found on this machine · Add all"), never listed unasked. A launch
+that does not tick (a lane's ``--no-tick``, ``discover="list"``) only draws them; one over another bundle never looks.
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -261,12 +268,22 @@ class TreeView:
     builds (PEP 0028 §9)."""
 
     def __init__(self, vt_home: Path, after: Callable[[dict[str, Any]], None] | None = None,
-                 watch: bool = True) -> None:
+                 watch: bool = True, discover: str | None = None, discover_every: float | None = None) -> None:
         from ..core import box_sites, boxes  # noqa: PLC0415
 
+        if discover not in (None, "list", "add"):
+            raise ValueError(f"discover is None, 'list' or 'add', not {discover!r}")
+        self.vt_home = Path(vt_home)
         self.path = boxes.tree_path(vt_home)
         self.sites = box_sites.root(vt_home)
         self.after = after
+        #: PEP 0032: None (never look), "list" (draw what is found), "add" (list it in the tree)
+        self.discover = discover
+        self.discover_every = boxes.DISCOVER_EVERY_S if discover_every is None else discover_every
+        self.next_look = time.monotonic()           # the first look at once: a box made while vt serve was down
+        #: what the last look found that the tree did not list (the view drops what is listed or removed since)
+        self.found: list[dict[str, Any]] = []
+        self._refound = False
         self.lock = threading.Lock()
         self.view: dict[str, Any] | None = None
         self.body: bytes | None = None
@@ -334,19 +351,21 @@ class TreeView:
         done = False
         with self.lock:
             self.forced = False
+            refound, self._refound = self._refound, False
             stamp = _stamp(self.path)
             epochs = box_sites.epochs()
             watch = self.watch if self.watch is not None and self.watch.alive else None
             moved = watch.take() if watch is not None else set()
             builds = {f for f in set(epochs) | set(self.epochs) if epochs.get(f) != self.epochs.get(f)}
             if (self.view is not None and watch is not None and stamp is not None and stamp == self.tree_stamp
-                    and not moved and not builds):
+                    and not moved and not builds and not refound):
                 return self.view, self.body, False
             trusted = (watch.trusted() - moved - builds) if watch is not None else set()
             try:
                 try:
                     tree = boxes.read(self.path)
-                    view = boxes.view(tree, self.sites, trusted=trusted)
+                    view = boxes.view(tree, self.sites, trusted=trusted,
+                                      found=list(self.found) if self.discover else None)
                     self.last_good = view
                     if watch is not None:
                         watch.watch(self._boxes(tree))
@@ -374,12 +393,43 @@ class TreeView:
         folders = [boxes.full_path(t["path"]) for t in tree["tracks"] if isinstance(t.get("path"), str) and t["path"]]
         return [(str(f), str(box_sites.box_dir(self.sites, f))) for f in folders]
 
+    def look(self) -> list[dict[str, Any]]:
+        """PEP 0032: look for boxes the tree does not list, now; with ``discover="add"`` list them at the top level
+        (one write under the tree's lock; the next view queues their builds). A tree file that does not parse gets no
+        write over it. Returns what was found."""
+
+        from ..core import boxes  # noqa: PLC0415
+
+        if self.discover is None:
+            return []
+        try:
+            if self.discover == "add":
+                # PEP 0032 §4: what appeared since the first look is listed; what was there before it is offered
+                found = boxes.adopt(self.vt_home, new_only=True)["found"]
+            else:
+                found = boxes.discover(boxes.read(self.path), vt_home=self.vt_home)
+        except (boxes.TreeError, OSError):
+            return list(self.found)
+        if found != self.found:
+            self.found = found
+            self._refound = True
+        return found
+
     def _run(self) -> None:
         while not self.stop.is_set():
-            self.wake.wait()
+            # PEP 0032: the box watch's reports wake this thread as before; a look for new boxes is due every
+            # ``discover_every`` (WHY here, not a loop of its own: one thread owns the tree's view and its writes)
+            wait = max(0.0, self.next_look - time.monotonic()) if self.discover else None
+            self.wake.wait(wait)
             self.wake.clear()
             if self.stop.is_set():
                 return
+            if self.discover and time.monotonic() >= self.next_look:
+                self.next_look = time.monotonic() + self.discover_every
+                try:
+                    self.look()
+                except Exception:  # noqa: BLE001 - the next look tries again; a read answers the tree as it is
+                    pass
             try:
                 self.refresh()
             except Exception:  # noqa: BLE001 - a read computes the same view and answers what is wrong
