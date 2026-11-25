@@ -232,31 +232,27 @@ def _agents_working(folder: Path) -> int:
     return count
 
 
-def _waits(folder: Path) -> int:
-    """The asks still open in the box's own ideas.md, under "## Suggestions for Zach" (the format's place for them)."""
-
-    try:
-        text = (folder / "ideas.md").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return 0
-    count, inside = 0, False
-    for line in text.splitlines():
-        if line.startswith("## "):
-            inside = line[3:].strip().lower().startswith("suggestions for")
-        elif inside and re.match(r"^\s*- \[ \]", line):
-            count += 1
-    return count
-
-
 def _signature(folder: Path) -> tuple:
+    from . import rollups  # noqa: PLC0415 - rollups imports this module for its write
+
     out = []
-    for rel in ("README.md", "status.json", "site/index.html", "agents", "ideas.md"):
+    for rel in ("README.md", "status.json", "site/index.html", "site/data/state.json", "agents", "ideas.md", "feedback"):
         try:
             info = (folder / rel).stat()
             out.append((rel, info.st_size, info.st_mtime_ns))
         except OSError:
             out.append((rel, None, None))
-    return tuple(out)
+    # PEP 0025: an agent note's status or a feedback note edited in place moves neither its folder's size nor its time
+    return tuple(out) + (rollups.dir_signature(folder / "agents"), rollups.dir_signature(folder / "feedback"))
+
+
+def _objective(status: dict[str, Any]) -> dict[str, Any] | None:
+    """status.json's ``kpi`` (ai-team-status/1): the box's objective and its value, as the box wrote them."""
+
+    kpi = status.get("kpi")
+    if not isinstance(kpi, dict) or not isinstance(kpi.get("name"), str):
+        return None
+    return {k: kpi.get(k) for k in ("name", "value", "unit", "direction", "target")}
 
 
 _FACTS: dict[str, tuple[tuple, dict[str, Any]]] = {}
@@ -265,6 +261,8 @@ _FACTS: dict[str, tuple[tuple, dict[str, Any]]] = {}
 def facts(folder: Path) -> dict[str, Any]:
     """What a box says about itself, read from its own files (never from a Vibe Tracks file): its README's first
     heading, status.json's state and time, whether it has a built site. Kept per folder until one of them changes."""
+
+    from . import rollups  # noqa: PLC0415
 
     folder = Path(folder)
     key, sig = str(folder), _signature(folder)
@@ -290,7 +288,11 @@ def facts(folder: Path) -> dict[str, Any]:
         "site": site_version is not None,
         "site_version": site_version,
         "agents_working": _agents_working(folder),
-        "waits": _waits(folder),
+        # PEP 0025: the length of the very list Review draws for this box, so the two never disagree
+        "waits": len(rollups.needs_of(folder)),
+        "raw_state": raw,
+        "objective": _objective(status),
+        "feedback_open": rollups.feedback_open(folder),
         "problem": None if not lack else (f"{folder} is gone" if lack == ["the folder itself"]
                                           else f"not a box any more: it has no {', '.join(lack)}"),
     }
@@ -561,7 +563,14 @@ def view(tree: dict[str, Any]) -> dict[str, Any]:
         out_tracks.append({"id": raw["id"], "path": raw["path"], "folder": str(folder), "parent": parent_of[raw["id"]],
                            "label": label, "section": section, "archived": raw.get("archived") is True,
                            "pinned": raw["id"] in pinned, **facts(folder)})
-    out = {"schema": SCHEMA, "pinned": pinned, "sections": sections, "tracks": out_tracks, "problems": problems}
+    from . import rollups  # noqa: PLC0415
+
+    # PEP 0025: each track's subtree (agents working, how many below, the worst of them when worse), and the sidebar
+    # Feedback row's count, computed here once so the page draws and never counts (P6)
+    rollups.roll_up(out_tracks)
+    feedback_open = sum(t["feedback_open"] for t in out_tracks if not t["archived"])
+    out = {"schema": SCHEMA, "pinned": pinned, "sections": sections, "tracks": out_tracks, "problems": problems,
+           "feedback_open": feedback_open}
     out["version"] = hashlib.sha256(json.dumps(out, sort_keys=True).encode("utf-8")).hexdigest()[:16]
     return out
 

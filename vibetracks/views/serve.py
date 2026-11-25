@@ -46,6 +46,8 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /tree.json                   PEP 0024: Vibe Tracks' own tree file over the boxes, each box with what its own files
                                  say (README title, status.json state, a built site); an ETag, so the page's 1 s ask is
                                  a 304 until something changed; owner bundle only
+    /rollup/review.json          PEP 0025: every box's open asks, each with its track (Review); owner bundle only
+    /rollup/feedback.json        PEP 0025: every box's feedback/*.md, one row each, with its track (Feedback)
     /box/<id>/<path>             a box's built site/ as files (its README, rendered, when it has none); read-only, never
                                  .git or a dotted name, never out of the box; owner bundle only
     /sync.json                   this machine's sync status (core/sync.py: state, text, spaces; never the token), owner
@@ -65,6 +67,8 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
 
 POST /act/tree (PEP 0024) writes Vibe Tracks' own tree file, never a box and never a record: core/boxes.py's apply,
 the same as ``vt tree``; the four checks below and the capability edit.
+POST /act/boxfeedback (PEP 0025) writes one new note in one box's feedback/, the one write into a box: core/rollups.py's
+add_feedback, the same as ``vt box-feedback``; the four checks below and the capability edit.
 POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack, feedback, note, spec, iteration, relation, base (act.py). Each needs ALL of: a loopback Host (a DNS
 rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
 bundle's capability for that verb. Each writes one spool file or starts or stops a declared suite, nothing else.
@@ -126,6 +130,8 @@ SIGNIN = "signin"
 ATTACH = "attach"
 #: PEP 0024: the write on Vibe Tracks' own tree file (``Handler._tree_write``): no record, no spool, the file itself.
 TREE = "tree"
+#: PEP 0025: the one write into a box, a feedback note in its own feedback/ (``Handler._box_feedback``): the file itself.
+BOX_FEEDBACK = "boxfeedback"
 #: The capabilities this page knows (vt-bundle-1); one the bundle omits is false: its controls are absent.
 CAPABILITIES = ("rerun", "stop", "rename", "answer", "edit", "open_links", "processes")
 #: The tick's passes (contract A3). WHY "sync": sync is built in, like Obsidian Sync, so it runs while the page is open
@@ -392,7 +398,7 @@ class Served:
         meta = (f'<meta name="vt-token" content="{self.token}">\n'
                 '<meta name="vt-serve" content="1">\n')
         # PEP 0023: the builds this page loads: every lazy chunk of a kit comes from the same version, or not at all
-        for name, lib in (("vt-kit", "data-ui"), ("vt-viewer", "like-obsidian")):
+        for name, lib in (("vt-kit", "data-ui"), ("vt-viewer", "like-obsidian"), ("vt-bbviewer", "blackbox-viewer")):
             version = vendor.version_of(lib)
             if version:
                 meta += f'<meta name="{name}" content="{version}">\n'
@@ -592,6 +598,8 @@ def make_handler(served: Served):
                 return self._json(200, shares.index(config))
             if path == "/tree.json":
                 return self._tree(head)
+            if path in ("/rollup/review.json", "/rollup/feedback.json"):
+                return self._rollup(path[len("/rollup/"):-len(".json")], head)
             if path.startswith("/box/"):
                 return self._box(path[len("/box/"):], head)
             if path.lstrip("/") in refs.BUNDLE_TOP or path.startswith("/tracks/"):
@@ -700,6 +708,38 @@ def make_handler(served: Served):
             if (self.headers.get("If-None-Match") or "") == etag:
                 return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
             return self._send(200, json.dumps(view, ensure_ascii=False).encode("utf-8"), headers, head)
+
+        def _rollup(self, what: str, head: bool) -> None:
+            """PEP 0025: Review's waits and Feedback's notes across every box, computed from the boxes' own files on
+            each read (an ETag: a 304 until one of them changed)."""
+
+            if not served.owner():
+                return self._json(404, {"error": "a share bundle has no boxes"})
+            from ..core import boxes, rollups  # noqa: PLC0415
+
+            try:
+                view = boxes.view(boxes.read(boxes.tree_path(config.vt_home)))
+            except boxes.TreeError:
+                view = served.last_tree or {**boxes.empty(), "problems": []}
+            answer = rollups.review(view) if what == "review" else rollups.feedback(view)
+            etag = f'"{answer["version"]}"'
+            headers = {"Content-Type": "application/json; charset=utf-8", "ETag": etag, "Cache-Control": "no-cache"}
+            if (self.headers.get("If-None-Match") or "") == etag:
+                return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
+            return self._send(200, json.dumps(answer, ensure_ascii=False).encode("utf-8"), headers, head)
+
+        def _box_feedback(self, payload: dict) -> None:
+            if not served.owner():
+                return self._json(403, {"error": "act/boxfeedback is available on the owner's page only"})
+            if not served.capabilities().get("edit"):
+                return self._json(403, {"error": "this bundle grants no 'edit': act/boxfeedback is not available here"})
+            from ..core import boxes, rollups  # noqa: PLC0415
+
+            try:
+                said = rollups.add_feedback(config.vt_home, payload)
+            except boxes.TreeError as error:
+                return self._json(error.status, {"error": str(error)})
+            return self._json(202, {"ok": True, **said})
 
         def _box(self, rest: str, head: bool) -> None:
             if not served.owner():
@@ -893,9 +933,9 @@ def make_handler(served: Served):
             if release_channels.is_sps_path(path):
                 return self._sps()
             match = re.fullmatch(r"/act/([a-z]+)", path)
-            if match is None or match.group(1) not in (*act.VERBS, SIGNIN, ATTACH, TREE):
+            if match is None or match.group(1) not in (*act.VERBS, SIGNIN, ATTACH, TREE, BOX_FEEDBACK):
                 return self._json(404, {"error": f"no write at {path!r}: the writes are POST /act/<"
-                                                 f"{'|'.join((*act.VERBS, SIGNIN, ATTACH, TREE))}>"}, close=True)
+                                                 f"{'|'.join((*act.VERBS, SIGNIN, ATTACH, TREE, BOX_FEEDBACK))}>"}, close=True)
             verb = match.group(1)
             origin = self.headers.get("Origin")
             if origin not in served.origins():
@@ -914,6 +954,8 @@ def make_handler(served: Served):
                 return self._signin()
             if verb == TREE:
                 return self._tree_write(payload)
+            if verb == BOX_FEEDBACK:
+                return self._box_feedback(payload)
             cap = act.capability_for(verb, payload)
             if not served.capabilities().get(cap):
                 return self._json(403, {"error": f"this bundle grants no {cap!r}: act/{verb} is not available here"})

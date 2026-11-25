@@ -170,10 +170,25 @@
   const more = (kind, id, name) => `<span class="more" role="button" tabindex="-1" data-pop data-act="rowmenu" data-kind="${kind}" data-id="${esc(id)}"`
     + ` data-node="${esc(kind + ':' + id)}" data-testid="vt-side-more" aria-haspopup="menu" aria-label="${esc('More for ' + name)}" title="Rename, share, a new sub-track">${VT.ui.icon({ name: 'dots' })}</span>`;
 
+  /** PEP 0025: a box's roll-up as vt serve computed it (tree.json `rollup`): the pip when a sub-track is worse (waits on
+   *  you, or is broken), with the words that name it; null for no pip. */
+  VT.boxPip = (roll) => (roll && roll.worse ? { dot: roll.worse === 'needs_you' ? 'awaiting' : 'error', word: roll.worse,
+    counts: roll.worse === 'needs_you' ? { blocked: roll.counts.blocked || 0 } : {} } : null);
+  /** A box row's hover: its own state, then its subtree (how many, the worse one) and the agents working across it. */
+  const boxTitle = (t, roll) => {
+    const pip = VT.boxPip(roll);
+    const below = roll.below ? ` · ${roll.below} sub-track${roll.below === 1 ? '' : 's'}${pip ? (roll.worse === 'needs_you' ? `, ${roll.counts.blocked || 0} blocked below` : ', one broken below') : ''}` : '';
+    const agents = roll.agents ? ` · ${roll.agents} agent${roll.agents === 1 ? '' : 's'} working${roll.below ? ' across it and its sub-tracks' : ''}` : '';
+    return `${VT.dotTitle(t)}${below}${agents}`;
+  };
+
   function trackRow(t, r, depth, nkids, open, tree, doc, ui) {
     const own = tree.kept(t);
+    // PEP 0025: a box row is its OWN state plus a pip when a sub-track is worse, and the agents working across its subtree
+    // (S3.4: "its own state, plus a pip"), all vt serve's; a note track's parent keeps V-11 below
+    const boxRoll = t.box && t.box.rollup ? t.box.rollup : null;
     // a row with sub-tracks wears its subtree's dot (V-11), its own state in the title
-    const sub = nkids ? VT.subtree(t) : null;
+    const sub = nkids && !boxRoll ? VT.subtree(t) : null;
     const dot = sub ? VT.subtreeDot(sub) : VT.treeDot(t, tree);
     const roll = nkids && t.rollup ? t.rollup : null;
     // WHY the counts roll up only while folded: open, each sub-track shows its own right below; the dot always rolls up
@@ -181,9 +196,9 @@
     const members = [t].concat(folded ? tree.all(t) : []);
     // WHY vt state's numbers only (round 3, P6): a folded row stands for its subtree, so it reads rollup.live; an open
     // one reads its own; unknown (null) says so, never 0 or nothing
-    const n = folded ? VT.subtreeLive(t) : VT.liveCount(t);
+    const n = boxRoll ? (boxRoll.agents || null) : folded ? VT.subtreeLive(t) : VT.liveCount(t);
     const unseen = VT.B.notIngested(t) || (!VT.B.owner() && !(t.summary && t.summary.sessions));
-    const unknown = n == null && !unseen;
+    const unknown = n == null && !unseen && !boxRoll;
     const liveWhy = unknown ? (folded ? 'live unknown across this subtree' : VT.B.liveWhy(t) || 'live unknown') : '';
     const ages = members.filter((x) => x.state.word === 'needs_you').map((x) => VT.needAge(x, doc)).filter((x) => x != null);
     const age = dot === 'awaiting' && ages.length ? VT.ui.ageBadge({ seconds: Math.max(...ages) }) : '';
@@ -195,15 +210,17 @@
       + `${roll ? ` data-rollup="${esc(roll.word)}"` : ''}${t.tree && t.tree.group ? ' data-group="1"' : ''}`;
     // the lead: the subtree's dot alone (V-11: the subtree IS the row's primary state, so no pip repeats it), else the
     // own dot with vt state's roll-up pip
-    const leadHtml = sub ? VT.ui.statusDot({ kind: dot }) : VT.treeLead(t, dot, tree);
+    const leadHtml = sub ? VT.ui.statusDot({ kind: dot }) : boxRoll ? VT.withPip(VT.ui.statusDot({ kind: dot }), VT.boxPip(boxRoll)) : VT.treeLead(t, dot, tree);
     if (VT.isRenaming('track', t.id, 'side')) {
       return `<div class="srow tnode nrow sel editing" data-testid="vt-side-track" data-track-id="${esc(t.id)}" data-dot="${dot}"${tree_}>${leadSlot(leadHtml, null)}${VT.rnInput()}</div>`;
     }
     const sel = r.name === 'track' && r.id === t.id;
-    const title = (nkids ? `${VT.WORD[(roll || {}).word] || VT.WORD[t.state.word]} across ${VT.treeWhy(t, tree)} · own state ${VT.dotTitle(t)}` : VT.dotTitle(t))
+    const title = boxRoll ? `${boxTitle(t, boxRoll)} · double-click to rename`
+      : (nkids ? `${VT.WORD[(roll || {}).word] || VT.WORD[t.state.word]} across ${VT.treeWhy(t, tree)} · own state ${VT.dotTitle(t)}` : VT.dotTitle(t))
       + (n ? ` · ${n} live session${n === 1 ? '' : 's'}${folded ? ' in this subtree' : ''}` : unknown ? ` · ${liveWhy}` : '') + ' · double-click to rename';
-    const count = n ? `<span class="n" data-live="${n}" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>`
-      : unknown ? `<span class="n unk" data-live="unknown" title="${esc(liveWhy)}">?</span>` : '';
+    const count = boxRoll ? (n ? `<span class="n" data-agents="${n}" title="${n} agent${n === 1 ? '' : 's'} working${boxRoll.below ? ' across this track and its sub-tracks' : ''}">${n}</span>` : '')
+      : n ? `<span class="n" data-live="${n}" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>`
+        : unknown ? `<span class="n unk" data-live="unknown" title="${esc(liveWhy)}">?</span>` : '';
     const fold = nkids ? { kind: 'track', id: t.id, kids: nkids, open, noun: 'sub-track', name: t.title } : null;
     // WHY the full title on the text itself (truthful rendering): the row ellipsizes a long title, the text keeps it
     return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_} title="${esc(title)}">`
@@ -256,10 +273,13 @@
       // PEP 0016: the issue tracker. WHY a count here when Review has none: vt state counts the open issues itself
       // (state.json's issues.counts), so the page shows a number it did not compute
       const ic = d.issues && d.issues.counts;
+      // PEP 0025: with boxes listed, Feedback is every box's notes, and its count is vt serve's sum of their open ones
+      const boxed = VT.boxes && VT.boxes.active() ? VT.boxes.feedbackOpen() : null;
+      const open = boxed != null ? boxed : ic && ic.open;
       // PEP 0018: labelled Feedback, the general frame (issues stay one kind of it); #/issues still opens it
       h += row({ href: '#/feedback', sel: r.name === 'issues', testid: 'vt-side-issues', lead: lead('feedback'), text: 'Feedback',
-        meta: ic && ic.open ? `<span class="fc" data-testid="vt-side-issues-open">${ic.open}</span>` : '',
-        title: ic ? `${ic.solved} of ${ic.total} solved; ${ic.open} open` : 'Feedback: yours, and from reality (bugs, failures, stale producers)' });
+        meta: open ? `<span class="fc" data-testid="vt-side-issues-open">${open}</span>` : '',
+        title: boxed != null ? `${boxed} open feedback note${boxed === 1 ? '' : 's'} across the boxes` : ic ? `${ic.solved} of ${ic.total} solved; ${ic.open} open` : 'Feedback: yours, and from reality (bugs, failures, stale producers)' });
     }
     // WHY only with edit: a new track is a note the writer host writes (vt new); the dialog prints that command.
     // WHY "New track" (Zach, Oct 25: "one concept. that of a track"): it makes a top-level track or, under a parent, a

@@ -1,0 +1,40 @@
+# Vibe Tracks · Home over the boxes (PEP 0025 §3), on PEP 0013's seam: one dataset (rollups.js homeDataset: one row per
+# track, each box in the tree's order, then the note tracks) and this file. data-ui draws it; the kit is vendored whole
+# and never patched.
+#
+# Zach, Nov 24 2026: "the home view I think to me just looks like a stock data-ui table with perhaps a couple of
+# different views / we have some quick pressets we can filter it by and of course its like hericaily so you can expand
+# and fold as you desire." So three presets of the same rows, Active first, each nested by Vibe Tracks' own tree
+# (`tree: {parent}`, data-ui CONTRACT §10: a fold chevron per parent, every parent open). A row whose parent a preset
+# leaves out starts at the top level (§10), so Done is the done tracks and nothing else.
+# Every value is what the box says of itself (status.json, agents/, ideas.md), or its subtree's, as vt serve rolled it
+# up (GET /tree.json `rollup`): State is the track's own; Sub-tracks names a worse one below; Agents is the agents
+# working across the track and its sub-tracks. A row opens its track's page (`open: link`).
+properties:
+  title: { displayName: Track }
+  state: { displayName: State }
+  below: { displayName: Sub-tracks }
+  agents: { displayName: Agents }
+  waits: { displayName: Waits }
+  objective: { displayName: Objective }
+  value: { displayName: Value }
+  updated: { displayName: Last activity }
+open: { mode: link, url: href }
+views:
+  - type: table
+    name: Active
+    filters: 'phase == "open"'
+    tree: { parent: parent }
+    order: [title, state, below, agents, waits, objective, value, updated]
+    columnSize: { title: 250, state: 100, below: 130, agents: 76, waits: 66, objective: 140, value: 120, updated: 130 }
+  - type: table
+    name: Done
+    filters: 'phase == "done"'
+    tree: { parent: parent }
+    order: [title, state, below, agents, waits, objective, value, updated]
+    columnSize: { title: 250, state: 100, below: 130, agents: 76, waits: 66, objective: 140, value: 120, updated: 130 }
+  - type: table
+    name: All tracks
+    tree: { parent: parent }
+    order: [title, state, below, agents, waits, objective, value, updated]
+    columnSize: { title: 250, state: 100, below: 130, agents: 76, waits: 66, objective: 140, value: 120, updated: 130 }

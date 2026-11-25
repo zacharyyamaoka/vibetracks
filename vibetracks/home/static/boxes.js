@@ -18,7 +18,8 @@
      `vt tree` (parity, core/parity.py TREE_WRITES);
    - the New track dialog itself where the tree lists boxes (PEP 0026): the `vt new` its fields make, Copy, and Create,
      which is act/tree new (core.boxes.make, the function `vt new` runs); a track new to the tree unfolds its parent.
-   NOT here: Claude's whole ··· menu, the view menu's grouping and sorting, Headless Tree under the drag, the roll-ups.
+   NOT here: Claude's whole ··· menu, the view menu's grouping and sorting, Headless Tree under the drag. The roll-ups (a
+   parent's pip and agents, PEP 0025) are vt serve's (tree.json `rollup`); sidebar.js draws them, rollups.js the pages.
    The drag is a small pointer handler over act/tree's move, to be swapped for Headless Tree's core (PEP 0024 §8). */
 (function () {
   'use strict';
@@ -68,6 +69,8 @@
   X.active = () => !!(view && view.tracks.length);
   X.has = (id) => X.active() && byId.has(id);
   X.nameOf = (id) => { const t = byId.get(id); return t ? (t.label || t.title) : id; };
+  /** PEP 0025: the sidebar Feedback row's count, vt serve's sum of every listed box's open feedback notes (null: no tree). */
+  X.feedbackOpen = () => (view && typeof view.feedback_open === 'number' ? view.feedback_open : null);
   const shown = () => (view ? view.tracks.filter((t) => !t.archived || VT.S.boxArchived) : []);
 
   // ------------------------------------------------------------------ boxes as the rows sidebar.js draws
