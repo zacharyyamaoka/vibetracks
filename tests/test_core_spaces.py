@@ -363,9 +363,11 @@ class IngestTest(TempCase):
         (self.local / "ingest.lock").write_text("pid 999999 since 2026-01-01T00:00:00Z\n")
         self.assertIsNotNone(ingest.run_once(now=T0, poll=False), "a lock file nobody holds is just a file")
         holder = subprocess.Popen([sys.executable, "-c", textwrap.dedent(f'''
-            import fcntl, sys, time
+            import sys, time
+            sys.path.insert(0, {str(REPO)!r})
+            from vibetracks import oslock
             handle = open({str(self.local / "ingest.lock")!r}, "a+")
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            oslock.lock(handle)
             print("held", flush=True)
             time.sleep(30)
             ''')], stdout=subprocess.PIPE, text=True)

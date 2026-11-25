@@ -44,6 +44,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from .. import oslock
+
 KINDS = ("package", "files", "readme")
 #: Box folders the cache keeps a build for, and their bytes in all; the least recently built beyond either are removed.
 #: WHY 512 MiB: this machine's disk is 97 % full (2026-11-25), and a removed build costs one rebuild (1-16 s) when opened.
@@ -278,14 +280,7 @@ def _locked(path: Path) -> Iterator[bool]:
     with open(path, "a+b") as handle:
         held = False
         try:
-            if os.name == "nt":
-                import msvcrt  # noqa: PLC0415
-
-                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-            else:
-                import fcntl  # noqa: PLC0415
-
-                fcntl.flock(handle, fcntl.LOCK_EX)
+            oslock.lock(handle)
             held = True
         except OSError:
             held = False
@@ -398,17 +393,18 @@ def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES) -> list[s
         if n and (n >= keep or total > budget):
             drop.append(where)
     for where in drop:
-        lock = where / ".lock"
         try:
-            with open(lock, "a+b") as handle:
-                if os.name != "nt":
-                    import fcntl  # noqa: PLC0415
-
-                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with open(where / ".lock", "a+b") as handle:
+                if not oslock.try_lock(handle):
+                    continue                # another process is building here: left for the next prune
                 shutil.rmtree(where, ignore_errors=True)
-                removed.append(where.name)
         except OSError:
             continue
+        if os.name == "nt":
+            # WHY again, once the lock file is closed: Windows cannot delete an open file, so the held .lock (and the
+            # folder holding it) outlive the rmtree above
+            shutil.rmtree(where, ignore_errors=True)
+        removed.append(where.name)
     return removed
 
 

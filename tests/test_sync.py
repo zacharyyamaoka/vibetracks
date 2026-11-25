@@ -764,17 +764,17 @@ class JoinTest(SyncCase):
         """WHY: the installer starts vt service before vt login, and vt serve ticks too; one pass at a time per vt home,
         across processes, or a new machine's first pass runs twice at once (two inits, two config.toml writes)."""
 
-        import fcntl
+        from vibetracks import oslock
 
         self.vt_init_home()
         self.engine.control({"projects": []})
         self.vt_home.mkdir(parents=True, exist_ok=True)
         with open(self.vt_home / sync.PASS_LOCK_FILE, "a+", encoding="utf-8") as other:
-            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)      # another process's pass holds it
+            self.assertTrue(oslock.try_lock(other))                  # another process's pass holds it
             doc = self.tick()
             self.assertEqual((doc["state"], doc.get("busy")), ("syncing", True))
             self.assertEqual(self.engine.calls(), [], "nothing ran while the other pass held the lock")
-            fcntl.flock(other, fcntl.LOCK_UN)
+            oslock.unlock(other)
         self.assertEqual(self.tick()["state"], "synced", "the next pass runs once the other one is done")
 
     def test_a_machine_with_notes_of_its_own_is_never_moved(self) -> None:
