@@ -229,6 +229,19 @@ class ClassifierErrorTest(unittest.TestCase):
                     self.assertIn(f"{name} classify: claude -p exit 1: Failed to authenticate", done.stderr)
 
 
+class AdapterNamedOnceTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "the stand-in adapter is a POSIX script")
+    def test_an_adapter_that_names_itself_is_named_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "vt-adapter-x"
+            exe.write_text(f"#!{sys.executable}\nimport sys\nprint('vt-adapter-x classify: claude -p exit 1: no', "
+                           "file=sys.stderr)\nsys.exit(1)\n", encoding="utf-8")
+            exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+            with self.assertRaises(mine.records.VerbError) as caught:
+                mine._adapter(exe, "classify", stdin="{}")
+        self.assertEqual(str(caught.exception), "vt-adapter-x classify: claude -p exit 1: no")
+
+
 class AdapterErrorTailTest(unittest.TestCase):
     """The miner names an adapter's failure by the end of what it said: a traceback's error is its last line."""
 
