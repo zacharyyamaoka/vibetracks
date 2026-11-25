@@ -13,6 +13,8 @@
    - opens a box at #/track/<id> (the route every track has) as that box's own site in the main pane, in an iframe that
      lives outside the page's re-rendered root (so the 10 s re-render never reloads it) on the OTHER loopback name, so a
      box's code can neither read this page's token nor call act/*; its site changing on disk reloads only the frame;
+     on its dashboard when the site has one (PEP 0028 §8: #/track/<id>/landing is the landing), and the frame host
+     (box-frame.html) tells this page where the box's page went, so the address follows it (boxpage.js);
    - the row menu's tree verbs, a drag that moves a row between rows, onto one or out to the left (Headless Tree's, PEP
      0030: boxtree.js), the view menu's New section, the
      Delete confirmation, and vt add's half in the New track dialog: each is POST act/tree, the same core.boxes.apply as
@@ -850,17 +852,31 @@
   frame.setAttribute('referrerpolicy', 'no-referrer');
   pane.appendChild(frame);
   document.body.appendChild(pane);
-  /** The box's site on the other loopback name: another origin than this page's, the same vt serve. */
-  function siteOf(t, version) {
+  /** The other loopback name: another origin than this page's, the same vt serve ('' off loopback: this origin). */
+  function boxOrigin() {
     const host = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
-    const origin = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? `${location.protocol}//${host}${location.port ? ':' + location.port : ''}` : '';
-    return `${origin}/box/${encodeURIComponent(t.id)}/${version ? `?v=${version}` : ''}`;
+    return /^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? `${location.protocol}//${host}${location.port ? ':' + location.port : ''}` : location.origin;
   }
-  function go(url) {
+  /** A page of the box's site, framed by the frame host (box-frame.html) on the box's origin, which says where the box's
+   *  page is as the reader moves in it (PEP 0028 §8). */
+  function siteOf(t, path, version, keep) {
+    const src = VT.boxPage.hrefOf(t.id, path, version, keep);
+    return `${boxOrigin()}/static/box-frame.html?src=${encodeURIComponent(src)}&parent=${encodeURIComponent(location.origin)}`;
+  }
+  /** onPage: the page of its site the frame shows, as the frame host last said ({box, path, search, hash}), or as last asked. */
+  let onPage = null;
+  function go(t, path, version, keep) {
+    const url = siteOf(t, path, version, keep);
+    onPage = { box: t.id, path, search: keep ? keep.search : '', hash: keep ? keep.hash : '' };
+    frame.dataset.box = t.id;
+    frame.dataset.page = path;
     // WHY replace: moving the frame must not add a history entry (Back leaves the box page, not the frame's last box)
-    try { if (frame.contentWindow && frame.dataset.box) { frame.contentWindow.location.replace(url); return; } } catch (e) { /* not loaded */ }
+    try { if (frame.contentWindow && frame.dataset.loaded) { frame.contentWindow.location.replace(url); return; } } catch (e) { /* not loaded */ }
+    frame.dataset.loaded = '1';
     frame.src = url;
   }
+  /** The page of the open box's site the route names: its default page (site_default: the dashboard when it has one). */
+  const wanted = (t, r) => VT.boxPage.pathOf(r && r.page, t.site_default);
   function sync() {
     const r = VT.route;
     const t = r && r.name === 'track' ? byId.get(r.id) : null;
@@ -869,21 +885,46 @@
     document.querySelectorAll('[data-box-section] a[role="treeitem"]').forEach((a) => { a.draggable = false; });
     mountTree();
     if (!t || !X.active() || !main) { pane.hidden = true; return; }
-    if (frame.dataset.box !== t.id) { go(siteOf(t)); frame.dataset.box = t.id; frame.dataset.v = String(t.site_version || ''); }
+    const path = wanted(t, r);
+    if (!onPage || onPage.box !== t.id || onPage.path !== path) { go(t, path); frame.dataset.v = String(t.site_version || ''); }
     const m = main.getBoundingClientRect();
     const bar = main.querySelector('.topbar');
     const top = bar && bar.offsetParent && bar.getBoundingClientRect().height ? bar.getBoundingClientRect().bottom : Math.max(0, m.top);
     Object.assign(pane.style, { left: `${Math.round(m.left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(m.width)}px`, height: `${Math.round(window.innerHeight - top)}px` });
     pane.hidden = false;
   }
-  /** S1.4: the open box's site changed on disk: reload the frame only, in place. */
+  /** S1.4: the open box's site changed on disk: reload the frame only, in place, on the page the reader is on (its tab
+   *  kept); a box whose first build just landed moves from "building" to the page its track opens on. */
   function live(was) {
     const id = frame.dataset.box;
     const t = id ? byId.get(id) : null;
     if (!t || pane.hidden) return;
     const v = String(t.site_version || '');
-    if (v !== frame.dataset.v) { frame.dataset.v = v; go(siteOf(t, v)); }
+    if (v === frame.dataset.v) return;
+    frame.dataset.v = v;
+    const r = VT.route;
+    const path = r && r.name === 'track' && r.id === id ? wanted(t, r) : (onPage ? onPage.path : '');
+    go(t, path, v, onPage && onPage.box === id && onPage.path === path ? onPage : null);
   }
+  /** The frame host says where the box's page went (a link in the box's own site, Back, a tab): the address follows,
+   *  in place (replaceState: the frame's own navigation is the one history entry, and the frame is not moved again). */
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== frame.contentWindow || ev.origin !== boxOrigin()) return;
+    const m = ev.data;
+    if (!m || m.vt !== 'box-frame' || typeof m.href !== 'string') return;
+    const here = VT.boxPage.at(m.href);
+    // WHY the box is the frame's, never the message's alone: a late word from a page the frame already left is not news
+    if (!here || here.box !== frame.dataset.box) return;
+    onPage = here;
+    frame.dataset.page = here.path;
+    const r = VT.route, t = byId.get(here.box);
+    if (!t || !r || r.name !== 'track' || r.id !== here.box) return;
+    const query = (location.hash.split('?')[1]) || '';
+    const hash = VT.boxPage.hashOf(here.box, VT.boxPage.pageOf(here.path, t.site_default), query);
+    if (hash === location.hash) return;
+    try { history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`); } catch (e) { return; }
+    VT.route = VT.parseRoute();
+  });
   const home = document.getElementById('vt-home');
   if (home && window.MutationObserver) new MutationObserver(sync).observe(home, { childList: true, attributes: true, attributeFilter: ['style', 'class'] });
   window.addEventListener('resize', sync);

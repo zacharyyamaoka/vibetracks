@@ -1,7 +1,8 @@
 # 0028 — A box opens on its own site: built by blackbox_agent into Vibe Tracks' cache, live, and its state word read right
 
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
-  ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes).
+  ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes). Amended
+  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`).
 - **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
   computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
   ends up showing"; "The cool thing is beacuse its local, we can literatly like see the data updating live." Seen
@@ -118,3 +119,35 @@ half under the account footer, so its row could not be clicked.
 Watching a box's working tree (the package builds commits, never uncommitted files, so a rebuild would show nothing
 new); building boxes never opened; sharing the 17 MB dashboard between builds (hard links); moving the ruler's fixture
 boxes to the package format (ruler v3, Zach's call).
+
+## 8. Amendment, 2026-11-25: a track opens on its box's dashboard
+
+Zach, 2026-11-25: "In vibe tracks I like how when you go to the track it opens straight on the dashboard page." Until
+here a track opened on its box's landing (`/box/<id>/`, "THE GOAL … Open the dashboard →"), one click short of the page
+he reads. Lane D (`vt/dash-first`); scored by ruler v2 as `dash-first-1` against `bb-0110-1`.
+
+- **The default page** (`core/box_sites.py` `default_page`): `dashboard/` when the site being served has
+  `dashboard/index.html` (every package box once built; a files box that commits one), else the landing, exactly as
+  before (a package box before its first build, the ruler's fixture boxes, a box with only a README). `GET /tree.json`
+  says it per box as `site_default` (`"dashboard/"` or `""`). What `GET /box/<id>/…` serves, the build, the cache and
+  the other origin are unchanged: the landing is still `/box/<id>/`, and the box's own links between the two (its site
+  bar's name → `index.html`, the landing's "Open the dashboard" → `dashboard/`) work as on its Pages site.
+- **The address names the page** (`static/boxpage.js`): `#/track/<id>` is the page the track opens on (so a sidebar
+  click, a typed or pasted `#/track/<id>` and the keyboard open the dashboard), `#/track/<id>/landing` the landing, and
+  any other page of the box's site its own path (`#/track/<id>/comparison/`). The address still names the track (S1.1).
+- **The address follows the frame.** The frame's page cannot be read from the page (another origin, on purpose, PEP
+  0024 §5), so the frame is a small host on the box's origin (`static/box-frame.html?src=/box/<id>/<path>`) around the
+  box's page: it reads its frame's address on each load and hash change and says it with `postMessage`; the page checks
+  the sender and the box, and rewrites its own address with `replaceState`. So the frame's own navigation is the one
+  history entry (Back and Forward move the frame, and the address follows it), nothing reloads, and a reload opens the
+  page the address names. A new commit (S1.4) reloads the frame on the page and tab it is on, where it went back to the
+  landing before.
+- **WHY a host and not a script added to the box's pages:** the box's pages are served byte for byte as it built them
+  (C1); a script in them would be a change of ours inside the box's page, and a box's own Content-Security-Policy could
+  refuse it. The host holds no token and listens to nobody (the page moves it by replacing its address), and it frames
+  only `/box/…` pages of its own vt serve. **WHY not a redirect of `/box/<id>/` to the dashboard:** the address would not
+  follow the frame, a reload would lose the landing, and `/box/<id>/` would stop being the landing every other reader
+  (the ruler, a copied link) expects.
+- **Not here:** the dashboard's own tab (`dashboard/#spec`) is not in the address, so a reload of the page opens the
+  dashboard on its first tab (a live reload keeps it); a box whose `nav.json` names another home dashboard
+  (`site.home`) still opens on `dashboard/` (all of Zach's boxes on 2026-11-25 name it).

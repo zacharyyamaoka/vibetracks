@@ -653,7 +653,15 @@
     // WHY two words for one page: it was Issues until PEP 0018 named it Feedback (Zach, 2026-10-29: "I like the word
     // feedback"); a link written before still opens it
     if (parts[0] === 'issues' || parts[0] === 'feedback') return { name: 'issues', id: null, query };
-    if (parts[0] === 'track' && parts[1]) return { name: 'track', id: parts[1], query };
+    if (parts[0] === 'track' && parts[1]) {
+      // PEP 0028 §8: after a box's id, the page of its site ("landing", or the page's own path, its trailing "/" kept:
+      // "comparison/" is a folder's page, "comparison" a file); none is the page the track opens on. A note's page
+      // has no pages and ignores it.
+      const tail = (/^\/*track\/[^/]+\/*(.*)$/.exec(path) || [])[1] || '';
+      let page = '';
+      try { page = decodeURIComponent(tail); } catch (e) { page = ''; }
+      return page ? { name: 'track', id: parts[1], query, page } : { name: 'track', id: parts[1], query };
+    }
     return { name: 'home', id: null, query };
   };
   VT.parseRoute = () => VT.routeOf(location.hash);

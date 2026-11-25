@@ -237,7 +237,8 @@ def _signature(folder: Path, sites: Path | None = None) -> tuple:
     from . import box_sites, rollups  # noqa: PLC0415 - rollups imports this module for its write
 
     out = []
-    for rel in ("README.md", "status.json", "site/index.html", "site/data/state.json", "agents", "ideas.md", "feedback"):
+    for rel in ("README.md", "status.json", "site/index.html", "site/dashboard/index.html", "site/data/state.json", "agents",
+                "ideas.md", "feedback"):
         try:
             info = (folder / rel).stat()
             out.append((rel, info.st_size, info.st_mtime_ns))
@@ -299,6 +300,8 @@ def facts(folder: Path, sites: Path | None = None) -> dict[str, Any]:
         "site": bool(build.get("built")) if build["kind"] == "package" else site_version is not None,
         "site_version": site_version,
         "site_build": build,
+        # PEP 0028 §8: the page its track opens on, the dashboard when its site has one
+        "site_default": box_sites.default_page(folder, sites),
         "agents_working": _agents_working(folder),
         # PEP 0025: the length of the very list Review draws for this box, so the two never disagree
         "waits": len(rollups.needs_of(folder)),

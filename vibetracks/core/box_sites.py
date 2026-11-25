@@ -272,6 +272,23 @@ def served_dir(folder: Path, cache: Path) -> Path | None:
     return next((p for p in builds if p.name == sha), builds[0] if builds else None)
 
 
+#: The page a track opens on when the box's site has one (PEP 0028 §8), as a path in the site.
+DASHBOARD = "dashboard/"
+
+
+def default_page(folder: Path, cache: Path) -> str:
+    """The page of the box's site its track opens on: ``dashboard/`` when the site being served has
+    ``dashboard/index.html`` (a package box once built: the stock dashboard; a files box that commits one), else ``""``,
+    the landing (a package box before its first build, a files box without a dashboard, a box with only a README).
+    WHY the dashboard (Zach, 2026-11-25): "In vibe tracks I like how when you go to the track it opens straight on the
+    dashboard page." The landing stays one click away, by the box's own site bar."""
+
+    folder = Path(folder)
+    how = kind(folder)
+    base = served_dir(folder, cache) if how == "package" else folder / "site" if how == "files" else None
+    return DASHBOARD if base is not None and (base / DASHBOARD / "index.html").is_file() else ""
+
+
 @contextmanager
 def _locked(path: Path) -> Iterator[bool]:
     """An OS lock on ``path`` (blocking); yields True when held."""
