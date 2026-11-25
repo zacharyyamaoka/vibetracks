@@ -156,8 +156,12 @@ class BoxWatch:
         self.joined: dict[str, int] = {}
         #: the newest generation the child has looked at in full (-1: none yet)
         self.looked = -1
+        # WHY cwd: Windows refuses to delete a folder that is a process's working directory, and this child can outlive vt
+        # serve for a moment (a killed parent): it must not pin the caller's folder (a checkout, a scratch HOME, a test's
+        # temp dir). vibetracks-dev CI run 45693736250 (windows, 2026-11-25); tests/test_child_cwd.py
         self.proc = subprocess.Popen([sys.executable, "-S", "-c", LOOK, str(interval)], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                                     cwd=os.path.dirname(os.path.abspath(__file__)))
         self.thread = threading.Thread(target=self._run, name="vt-serve-boxes", daemon=True)
 
     def start(self) -> "BoxWatch":
