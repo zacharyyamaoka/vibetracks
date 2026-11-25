@@ -11,11 +11,11 @@
 //   node tests/browser/box_discovery.mjs                               the checks (~40 s)
 //   VT_PLAYWRIGHT=<…/playwright/index.mjs> / VT_PORT=4801 / VT_SHOTS=<dir>
 //
-// It starts the server itself and stops it by its pid; nothing outside a temporary folder is written. A missing
-// Playwright is a SKIP (exit 0, said loudly).
+// It starts the server itself and stops it by its pid; nothing outside a temporary folder is written, and that folder
+// is removed when every check passes. A missing Playwright is a SKIP (exit 0, said loudly).
 
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -169,6 +169,7 @@ try {
 } finally {
   if (browser) await browser.close()
   if (child) await stop(child)
+  if (!failures) rmSync(tmp, { recursive: true, force: true })   // kept when a check failed, to look at
 }
-console.log(failures ? `FAIL ${NAME}: ${failures} check(s) failed (${tmp})` : `ok ${NAME} (${tmp})`)
+console.log(failures ? `FAIL ${NAME}: ${failures} check(s) failed (the machine is kept: ${tmp})` : `ok ${NAME}`)
 process.exit(failures ? 1 : 0)

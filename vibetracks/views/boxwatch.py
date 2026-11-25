@@ -413,6 +413,7 @@ class TreeView:
         if found != self.found:
             self.found = found
             self._refound = True
+            self.forced = True              # the next read draws it, whoever looked (this thread or a caller)
         return found
 
     def _run(self) -> None:
