@@ -39,7 +39,10 @@ from vibetracks.views.config import load
 from vibetracks.views.serve import TOKEN_HEADER, serve
 from vibetracks.views.serve import main as serve_main
 
-from .executables import script
+try:
+    from .executables import script
+except ImportError:  # imported as a top-level module by a sibling (tests/test_release_channels.py does)
+    from executables import script
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "fixtures"

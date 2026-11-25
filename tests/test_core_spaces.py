@@ -26,7 +26,10 @@ from unittest import mock
 
 from vibetracks.core import check, config as cfg, ingest, init as vt_init, schema, service, space
 
-from .executables import script
+try:
+    from .executables import script
+except ImportError:  # imported as a top-level module by a sibling (tests/test_release_channels.py does)
+    from executables import script
 
 REPO = Path(__file__).resolve().parents[1]
 T0 = datetime(2026, 10, 20, 12, 0, 0, tzinfo=timezone.utc)
