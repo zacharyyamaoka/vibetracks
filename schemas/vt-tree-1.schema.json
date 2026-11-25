@@ -27,6 +27,15 @@
         "$ref": "#/$defs/name"
       }
     },
+    "removed": {
+      "type": "array",
+      "description": "PEP 0032: the folders a person took out (vt tree remove, the page's Delete), as their entry's path was written. Discovery never lists one again; vt add of the folder takes it off. Absent when empty, so a tree with none is written as before; a vt-tree/1 reader that does not know it ignores it.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    },
     "tracks": {
       "type": "array",
       "items": {

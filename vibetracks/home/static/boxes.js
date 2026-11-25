@@ -459,6 +459,17 @@
   X.addBlock = () => (VT.B && VT.B.can('edit') ? `<div class="fl">Or add a box that exists <span class="faint">· its folder, or a git URL to clone (vt add)</span></div>
       <div class="boxadd"><input data-testid="vt-box-add" aria-label="A box's folder or git URL" placeholder="~/kestrel_grasp_agent or https://github.com/…" autocomplete="off" spellcheck="false"><button class="btn" data-act="boxadd" data-testid="vt-box-add-go">Add</button></div>` : '');
 
+  /** PEP 0032: Home's line for the boxes on this machine the tree does not list (tree.json `found`), with Add all
+   *  (act/tree discover, `vt tree discover --add`). A vt serve that ticks lists a box that appears by itself within
+   *  30 s, so this shows the ones it offers instead: those already there, unlisted, at its first look on this machine
+   *  (left out by someone, or waiting for a parent), and every one on a launch that does not tick (a lane's --no-tick). */
+  X.foundLine = () => {
+    const found = view && Array.isArray(view.found) ? view.found : [];
+    if (!found.length || !(VT.B && VT.B.can('edit'))) return '';
+    const what = found.length === 1 ? `1 box found on this machine, not in the tree: ${found[0].path}` : `${found.length} boxes found on this machine, not in the tree`;
+    return `<p class="sub" data-testid="vt-home-found" title="${esc(found.map((f) => `${f.path}  ${f.title}`).join('\n'))}">${esc(what)} · <button class="btn small" data-act="boxdiscover" data-testid="vt-home-found-add">Add all</button></p>`;
+  };
+
   // ------------------------------------------------------------------ New track: a new box (PEP 0026)
   // Zach, Nov 24: "Ok love this cool how it makes the CLI command that you copy and run..."; Oct 30: "I 100% should have
   // the option to just run it from within the GUI." The dialog writes the exact `vt new` its fields make, and Create
@@ -607,6 +618,8 @@
       tree(Object.assign({ op: 'add', source }, parent ? { parent } : {})).then((said) => { if (said) { VT.pop = null; VT.render(); } });
       return false;
     },
+    /** Home's Add all (PEP 0032): `vt tree discover --add`; vt serve looks again and lists what it finds at the top level. */
+    boxdiscover() { tree({ op: 'discover' }).then(() => VT.render()); return false; },
     /** New track's Create: `vt new` with the dialog's fields (act/tree new), then the new row, open, under its parent. */
     boxnew() {
       const nt = X.nt;
