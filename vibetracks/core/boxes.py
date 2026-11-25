@@ -1,0 +1,751 @@
+"""Boxes are the tracks (PEP 0024): Vibe Tracks' own tree file over the black-box agent repos on this machine.
+
+    <vt home>/tree.json    vt-tree/1: which box sits under which, in what order, which are pinned, the named sections and
+                           which box is in one, which are archived, and a box's label in the sidebar. This machine only.
+
+    vt add <folder | git url> [--parent <track>] [--dir <folder>] [--json]
+    vt tree list [--json] | move | pin | unpin | rename | archive | unarchive | section-add | section-remove | section
+            | remove                                                            (``vt tree <verb> --help`` says what each takes)
+
+A box is a folder in the blackbox_agent format (README.md, OBJECTIVES.md, AGENTS.md, ledger.jsonl, status.json, then
+specs/, feedback/, site/ …). It knows nothing of Vibe Tracks: Vibe Tracks reads a box (its README's title, status.json's
+state, its built site/) and never writes one. Every verb here writes the tree file, and only it.
+
+WHY a flat list with parent ids rather than a nested document: a hand edit that moves a box under another is one value
+(``"parent"``), and a diff of a drag is one line; siblings keep the order their entries have in the list.
+WHY one ``apply`` behind ``vt tree``, ``vt add`` and ``POST act/tree``: Principle #1 (PEP 0020) is the same code for a
+person on the page and an agent in a shell, and ``core/parity.py``'s TREE_WRITES holds the three halves together.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+SCHEMA = "vt-tree/1"
+FILE = "tree.json"
+#: The files every box on this machine has (blackbox_agent's README format table). WHY not specs/ and feedback/: a box
+#: may have no requirement or feedback note yet, and git keeps no empty folder.
+REQUIRED = ("README.md", "OBJECTIVES.md", "AGENTS.md", "ledger.jsonl", "status.json")
+#: A track's id is its box folder's basename (the name the CLI takes, ``--parent kestrel_grasp_agent``).
+ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
+ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived")
+#: status.json's ``status`` (ai-team-status/1) as the page's state words. WHY blocked reads as Needs you: a blocked box
+#: waits on someone, and Claude's amber dot is "waits on you"; the box's own word stays in ``why``.
+STATE_WORDS = {"working": "working", "blocked": "needs_you", "idle": "idle", "done": "done", "paused": "paused"}
+#: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``) and an ``act/tree`` op (PEP 0024 §4).
+OPS = ("add", "move", "pin", "unpin", "rename", "archive", "unarchive", "section-add", "section-remove", "section",
+       "remove")
+#: The CLI verbs that write the tree (``core/parity.py`` TREE_WRITES names one per op).
+CLI_VERBS = ("add",) + tuple(f"tree {op}" for op in OPS if op != "add")
+#: act/tree's body keys.
+ACT_KEYS = ("op", "id", "parent", "before", "after", "index", "label", "name", "source", "path", "dir")
+URL = re.compile(r"^(https?://|ssh://|git://|file://|git@[^:/\s]+:)")
+LABEL_MAX = 200
+
+
+class TreeError(ValueError):
+    """A verb the tree cannot take, with the reason; ``status`` is what act/tree answers."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+# ------------------------------------------------------------------------------------------------ the file
+
+
+def tree_path(vt_home: Path | None = None) -> Path:
+    if vt_home is None:
+        from . import config  # noqa: PLC0415
+
+        vt_home = config.local_dir()
+    return Path(vt_home) / FILE
+
+
+def empty() -> dict[str, Any]:
+    return {"schema": SCHEMA, "pinned": [], "sections": [], "tracks": []}
+
+
+def read(path: Path) -> dict[str, Any]:
+    """The tree as the file holds it (an absent file is an empty tree). A file that is not a vt-tree/1 object raises
+    TreeError naming it; entries are kept as written (``view`` says what a hand edit got wrong)."""
+
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return empty()
+    except OSError as error:
+        raise TreeError(f"{path} could not be read: {error}", 500) from error
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        raise TreeError(f"{path} is not JSON ({error}); the last good tree stays on screen until it is", 500) from error
+    if not isinstance(data, dict) or data.get("schema") != SCHEMA:
+        raise TreeError(f"{path} is not a {SCHEMA} file (its \"schema\" must be {SCHEMA!r})", 500)
+    out = empty()
+    out.update({k: v for k, v in data.items() if k in out})
+    for key in ("pinned", "sections", "tracks"):
+        if not isinstance(out[key], list):
+            raise TreeError(f"{path}: {key!r} must be a list", 500)
+    out["tracks"] = [t for t in out["tracks"] if isinstance(t, dict)]
+    return out
+
+
+def write(path: Path, tree: dict[str, Any]) -> None:
+    """The whole file, through a temporary file and a rename: a reader (vt serve, a person's editor) never sees half."""
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(tree, indent=2, ensure_ascii=False) + "\n"
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+@contextmanager
+def locked(path: Path) -> Iterator[None]:
+    """One writer at a time (a drag on the page and a ``vt tree`` in a shell): an OS lock on ``tree.json.lock``."""
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt  # noqa: PLC0415
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl  # noqa: PLC0415
+
+                fcntl.flock(handle, fcntl.LOCK_EX)
+        except OSError:
+            pass                        # best effort: the write itself is still whole (a rename)
+        yield
+
+
+def update(path: Path, op: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Read, apply one op, write (only when it changed something), under the lock. Returns what ``apply`` said."""
+
+    with locked(path):
+        before = read(path)
+        after, said = apply(before, op, args)
+        if after != before:
+            write(path, after)
+        return said
+
+
+def short_path(folder: Path) -> str:
+    """``~/<rel>`` for a folder under HOME (readable, and what a person would type), else the absolute path."""
+
+    folder = Path(folder)
+    try:
+        return "~/" + folder.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(folder)
+
+
+def full_path(written: str) -> Path:
+    return Path(os.path.expanduser(str(written)))
+
+
+# ------------------------------------------------------------------------------------------------ a box
+
+
+def missing(folder: Path) -> list[str]:
+    """What the folder lacks to be a box, in REQUIRED's order; [] for a box."""
+
+    folder = Path(folder)
+    if not folder.is_dir():
+        return ["the folder itself"]
+    return [name for name in REQUIRED if not (folder / name).is_file()]
+
+
+def _title(folder: Path) -> str | None:
+    try:
+        lines = (folder / "README.md").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    if lines and lines[0].strip() == "---":
+        end = next((i for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), None)
+        lines = lines[end + 1:] if end is not None else lines
+    for line in lines:
+        if line.startswith("# "):
+            return line[2:].strip() or None
+    return None
+
+
+def _json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _iso(seconds: Any) -> str | None:
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        return None
+    try:
+        return datetime.fromtimestamp(float(seconds), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _agents_working(folder: Path) -> int:
+    """The format's agents/<name>.md with ``status: working`` in their front matter."""
+
+    count = 0
+    try:
+        notes = sorted((folder / "agents").glob("*.md"))
+    except OSError:
+        return 0
+    for note in notes:
+        try:
+            head = note.read_text(encoding="utf-8", errors="replace").split("\n---", 1)[0]
+        except OSError:
+            continue
+        if re.search(r"^status:\s*working\s*$", head, re.M):
+            count += 1
+    return count
+
+
+def _signature(folder: Path) -> tuple:
+    out = []
+    for rel in ("README.md", "status.json", "site/index.html", "agents"):
+        try:
+            info = (folder / rel).stat()
+            out.append((rel, info.st_size, info.st_mtime_ns))
+        except OSError:
+            out.append((rel, None, None))
+    return tuple(out)
+
+
+_FACTS: dict[str, tuple[tuple, dict[str, Any]]] = {}
+
+
+def facts(folder: Path) -> dict[str, Any]:
+    """What a box says about itself, read from its own files (never from a Vibe Tracks file): its README's first
+    heading, status.json's state and time, whether it has a built site. Kept per folder until one of them changes."""
+
+    folder = Path(folder)
+    key, sig = str(folder), _signature(folder)
+    hit = _FACTS.get(key)
+    if hit and hit[0] == sig:
+        return dict(hit[1])
+    lack = missing(folder)
+    status = _json(folder / "status.json")
+    status = status if isinstance(status, dict) else {}
+    raw = status.get("status") if isinstance(status.get("status"), str) else None
+    word = STATE_WORDS.get(raw or "", "unknown")
+    blocked = status.get("blocked_on") if isinstance(status.get("blocked_on"), str) else None
+    why = f"status.json says {raw}" + (f": blocked on {blocked}" if blocked else "") if raw else "no state in status.json"
+    site = folder / "site" / "index.html"
+    try:
+        site_version = site.stat().st_mtime_ns if site.is_file() else None
+    except OSError:
+        site_version = None
+    out = {
+        "title": _title(folder) or folder.name,
+        "state": {"word": word, "why": why},
+        "updated": _iso(status.get("updated_t")),
+        "site": site_version is not None,
+        "site_version": site_version,
+        "agents_working": _agents_working(folder),
+        "problem": None if not lack else (f"{folder} is gone" if lack == ["the folder itself"]
+                                          else f"not a box any more: it has no {', '.join(lack)}"),
+    }
+    _FACTS[key] = (sig, dict(out))
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ the verbs
+
+
+def _by_id(tree: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for entry in tree["tracks"]:
+        if isinstance(entry.get("id"), str) and entry["id"] not in out:
+            out[entry["id"]] = entry
+    return out
+
+
+def children(tree: dict[str, Any], parent: str | None) -> list[str]:
+    """The ids directly under ``parent`` (None: the top level), in the order their entries have."""
+
+    return [t["id"] for t in tree["tracks"] if isinstance(t.get("id"), str) and t.get("parent") == parent]
+
+
+def _subtree(tree: dict[str, Any], root: str) -> set[str]:
+    out, todo = {root}, [root]
+    while todo:
+        at = todo.pop()
+        for kid in children(tree, at):
+            if kid not in out:
+                out.add(kid)
+                todo.append(kid)
+    return out
+
+
+def _need(tree: dict[str, Any], track: Any) -> dict[str, Any]:
+    if not isinstance(track, str) or not track:
+        raise TreeError("name a track: its id, the box folder's name (`vt tree list` shows them)")
+    entry = _by_id(tree).get(track)
+    if entry is None:
+        raise TreeError(f"no track {track!r} in the tree (`vt tree list` shows them)", 404)
+    return entry
+
+
+def _one_line(value: Any, what: str, limit: int) -> str:
+    if not isinstance(value, str):
+        raise TreeError(f"{what} must be text")
+    if "\n" in value or "\r" in value or len(value) > limit:
+        raise TreeError(f"{what} is one line of at most {limit} characters")
+    return value
+
+
+def _block_end(tree: dict[str, Any], track: str) -> int:
+    """The list index just past ``track``'s entry and every entry of its subtree that follows it."""
+
+    tracks = tree["tracks"]
+    inside = _subtree(tree, track)
+    at = next(i for i, t in enumerate(tracks) if t.get("id") == track)
+    end = at + 1
+    for i in range(at + 1, len(tracks)):
+        if tracks[i].get("id") in inside:
+            end = i + 1
+    return end
+
+
+def _place(tree: dict[str, Any], block: list[dict[str, Any]], parent: str | None, before: str | None = None,
+           after: str | None = None, index: Any = None) -> None:
+    """Put ``block`` (an entry and its subtree's entries, already out of the list) among ``parent``'s children: before
+    or after a sibling, at an index, or last. WHY a block: the file then reads like the tree, each box followed by what
+    sits under it, so a hand reader sees the outline (siblings' order is what counts either way)."""
+
+    tracks = tree["tracks"]
+    ids = children(tree, parent)
+    first = lambda track: next(i for i, t in enumerate(tracks) if t.get("id") == track)  # noqa: E731
+    if before is not None or after is not None:
+        anchor = before if before is not None else after
+        if anchor not in ids:
+            raise TreeError(f"{anchor!r} is not a track under {parent or 'the top level'}")
+        at = first(anchor) if before is not None else _block_end(tree, anchor)
+    elif index is not None:
+        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+            raise TreeError("index is a whole number from 0")
+        at = first(ids[index]) if index < len(ids) else (_block_end(tree, ids[-1]) if ids else None)
+    else:
+        at = _block_end(tree, ids[-1]) if ids else None
+    if at is None:
+        # no sibling yet: right after the parent's own entry (the top level: at the end)
+        at = first(parent) + 1 if parent is not None else len(tracks)
+    tracks[at:at] = block
+
+
+def _set(entry: dict[str, Any], key: str, value: Any) -> None:
+    if value in (None, "", False):
+        entry.pop(key, None)
+    else:
+        entry[key] = value
+    # keys in the contract's order, so a hand reader sees id and path first
+    ordered = {k: entry[k] for k in ENTRY_KEYS if k in entry}
+    ordered.update({k: v for k, v in entry.items() if k not in ordered})
+    entry.clear()
+    entry.update(ordered)
+
+
+def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """One tree verb on a copy of ``tree``: (the new tree, what to say). Raises TreeError for a verb it cannot take.
+    Never reads or writes a box beyond ``missing`` (a box is checked before it is listed)."""
+
+    tree = copy.deepcopy(tree)
+    args = dict(args or {})
+    if op not in OPS:
+        raise TreeError(f"op must be one of {', '.join(OPS)}, not {op!r}")
+    if op == "add":
+        raw = args.get("path")
+        if not isinstance(raw, str) or not raw:
+            raise TreeError("name the box's folder")
+        folder = Path(os.path.abspath(os.path.expanduser(raw)))
+        lack = missing(folder)
+        if lack:
+            if lack == ["the folder itself"]:
+                raise TreeError(f"{folder} is not a folder", 404)
+            raise TreeError(f"{folder} is not a black-box agent repo: it has no {', '.join(lack)} (a box holds "
+                            f"{', '.join(REQUIRED)}); nothing was listed")
+        parent = args.get("parent") or None
+        if parent is not None:
+            _need(tree, parent)
+        for entry in tree["tracks"]:
+            try:
+                same = full_path(entry.get("path", "")).resolve() == folder.resolve()
+            except (OSError, RuntimeError):
+                same = False
+            if same:
+                where = entry.get("parent")
+                note = "" if where == parent else f" (under {where or 'the top level'}; `vt tree move` moves it)"
+                return tree, {"id": entry["id"], "already": True, "said": f"{entry['id']} is listed already{note}"}
+        base = folder.name if ID.match(folder.name) else re.sub(r"[^A-Za-z0-9._+-]+", "-", folder.name).strip("-") or "box"
+        taken, track, n = set(_by_id(tree)), base, 1
+        while track in taken:
+            n += 1
+            track = f"{base}-{n}"
+        entry = {"id": track, "path": short_path(folder)}
+        if parent:
+            entry["parent"] = parent
+        _place(tree, [entry], parent)
+        return tree, {"id": track, "already": False, "said": f"added {track}" + (f" under {parent}" if parent else "")}
+    if op in ("section-add", "section-remove"):
+        name = _one_line(args.get("name"), "a section's name", 80).strip()
+        if not name:
+            raise TreeError("a section needs a name")
+        if op == "section-add":
+            if name in tree["sections"]:
+                raise TreeError(f"there is a section {name!r} already", 409)
+            tree["sections"].append(name)
+            return tree, {"name": name, "said": f"made the section {name}"}
+        if name not in tree["sections"]:
+            raise TreeError(f"no section {name!r}", 404)
+        tree["sections"].remove(name)
+        for entry in tree["tracks"]:
+            if entry.get("section") == name:
+                _set(entry, "section", None)
+        return tree, {"name": name, "said": f"removed the section {name}; its tracks are back in the tree"}
+    entry = _need(tree, args.get("id"))
+    track = entry["id"]
+    if op == "move":
+        parent = args.get("parent") or None
+        if parent is not None:
+            _need(tree, parent)
+            if parent in _subtree(tree, track):
+                raise TreeError(f"{track} cannot go under {parent}: that is its own subtree")
+        inside = _subtree(tree, track)
+        block = [t for t in tree["tracks"] if t.get("id") in inside and isinstance(t.get("id"), str)]
+        block = [entry] + [t for t in block if t is not entry]
+        tree["tracks"] = [t for t in tree["tracks"] if not any(t is b for b in block)]
+        _set(entry, "parent", parent)
+        if args.get("before") == track or args.get("after") == track:
+            raise TreeError(f"{track} cannot go before or after itself")
+        _place(tree, block, parent, before=args.get("before"), after=args.get("after"), index=args.get("index"))
+        return tree, {"id": track, "said": f"moved {track} under {parent or 'the top level'}"}
+    if op == "pin":
+        if track not in tree["pinned"]:
+            tree["pinned"].append(track)
+        return tree, {"id": track, "said": f"pinned {track}"}
+    if op == "unpin":
+        tree["pinned"] = [p for p in tree["pinned"] if p != track]
+        return tree, {"id": track, "said": f"unpinned {track}"}
+    if op == "rename":
+        label = args.get("label")
+        label = "" if label is None else _one_line(label, "a label", LABEL_MAX)
+        _set(entry, "label", label if label.strip() else None)
+        return tree, {"id": track, "said": f"{track} reads {label!r} in the sidebar" if label.strip()
+                      else f"{track} reads its README's title again"}
+    if op in ("archive", "unarchive"):
+        _set(entry, "archived", op == "archive")
+        return tree, {"id": track, "said": f"{op}d {track}"}
+    if op == "section":
+        name = args.get("name")
+        name = "" if name is None else _one_line(name, "a section's name", 80).strip()
+        if name and name not in tree["sections"]:
+            raise TreeError(f"no section {name!r} (`vt tree section-add {name}` makes it)", 404)
+        _set(entry, "section", name or None)
+        return tree, {"id": track, "said": f"{track} is in {name}" if name else f"{track} is back in the tree"}
+    # remove: the track leaves Vibe Tracks; its children take its place under its parent; its folder stays
+    tracks = tree["tracks"]
+    at = tracks.index(entry)
+    kids = [t for t in tracks if t.get("parent") == track]
+    for kid in kids:
+        tracks.remove(kid)
+        _set(kid, "parent", entry.get("parent"))
+    tracks.remove(entry)
+    at = min(at, len(tracks))
+    tracks[at:at] = kids
+    tree["pinned"] = [p for p in tree["pinned"] if p != track]
+    return tree, {"id": track, "said": f"removed {track} from Vibe Tracks; its folder {entry.get('path')} is untouched"}
+
+
+# ------------------------------------------------------------------------------------------------ what the page reads
+
+
+def view(tree: dict[str, Any]) -> dict[str, Any]:
+    """``GET /tree.json``: the tree with what each box says about itself, a hand edit's mistakes drawn as absent and
+    named in ``problems``, and a ``version`` that changes with any of it."""
+
+    problems: list[str] = []
+    seen: set[str] = set()
+    entries = []
+    for raw in tree["tracks"]:
+        track = raw.get("id")
+        if not isinstance(track, str) or not ID.match(track):
+            problems.append(f"an entry with no usable id: {json.dumps(raw)[:120]}")
+            continue
+        if track in seen:
+            problems.append(f"{track} is listed twice: the second entry is left out")
+            continue
+        if not isinstance(raw.get("path"), str) or not raw.get("path"):
+            problems.append(f"{track} names no folder")
+            continue
+        seen.add(track)
+        entries.append(raw)
+    parent_of = {}
+    for raw in entries:
+        parent = raw.get("parent")
+        if parent is not None and (not isinstance(parent, str) or parent not in seen or parent == raw["id"]):
+            problems.append(f"{raw['id']}'s parent {parent!r} is not a track here: it is drawn at the top level")
+            parent = None
+        parent_of[raw["id"]] = parent
+    for track in list(parent_of):            # break a cycle at the entry that closes it
+        walk, at = [], track
+        while at is not None and at not in walk:
+            walk.append(at)
+            at = parent_of.get(at)
+        if at is not None:
+            problems.append(f"{at} sits under its own subtree: it is drawn at the top level")
+            parent_of[at] = None
+    sections = [s for s in tree["sections"] if isinstance(s, str) and s]
+    pinned = []
+    for track in tree["pinned"]:
+        if track in seen and track not in pinned:
+            pinned.append(track)
+        else:
+            problems.append(f"pinned {track!r} is not a track here")
+    out_tracks = []
+    for raw in entries:
+        folder = full_path(raw["path"])
+        section = raw.get("section")
+        if section is not None and section not in sections:
+            problems.append(f"{raw['id']}'s section {section!r} is not one of the sections")
+            section = None
+        label = raw.get("label") if isinstance(raw.get("label"), str) and raw.get("label").strip() else None
+        out_tracks.append({"id": raw["id"], "path": raw["path"], "folder": str(folder), "parent": parent_of[raw["id"]],
+                           "label": label, "section": section, "archived": raw.get("archived") is True,
+                           "pinned": raw["id"] in pinned, **facts(folder)})
+    out = {"schema": SCHEMA, "pinned": pinned, "sections": sections, "tracks": out_tracks, "problems": problems}
+    out["version"] = hashlib.sha256(json.dumps(out, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    return out
+
+
+def find(tree: dict[str, Any], track: str) -> Path | None:
+    """The folder of the track named ``track``, or None."""
+
+    entry = _by_id(tree).get(track)
+    return full_path(entry["path"]) if entry and isinstance(entry.get("path"), str) else None
+
+
+# ------------------------------------------------------------------------------------------------ adding from a URL
+
+
+def is_url(source: str) -> bool:
+    return bool(URL.match(source or ""))
+
+
+def fetch(source: str, dest: str | None = None) -> tuple[Path, bool]:
+    """The folder a source names: itself, or for a git URL a fresh clone (``dest``, else ``~/<repo name>``).
+    Returns (folder, cloned). A clone that is not a box is removed again: it is the one folder this made."""
+
+    if not is_url(source):
+        return Path(os.path.abspath(os.path.expanduser(source))), False
+    name = re.sub(r"\.git$", "", source.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1]) or "box"
+    folder = Path(os.path.abspath(os.path.expanduser(dest))) if dest else Path.home() / name
+    if folder.exists():
+        if (folder / ".git").exists() and not missing(folder):
+            return folder, False         # cloned before: list what is there
+        raise TreeError(f"{folder} exists already and is not that box: pass --dir for the clone", 409)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    out = subprocess.run(["git", "clone", "--quiet", source, str(folder)], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise TreeError(f"git clone {source} failed: {(out.stderr or out.stdout).strip()[-400:]}", 502)
+    lack = missing(folder)
+    if lack:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise TreeError(f"{source} is not a black-box agent repo: it has no {', '.join(lack)} (a box holds "
+                        f"{', '.join(REQUIRED)}); the clone was removed and nothing was listed")
+    return folder, True
+
+
+def act(vt_home: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    """``POST act/tree``: the page's half of every verb above, the same ``apply``."""
+
+    unknown = sorted(set(payload) - set(ACT_KEYS))
+    if unknown:
+        raise TreeError(f"unknown field {unknown[0]!r}: act/tree takes {', '.join(ACT_KEYS)}")
+    op = payload.get("op")
+    args = {k: v for k, v in payload.items() if k != "op"}
+    if op == "add":
+        source = args.pop("source", None) or args.get("path")
+        if not isinstance(source, str) or not source.strip():
+            raise TreeError("name the box's folder, or a git URL")
+        folder, _ = fetch(source.strip(), args.pop("dir", None))
+        args["path"] = str(folder)
+    return update(tree_path(vt_home), op, args)
+
+
+# ------------------------------------------------------------------------------------------------ the CLI
+
+
+def _print(said: dict[str, Any], as_json: bool) -> None:
+    print(json.dumps(said, ensure_ascii=False) if as_json else said.get("said", ""))
+
+
+def _ensure_machine() -> str | None:
+    """``vt init --no-scan`` when this machine has never been set up (PEP 0024 §3); what it did, or None."""
+
+    from . import config as cfg  # noqa: PLC0415
+
+    try:
+        cfg.load_host()
+        return None
+    except cfg.ConfigError:
+        pass
+    from .init import init  # noqa: PLC0415
+
+    done = init(no_scan=True)
+    return f"set this machine up first (vt init --no-scan): {', '.join(done.get('changes') or []) or 'nothing changed'}"
+
+
+def add_main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="vt add", description="List a black-box agent repo that already exists as a "
+                                     "track (PEP 0024). Writes Vibe Tracks' own tree file, never the box.")
+    parser.add_argument("source", help="the box's folder, or a git URL to clone first")
+    parser.add_argument("--parent", help="the track it sits under, by its id (its box folder's name)")
+    parser.add_argument("--dir", help="where a URL is cloned (default: ~/<repo name>)")
+    parser.add_argument("--json", action="store_true", help="print what was done as JSON")
+    args = parser.parse_args(argv)
+    path = tree_path()
+    try:
+        folder, cloned = fetch(args.source, args.dir)
+        with locked(path) if path.parent.is_dir() else _nolock():
+            tree = read(path)
+            after, said = apply(tree, "add", {"path": str(folder), "parent": args.parent})
+            if after != tree:
+                setup = _ensure_machine()
+                if setup:
+                    print(setup, file=sys.stderr)
+                write(path, after)
+    except TreeError as error:
+        print(f"vt add: {error}", file=sys.stderr)
+        return 2
+    except Exception as error:  # noqa: BLE001 - vt init's own refusals (a bad config) are said, never a traceback
+        print(f"vt add: {type(error).__name__}: {error}", file=sys.stderr)
+        return 1
+    if cloned:
+        said["cloned"] = str(folder)
+    _print(said, args.json)
+    return 0
+
+
+@contextmanager
+def _nolock() -> Iterator[None]:
+    """No lock file before the first write: a refused add must leave HOME exactly as it was (S1.5)."""
+
+    yield
+
+
+def tree_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="vt tree", description="Vibe Tracks' own tree over the boxes (PEP 0024): "
+                                     "every verb writes <vt home>/tree.json, never a box.")
+    verbs = parser.add_subparsers(dest="verb", required=True)
+    listing = verbs.add_parser("list", help="the tree, each box with its own title and state")
+    listing.add_argument("--json", action="store_true")
+    move = verbs.add_parser("move", help="put a track under another (or at the top level), before or after a sibling")
+    move.add_argument("id")
+    where = move.add_mutually_exclusive_group()
+    where.add_argument("--parent", help="the new parent's id")
+    where.add_argument("--top", action="store_true", help="the top level")
+    at = move.add_mutually_exclusive_group()
+    at.add_argument("--before", help="the sibling it goes before")
+    at.add_argument("--after", help="the sibling it goes after")
+    at.add_argument("--index", type=int, help="its place among the siblings, from 0 (default: last)")
+    for verb, what in (("pin", "pin a track: it shows in Pinned, its place in the tree kept"), ("unpin", "unpin it"),
+                       ("archive", "hide a track (its box is untouched)"), ("unarchive", "show it again"),
+                       ("remove", "take a track out of Vibe Tracks; its folder and repo are never touched")):
+        verbs.add_parser(verb, help=what).add_argument("id")
+    rename = verbs.add_parser("rename", help="the sidebar's label for it ('' goes back to its README's title)")
+    rename.add_argument("id")
+    rename.add_argument("label")
+    for verb, what in (("section-add", "make a named section"), ("section-remove", "remove a section (its tracks stay)")):
+        verbs.add_parser(verb, help=what).add_argument("name")
+    section = verbs.add_parser("section", help="show a track in a named section ('' takes it out)")
+    section.add_argument("id")
+    section.add_argument("name")
+    for sub in verbs.choices.values():
+        if sub.prog.split()[-1] != "list":
+            sub.add_argument("--json", action="store_true", help="print what was done as JSON")
+    return parser
+
+
+def _listing(tree_view: dict[str, Any]) -> str:
+    kids: dict[str | None, list[dict]] = {}
+    for t in tree_view["tracks"]:
+        kids.setdefault(t["parent"], []).append(t)
+    lines: list[str] = []
+
+    def walk(parent: str | None, depth: int) -> None:
+        for t in kids.get(parent, []):
+            marks = [m for m, on in (("pinned", t["pinned"]), (f"in {t['section']}", t["section"]),
+                                     ("archived", t["archived"])) if on]
+            name = t["label"] or t["title"]
+            lines.append(f"{'  ' * depth}{t['id']}  {name}  [{t['state']['word']}]{'  (' + ', '.join(marks) + ')' if marks else ''}"
+                         f"{'  !' + t['problem'] if t['problem'] else ''}")
+            walk(t["id"], depth + 1)
+
+    walk(None, 0)
+    lines += [f"problem: {p}" for p in tree_view["problems"]]
+    return "\n".join(lines) if lines else "no box listed yet: `vt add <folder>` lists one"
+
+
+def tree_main(argv: list[str] | None = None) -> int:
+    args = tree_parser().parse_args(argv)
+    path = tree_path()
+    try:
+        if args.verb == "list":
+            tree_view = view(read(path))
+            print(json.dumps(tree_view, indent=2, ensure_ascii=False) if args.json else _listing(tree_view))
+            return 0
+        body: dict[str, Any] = {}
+        if args.verb == "move":
+            body = {"id": args.id, "parent": None if args.top else args.parent, "before": args.before,
+                    "after": args.after, "index": args.index}
+            if not args.top and args.parent is None:
+                current = _need(read(path), args.id)
+                body["parent"] = current.get("parent")      # a reorder among its siblings
+        elif args.verb in ("section-add", "section-remove"):
+            body = {"name": args.name}
+        elif args.verb == "rename":
+            body = {"id": args.id, "label": args.label}
+        elif args.verb == "section":
+            body = {"id": args.id, "name": args.name}
+        else:
+            body = {"id": args.id}
+        said = update(path, args.verb, {k: v for k, v in body.items() if v is not None or k == "parent"})
+    except TreeError as error:
+        print(f"vt tree {args.verb}: {error}", file=sys.stderr)
+        return 2
+    _print(said, args.json)
+    return 0
+
+
+__all__ = ["CLI_VERBS", "OPS", "REQUIRED", "SCHEMA", "TreeError", "act", "add_main", "apply", "children", "empty",
+           "facts", "fetch", "find", "full_path", "missing", "read", "short_path", "tree_main", "tree_path", "update",
+           "view", "write"]

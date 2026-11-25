@@ -252,6 +252,10 @@ CORE_VERBS = {
     "login": ("vibetracks.core.sync", "login_main"),
     "logout": ("vibetracks.core.sync", "logout_main"),
     "sync": ("vibetracks.core.sync", "main"),
+    # PEP 0024: boxes are the tracks. `vt add` lists a black-box agent repo that already exists (a folder, or a git URL
+    # cloned first); `vt tree` is every other verb on Vibe Tracks' own tree file. Both write <vt home>/tree.json only.
+    "add": ("vibetracks.core.boxes", "add_main"),
+    "tree": ("vibetracks.core.boxes", "tree_main"),
 }
 #: ``vt spec <track> add|edit|defer|activate|withdraw|list`` (PEP 0019) shares ``spec`` with PEP 0007's runner verbs
 #: (``vt spec run|gaps|tree|brief|backfill``): the runner's verb comes first, a spec item's track comes first.

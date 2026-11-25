@@ -162,8 +162,9 @@ class VerbsTest(Root):
             self.assertEqual([p for p in f.rglob("*") if "vibetrack" in p.name.lower() or "vibe-track" in p.name.lower()], [])
 
     def test_add_appends_under_its_parent_and_lists_a_box_once(self) -> None:
-        self.assertEqual(self.shape(), [("p_agent", None), ("c1_agent", "p_agent"), ("c2_agent", "p_agent"),
-                                        ("g_agent", "c1_agent"), ("t1_agent", None), ("t2_agent", None)])
+        # the file reads like the tree: each box followed by what sits under it
+        self.assertEqual(self.shape(), [("p_agent", None), ("c1_agent", "p_agent"), ("g_agent", "c1_agent"),
+                                        ("c2_agent", "p_agent"), ("t1_agent", None), ("t2_agent", None)])
         before = self.path.read_bytes()
         tree, said = boxes.apply(boxes.read(self.path), "add", {"path": str(self.folders["t1_agent"])})
         self.assertTrue(said["already"])

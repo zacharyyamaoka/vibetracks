@@ -229,6 +229,10 @@ def tree_gaps(writes=None, ops=None, cli=None, drawn=None) -> list[str]:
     for op in ops:
         if op not in named:
             out.append(f"act/tree {op} has no row in parity.TREE_WRITES")
+    claimed = {control for _op, _verb, control in writes}
+    for control in sorted(drawn - claimed - set(parity.TREE_PAGE_ONLY) - {"boxes", "act"}):
+        if control.startswith("box"):
+            out.append(f"data-act={control} in boxes.js is neither a write in parity.TREE_WRITES nor in parity.TREE_PAGE_ONLY")
     for op, verb, control in writes:
         if op not in ops:
             out.append(f"parity.TREE_WRITES names act/tree {op}, which core.boxes does not have")

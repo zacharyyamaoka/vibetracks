@@ -43,6 +43,11 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /f/<space>/<self|host>/<p>   a ref of the owner bundle, mapped to the file in that space (refs.py)
     /f/local/<key>[/<p>]         a host-local file or folder a note declares ({local}, {repo, path}), owner bundle only
     /shares.json                 which shares cover which track (shares.py), owner bundle only: the Sharing part
+    /tree.json                   PEP 0024: Vibe Tracks' own tree file over the boxes, each box with what its own files
+                                 say (README title, status.json state, a built site); an ETag, so the page's 1 s ask is
+                                 a 304 until something changed; owner bundle only
+    /box/<id>/<path>             a box's built site/ as files (its README, rendered, when it has none); read-only, never
+                                 .git or a dotted name, never out of the box; owner bundle only
     /sync.json                   this machine's sync status (core/sync.py: state, text, spaces; never the token), owner
                                  bundle only: the settings menu's Sync line
     /processes                   the process registry (vt-process/1), local only     (capability processes)
@@ -58,6 +63,8 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /__sps/*                     the Stable / Preview chip and its API, only while the release-channels runtime runs
                                  this server as Preview or a lane (release_channels.py; a 404 otherwise)
 
+POST /act/tree (PEP 0024) writes Vibe Tracks' own tree file, never a box and never a record: core/boxes.py's apply,
+the same as ``vt tree``; the four checks below and the capability edit.
 POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack, feedback, note, spec, iteration, relation, base (act.py). Each needs ALL of: a loopback Host (a DNS
 rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
 bundle's capability for that verb. Each writes one spool file or starts or stops a declared suite, nothing else.
@@ -84,6 +91,7 @@ page is the runtime's Stable server's, which forwards here, so its loopback orig
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import json
 import os
@@ -116,6 +124,8 @@ DEFAULT_PORT = 4815
 SIGNIN = "signin"
 #: The one write whose body is not JSON (``Handler._attach``, PEP 0020).
 ATTACH = "attach"
+#: PEP 0024: the write on Vibe Tracks' own tree file (``Handler._tree_write``): no record, no spool, the file itself.
+TREE = "tree"
 #: The capabilities this page knows (vt-bundle-1); one the bundle omits is false: its controls are absent.
 CAPABILITIES = ("rerun", "stop", "rename", "answer", "edit", "open_links", "processes")
 #: The tick's passes (contract A3). WHY "sync": sync is built in, like Obsidian Sync, so it runs while the page is open
@@ -281,6 +291,8 @@ class Served:
         #: whether this launch serves the owner bundle (``<vt home>/bundle``), ticking or not: its pages mark READ_MARK
         self.owner_bundle = False
         self._marked_at: float | None = None
+        #: PEP 0024: the last /tree.json that parsed, shown while a hand edit of the file does not
+        self.last_tree: dict[str, Any] | None = None
 
     def reader(self) -> bool:
         """Whether a page reads the bundle now: an open ``/api/events`` stream, or a bundle file read over HTTP in the
@@ -421,6 +433,58 @@ STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=
                 ".base": "text/yaml; charset=utf-8"}
 
 
+#: A box's files by extension (a box's site loads its own modules, data and media); anything else is bytes.
+BOX_TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+             ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+             ".json": "application/json", ".jsonl": "application/x-ndjson", ".md": "text/markdown; charset=utf-8",
+             ".txt": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8", ".xml": "application/xml",
+             ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+             ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon",
+             ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".wasm": "application/wasm",
+             ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".pdf": "application/pdf",
+             ".yaml": "text/yaml; charset=utf-8", ".yml": "text/yaml; charset=utf-8", ".base": "text/yaml; charset=utf-8"}
+
+
+def _box_type(path: str) -> str:
+    return BOX_TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream")
+
+
+def _readme_page(track: str, name: str, text: str) -> str:
+    """The page a box with no built site shows: its README, parsed by marked and sanitised by DOMPurify (both vendored
+    under static/vendor, PEP 0006), plain text until they load. Nothing of Vibe Tracks' own is drawn on it."""
+
+    from html import escape  # noqa: PLC0415
+
+    data = json.dumps(text, ensure_ascii=False).replace("</", "<\\/")
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(name)}</title><base href="/box/{escape(track)}/">
+<style>
+:root {{ color-scheme: light dark; --ink: #1f1f1f; --faint: #5f5f5f; --page: #ffffff; --line: #e6e6e6; --code: #f4f4f4; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --ink: #ececec; --faint: #a3a3a3; --page: #1f1f1f; --line: #333; --code: #2a2a2a; }} }}
+body {{ margin: 0; background: var(--page); color: var(--ink); font: 15px/1.6 "Anthropic Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }}
+main {{ max-width: 860px; margin: 0 auto; padding: 32px 28px 64px; }}
+h1, h2, h3 {{ line-height: 1.25; }} h1 {{ font-size: 28px; margin: 0 0 16px; }} h2 {{ margin-top: 28px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }}
+a {{ color: #2f6fdf; }} img, video {{ max-width: 100%; }} code {{ background: var(--code); padding: 1px 4px; border-radius: 4px; }}
+pre {{ background: var(--code); padding: 12px; border-radius: 8px; overflow: auto; }} pre.raw {{ white-space: pre-wrap; background: none; padding: 0; }}
+table {{ border-collapse: collapse; }} td, th {{ border: 1px solid var(--line); padding: 4px 8px; }}
+</style>
+<script src="/static/vendor/marked/marked.umd.js"></script>
+<script src="/static/vendor/dompurify/purify.min.js"></script>
+</head><body><main id="readme"><pre class="raw">{escape(text)}</pre></main>
+<script type="application/json" id="readme-md">{data}</script>
+<script>
+(function () {{
+  try {{
+    var md = JSON.parse(document.getElementById('readme-md').textContent);
+    if (window.marked && window.DOMPurify) document.getElementById('readme').innerHTML = DOMPurify.sanitize(marked.parse(md));
+  }} catch (e) {{ /* the plain text stays */ }}
+}})();
+</script>
+</body></html>
+"""
+
+
 def make_handler(served: Served):
     config = served.config
 
@@ -526,6 +590,10 @@ def make_handler(served: Served):
                     return self._json(404, {"error": "a share bundle lists no shares"})
                 from . import shares  # noqa: PLC0415 - YAML is read only when the Sharing part asks
                 return self._json(200, shares.index(config))
+            if path == "/tree.json":
+                return self._tree(head)
+            if path.startswith("/box/"):
+                return self._box(path[len("/box/"):], head)
             if path.lstrip("/") in refs.BUNDLE_TOP or path.startswith("/tracks/"):
                 served.arriving(read=True)      # a page reads the bundle: the tick computes for it (PEP 0017 §7)
             if path == "/bundle.json" and not (config.bundle / "bundle.json").is_file():
@@ -610,6 +678,96 @@ def make_handler(served: Served):
             if found is None:
                 return self._json(404, {"error": "no such file in the vault"})
             self._send(200, found[0].read_bytes(), {"Content-Type": found[1], "Cache-Control": "no-cache"}, head)
+
+        # ---------------------------------------------------------------- boxes (PEP 0024)
+        def _tree(self, head: bool) -> None:
+            if not served.owner():
+                # WHY: the tree is this machine's own list of folders; a share's viewer sees only what it carries
+                return self._json(404, {"error": "a share bundle has no tree"})
+            from ..core import boxes  # noqa: PLC0415
+
+            path = boxes.tree_path(config.vt_home)
+            try:
+                view = boxes.view(boxes.read(path))
+                served.last_tree = view
+            except boxes.TreeError as error:
+                # WHY the last good tree: a hand edit half-typed in an editor must not empty the sidebar
+                good = served.last_tree or {**boxes.empty(), "problems": []}
+                view = {**good, "problems": [str(error)] + list(good.get("problems") or [])}
+                view["version"] = hashlib.sha256(json.dumps(view, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+            etag = f'"{view["version"]}"'
+            headers = {"Content-Type": "application/json; charset=utf-8", "ETag": etag, "Cache-Control": "no-cache"}
+            if (self.headers.get("If-None-Match") or "") == etag:
+                return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
+            return self._send(200, json.dumps(view, ensure_ascii=False).encode("utf-8"), headers, head)
+
+        def _box(self, rest: str, head: bool) -> None:
+            if not served.owner():
+                return self._json(404, {"error": "a share bundle has no boxes"})
+            from ..core import boxes  # noqa: PLC0415
+
+            track, _, sub = rest.partition("/")
+            track = unquote(track)
+            try:
+                folder = boxes.find(boxes.read(boxes.tree_path(config.vt_home)), track)
+            except boxes.TreeError:
+                folder = None
+            if folder is None or not folder.is_dir():
+                return self._json(404, {"error": f"no box {track!r} in the tree"})
+            parts = [unquote(p) for p in sub.split("/")]
+            # WHY refuse rather than normalise: a dotted segment is either a climb out or a hidden file (.git, .env)
+            if any(p.startswith(".") or "/" in p or "\\" in p or "\x00" in p for p in parts if p):
+                return self._json(404, {"error": "no such file"})
+            site = folder / "site"
+            built = (site / "index.html").is_file()
+            base = site if built else folder
+            rel = [p for p in parts if p]
+            if not rel and not built:
+                return self._readme(track, folder, head)
+            if not rel or sub.endswith("/"):
+                rel.append("index.html")
+            root = os.path.realpath(base)
+            target = os.path.realpath(os.path.join(root, *rel))
+            if os.path.commonpath([root, target]) != root:
+                return self._json(404, {"error": "no such file"})
+            try:
+                fd = open_no_symlinks(target)
+            except (UnsafePath, OSError):
+                return self._json(404, {"error": "no such file"})
+            with os.fdopen(fd, "rb") as handle:
+                info = os.fstat(handle.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    return self._json(404, {"error": "not a regular file"})
+                body = handle.read()
+            etag = f'"{info.st_size:x}-{info.st_mtime_ns:x}"'
+            headers = {"Content-Type": _box_type(target), "ETag": etag, "Cache-Control": "no-cache"}
+            if (self.headers.get("If-None-Match") or "") == etag:
+                return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
+            return self._send(200, body, headers, head)
+
+        def _readme(self, track: str, folder: Path, head: bool) -> None:
+            """A box with no built site: its README, rendered by the page's own vendored marked + DOMPurify (PEP 0006),
+            with the box's folder as the base so its relative images resolve here."""
+
+            try:
+                text = (folder / "README.md").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                text = f"# {folder.name}\n\nThis box has no README.md and no built site/.\n"
+            body = _readme_page(track, folder.name, text).encode("utf-8")
+            return self._send(200, body, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache"}, head)
+
+        def _tree_write(self, payload: dict) -> None:
+            if not served.owner():
+                return self._json(403, {"error": "act/tree is available on the owner's page only"})
+            if not served.capabilities().get("edit"):
+                return self._json(403, {"error": "this bundle grants no 'edit': act/tree is not available here"})
+            from ..core import boxes  # noqa: PLC0415
+
+            try:
+                said = boxes.act(config.vt_home, payload)
+            except boxes.TreeError as error:
+                return self._json(error.status, {"error": str(error)})
+            return self._json(202, {"ok": True, **said})
 
         def _frame(self, name: str, data: Any) -> None:
             self.wfile.write(f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode("utf-8"))
@@ -735,9 +893,9 @@ def make_handler(served: Served):
             if release_channels.is_sps_path(path):
                 return self._sps()
             match = re.fullmatch(r"/act/([a-z]+)", path)
-            if match is None or match.group(1) not in (*act.VERBS, SIGNIN, ATTACH):
+            if match is None or match.group(1) not in (*act.VERBS, SIGNIN, ATTACH, TREE):
                 return self._json(404, {"error": f"no write at {path!r}: the writes are POST /act/<"
-                                                 f"{'|'.join((*act.VERBS, SIGNIN, ATTACH))}>"}, close=True)
+                                                 f"{'|'.join((*act.VERBS, SIGNIN, ATTACH, TREE))}>"}, close=True)
             verb = match.group(1)
             origin = self.headers.get("Origin")
             if origin not in served.origins():
@@ -754,6 +912,8 @@ def make_handler(served: Served):
                 return self._json(failure[0], {"error": failure[1]}, close=True)
             if verb == SIGNIN:
                 return self._signin()
+            if verb == TREE:
+                return self._tree_write(payload)
             cap = act.capability_for(verb, payload)
             if not served.capabilities().get(cap):
                 return self._json(403, {"error": f"this bundle grants no {cap!r}: act/{verb} is not available here"})

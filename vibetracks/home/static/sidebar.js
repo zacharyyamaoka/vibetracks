@@ -266,7 +266,10 @@
     // sub-track; the parent is chosen in the dialog, or by a row's ··· "New sub-track…".
     if (VT.B && VT.B.can('edit')) h += row({ act: 'newtrack', id: '', testid: 'vt-side-newtrack', lead: lead('plus'), text: 'New track' });
     h += '</nav><div class="side-list">';
-    if (d) {
+    // PEP 0024: when Vibe Tracks' own tree file lists a box, the sidebar lists the boxes (Pinned, the tree, the named
+    // sections; boxes.js), with this file's own row; with none it is the tree of notes below, as before
+    if (d && VT.boxes && VT.boxes.active()) h += VT.boxes.rows(r, ui, trackRow);
+    else if (d) {
       // one tree, one kind of row: every track, a top-level track at the first level (PEP 0011 §14)
       const tree = VT.treeOf(VT.B.viewsOf(d), VT.ACTIVE, seenAt);
       const rows = trackRows(r, ui, tree);
@@ -297,6 +300,8 @@
         menu: VT.pop === 'rowmenu' && VT.rowMenu ? VT.rowMenu.key : null });
     },
     overlay(pop) {
+      const boxed = VT.boxes && VT.boxes.overlay ? VT.boxes.overlay(pop) : null;   // PEP 0024: a box's menus and dialogs
+      if (boxed != null) return boxed;
       if (pop === 'rowmenu') return rowMenu();
       if (pop === 'acct') return acctMenu();
       if (pop === 'newtrack') return newTrack();
@@ -311,6 +316,7 @@
   function rowMenu() {
     const m = VT.rowMenu;
     if (!m || !VT.doc) return '';
+    if (VT.boxes && VT.boxes.has(m.id)) return VT.boxes.menu(m);   // PEP 0024: a box's ··· writes the tree file
     const ico = (n) => `<span class="sd">${VT.ui.icon({ name: n })}</span>`;
     const act = (icon, text, attrs) => `<button class="mi" role="menuitem" ${attrs}>${ico(icon)}<span>${text}</span></button>`;
     let items = '';
@@ -431,13 +437,14 @@
   }
   /** The tracks a new one can sit under, in the sidebar's tree order, each with its depth for the indent. */
   function parentsList() {
-    const tree = VT.treeOf(VT.tracks(), VT.ACTIVE);
+    const boxed = VT.boxes && VT.boxes.active();
+    const tree = VT.treeOf(boxed ? VT.boxes.tracks() : VT.tracks(), boxed ? null : VT.ACTIVE);
     const out = [];
     const walk = (t, depth) => { out.push({ t, depth }); tree.kids(t).forEach((k) => walk(k, depth + 1)); };
     tree.roots.forEach((t) => walk(t, 0));
     return out;
   }
-  const parentTrack = () => (NT.parent ? VT.findTrack(NT.parent) : null);
+  const parentTrack = () => (NT.parent ? VT.findTrack(NT.parent) || (VT.boxes && VT.boxes.track(NT.parent)) : null);
   const spaceOf = () => { const p = parentTrack(); return p && p.space ? p.space : NT.space || spaces()[0]; };
   function commandText() {
     const name = NT.name.trim(), p = parentTrack();
@@ -459,6 +466,7 @@
       <div class="fl">Command <span class="faint">· run it on the space's writer machine</span></div>
       <pre class="desc" data-testid="vt-newtrack-command">${esc(commandText())}</pre>
       <p class="dnote"><span class="warnword" data-testid="vt-newtrack-noname"${ok ? ' hidden' : ''}>Give it a name. </span>Nothing is written from here: the writer host writes notes. Copy the command, or ask an agent to run it (its track is written at once, marked as added by an agent).</p>
+      ${VT.boxes && VT.boxes.addBlock ? VT.boxes.addBlock(NT) : ''}
       <div class="dfoot"><button class="btn" data-act="pop" data-id="newtrack">Cancel</button><button class="btn primary" data-act="copy" data-what="the vt new command" data-text="${esc(commandText())}" data-testid="vt-newtrack-copy" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy command</button></div>
     </div></div>`;
   }

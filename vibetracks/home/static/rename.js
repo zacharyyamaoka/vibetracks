@@ -24,6 +24,8 @@
 
   // Every renamable name is a track's vibe-title (sessions keep their agent's titles).
   function current(kind, id) {
+    // PEP 0024: a box's name in the sidebar is Vibe Tracks' label for it; its README's title is the box's own
+    if (kind === 'track' && VT.boxes && VT.boxes.has(id)) return { name: VT.boxes.nameOf(id), box: true };
     const t = VT.findTrack(id);
     return t && kind === 'track' ? { name: t.title } : null;
   }
@@ -54,6 +56,12 @@
     if (value === e.original) { end(); return; }
     e.saving = true;
     let message;
+    if (e.box) {
+      message = await VT.boxes.rename(e.id, value);
+      end();
+      if (message) VT.toast(message);
+      return;
+    }
     try {
       const base = await (e.base || noteBase(e.id));
       const body = { track: e.id, key: 'vibe-title', value };
@@ -76,7 +84,7 @@
     const now = current(kind, id);
     if (!now) return;
     // the note's bytes as this page sees them when the rename starts: the edit's base (fetched while the user types)
-    VT.editing = { kind, id, where, original: now.name, base: noteBase(id) };
+    VT.editing = { kind, id, where, original: now.name, box: !!now.box, base: now.box ? null : noteBase(id) };
     VT.pop = null;
     VT.render();
     const input = document.querySelector('[data-testid="vt-rename"]');

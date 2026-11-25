@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibetracks.dev/schemas/vt-tree-1.schema.json",
+  "title": "vt-tree/1 — <vt home>/tree.json, Vibe Tracks' own tree over the boxes (PEP 0024)",
+  "description": "Which black-box agent repo (a box) sits under which, in what order, which are pinned (in pin order), the named sections and which box shows in one, which are archived, and a box's label in the sidebar. This machine only, never synced, never inside a box: a box holds nothing for Vibe Tracks. Siblings keep the order their entries have in tracks. A person may edit it by hand; vt serve reads it on every request.",
+  "type": "object",
+  "required": [
+    "schema",
+    "pinned",
+    "sections",
+    "tracks"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "vt-tree/1"
+    },
+    "pinned": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "parent": {
+            "$ref": "#/$defs/id"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "section": {
+            "$ref": "#/$defs/name"
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    }
+  }
+}
