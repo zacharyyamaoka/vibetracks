@@ -117,5 +117,5 @@ Create is PEP 0026's `new` (`boxnew`).
 
 ## 6. Out of scope
 
-Headless Tree under the drag (S2.8), the roll-ups (PEP 0025), `vt new` itself (PEP 0026). Vibe Tracks stores `why` and
+Headless Tree under the drag (S2.8, PEP 0030), the roll-ups (PEP 0025), `vt new` itself (PEP 0026). Vibe Tracks stores `why` and
 never reads it to decide anything; what a pause *means* for an agent is the Agent Activity Agent's.

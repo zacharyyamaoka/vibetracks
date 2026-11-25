@@ -397,8 +397,10 @@ class Served:
 
         meta = (f'<meta name="vt-token" content="{self.token}">\n'
                 '<meta name="vt-serve" content="1">\n')
-        # PEP 0023: the builds this page loads: every lazy chunk of a kit comes from the same version, or not at all
-        for name, lib in (("vt-kit", "data-ui"), ("vt-viewer", "like-obsidian"), ("vt-bbviewer", "blackbox-viewer")):
+        # PEP 0023: the builds this page loads: every lazy chunk of a kit comes from the same version, or not at all;
+        # PEP 0030: Headless Tree, the sidebar's tree and drag (boxes.js imports it at this version)
+        for name, lib in (("vt-kit", "data-ui"), ("vt-viewer", "like-obsidian"), ("vt-bbviewer", "blackbox-viewer"),
+                          ("vt-tree", "headless-tree")):
             version = vendor.version_of(lib)
             if version:
                 meta += f'<meta name="{name}" content="{version}">\n'

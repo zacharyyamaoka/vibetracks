@@ -1,14 +1,16 @@
 // boxes.js over sidebar.js (PEP 0024, PEP 0027): the sidebar when Vibe Tracks' own tree file lists boxes, with Claude's
 // ··· menu (Open in › | Pin P, Mark as unread U, Rename R, Fork F | Move up/down, Move to section › | Pause Z, Archive A,
-// Delete D), a paused row's look, and Claude's view menu (Group by, Sort by, Show | New section | Reset, View all).
+// Delete D), a paused row's look, Claude's view menu (Group by, Sort by, Show | New section | Reset, View all), and the
+// drag, Headless Tree's (PEP 0030: vendor/headless-tree, served here at /vendor as vt serve serves it).
 // GET tree.json is answered here from a small tree of six boxes, and act/tree's pause / resume from the same object, so
-// the page's own code runs end to end; nothing is sent anywhere.
+// the page's own code runs end to end; a move is only recorded (the tree stays as it was); nothing is sent anywhere.
 import { expect, userEvent } from 'storybook/test';
 import '@home/boxes.css';
+import '@home/boxtree.js';
 import '@home/boxes.js';
 import { PART, live, fixtureSet, useFixture, until } from '../_shared/parts.js';
 
-const BOX = { tree: null, n: 0 };
+const BOX = { tree: null, n: 0, moves: [] };
 // WHY answered here for every story: a story that never sets a tree must read none (404), as on a machine with no file
 const realFetch = window.fetch.bind(window);
 window.fetch = (url, opts) => (url === 'tree.json'
@@ -31,6 +33,7 @@ function tree() {
 /** act/tree as core.boxes.apply answers it, for the two ops these stories press: one record on the status list. */
 function act(verb, body) {
   const t = BOX.tree && BOX.tree.tracks.find((x) => x.id === body.id);
+  if (verb === 'tree' && body.op === 'move') { BOX.moves.push(body); return Promise.resolve({ ok: true, status: 202, body: { ok: true, id: body.id } }); }
   if (verb !== 'tree' || !t || !['pause', 'resume'].includes(body.op)) return Promise.resolve({ ok: false, status: 501, body: { error: 'not in this story' } });
   t.paused = body.op === 'pause' ? { at: '2026-10-09T19:00:00Z', status: 'paused', by: { person: 'owner@example.com', via: 'page' } } : null;
   BOX.tree.version = `v${++BOX.n}`;
@@ -47,6 +50,7 @@ function render(args, ctx) {
   VT.S.boxArchived = false;
   VT.pop = null;
   BOX.tree = tree();
+  BOX.moves = [];
   const root = live(() => VT.ui.sidebar({ doc: set.doc, route: { name: 'home' }, width: 288, folded: VT.S.tree, menu: VT.pop === 'rowmenu' && VT.rowMenu ? VT.rowMenu.key : null })
     + (VT.pop ? VT.pages.sidebar.overlay(VT.pop) : ''), { bare: true });
   root.style.minHeight = '640px';
@@ -183,5 +187,73 @@ export const ShowAndReset = {
     await userEvent.click(await until(() => canvasElement.querySelector('[data-act="boxviewreset"]'), 'Reset to defaults'));
     await until(() => (shownIds(canvasElement).join() === 'heron_agent,petrel_agent,plover_agent,kestrel_agent,avocet_agent,dunlin_agent') || null, 'the tree back');
     await expect(window.VT.S.boxView).toEqual({ group: 'parent', sort: 'manual', done: true });
+  },
+};
+
+/** One HTML drag, as the browser sends it (dragstart, dragenter and dragover over the target, then drop and dragend), at a
+ *  fraction of the target row's height and a distance from its left edge. `mid` reads the page while it is over the row. */
+async function dragTo(root, fromId, toId, frac, dx = 60, mid = null) {
+  const from = rowOf(root, fromId), to = rowOf(root, toId), dt = new DataTransfer();
+  const fire = (el, type, x, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: x, clientY: y }));
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+  fire(from, 'dragstart', a.left + 60, a.top + a.height / 2);
+  const x = b.left + dx, y = b.top + b.height * frac;
+  fire(to.querySelector('.t'), 'dragenter', x, y);
+  fire(to.querySelector('.t'), 'dragover', x, y);
+  const seen = mid ? mid() : null;
+  fire(to.querySelector('.t'), 'drop', x, y);
+  fire(from, 'dragend', x, y);
+  await new Promise((r) => setTimeout(r, 30));
+  return seen;
+}
+const line = () => { const bar = document.querySelector('.boxdropline'); return bar && !bar.hidden ? bar.getBoundingClientRect() : null; };
+const onto = (root) => [...root.querySelectorAll('.boxdroponto')].map((el) => el.dataset.trackId);
+/** Headless Tree under the drag: between two rows (a line), onto a row (the row outlined), out to the left below a parent's
+ *  last child; never into its own subtree; each move is act/tree's, as `vt tree move` makes it. */
+export const Drag = {
+  name: 'Drag · Headless Tree: between rows, onto a row, out to the left, never into its own subtree',
+  play: async ({ canvasElement }) => {
+    const root = canvasElement;
+    await until(() => (rowOf(root, 'dunlin_agent') && rowOf(root, 'dunlin_agent').draggable) || null, 'Headless Tree on the rows');
+    // between kestrel's row and the one above it: a drop line at kestrel's top
+    const between = await dragTo(root, 'dunlin_agent', 'kestrel_agent', 0.1, 60, () => ({ line: line(), onto: onto(root) }));
+    await expect(between.line).not.toBeNull();
+    await expect(Math.abs(between.line.top + between.line.height / 2 - rowOf(root, 'kestrel_agent').getBoundingClientRect().top)).toBeLessThanOrEqual(2);
+    await expect(between.line.height).toBeLessThanOrEqual(4);
+    await expect(between.line.width).toBeGreaterThanOrEqual(40);
+    await expect(BOX.moves.at(-1)).toEqual({ op: 'move', id: 'dunlin_agent', parent: null, before: 'kestrel_agent' });
+    // onto kestrel's middle: kestrel outlined, no line, and it becomes kestrel's child
+    const middle = await dragTo(root, 'avocet_agent', 'kestrel_agent', 0.5, 60, () => ({ line: line(), onto: onto(root) }));
+    await expect(middle).toEqual({ line: null, onto: ['kestrel_agent'] });
+    await expect(BOX.moves.at(-1)).toEqual({ op: 'move', id: 'avocet_agent', parent: 'kestrel_agent' });
+    // out to the left below heron's last child: the line at the top level's indent, then top-level after heron
+    const left = await dragTo(root, 'petrel_agent', 'plover_agent', 0.9, 4, () => ({ line: line() }));
+    await expect(left.line).not.toBeNull();
+    await expect(left.line.left).toBeLessThan(rowOf(root, 'plover_agent').querySelector('.t').getBoundingClientRect().left - 10);
+    await expect(BOX.moves.at(-1)).toEqual({ op: 'move', id: 'petrel_agent', parent: null, before: 'kestrel_agent' });
+    // heron into its own child: nothing shown, nothing sent
+    const count = BOX.moves.length;
+    const own = await dragTo(root, 'heron_agent', 'petrel_agent', 0.5, 60, () => ({ line: line(), onto: onto(root) }));
+    await expect(own).toEqual({ line: null, onto: [] });
+    await expect(BOX.moves.length).toBe(count);
+    await expect(document.documentElement.classList.contains('vt-boxdragging')).toBe(false);
+  },
+};
+/** Headless Tree's keyboard drag: Ctrl+Shift+D on a row, ↑ to choose, Enter to drop (the arrows move no focus meanwhile). */
+export const KeyboardDrag = {
+  name: 'Drag · the keyboard: Ctrl+Shift+D, ↑ ↑ ↑, Enter',
+  play: async ({ canvasElement }) => {
+    const root = canvasElement;
+    await until(() => (rowOf(root, 'plover_agent') && rowOf(root, 'plover_agent').draggable) || null, 'Headless Tree on the rows');
+    rowOf(root, 'plover_agent').focus();
+    await userEvent.keyboard('{Control>}{Shift>}D{/Shift}{/Control}');
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}');
+    await expect(document.activeElement).toBe(rowOf(root, 'plover_agent'));
+    await expect(line()).not.toBeNull();
+    await expect(document.querySelector('[data-testid="vt-box-dragsaid"]').textContent).toMatch(/under Heron Agent, place 1\. Enter drops/);
+    await userEvent.keyboard('{Enter}');
+    await until(() => BOX.moves.length || null, 'the move');
+    await expect(BOX.moves).toEqual([{ op: 'move', id: 'plover_agent', parent: 'heron_agent', before: 'petrel_agent' }]);
+    await expect(line()).toBeNull();
   },
 };

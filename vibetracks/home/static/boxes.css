@@ -30,6 +30,10 @@
 .boxdropline { position: fixed; height: 2px; border-radius: 1px; background: var(--accent); z-index: 45; pointer-events: none; }
 .boxdropline[hidden] { display: none; }
 .srow.boxdroponto { box-shadow: inset 0 0 0 2px var(--accent); }
+/* while a row is dragged, each row of the tree also takes the 2 px gap below it, so a drop between two rows is always
+   over one of them (Headless Tree reads the row under the pointer, PEP 0030); nothing is painted there */
+.vt-boxdragging [data-box-section="Tracks"] > .srow { position: relative; }
+.vt-boxdragging [data-box-section="Tracks"] > .srow::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: var(--row-stack-gap, 2px); }
 .vt-boxdragging, .vt-boxdragging * { cursor: grabbing !important; user-select: none !important; }
 
 /* the menus */

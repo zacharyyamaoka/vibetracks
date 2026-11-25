@@ -137,6 +137,6 @@ both directions. The third half is the file itself (§2).
 ## 8. Out of scope here (the next lanes build on §2-§5)
 
 Claude's full ··· menu (Open in, Mark as unread, Fork), the view menu's Group by / Sort by / Show / Reset / View all
-(this lane's view button holds New section), Headless Tree's core under the drag (this lane's drag is a small pointer
+(this lane's view button holds New section), Headless Tree's core under the drag (since PEP 0030; this lane's drag was a small pointer
 handler over the same `act/tree move`, to be swapped, the op unchanged), Home and the roll-ups over boxes, and `vt new`
 copying the starter box.

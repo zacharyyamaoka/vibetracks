@@ -13,16 +13,17 @@
    - opens a box at #/track/<id> (the route every track has) as that box's own site in the main pane, in an iframe that
      lives outside the page's re-rendered root (so the 10 s re-render never reloads it) on the OTHER loopback name, so a
      box's code can neither read this page's token nor call act/*; its site changing on disk reloads only the frame;
-   - the row menu's tree verbs, a drag that moves a row between rows or onto one, the view menu's New section, the
+   - the row menu's tree verbs, a drag that moves a row between rows, onto one or out to the left (Headless Tree's, PEP
+     0030: boxtree.js), the view menu's New section, the
      Delete confirmation, and vt add's half in the New track dialog: each is POST act/tree, the same core.boxes.apply as
      `vt tree` (parity, core/parity.py TREE_WRITES);
    - the New track dialog itself where the tree lists boxes (PEP 0026): the `vt new` its fields make, Copy, and Create,
      which is act/tree new (core.boxes.make, the function `vt new` runs); a track new to the tree unfolds its parent;
    - Claude's ··· menu item for item (PEP 0027 §2: Open in ›, Pin P, Mark as unread U, Rename R, Fork F, Move up/down,
      Move to section ›, Pause Z, Archive A, Delete D), and a paused row's look (§3: the pause glyph in the dot's slot).
-   NOT here: the view menu's grouping and sorting, Headless Tree under the drag. The roll-ups (a parent's pip and agents,
-   PEP 0025) are vt serve's (tree.json `rollup`); sidebar.js draws them, rollups.js the pages.
-   The drag is a small pointer handler over act/tree's move, to be swapped for Headless Tree's core (PEP 0024 §8). */
+   NOT here: the roll-ups (a parent's pip and agents, PEP 0025) are vt serve's (tree.json `rollup`); sidebar.js draws
+   them, rollups.js the pages. The drag's model and behaviour are Headless Tree's (vendor/headless-tree, PEP 0030); this
+   file hands it the rows sidebar.js drew and draws its drop line. */
 (function () {
   'use strict';
   const VT = window.VT;
@@ -55,12 +56,15 @@
       if (!r.ok) return;
       const next = await r.json();
       if (view && next.version === view.version) return;
+      // WHY not while a row is dragged: the rows under the pointer are what Headless Tree measures the drop against, and
+      // a new sidebar would take the dragged row out of the page; the next read, after the drop, takes it
+      if (view && dragging()) return;
       const was = view;
       view = next;
       byId = new Map(next.tracks.map((t) => [t.id, t]));
       if (was) { const old = new Set(was.tracks.map((t) => t.id)); next.tracks.forEach((t) => { if (!old.has(t.id)) reveal(t.id); }); }
-      // WHY no render mid-drag: the rows under the pointer are what the drop is measured against
-      if (!drag || !drag.active) VT.render();
+      if (X.active()) loadTree();
+      VT.render();
       if (was) live(was);
     } catch (e) { /* vt serve restarting, or the read ran out of time: the next second asks again */ } finally {
       if (limit) clearTimeout(limit);
@@ -214,6 +218,8 @@
       h += header(key, name, { remove: name });
       if (!folded(key)) h += sectionRows(L.roots(key), L, r, ui, trackRow, name, '', flat);
     }
+    // Headless Tree takes the rows once they are in the page (the render that called this inserts them first)
+    Promise.resolve().then(mountTree);
     if (X.naming) {
       h += `<div class="srow boxnaming"><span class="lead-slot"></span><input class="rn" data-testid="vt-box-name" aria-label="${esc(X.naming.what)}" placeholder="${esc(X.naming.what)}" autocomplete="off" spellcheck="false"></div>`;
     }
@@ -664,113 +670,175 @@
     step(id, ev.key === 'ArrowUp' ? -1 : 1);
   });
 
-  // ------------------------------------------------------------------ drag: between two rows, or onto one
-  // WHY a pointer handler and not the browser's drag-and-drop: a row is a link, whose native drag carries its URL and
-  // shows no drop line; the pointer gives the line Claude and Notion draw, and the same move as act/tree.
-  let drag = null;
+  // ------------------------------------------------------------------ drag: Headless Tree's (PEP 0030)
+  // Zach, Nov 24: "we should deinftily use like a stock tree here etc to get thoose nice folder/drag and drop reordering
+  // interactions". Headless Tree is the tree model and the drag (boxtree.js: its settings, and a drop as act/tree's move):
+  // between two rows, onto one, out to the left below a parent's last child, never into its own subtree, and its keyboard
+  // drag. It renders nothing, so after every render it is handed the rows sidebar.js drew, and its drop line and target
+  // are drawn here. WHY the rows' own HTML drag and no pointer handler: Headless Tree is built on the HTML drag events; a
+  // row is a link, and its drag carrying the box's address is harmless (dropped outside the page, it is that link).
+  let HT = null, ht = null, htTried = false;
+  let refused = false;    // Headless Tree refused the last dragover (its own subtree): no target is shown there
+  let pressedOn = null;   // where the press began: a drag never starts on the ··· or the fold chevron
+  const kids = new Map(); // the tree section as shown: a row's id (boxTree.ROOT: the top level) -> its children's ids
   const bar = document.createElement('div');
   bar.className = 'boxdropline';
   bar.hidden = true;
   document.body.appendChild(bar);
-  function rowsOf(section) {
-    return [...section.querySelectorAll('[role="treeitem"][data-node^="track:"]')].map((el) => {
-      const t = el.querySelector('.t');
-      return { el, id: el.dataset.node.slice('track:'.length), depth: +el.dataset.depth || 0, parent: el.dataset.parent || null,
-        r: el.getBoundingClientRect(), tx: (t || el).getBoundingClientRect().left };
+  // where Headless Tree's keyboard drag would drop, for a screen reader (its React package's AssistiveTreeDescription)
+  const said = document.createElement('div');
+  said.setAttribute('aria-live', 'assertive');
+  said.dataset.testid = 'vt-box-dragsaid';
+  said.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
+  document.body.appendChild(said);
+  const metaOf = (name) => { const el = document.querySelector(`meta[name="${name}"]`); return el ? el.getAttribute('content') : null; };
+  /** The vendored module at the build vt serve names (PEP 0023: a page never mixes two builds), else its plain path. */
+  const treeUrl = () => new URL(metaOf('vt-tree') ? `vendor/headless-tree@${metaOf('vt-tree')}/index.mjs` : 'vendor/headless-tree/index.mjs', document.baseURI).href;
+  function loadTree() {
+    if (htTried) return;
+    htTried = true;
+    import(/* @vite-ignore */ treeUrl()).then((m) => { HT = m; mountTree(); })
+      .catch((e) => { console.warn('Vibe Tracks: Headless Tree did not load, so the rows do not drag:', e); });
+  }
+  const canDrag = () => X.active() && X.manual() && !!(VT.B && VT.B.can('edit')) && !VT.editing;
+  const treeOf = () => (ht && ht.getElement() && ht.getElement().isConnected ? ht : null);
+  /** A row is being dragged, by the pointer or the keyboard: Headless Tree's own drag state. */
+  function dragging() { const d = ht && ht.getState().dnd; return !!(d && d.draggedItems && d.draggedItems.length); }
+  const byKeys = () => dragging() && [1, 2].includes(ht.getState().assistiveDndState);   // Started, Dragging
+  const rowId = (el) => el.dataset.node.slice('track:'.length);
+  const ROW = '[role="treeitem"][data-node^="track:"]';
+  /** px per level and from a row's edge to its title, as sidebar.js's CSS draws them (--tree-ind, the lead slot). */
+  function geometry(rows) {
+    const ind = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tree-ind')) || 14;
+    const r = rows[0], t = r && r.querySelector('.t');
+    const lead = t ? t.getBoundingClientRect().left - r.getBoundingClientRect().left - (+r.dataset.depth || 0) * ind : 36;
+    return { ind, lead };
+  }
+  /** After every render: Headless Tree over the tree section's rows as drawn, in the manual tree only (PEP 0027 §4). */
+  function mountTree() {
+    const section = HT && canDrag() ? document.querySelector('[data-box-section="Tracks"]') : null;
+    if (!section) { if (ht) ht.registerElement(null); return; }
+    if (!ht) {
+      ht = VT.boxTree.create(HT, { children: (id) => kids.get(id) || [], name: (id) => X.nameOf(id), canDrag,
+        onMove: (body) => VT.actions.boxdrop({ ok: true, body }), onChange: paint });
+    }
+    if (ht.getElement() === section && dragging()) return;   // the drag in flight keeps the rows it measures
+    if (byKeys()) ht.stopKeyboardDrag();                        // its rows left the page
+    const L = layout(true);
+    kids.clear();
+    kids.set(VT.boxTree.ROOT, L.roots(null).map((t) => t.id));
+    for (const t of L.list) kids.set(t.id, (L.kids.get(t.id) || []).map((k) => k.id));
+    const rows = [...section.querySelectorAll(ROW)];
+    ht.setConfig((c) => Object.assign({}, c, { indent: geometry(rows).ind }));
+    ht.applySubStateUpdate('expandedItems', rows.filter((el) => el.getAttribute('aria-expanded') === 'true').map(rowId));
+    ht.rebuildTree();
+    const items = ht.getItems();
+    // WHY: a drop is measured on Headless Tree's rows; were they not the rows on screen, it would move the wrong track
+    if (items.length !== rows.length || items.some((it, i) => it.getId() !== rowId(rows[i]))) {
+      ht.registerElement(null);
+      rows.forEach((el) => { el.draggable = false; });
+      console.warn('Vibe Tracks: the tree on screen is not the tree Headless Tree reads, so the rows do not drag');
+      return;
+    }
+    if (ht.getElement() !== section) {
+      ht.registerElement(null);
+      ht.registerElement(section);
+      section.addEventListener('keydown', keyDrag);
+    }
+    items.forEach((it, i) => {
+      const el = rows[i], meta = it.getItemMeta();
+      if (it.getElement() !== el) { it.registerElement(null); it.registerElement(el); }
+      el.draggable = true;
+      el.setAttribute('aria-setsize', String(meta.setSize));
+      el.setAttribute('aria-posinset', String(meta.posInSet + 1));
     });
   }
-  /** Where a drop at (x, y) lands in the tree section: {ok, body (act/tree's move), line | onto}. */
-  function dropAt(x, y) {
-    const section = document.querySelector('[data-box-section="Tracks"]');
-    if (!section) return null;
-    const rows = rowsOf(section);
-    if (!rows.length) return null;
-    const me = rows.findIndex((w) => w.id === drag.id);
-    const mine = new Set([drag.id]);
-    if (me >= 0) for (let k = me + 1; k < rows.length && rows[k].depth > rows[me].depth; k++) mine.add(rows[k].id);
-    const deep = rows.find((w) => w.depth > 0), flat = rows.find((w) => w.depth === 0);
-    const step = deep && flat ? Math.max(8, (deep.tx - flat.tx) / deep.depth) : 16;
-    const side = section.getBoundingClientRect();
-    let i = rows.findIndex((w) => y >= w.r.top && y < w.r.bottom);
-    if (i >= 0) {
-      const w = rows[i], rel = (y - w.r.top) / w.r.height;
-      if (rel >= 0.25 && rel <= 0.75) {
-        const ok = !mine.has(w.id);
-        return { ok, onto: w, body: { op: 'move', id: drag.id, parent: w.id } };
-      }
-      if (rel > 0.75) i += 1;
-    } else {
-      i = rows.findIndex((w) => y < w.r.top);
-      if (i < 0) i = rows.length;
-    }
-    const above = rows[i - 1] || null, below = rows[i] || null;
-    const lo = below ? below.depth : 0;
-    const hi = Math.max(lo, above ? above.depth : 0);
-    const base = above ? above.tx - above.depth * step : below.tx - below.depth * step;
-    let d = lo;
-    for (let k = hi; k >= lo; k--) if (x >= base + k * step - step / 2) { d = k; break; }
-    let body;
-    if (below && d === below.depth) body = { op: 'move', id: drag.id, parent: below.parent, before: below.id };
-    else {
-      let s = i - 1;
-      while (s >= 0 && rows[s].depth > d) s--;
-      const anchor = rows[s];
-      body = { op: 'move', id: drag.id, parent: anchor.parent, after: anchor.id };
-    }
-    const lineY = above && below ? (above.r.bottom + below.r.top) / 2 : above ? above.r.bottom + 1 : below.r.top - 1;
-    const ok = !mine.has(body.parent) && body.before !== drag.id && body.after !== drag.id
-      && !(body.after && mine.has(body.after) && body.after !== drag.id);
-    return { ok, body, line: { x: base + d * step - 4, y: lineY, w: side.right - (base + d * step - 4) - 6 } };
-  }
-  function show(target) {
+  /** While Headless Tree's keyboard drag runs (Ctrl+Shift+D, then ↑ ↓, Enter or Esc) the arrows are its own: sidebar.js's
+   *  focus move must not run on the same key. Added after Headless Tree's own listener on the same element, so it runs second. */
+  function keyDrag(ev) { if (dragging() && /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Enter|Escape)$/.test(ev.key)) ev.stopPropagation(); }
+  /** The drop line where Headless Tree says it goes (getDragLineData(), at the title's column of its level), or the row it
+   *  would go under; nothing over a refused row. */
+  function paint() {
     document.querySelectorAll('.boxdroponto').forEach((el) => el.classList.remove('boxdroponto'));
     bar.hidden = true;
-    if (!target || !target.ok) return;
-    if (target.onto) { target.onto.el.classList.add('boxdroponto'); return; }
-    bar.style.left = `${Math.round(target.line.x)}px`;
-    bar.style.top = `${Math.round(target.line.y - 1)}px`;
-    bar.style.width = `${Math.max(40, Math.round(target.line.w))}px`;
+    const tree = treeOf();
+    const target = tree && dragging() && !refused ? tree.getDragTarget() : null;
+    said.textContent = target && byKeys() ? whereSaid(target) : '';
+    if (!target) return;
+    if (!VT.boxTree.ordered(target)) {
+      const el = target.item.getId() !== VT.boxTree.ROOT ? target.item.getElement() : null;
+      if (el && el.isConnected) el.classList.add('boxdroponto');
+      return;
+    }
+    const line = tree.getDragLineData();
+    if (!line) return;
+    const box = tree.getElement().getBoundingClientRect();
+    const lead = geometry([...tree.getElement().querySelectorAll(ROW)]).lead - 4;
+    bar.style.left = `${Math.round(box.left + line.left + lead)}px`;
+    bar.style.top = `${Math.round(box.top + line.top - 1)}px`;
+    bar.style.width = `${Math.max(40, Math.round(line.width - lead - 6))}px`;
     bar.hidden = false;
   }
-  document.addEventListener('pointerdown', (ev) => {
-    // WHY only in the manual tree (Group by Parent, Sort by Manual): elsewhere the rows are not in the file's order, so a
-    // drop between two of them would mean a place nobody sees
-    if (ev.button !== 0 || !X.active() || !(VT.B && VT.B.can('edit')) || !X.manual()) return;
-    const row = ev.target.closest && ev.target.closest('[data-box-section="Tracks"] [role="treeitem"][data-node^="track:"]');
-    if (!row || row.classList.contains('editing') || ev.target.closest('[data-act="rowmenu"], [data-act="treefold"], input')) return;
-    drag = { id: row.dataset.node.slice('track:'.length), x0: ev.clientX, y0: ev.clientY, active: false, target: null };
-  });
-  document.addEventListener('pointermove', (ev) => {
-    if (!drag) return;
-    if (!drag.active) {
-      if (Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 4) return;
-      drag.active = true;
-      document.documentElement.classList.add('vt-boxdragging');
-    }
-    ev.preventDefault();
-    drag.target = dropAt(ev.clientX, ev.clientY);
-    show(drag.target);
-  });
-  function endDrag(ev, cancel) {
-    if (!drag) return;
-    const d = drag;
-    drag = null;
-    show(null);
-    document.documentElement.classList.remove('vt-boxdragging');
-    if (!d.active) return;
-    // the click that ends a drag must not open the row it ends on (and a drag that ends with no click eats nothing later)
-    const eat = (e) => { e.preventDefault(); e.stopPropagation(); window.removeEventListener('click', eat, true); };
-    window.addEventListener('click', eat, true);
-    setTimeout(() => window.removeEventListener('click', eat, true), 400);
-    setTimeout(() => VT.render(), 0);
-    if (!cancel && d.target) VT.actions.boxdrop(d.target);
+  function whereSaid(target) {
+    const name = (it) => X.nameOf(it.getId());
+    const moving = ht.getState().dnd.draggedItems.map(name).join(', ');
+    if (!VT.boxTree.ordered(target)) return `${moving}: onto ${name(target.item)}, as its sub-track. Enter drops, Escape cancels.`;
+    const under = target.item.getId() === VT.boxTree.ROOT ? 'at the top level' : `under ${name(target.item)}`;
+    return `${moving}: ${under}, place ${target.insertionIndex + 1}. Enter drops, Escape cancels.`;
   }
-  document.addEventListener('pointerup', (ev) => endDrag(ev, false));
-  document.addEventListener('pointercancel', (ev) => endDrag(ev, true));
-  document.addEventListener('dragstart', (ev) => {
-    if (X.active() && ev.target && ev.target.closest && ev.target.closest('[data-box-section]')) ev.preventDefault();
+  function endDrag() { document.documentElement.classList.remove('vt-boxdragging'); refused = false; paint(); }
+  // Headless Tree's row handlers (getProps(): onDragStart, onDragOver, onDrop, ...) on the rows sidebar.js drew, one
+  // listener per event on the document, as React would attach them
+  const HANDLERS = { dragstart: 'onDragStart', dragenter: 'onDragEnter', dragover: 'onDragOver', dragleave: 'onDragLeave',
+    drop: 'onDrop', dragend: 'onDragEnd' };
+  for (const [type, handler] of Object.entries(HANDLERS)) {
+    document.addEventListener(type, (ev) => {
+      const at = ev.target && ev.target.closest ? ev.target : null;
+      const tree = treeOf();
+      const row = at && tree ? at.closest(ROW) : null;
+      if (!row || !tree.getElement().contains(row)) {
+        // a box row outside Headless Tree's section (Pinned, a section, another view) has no drag of its own
+        if (type === 'dragstart' && at && X.active() && at.closest('[data-box-section]')) ev.preventDefault();
+        if (type === 'dragend') endDrag();
+        return;
+      }
+      if (type === 'dragstart') {
+        if (!canDrag() || (pressedOn && pressedOn.closest && pressedOn.closest('[data-act="rowmenu"], [data-act="treefold"], input'))) { ev.preventDefault(); return; }
+        if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
+        refused = false;
+        document.documentElement.classList.add('vt-boxdragging');
+      }
+      const props = tree.getItemInstance(rowId(row)).getProps();
+      if (type === 'dragenter' || type === 'dragover') {
+        // WHY its dragover on a dragenter too: a browser sends dragover on a timer of its own (and may skip one while the
+        // pointer moves), so the first event over a new row is its dragenter; the target follows the pointer from there
+        props.onDragOver(ev);
+        refused = !ev.defaultPrevented;
+        if (type === 'dragenter') props.onDragEnter(ev);
+        paint();
+        return;
+      }
+      if (type === 'dragleave') {
+        // WHY only when the pointer is off the tree: a row's text and dot send leaves of their own, and so does every row
+        // crossed on the way; Headless Tree's leave means "over no row" (it drops the target 100 ms later, unless a row
+        // took the pointer)
+        const box = tree.getElement().getBoundingClientRect();
+        if (ev.clientX < box.left || ev.clientX >= box.right || ev.clientY < box.top || ev.clientY >= box.bottom) props.onDragLeave(ev);
+        return;
+      }
+      if (props[handler]) props[handler](ev);
+      if (type === 'drop' || type === 'dragend') endDrag();
+    });
+  }
+  // Headless Tree's focus follows the page's, so its keyboard drag starts from the row a person is on
+  document.addEventListener('focusin', (ev) => {
+    const tree = treeOf(), row = tree && ev.target && ev.target.closest ? ev.target.closest(ROW) : null;
+    if (row && tree.getElement().contains(row) && !dragging()) tree.getItemInstance(rowId(row)).setFocused();
   });
-  document.addEventListener('keydown', (ev) => { if (drag && drag.active && ev.key === 'Escape') { drag.target = null; endDrag(ev, true); } }, true);
+  document.addEventListener('mousedown', (ev) => { pressedOn = ev.target; }, true);
+  // a drag whose row left the page mid-way never hears its dragend; the browser sends no pointer move during a drag, so
+  // the next one means it is over
+  document.addEventListener('pointermove', () => { if (dragging() && !byKeys()) { ht.applySubStateUpdate('dnd', null); endDrag(); } });
 
   // ------------------------------------------------------------------ a box's own site in the main pane
   const pane = document.createElement('div');
@@ -797,8 +865,9 @@
     const r = VT.route;
     const t = r && r.name === 'track' ? byId.get(r.id) : null;
     const main = document.querySelector('#vt-home > main.main');
-    // a row is a link: its own drag would carry the URL and hide the drop line (the pointer handler above draws it)
+    // a box row is a link, and drags only where Headless Tree reads it (mountTree: the manual tree's section)
     document.querySelectorAll('[data-box-section] a[role="treeitem"]').forEach((a) => { a.draggable = false; });
+    mountTree();
     if (!t || !X.active() || !main) { pane.hidden = true; return; }
     if (frame.dataset.box !== t.id) { go(siteOf(t)); frame.dataset.box = t.id; frame.dataset.v = String(t.site_version || ''); }
     const m = main.getBoundingClientRect();
