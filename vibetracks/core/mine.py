@@ -270,7 +270,11 @@ def _adapter(exe: Path, mode: str, *args: str, stdin: str | None = None, timeout
     if done.returncode == 2 and "invalid choice" in (done.stderr or ""):
         return None
     if done.returncode != 0:
-        raise records.VerbError(f"{exe.name} {mode}: {adapter_said(done.stderr or done.stdout)}")
+        said = adapter_said(done.stderr or done.stdout)
+        # WHY: an adapter's own one-line error already names it ("vt-adapter-claude-code classify: ..."); said twice
+        # in the journal, 2026-11-25
+        said = said[len(f"{exe.name} {mode}: "):] if said.startswith(f"{exe.name} {mode}: ") else said
+        raise records.VerbError(f"{exe.name} {mode}: {said}")
     return done.stdout
 
 
