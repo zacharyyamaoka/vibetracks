@@ -7,6 +7,7 @@
 import { expect, userEvent } from 'storybook/test';
 import '@home/boxes.css';
 import '@home/boxtree.js';
+import '@home/boxpage.js';
 import '@home/boxes.js';
 import { PART, live, fixtureSet, useFixture, until } from '../_shared/parts.js';
 

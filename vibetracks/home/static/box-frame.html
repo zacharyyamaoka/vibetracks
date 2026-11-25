@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- Vibe Tracks home · the frame host (PEP 0028 §8): the box pane's frame, on the box's origin (the OTHER loopback name),
+     around the box's own page, so the page can know which page of its site the reader is on.
+
+     WHY a host, and not a script added to the box's page: the box's pages are served byte for byte as the box built
+     them (PEP 0028 C1), and the frame's address is unreadable from the page (another origin, on purpose: PEP 0024 §5).
+     This page is on the box's origin, so it can read the box frame's address; it tells the page with postMessage, and
+     nothing else. It holds no token and listens to nobody: the page moves it by replacing its address.
+
+     ?src=/box/<id>/<path>   the box page to show (only a page of a box of this vt serve)
+     ?parent=<origin>        who to tell: a loopback name on this port, else this origin -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>A box's own site</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  iframe { display: block; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<script>
+(function () {
+  'use strict';
+  var q = new URLSearchParams(location.search);
+  var src = q.get('src') || '';
+  // WHY only /box/<id>/…: this page must frame nothing but a box page of the vt serve it comes from
+  if (!/^\/box\/[^/?#]+\//.test(src)) { document.body.textContent = 'No box page to show.'; return; }
+  var to = q.get('parent') || '';
+  var loopback = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
+  try {
+    var u = new URL(to);
+    if (!loopback.test(u.origin) || u.port !== location.port) to = location.origin;
+  } catch (e) { to = location.origin; }
+  var inner = document.createElement('iframe');
+  inner.title = "The box's own site";
+  inner.setAttribute('referrerpolicy', 'no-referrer');
+  // set before it joins the page, so its first page replaces the frame's blank one: no history entry of its own
+  inner.src = src;
+  function tell() {
+    var href;
+    // a page off this origin (a link out of the box's site) cannot be read, and says nothing
+    try { var l = inner.contentWindow.location; href = l.pathname + l.search + l.hash; } catch (e) { return; }
+    try { parent.postMessage({ vt: 'box-frame', href: href }, to); } catch (e) { /* the page went away */ }
+  }
+  inner.addEventListener('load', function () {
+    tell();
+    // each page of the box is a new window: its own tab changes (the dashboard's #spec) are heard on it
+    try {
+      var w = inner.contentWindow;
+      w.addEventListener('hashchange', tell);
+      w.addEventListener('popstate', tell);
+    } catch (e) { /* off this origin */ }
+  });
+  document.body.appendChild(inner);
+})();
+</script>
+</body>
+</html>
