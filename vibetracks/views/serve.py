@@ -546,6 +546,11 @@ def make_handler(served: Served):
     class Handler(BaseHTTPRequestHandler):
         server_version = "vt-serve/1"
         protocol_version = "HTTP/1.1"
+        # WHY no Nagle (TCP_NODELAY): an answer goes out as two writes, the headers (end_headers) and then the body, and
+        # on a kept-alive connection Nagle holds the body until the headers are acknowledged, which the browser delays
+        # (Linux: at least 40 ms). Measured 2026-11-25 on a box's dashboard: 43 ms per file before, 1.2-1.9 ms after;
+        # its 95 files over 6 connections 700 ms before, 180 ms after (PEP 0028 §11).
+        disable_nagle_algorithm = True
 
         def log_message(self, fmt: str, *args: Any) -> None:
             sys.stdout.write("[vt serve] " + (fmt % args) + "\n")

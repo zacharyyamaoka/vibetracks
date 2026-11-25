@@ -3,8 +3,8 @@
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
   ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes). Amended
   2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) §9 (every box built before it is
-  clicked, the tree bounds the cache) and §10 (`GET /tree.json` reads no box that has not moved); lane S,
-  `vt/speed-prebuild`.
+  clicked, the tree bounds the cache) , §10 (`GET /tree.json` reads no box that has not moved) and §11
+  (answers leave at once: no Nagle); lane S, `vt/speed-prebuild`.
 - **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
   computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
   ends up showing"; "The cool thing is beacuse its local, we can literatly like see the data updating live." Seen
@@ -209,3 +209,12 @@ included, waited behind it. Lane S (`vt/speed-prebuild`).
   per-read check). `/rollup/*.json` start from the same view.
 - **Measured** (his 47-box tree in a scratch vt home, a thread holding the GIL in vt serve as the tick's pass does):
   a 304 took p50 291 ms / max 1.2 s before, 15 ms / 92 ms after; idle, ~10 ms before, 1.5-2 ms after.
+
+## 11. Amendment, 2026-11-25: answers leave at once (no Nagle)
+
+Measured on the click path: every file of a box's site took 43 ms to arrive on a kept-alive connection, even idle. vt
+serve writes an answer as two writes, the headers and then the body; with Nagle's algorithm on, the body waits until the
+headers are acknowledged, and the browser delays that acknowledgement (Linux: at least 40 ms; macOS ~100 ms). A
+dashboard's 95 files over six connections took 700 ms that way. vt serve's handler now sets `TCP_NODELAY`
+(`disable_nagle_algorithm`): 1.2-1.9 ms per file, 180 ms for the 95. No answer changes; every route, the page's own files
+and bundle included, gains the same. Lane S (`vt/speed-prebuild`).
