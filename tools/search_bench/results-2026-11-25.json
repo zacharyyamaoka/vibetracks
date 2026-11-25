@@ -1,0 +1,72 @@
+{
+ "items": 9154,
+ "queries": 30,
+ "results": {
+  "uFuzzy": {
+   "build_ms": 15.1,
+   "p50_ms": 0.837,
+   "p95_ms": 3.331,
+   "max_ms": 19.46,
+   "hit1": 17,
+   "hit5": 29,
+   "mrr": 0.729,
+   "searches": 358,
+   "misses": [
+    "kincal"
+   ]
+  },
+  "fuse.js": {
+   "build_ms": 9.5,
+   "p50_ms": 40.609,
+   "p95_ms": 125.395,
+   "max_ms": 465.1,
+   "hit1": 5,
+   "hit5": 26,
+   "mrr": 0.496,
+   "searches": 358,
+   "misses": [
+    "kincal"
+   ]
+  },
+  "MiniSearch": {
+   "build_ms": 86.5,
+   "p50_ms": 0.241,
+   "p95_ms": 3.651,
+   "max_ms": 9.14,
+   "hit1": 27,
+   "hit5": 29,
+   "mrr": 0.933,
+   "searches": 358,
+   "misses": [
+    "kincal"
+   ]
+  },
+  "FlexSearch": {
+   "build_ms": 135.5,
+   "p50_ms": 0.008,
+   "p95_ms": 0.562,
+   "max_ms": 9.6,
+   "hit1": 24,
+   "hit5": 28,
+   "mrr": 0.856,
+   "searches": 358,
+   "misses": [
+    "kincal"
+   ]
+  },
+  "Orama": {
+   "build_ms": 494.4,
+   "p50_ms": 0.582,
+   "p95_ms": 10.92,
+   "max_ms": 33.67,
+   "hit1": 17,
+   "hit5": 22,
+   "mrr": 0.657,
+   "searches": 358,
+   "misses": [
+    "kincal",
+    "S2.11"
+   ]
+  }
+ }
+}
