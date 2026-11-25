@@ -7,6 +7,7 @@ Windows runner; the Linux gate runs everything here that is not Windows-only.
   modules gone. No pid is probed with ``os.kill(pid, 0)`` where Windows can reach it (there it is Ctrl+C). WHY: ``safe_open``'s top-level ``import fcntl`` (and its ``os.O_DIRECTORY`` flags) kept
   ``tests/test_vt_serve.py`` from even being collected on Windows, so the windows job was red from its first run.
   Each rule is shown able to fail on a planted module.
+- **Transcripts** are all found when a directory entry has no inode (Windows' ``DirEntry.stat``).
 - **The lock** (``oslock``): another process holding it is seen, waited for, and let go of when it dies; the holder's
   line stays readable while it is held (Windows locks are mandatory, so it locks a byte past the content).
 - **safe_open on Windows**: the canonical path opens; a junction or symlink at any component, a directory and a
@@ -27,6 +28,7 @@ import textwrap
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -289,6 +291,47 @@ class OsLockTest(unittest.TestCase):
                 self.assertLess(time.monotonic(), until, "the kernel never let the dead holder's lock go")
                 time.sleep(0.05)
             oslock.unlock(mine)
+
+
+class _NoInodeEntry:
+    """An ``os.DirEntry`` as Windows gives one: its ``stat()`` has ``st_ino`` and ``st_dev`` 0 (the file's own
+    ``os.stat`` has them)."""
+
+    def __init__(self, entry: os.DirEntry) -> None:
+        self._entry, self.name, self.path = entry, entry.name, entry.path
+
+    def is_dir(self, follow_symlinks: bool = True) -> bool:
+        return self._entry.is_dir(follow_symlinks=follow_symlinks)
+
+    def is_file(self, follow_symlinks: bool = True) -> bool:
+        return self._entry.is_file(follow_symlinks=follow_symlinks)
+
+    def is_symlink(self) -> bool:
+        return self._entry.is_symlink()
+
+    def stat(self, follow_symlinks: bool = True) -> os.stat_result:
+        info = self._entry.stat(follow_symlinks=follow_symlinks)
+        return os.stat_result((info.st_mode, 0, 0, info.st_nlink, info.st_uid, info.st_gid, info.st_size,
+                               int(info.st_atime), int(info.st_mtime), int(info.st_ctime)))
+
+
+class NoInodeTest(unittest.TestCase):
+    """Both transcript walks dedupe by (st_dev, st_ino), for a transcript linked in twice. With Windows' DirEntry stat
+    every transcript had the key (0, 0), so the first hid all the others (the windows CI job, 2026-11-25)."""
+
+    def test_every_transcript_is_found_when_a_dir_entry_has_no_inode(self) -> None:
+        from vibetracks.activity import harness  # noqa: PLC0415
+        from vt_adapters.claude_code import reader  # noqa: PLC0415
+
+        home = REPO / "tests" / "fixtures" / "home" / "claude-fixa"
+        scandir = os.scandir
+        for name, walk in (("adapter", lambda: [t.path for t in reader.walk_transcripts([home])[0]]),
+                           ("harness", lambda: [str(t[0]) for t in harness.walk_transcripts([home])[0]])):
+            with self.subTest(walk=name):
+                expected = walk()
+                self.assertGreater(len(expected), 5)
+                with mock.patch("os.scandir", lambda path: [_NoInodeEntry(e) for e in scandir(path)]):
+                    self.assertEqual(walk(), expected)
 
 
 class NtPathTest(unittest.TestCase):
