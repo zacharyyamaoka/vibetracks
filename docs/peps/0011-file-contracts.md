@@ -245,7 +245,7 @@ README body (Markdown).
 - WHY a list, not start/end history: a resumed session, a reloaded app or a missed end can never strand a session as dead or alive. A backfill of old transcripts can't make old sessions look live, because they aren't listed.
 - The adapter does the process checks on its own host: `/proc` on Linux, `GetProcessTimes` on Windows. A pid it can't verify (no start time, a foreign pid namespace) goes in `unsure`, never ends the session.
 - `ok` is false only when the adapter can't read its agent at all. One unreadable file is a `problem`, so one bad transcript never flaps every session.
-- The host keeps its own copy in `~/.vibetracks/live.json`, rewritten every poll, and copies it into the space at most once a minute, or within 10 s when an `open` list changes. A session on another host reads "current as of 3 min ago" (PEP 0003).
+- The host keeps its own copy in `~/.vibetracks/live.json`, rewritten on the poll that changes it and otherwise refreshed at least once a minute (2026-11-25: an idle poll every 10 s rewrote only its `ts`; `ttl_s` is 600), and copies it into the space at most once a minute, or within 10 s when an `open` list changes. A session on another host reads "current as of 3 min ago" (PEP 0003).
 
 ### 2.4 Joining a session to a track
 
