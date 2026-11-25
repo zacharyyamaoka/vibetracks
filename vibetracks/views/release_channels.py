@@ -36,6 +36,8 @@ import sys
 from pathlib import Path
 from typing import Mapping
 
+from ..core.config import launch_cwd
+
 PREFIX = "/__sps"
 CHIP_PATH = f"{PREFIX}/chip.js"
 #: WHY not stable: the runtime's Stable server answers /__sps and tags the page it forwards (§10.12)
@@ -106,7 +108,7 @@ def api(script: Path, method: str, path: str, headers: Mapping[str, str], body: 
 
     forwarded = {name: headers[name] for name in FORWARDED if headers.get(name) is not None}
     argv = [sys.executable or "/usr/bin/python3", str(script), "api", method, path,
-            "--channel", os.environ["SPS_CHANNEL"], "--checkout", os.environ.get("SPS_CHECKOUT", os.getcwd())]
+            "--channel", os.environ["SPS_CHANNEL"], "--checkout", os.environ.get("SPS_CHECKOUT") or launch_cwd()]
     for name, value in forwarded.items():
         argv += ["--header", f"{name}={value}"]
     try:
