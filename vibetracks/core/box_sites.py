@@ -495,6 +495,10 @@ def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
     if now.get("kind") != "package" or not now.get("head") or now.get("phase") == "built":
         return now
     key = (str(folder), now["head"])
+    # WHY asked before queueing, not only by the worker: a build the worker drops at the floor moves the box's state,
+    # which reads the tree again, which would queue it again, at once, for as long as the disk stays full
+    if not opened and key not in _PENDING and not _room(cache):
+        return now
     with _WAKE:
         if key in _RUNNING:
             return {**now, "phase": "building"}

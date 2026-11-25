@@ -333,9 +333,13 @@ class PrebuildTest(Root):
         made = self.boxes(2, "floor")
         fake = FakeBuilds(0)
         with mock.patch.object(box_sites, "build", fake), mock.patch.object(box_sites, "DISK_FLOOR", 1 << 62):
+            before = box_sites.epochs()
             box_sites.prebuild(made, self.cache)
             self.assertTrue(box_sites.wait(30))
             self.assertEqual(fake.done, [], "no disk has an exabyte free: nothing built in the background")
+            self.assertEqual([box_sites.epochs().get(str(b)) for b in made], [before.get(str(b)) for b in made],
+                             "not even queued: a queued-then-dropped build would move the box's state, the tree view "
+                             "would read it again and queue it again, for as long as the disk stays full")
             self.assertEqual(box_sites.state(made[0], self.cache)["phase"], "pending", "not failed: asked again later")
             box_sites.ensure(made[0], self.cache, opened=True)
             self.assertTrue(box_sites.wait(30))
