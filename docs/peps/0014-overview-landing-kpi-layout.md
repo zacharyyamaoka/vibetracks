@@ -11,6 +11,10 @@
   feeds the dashboard's panels in place instead of loading it again; a KPI row's height never depends on what this pass
   says. Zach: "I don't like this proposed this appearing here and pushing down everything and it doesn't even work.."
   and "I don't like how the dashboard kinda like random shifts and moves.. its strange..." 
+- **Amended 2026-11-25 (§9.1, the whole page, live; vibetracks.1 and vibetracks.2):** the page keeps the reader's place
+  across its whole re-render, the head's state line and the hero's answers keep their height, the claims beside the
+  dashboard scroll in their own column, and an older bundle's proposal reads "1 superseded proposal" in the KPIs
+  header (no Accept). Measured on a live `vt serve`, 60 s: `tests/browser/still_while_read.mjs`.
 - **Source:** Zach, 2026-10-27, on ClaudeParty's Overview (verbatim): "these README's are like really really dense text
   that I cannot read anything at a glance. They should instead be like media rich, using headers, etc. so I can at a
   glance quickly get a sense for what is going on... The overview page should really almost feel like a landing page.
@@ -237,6 +241,49 @@ Preview itself, live, before: the top 1.74 over 90 s, the README 5.03 over 80 s,
 `ReloadHeld` measure layout shift and per-frame positions while pushes land. Mutation-tested red, one story each: the
 dashboard loaded on every push, the banner back, "Saving…" back above the dashboard, no caption line, the slot not
 held; the base's behaviour whole turns four red on their measurements alone.
+
+### 9.1 The whole page, live (amended 2026-11-25)
+
+Zach's two notes became `vibetracks.1` ("A track page shall keep the content on screen in place while live data
+updates") and `vibetracks.2` ("… never insert a pending proposal above content the reader is viewing"), proved by the
+stories `LiveRedrawStill` and `OlderProposal`. Both pass, yet the page still moved: those stories push a new track
+file into the dashboard alone, and the rest of the page moved around it.
+
+**Measured** with `tests/browser/still_while_read.mjs`: a ticking `vt serve` over copies of the fixture spaces, t-claim's
+Overview in three readers at 1400x900 (the top, the KPI rows, the README), and for 60 s a KPI point every 2 s, an
+agent session beating every 5 s, a claim every 10 s and a rule of the road every 20 s. Per animation frame, how far
+each heading, section and KPI row on screen moved, besides the browser's layout-shift entries. WHY both: the page is
+re-rendered whole, and the browser reports a shift only for a node that was there the frame before, so a re-render
+that moves everything can read CLS 0.
+
+| reader at | main @ 563563b | after |
+|---|---|---|
+| the top | 24.7 px, CLS 0.0054 | 0 px, CLS 0 |
+| the KPI rows | 24.7 px, CLS 0.0063 (84 px per claim before the reader's place was kept) | 0 px, CLS 0 |
+| the README | 24.7 px, 84 px per claim, CLS 0.0015 | 0 px, CLS 0 (a new rule on screen pushes the rows under it, 44 px: it lands where the reader sees it) |
+
+1. **The head's state line wrapped.** vt state's why is new on every pass ("Stale · no activity since…", then "Working ·
+   last activity at… inside the 15-min gap… live unknown…"), and a longer one took a second line: the hero, the KPIs
+   header and the whole dashboard moved 25 px. Now the line keeps two lines' height whatever it says (the rest after an
+   ellipsis, its whole text in its title), the freshness line under it is one line, and the hero's three answers stay on
+   one line, each giving way after an ellipsis (its why in its title).
+2. **The re-render lost the reader's place.** `VT.render` replaces the page's markup, which drops the node the browser's
+   own scroll anchoring holds, so a part above the reader that grew moved what they read. Now the render keeps it
+   (core.js `VT.readerPlace` / `VT.keepPlace`, called by app.js and the stories' copy of it): the parts that start on
+   screen and name themselves uniquely, before; the window scrolled by the smallest move among them, after (a part
+   above that grew moves them all alike; a row added on screen moves only the ones under it, and the window stays).
+   At the very top nothing is done: nothing is above the reader there.
+3. **The claims beside the dashboard made the row taller.** Agents claim often, newest first; a column longer than the
+   dashboard pushed its foot, the README and everything under them 84 px per claim. Now the column is as tall as the
+   dashboard (at least 240 px) and scrolls inside, its scroll kept across the re-render (`data-keep-scroll`).
+4. **The proposal (vibetracks.2).** An older vt state still lists an agent's layout as a proposal. Since §16 nothing is
+   left to accept, so none is ever offered; the KPIs header now says so in one quiet word at its right end, "1
+   superseded proposal" (or "…, already the note's layout"), the reason in its title. The header stays one line, so
+   nothing moves when Stable's and Preview's passes take turns.
+
+**Checks:** the stories `LiveStateStill`, `LiveAboveReaderStill` and `SupersededProposal`
+(`storybook/stories/pages/TrackOverview.stories.js`), each red on main @ 563563b first; the harness above, red on main
+(6 checks) and green after.
 
 **Not done here:** Stable and Preview still alternate the bundle's content (an older vt has no `issues`, no `fresh`,
 no partial values), so the Issues page empties and refills with each swap without a layout shift; that is the open

@@ -30,6 +30,9 @@
     const focused = document.activeElement;
     if (VT.editing && focused && focused.dataset && focused.dataset.testid === 'vt-rename') return;
     const y = window.scrollY;
+    // WHY the reader's place is kept (core.js VT.readerPlace): a part above them that the new markup made taller or
+    // shorter would otherwise move what they are reading (Zach, 2026-10-29, fb-b64dda95)
+    const place = VT._keepScroll ? [] : VT.readerPlace(root.querySelector('main'));
     const r = VT.route;
     root.className = 'vlm' + (VT.drawer ? ' drawer' : '');
     root.dataset.route = r.name;
@@ -67,6 +70,7 @@
       root.dataset.ready = '1';
       if (area.after) area.after(root.querySelector('main'), r);
     }
+    VT.keepPlace(root.querySelector('main'), place);
     // the panel lives outside #vt-home (panel.js, keep-alive); it only follows where the main area now starts
     if (VT.panel) VT.panel.sync();
   };

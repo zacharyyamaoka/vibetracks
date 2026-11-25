@@ -573,3 +573,131 @@ export const ReloadHeld = {
     }
   },
 };
+
+// ------------------------------------------------------------------ still while read, on the whole track page (vibetracks.1)
+/** state.json with t-claim's state line and its Moving answer worded anew, as a pass writes them (an agent starting,
+ *  a producer writing): the words change length, nothing else does. */
+function stateWith(s0, why, moving) {
+  const s = clone(s0);
+  const t = s.tracks.find((x) => x.id === TRACK);
+  t.state = Object.assign({}, t.state, { why });
+  t.answer = Object.assign({}, t.answer, { moving: Object.assign({}, t.answer && t.answer.moving, { why: moving }) });
+  return s;
+}
+/** A new state.json, as a push brings one: the page re-rendered whole from it, one frame later. */
+async function pushState(s) {
+  const VT = window.VT;
+  VT.B.state = s;
+  VT.doc = s;
+  VT.render();
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+}
+const LONG_WHY = 'working · an agent session on claude/t-claim-live beat 2 s ago and its last turn ended 4 s ago, while the '
+  + 'producer wrote three points in the last minute; the success floor holds at 0.84 against its 0.80 target (vibe-stall-hours 24)';
+
+/** The state line under the title is vt state's words, and they change with every pass (Stale, then Working with a
+ *  sentence about the agent that just started). MEASURED on the live page (tests/browser/still_while_read.mjs, Nov 25):
+ *  a longer why wrapped the line onto a second one, and the hero, the KPIs header and the whole dashboard under it
+ *  moved 25 px; the hero's Moving answer can wrap the same way. Now the line keeps two lines' height whatever it says
+ *  (the rest after an ellipsis, the whole of it in its title), and the answers stay on one line: CLS 0, 0 px. */
+export const LiveStateStill = {
+  name: 'Live · the state line\'s words change: the head keeps its height, nothing under it moves (CLS 0)',
+  render: render({ kpi_layout: FIX.kpi_layout }),
+  play: async () => {
+    const VT = window.VT;
+    await landing();
+    await quiet(document.querySelector('#vt-home'));
+    const s0 = VT.B.state;
+    const sub = () => document.querySelector('[data-testid="vt-track-sub"]') || document.querySelector('.pg-tsub');
+    const answers = () => document.querySelector('[data-testid="vt-ov-hero"] .ov-answers');
+    const h0 = box(sub()).height, a0 = box(answers()).height;
+    const long = stateWith(s0, LONG_WHY, `${LONG_WHY}; 2 s of agent time in 24 h`);
+    const short = stateWith(s0, 'idle', 'no agent time');
+    const still = await stillWhile(marks, async () => { await pushState(long); await pushState(short); await pushState(long); });
+    await expect(box(sub()).height).toBe(h0);
+    await expect(box(answers()).height).toBe(a0);
+    // the whole why stays one step away, never cut silently: the line's title holds it
+    await expect(sub().title).toContain('the success floor holds at 0.84');
+    await expect(still.frames).toBeGreaterThan(3);
+    await expectStill(still);
+    await pushState(s0);
+  },
+};
+
+/** A reader scrolled down to the README while claims land above it (agents claim often; the claimed column beside
+ *  the dashboard grows taller than the dashboard): the page is re-rendered whole on every push, which drops the node
+ *  the browser's own scroll anchoring holds, so the README was pushed down by every claim (MEASURED on the live page,
+ *  Nov 25: 84 px per claim). Now the render keeps the reader's place: the README and what follows stay where they were
+ *  on screen, frame by frame, and no layout shift is reported. */
+export const LiveAboveReaderStill = {
+  name: 'Live · claims land above a reader scrolled to the README: what they read stays put (0 px, CLS 0)',
+  render: render({ kpi_layout: FIX.kpi_layout }),
+  play: async () => {
+    const VT = window.VT;
+    await landing();
+    await quiet(document.querySelector('#vt-home'));
+    const readme = () => document.querySelector('[data-section="readme"]');
+    window.scrollTo(0, Math.max(0, box(readme()).top + window.scrollY - 80));
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+    await expect(window.scrollY).toBeGreaterThan(0);
+    // what is on screen now, below the reader's place: the README and every heading in view
+    const inView = () => [readme(), ...document.querySelectorAll('.pg-body h2, .pg-body h3')].filter((el) => el && box(el).height > 0);
+    const keys = inView().filter((el) => box(el).top >= 0 && box(el).top < innerHeight).map((el) => (el.dataset.section ? `[data-section="${el.dataset.section}"]` : el.textContent.trim()));
+    await expect(keys.length).toBeGreaterThan(0);
+    const find = () => keys.map((k) => (k.startsWith('[') ? document.querySelector(k) : inView().find((el) => el.textContent.trim() === k)));
+    const file = VT.B.track(TRACK).data;
+    const more = clone(file);
+    const claim = more.claims[0];
+    for (let i = 0; i < 16; i++) more.claims.unshift(Object.assign(clone(claim), { id: `rec-live-${i}`, kind: 'note', verdict: null, file: null, text: `Live note ${i}: an agent says what it did, a line or two of words that wrap in the column`, ts: new Date(Date.now() - i * 1000).toISOString() }));
+    const grown = clone(more);
+    const tall = { dash: 0, claimed: 0 };
+    const still = await stillWhile(find, async () => {
+      await push(grown);
+      // the case is real only when the claims are longer than the dashboard beside them (their own height: scrollHeight)
+      tall.dash = box(document.querySelector('[data-testid="vt-ov-slot"]')).height;
+      tall.claimed = document.querySelector('[data-testid="vt-claimed"]').scrollHeight;
+      await push(clone(file)); await push(clone(grown));
+    });
+    await expect(tall.claimed).toBeGreaterThan(tall.dash + 100);
+    await expect(still.frames).toBeGreaterThan(3);
+    await expectStill(still);
+  },
+};
+
+/** An older bundle's layout proposal (Stable's older vt state, ticking the bundle beside Preview's) reads as what it
+ *  is, quietly, in the KPIs header: superseded by the note's own layout (since PEP 0011 §16 an agent's layout is set on
+ *  the note directly, so nothing is left to accept), the reason in its title; no Preview, Accept or Reject anywhere,
+ *  and the header keeps its one line, so nothing moves when it comes and goes (Zach's feedback fb-05ff0963: "a proposal
+ *  older than the note's own layout shows as superseded, not offered for Accept"). */
+export const SupersededProposal = {
+  name: 'Older bundle\'s layout proposal · reads "superseded" in the header, no Accept; nothing moves when it comes or goes',
+  render: render({ kpi_layout: FIX.kpi_layout, kpi_layout_proposals: older }),
+  play: async ({ canvasElement }) => {
+    const VT = window.VT;
+    await landing();
+    await quiet(canvasElement);
+    const head = () => canvasElement.querySelector('[data-testid="vt-ov-head"]');
+    const tag = await until(() => head().querySelector('[data-testid="vt-ov-superseded"]'), 'the superseded word in the KPIs header');
+    await expect(tag.textContent.trim()).toBe('1 superseded proposal');
+    await expect(tag.title).toMatch(/^Not drawn: a KPI layout claude-code · claude-opus-5-5 set .+, which an older vt state lists as a proposal\./);
+    await expect(tag.title).toMatch(/the note's own layout, drawn here, is a different one\.$/);
+    await expect(tag.querySelectorAll('button, a, [data-act]').length).toBe(0);
+    await expect([...canvasElement.querySelectorAll('button')].map((b) => b.textContent.trim()).filter((s) => /^(Preview|Previewing|Accept|Reject)$/.test(s))).toEqual([]);
+    // inside the header's one line, at its right end
+    const h = box(head());
+    await expect(box(tag).top).toBeGreaterThanOrEqual(h.top);
+    await expect(box(tag).bottom).toBeLessThanOrEqual(h.bottom);
+    // Preview's pass (no proposal), then Stable's again: the word goes and comes, the header's height and everything else stay
+    const h0 = h.height;
+    const file = VT.B.track(TRACK).data;
+    const without = clone(file);
+    delete without.kpi_layout_proposals;
+    const still = await stillWhile(marks, async () => { await push(without); await push(clone(file)); });
+    await expectStill(still);
+    await expect(box(head()).height).toBe(h0);
+    await push(without);
+    await until(() => !head().querySelector('[data-testid="vt-ov-superseded"]'), 'the word gone with the proposal');
+    await expect(box(head()).height).toBe(h0);
+    await expect(acts.length).toBe(0);
+  },
+};

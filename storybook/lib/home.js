@@ -192,6 +192,7 @@ function render() {
   root.dataset.route = r.name;
   root.dataset.audience = VT.B.bundle && VT.B.bundle.audience ? VT.B.bundle.audience.kind : '';
   const kept = VT.keptOpen ? VT.keptOpen(root) : null, held = VT.keptFocus ? VT.keptFocus(root) : null;
+  const place = VT.readerPlace ? VT.readerPlace(root.querySelector('main')) : [];
   root.innerHTML =`${sidebar}<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
     + `<div class="topbar"><button class="btn icon" data-testid="vt-home-menu" data-act="drawer" aria-label="Open the sidebar">${VT.ui.icon({ name: 'menu' })}</button><b class="ell">${VT.esc(title)}</b></div>`
     + `${area.render(r)}${VT.doc && VT.pop && area.popover ? area.popover(VT.pop, r) : ''}</main>`
@@ -201,6 +202,7 @@ function render() {
   if (VT.refocus) VT.refocus(root, held);
   root.dataset.ready = '1';
   if (area.after) area.after(root.querySelector('main'), r);
+  if (VT.keepPlace) VT.keepPlace(root.querySelector('main'), place);
 }
 
 /** app.js's click delegation (see the WHY at the top). */

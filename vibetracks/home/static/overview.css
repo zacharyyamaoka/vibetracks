@@ -9,8 +9,11 @@
 .ov-stand { margin: 0; display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--ink-2); font-size: var(--fs-footnote, 13px); }
 .ov-stand .ov-word { flex: none; }
 .ov-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-answers { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; font-size: 12.5px; color: var(--ink-2); }
-.ov-a { display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; padding: 2px 9px; border-radius: 999px; background: var(--alpha-1); min-width: 0; }
+/* one line whatever the answers say (WHY: their words are vt state's, new on every pass; a Moving answer that grew wrapped
+   the row and moved the KPIs under it, fb-b64dda95): each answer gives way after an ellipsis, its why in its title */
+.ov-answers { margin: 0; display: flex; flex-wrap: nowrap; gap: 6px 8px; font-size: 12.5px; color: var(--ink-2); min-width: 0; overflow: hidden; }
+.ov-a { display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; padding: 2px 9px; border-radius: 999px; background: var(--alpha-1); min-width: 0; flex: 0 1 auto; }
+.ov-answers .ov-word { flex: none; }
 .ov-a b { font-weight: 600; color: var(--ink); flex: none; }
 .ov-aw { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
 
@@ -28,6 +31,12 @@
 .pg-h2.ov-h > .pg-hs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-hstate { margin-left: auto; flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 12px; font-weight: 400; line-height: 18px; color: var(--ink-2); padding: 0 9px; border-radius: 999px; background: var(--alpha-1); }
+/* a second status beside the first keeps to its right, never pushed apart by the auto margin */
+.ov-hstate + .ov-hstate { margin-left: 6px; }
+/* an older bundle's layout proposal: one quiet word at the header's right end, "1 superseded proposal", its reason in
+   its title; never a card, never an Accept (overview.js superseded; Zach, 2026-10-29, fb-05ff0963) */
+.ov-hstate.ov-superseded { background: none; color: var(--ink-3); padding: 0 2px; text-decoration: underline dotted var(--ink-3);
+  text-underline-offset: 2px; cursor: help; }
 /* an older bundle's layout proposal is said here, in a title, never drawn (overview.js olderProposals) */
 .ov-how[title] { text-decoration: underline dotted var(--ink-3); text-underline-offset: 2px; cursor: help; }
 

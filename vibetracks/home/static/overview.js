@@ -193,10 +193,29 @@
    *  pushed it down when it came and pulled it up when the bundle carried the order, seconds after the drag. */
   O.headState = (t) => {
     const p = t ? pending.get(t.id) : null;
-    if (!p) return '';
-    const text = p.error ? p.error : 'Saving the new order…';
-    return `<span class="ov-hstate" data-testid="vt-ov-state" data-state="saving" role="status" title="${esc(p.error || 'Saving the new order to the note: the writer host applies it, then the page draws the note\'s order.')}">${esc(text)}</span>`;
+    const text = p ? (p.error ? p.error : 'Saving the new order…') : '';
+    const saving = p ? `<span class="ov-hstate" data-testid="vt-ov-state" data-state="saving" role="status" title="${esc(p.error || 'Saving the new order to the note: the writer host applies it, then the page draws the note\'s order.')}">${esc(text)}</span>` : '';
+    return saving + superseded(t);
   };
+  /** An older bundle's layout proposals, said as what they are in one quiet word at the header's right end: "1
+   *  superseded proposal" (the note's own layout, drawn, is a different one) or "1 proposal, already the note's layout";
+   *  the reason in its title (olderProposals). Never a card, never Preview, Accept or Reject. WHY (Zach, 2026-10-29,
+   *  fb-05ff0963: "a proposal older than the note's own layout shows as superseded, not offered for Accept"): since PEP
+   *  0011 §16 an agent's layout is set on the note directly, so whatever an older vt state still lists has been applied
+   *  or replaced since; and in the header, which stays one line, it moves nothing when Stable's and Preview's passes take
+   *  turns writing the bundle. '' when there is none. */
+  function superseded(t) {
+    const file = t && VT.B && VT.B.track ? VT.B.track(t.id).data : null;
+    const e = t && VT.kpi && VT.kpi.load ? VT.kpi.load(t.id) : null;
+    const props = ((file && file.kpi_layout_proposals) || []).filter((x) => x && x.layout && Array.isArray(x.layout.groups));
+    if (!props.length || !e || !e.data) return '';
+    const d = { file };
+    const layout = bundleLayout(t, d, e.data);
+    const same = props.filter((x) => D().signature(x.layout) === D().signature(layout)).length;
+    const n = props.length - same;
+    const word = n ? `${n} superseded proposal${n === 1 ? '' : 's'}` : `${same} proposal${same === 1 ? '' : 's'}, already the note's layout`;
+    return `<span class="ov-hstate ov-superseded" data-testid="vt-ov-superseded" data-state="${n ? 'superseded' : 'applied'}" title="${esc(olderProposals(d, layout))}">${esc(word)}</span>`;
+  }
 
   // ------------------------------------------------------------------ after a render: the dashboard into its kept host
   O.after = function after(main, t, d) {

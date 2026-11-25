@@ -235,7 +235,7 @@
   VT.ui.claimsList = ({ claims = [] } = {}) => {
     const list = claims.filter((c) => c.kind !== 'audit');
     if (!list.length) return '';
-    return `<aside class="claimed" data-testid="vt-claimed" aria-label="Claimed"><div class="claimed-h"><span class="pg-tag claimed-tag">claimed</span><span class="faint">what agents and people said, checked against what was measured</span></div>
+    return `<aside class="claimed" data-testid="vt-claimed" data-keep-scroll="claimed" aria-label="Claimed"><div class="claimed-h"><span class="pg-tag claimed-tag">claimed</span><span class="faint">what agents and people said, checked against what was measured</span></div>
       ${list.map((c) => `<div class="claim" data-testid="vt-claim" data-check="${esc(c.check || '')}"><span class="claim-check ${esc(c.check || '')}">${esc(CHECK[c.check] || c.check || 'unknown')}</span>
         <span class="claim-t">${esc(c.text)}</span><small class="faint">${esc(c.kind)}${c.target ? ` · ${esc(claimTarget(c.target))}` : ''}${c.why ? ` · ${esc(c.why)}` : ''} · ${esc([(c.by || {}).agent, (c.by || {}).model].filter(Boolean).join(' · ') || 'a person')} · ${esc(VT.ago(c.ts))}</small></div>`).join('')}</aside>`;
   };
@@ -785,6 +785,9 @@
     const st = state || {};
     // WHY "last activity (agent or producer)" (V-12): the time is vt state's moving.last_activity, the newest of agent
     // time and producer writes, so "last action" misnamed a producer's write as an agent's
+    // WHY the line keeps two lines' height and its whole text in its title (pages.css .pg-tsub; Zach, 2026-10-29,
+    // fb-b64dda95: "The dashboard randomly shifts and moves while I'm reading it"): these are vt state's words, new on
+    // every pass, and a why that grew onto another line moved the hero, the KPIs and everything under them 25 px
     const sub = [VT.ui.stateWord(st), esc(st.why), VT.ui.health({ color: health }), lastAction ? `<span data-testid="vt-track-last-activity">last activity (agent or producer) ${esc(VT.ago(lastAction))}</span>`
       : ingested === false ? '<span class="unk pg-in">no producer write in 7 d · agents not ingested</span>' : '<span class="unk pg-in">no activity in 7 d</span>'].join(' <span class="faint">·</span> ');
     const shareBtn = share ? `<button class="btn small ghost pg-share" data-act="share" data-id="${esc(id)}" data-testid="vt-track-share" title="Which shares cover this track (view-only)">${VT.ui.icon({ name: 'open' })}${share.count == null ? 'Share' : share.count ? `Shared · ${share.count}` : 'Not shared'}</button>` : '';
@@ -794,7 +797,7 @@
     const h1 = renaming ? `<h1 class="editing">${renaming}</h1>` : canRename ? `<h1 data-rename="track:${encodeURIComponent(id)}:title" title="double-click to rename">${esc(title)}</h1>` : `<h1>${esc(title)}</h1>`;
     return `<div class="crumb" data-testid="vt-track-crumb"><a href="#/">Home</a> / ${above}<span>${esc(title)}</span></div>${banner(treeProblems, 'vt-track-tree-problem')}${banner(fileProblems, 'vt-track-files-problem')}
       <div class="pg-titlerow">${h1}${modeHtml}${shareBtn}</div>
-      <p class="sub pg-tsub">${sub}</p>${freshness ? `<p class="pg-note" data-testid="vt-track-freshness">${esc(freshness)}</p>` : ''}${purpose ? `<p class="pg-purpose">${esc(purpose)}</p>` : ''}${needs ? VT.ui.needsBanner(needs) : ''}${tabs ? VT.ui.tabsBar(tabs) : ''}`;
+      <p class="sub pg-tsub" data-testid="vt-track-sub" title="${sub.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()}">${sub}</p>${freshness ? `<p class="pg-note pg-fresh" data-testid="vt-track-freshness" title="${esc(freshness)}">${esc(freshness)}</p>` : ''}${purpose ? `<p class="pg-purpose">${esc(purpose)}</p>` : ''}${needs ? VT.ui.needsBanner(needs) : ''}${tabs ? VT.ui.tabsBar(tabs) : ''}`;
   };
 
   // ------------------------------------------------------------------ the track file -> the parts' props
