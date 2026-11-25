@@ -209,7 +209,8 @@ class ClassifierErrorTest(unittest.TestCase):
             said.classify([{"n": 0, "text": "the search box is off"}], run=run)
         self.assertIn("Failed to authenticate", str(caught.exception))
 
-    def test_the_adapter_says_the_error_in_one_line_and_exits_1(self) -> None:
+    @unittest.skipIf(os.name == "nt", "the stand-in claude is a POSIX script")
+    def test_every_adapter_says_the_error_in_one_line_and_exits_1(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             claude = Path(tmp) / "claude"
             claude.write_text(f"#!{sys.executable}\nimport json, sys\nsys.stdin.read()\n"
@@ -217,12 +218,15 @@ class ClassifierErrorTest(unittest.TestCase):
             claude.chmod(claude.stat().st_mode | stat.S_IEXEC)
             env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ.get('PATH', '')}", "PYTHONPATH": str(REPO)}
             ask = json.dumps({"messages": [{"n": 0, "text": "the search box is off"}], "tracks": []})
-            done = subprocess.run([sys.executable, "-m", "vt_adapters.claude_code", "classify"], input=ask, env=env,
-                                  capture_output=True, text=True, timeout=60, cwd=str(REPO))
-        self.assertEqual(done.returncode, 1, done.stderr)
-        self.assertEqual(done.stdout, "")
-        self.assertNotIn("Traceback", done.stderr)
-        self.assertIn("vt-adapter-claude-code classify: claude -p exit 1: Failed to authenticate", done.stderr)
+            for module, name in (("claude_code", "vt-adapter-claude-code"), ("codex", "vt-adapter-codex"),
+                                 ("notes", "vt-adapter-notes")):
+                with self.subTest(adapter=name):
+                    done = subprocess.run([sys.executable, "-m", f"vt_adapters.{module}", "classify"], input=ask,
+                                          env=env, capture_output=True, text=True, timeout=60, cwd=str(REPO))
+                    self.assertEqual(done.returncode, 1, done.stderr)
+                    self.assertEqual(done.stdout, "")
+                    self.assertNotIn("Traceback", done.stderr)
+                    self.assertIn(f"{name} classify: claude -p exit 1: Failed to authenticate", done.stderr)
 
 
 class AdapterErrorTailTest(unittest.TestCase):
