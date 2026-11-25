@@ -1,0 +1,50 @@
+{
+ "package": "blackbox-agent",
+ "version": "0.1.7",
+ "repo": "~/blackbox_agent (the blackbox_agent lab)",
+ "released_as": "uvx --from git+https://github.com/zacharyyamaoka/blackbox_agent@v0 blackbox",
+ "commit": "c02f44ee5e3d48167180d7fbdbac57ec6eb3d342",
+ "commit_date": "2026-11-25T01:09:45-07:00",
+ "subject": "blackbox-agent 0.1.7: `blackbox check` finds a machine's home path in any tracked text file, not only the built site",
+ "copied": {
+  "modules": "package/src/blackbox_agent/{__init__.py,__main__.py,cli.py,box.py,site.py,lint.py}",
+  "scaffold": "package/src/blackbox_agent/scaffold/",
+  "template": [
+   "template/README.header.md",
+   "template/site/nav.json",
+   "template/tests/test_readme_landing_link.py"
+  ],
+  "license": "package/LICENSE"
+ },
+ "skipped": {
+  "dashboard/, fold/, skill/": "`blackbox new` never reads them (the site build does)",
+  "template/ (the rest)": "box.new() reads only the three files above"
+ },
+ "run_as": "python3 -I -B -c '\u2026from blackbox_agent.cli import main\u2026' new <dir> --name <title> [--owner <login>]",
+ "license": "MIT (LICENSE)",
+ "files": {
+  "LICENSE": "87c7eca1ff5503ce244267a34f00f015e25724b55a87d63faecfd6256831a758",
+  "__init__.py": "a0a403b92e456c9bfe5f173897b1a890b87fcb9c2535a7e1c6c8723bb2f76699",
+  "__main__.py": "1fc094d005d578cbdcaff17c8844304ca3703d70bc668bdbcb6dc268ff5ed44d",
+  "box.py": "60e26fb6d8bd0f7f061188fc45d47f8ce6ebc784bff65a516791a0090ed923e6",
+  "cli.py": "0bb21b8b82b1449792ca544925142f5ac5cb4689fce7f043f17baa1fa3d417a9",
+  "lint.py": "fbfb16e965c43227e6bd40ba69d50934effa6832725595c3afe16e442c327524",
+  "scaffold/AGENTS.md": "6b84b712bff15e58da4c9c23fb702fe422fb38851529a09215e2a7a8615af3a8",
+  "scaffold/OBJECTIVES.md": "5ab5713a60c20f17cf84c49be039b3d9831c069d5c0f28236e79712868b8eada",
+  "scaffold/PROGRESS.md": "264df5255d44db1f621bfd7d2dde967d1874eeafcaacf97190bfba62776a0c9b",
+  "scaffold/README.body.md": "77e3ad16f77dd94222d804114340480b4cc72433db433098af7f73a976689187",
+  "scaffold/REFERENCES.md": "a230df68beafd3e959c1e0f3722ba23b522972e8bf6fdd64025d55cae3581cad",
+  "scaffold/feedback/README.md": "35c50bbc73a4c1f3cf68d2448353437a4aa876b36e73e4943474277ade0fd2ee",
+  "scaffold/github/workflows/pages.yml": "87ee63e2f9b9cdf4f732324afe8f07c39117a2b641c4001a695431f5c29a5cb2",
+  "scaffold/gitignore": "d47e5ae894e638ff4fbb6c42d3858014293f1274c58b2990fe57aadded51b47f",
+  "scaffold/ideas.md": "0b5dd6cd6d1d259fe6deb024f5ac2649e6e0c3b7d9f7aa849d04518110174c48",
+  "scaffold/ledger.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "scaffold/solutions/README.md": "30f6598f140547cb00e6014f56b0f78c5e1c2b2cfd5981a5c0048d76a975578e",
+  "scaffold/specs/README.md": "f4339668d785f4dc455fefd0acc51b8ab63d774b2954ef71f34ec8af2c3ce9ca",
+  "scaffold/status.json": "832fa006410030e0edd5d6f05a575b63185fe8e890c8ee46905dbd1700ee67ed",
+  "site.py": "656dffa6e11d1845c97e11a098353c9dfff3f339626e83ea0a53762bf8a61637",
+  "template/README.header.md": "4ad6326806c1d6b9edd252b38330ba112d0869a9d77cf22b9e88cf30aa7f4bd9",
+  "template/site/nav.json": "9f3434c4092ab8736eea9d292d6358a0bf22b05ce0d2e7827a8ee82759e7f3d8",
+  "template/tests/test_readme_landing_link.py": "dc7908829b742cf4dd22e59055c8be6c6564c4ac59a5d52e0264c62fd4292319"
+ }
+}

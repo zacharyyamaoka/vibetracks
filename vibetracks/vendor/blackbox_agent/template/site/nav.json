@@ -1,0 +1,23 @@
+{
+ "schema": "bb-site-nav/1",
+ "layout": "switcher",
+ "what": "The site bar on every page of this box's site (the blackbox_agent viewer's <bb-site-nav>, CONTRACT §18; vendored in site/dashboard/ by blackbox_agent's tools/vendor_viewer.py): the box's name (to the landing page) then the open dashboard with ▾ in the top row, its menu listing every dashboard under its group's heading (\"layout\": \"switcher\"; \"two-rows\" spreads the dashboards out as tabs instead), the open dashboard's own tabs below. A box adds its own domain dashboard (a page another repo builds, dropped into site/) with one entry in dashboards and its id in order, and that page includes the bar (README.md, 'Add a dashboard'). Every href is relative to this file.",
+ "site": {
+  "name": "{{name}}",
+  "landing": "index.html",
+  "home": "blackbox",
+  "repo": "https://github.com/{{owner}}/{{repo}}"
+ },
+ "groups": [
+  {"id": "box", "label": "Black box", "kind": "box"},
+  {"id": "domain", "label": "{{name}}", "kind": "domain", "color": "#0e7c86", "color_dark": "#4cc2c4"}
+ ],
+ "dashboards": [
+  {
+   "id": "blackbox", "label": "Black box", "group": "box", "icon": "box", "href": "dashboard/", "tabs": "viewer",
+   "about": "The agent's search: the spec, every iteration, the gates, the agents, the activity and the ideas."
+  }
+ ],
+ "order": ["blackbox"],
+ "overflow": {"rule": "priority-plus", "label": "More", "keep": "current", "fold": "short labels first, then the highest priority number, right to left; the open tab never folds"}
+}

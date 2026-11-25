@@ -4,6 +4,7 @@
                            which box is in one, which are archived, and a box's label in the sidebar. This machine only.
 
     vt add <folder | git url> [--parent <track>] [--dir <folder>] [--json]
+    vt new "<title>" [--parent <track>] [--dir <folder>] [--from <track>] [--publish [--public]] [--json]   (PEP 0026)
     vt tree list [--json] | move | pin | unpin | rename | archive | unarchive | section-add | section-remove | section
             | remove                                                            (``vt tree <verb> --help`` says what each takes)
 
@@ -45,13 +46,15 @@ ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived")
 #: status.json's ``status`` (ai-team-status/1) as the page's state words. WHY blocked reads as Needs you: a blocked box
 #: waits on someone, and Claude's amber dot is "waits on you"; the box's own word stays in ``why``.
 STATE_WORDS = {"working": "working", "blocked": "needs_you", "idle": "idle", "done": "done", "paused": "paused"}
-#: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``) and an ``act/tree`` op (PEP 0024 §4).
-OPS = ("add", "move", "pin", "unpin", "rename", "archive", "unarchive", "section-add", "section-remove", "section",
-       "remove")
+#: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``, ``new`` is ``vt new``, PEP 0026) and an
+#: ``act/tree`` op (PEP 0024 §4). In the tree, ``new`` is an ``add`` of the box it has just made.
+OPS = ("add", "new", "move", "pin", "unpin", "rename", "archive", "unarchive", "section-add", "section-remove",
+       "section", "remove")
 #: The CLI verbs that write the tree (``core/parity.py`` TREE_WRITES names one per op).
-CLI_VERBS = ("add",) + tuple(f"tree {op}" for op in OPS if op != "add")
-#: act/tree's body keys.
-ACT_KEYS = ("op", "id", "parent", "before", "after", "index", "label", "name", "source", "path", "dir")
+CLI_VERBS = ("add", "new") + tuple(f"tree {op}" for op in OPS if op not in ("add", "new"))
+#: act/tree's body keys (``title``, ``from``, ``publish`` and ``public`` are ``new``'s: PEP 0026).
+ACT_KEYS = ("op", "id", "parent", "before", "after", "index", "label", "name", "source", "path", "dir", "title", "from",
+            "publish", "public")
 URL = re.compile(r"^(https?://|ssh://|git://|file://|git@[^:/\s]+:)")
 LABEL_MAX = 200
 
@@ -399,7 +402,7 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
     args = dict(args or {})
     if op not in OPS:
         raise TreeError(f"op must be one of {', '.join(OPS)}, not {op!r}")
-    if op == "add":
+    if op in ("add", "new"):
         raw = args.get("path")
         if not isinstance(raw, str) or not raw:
             raise TreeError("name the box's folder")
@@ -601,6 +604,210 @@ def fetch(source: str, dest: str | None = None) -> tuple[Path, bool]:
     return folder, True
 
 
+# ------------------------------------------------------------------------------------------------ a new box (PEP 0026)
+#: blackbox_agent's ``blackbox new``, vendored whole and pinned (tools/vendor_blackbox.py; VENDOR.json holds the commit
+#: and a sha256 per file). WHY vendored: ``vt new`` must work offline, and the acceptance stage has no network and no
+#: ``blackbox`` on PATH, so ``uvx --from git+…@v0 blackbox new`` cannot run there (PEP 0026 §2).
+VENDOR = Path(__file__).resolve().parents[1] / "vendor"
+TITLE_MAX = 200
+
+
+def slug(title: str) -> str:
+    """A title as the box's folder name, the way Zach's boxes are named (``vibetracks_agent``): lower case, ASCII
+    letters and digits, ``_`` between words. WHY ASCII: the folder name is also the GitHub repo's name and the track's id."""
+
+    out = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")[:64].strip("_")
+    return out or "box"
+
+
+def _version(text: str) -> tuple[int, ...] | None:
+    found = re.search(r"(\d+(?:\.\d+)+)", text or "")
+    return tuple(int(part) for part in found.group(1).split(".")) if found else None
+
+
+def starter_version() -> str:
+    return json.loads((VENDOR / "blackbox_agent" / "VENDOR.json").read_text(encoding="utf-8"))["version"]
+
+
+def starter() -> dict[str, Any]:
+    """Which ``blackbox new`` makes the box: an installed ``blackbox`` when it is newer than the vendored copy (the newest
+    at use time, so a blackbox_agent release reaches ``vt new`` without a Vibe Tracks change), else the vendored copy,
+    run isolated (``-I``: no user site, no PYTHONPATH) and writing no bytecode into the package (``-B``)."""
+
+    record = json.loads((VENDOR / "blackbox_agent" / "VENDOR.json").read_text(encoding="utf-8"))
+    vendored = {"argv": [sys.executable, "-I", "-B", "-c",
+                         f"import sys; sys.path.insert(0, {str(VENDOR)!r}); sys.argv[0] = 'blackbox'; "
+                         "from blackbox_agent.cli import main; sys.exit(main())"],
+                "version": record["version"], "where": f"vendored @ {record['commit'][:7]}"}
+    installed = shutil.which("blackbox")
+    if installed:
+        try:
+            said = subprocess.run([installed, "--version"], capture_output=True, text=True, timeout=30,
+                                  stdin=subprocess.DEVNULL)
+            seen = _version(said.stdout + said.stderr) if said.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired):
+            seen = None
+        if seen and seen > (_version(record["version"]) or ()):
+            return {"argv": [installed], "version": ".".join(map(str, seen)), "where": f"installed at {installed}"}
+    return vendored
+
+
+def _gh(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
+    exe = shutil.which("gh")
+    if not exe:
+        raise TreeError("publishing needs GitHub's CLI: install gh (https://cli.github.com), run `gh auth login`, then the "
+                        "same command again; nothing was made", 412)
+    try:
+        return subprocess.run([exe, *args], capture_output=True, text=True, timeout=300, cwd=str(cwd) if cwd else None,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise TreeError(f"gh {' '.join(args[:2])} did not run: {error}", 502) from error
+
+
+def _git(folder: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, input=stdin)
+
+
+def _copy_box(source: Path, dest: Path, title: str) -> None:
+    """``--from``: the source box's own files (what git tracks; every file when it is no repo), never its history, its
+    README's first heading the new title, then one first commit."""
+
+    listed = _git(source, "ls-files", "-z", "--cached")
+    if listed.returncode == 0:
+        names = [n for n in listed.stdout.split("\0") if n]
+    else:
+        names = [p.relative_to(source).as_posix() for p in sorted(source.rglob("*"))
+                 if (p.is_file() or p.is_symlink()) and ".git" not in p.relative_to(source).parts]
+    copied = []
+    for name in names:
+        src, out = source / name, dest / name
+        if src.is_symlink():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(os.readlink(src), out)
+        elif src.is_file():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(src, out)
+        else:
+            continue                    # deleted in the working tree, or a submodule: not a file of the box
+        copied.append(name)
+    readme = dest / "README.md"
+    text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
+    lines = text.splitlines()
+    at = next((i for i, line in enumerate(lines) if line.startswith("# ")), None)
+    if at is None:
+        lines[0:0] = [f"# {title}", ""]
+        if "README.md" not in copied:
+            copied.append("README.md")
+    else:
+        lines[at] = f"# {title}"
+    readme.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    head = _git(source, "rev-parse", "--short", "HEAD")
+    at_sha = f" at {head.stdout.strip()}" if head.returncode == 0 else ""
+    for step in (("init", "-q", "-b", "main"),
+                 ("add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"),
+                 ("commit", "-q", "-m", f"{title}: a copy of {source.name}{at_sha}, without its history (vt new --from)")):
+        done = _git(dest, *step, stdin="\0".join(copied) if step[0] == "add" else None)
+        if done.returncode != 0:
+            raise TreeError(f"git {step[0]} in {dest} failed: {(done.stderr or done.stdout).strip()[-400:]}"
+                            + (" (set git's user.name and user.email, then run the same command again)"
+                               if step[0] == "commit" else ""), 500)
+
+
+def make(title: Any, parent: str | None = None, dest: str | None = None, source: str | None = None,
+         publish: bool = False, public: bool = False, vt_home: Path | None = None, setup: bool = False) -> dict[str, Any]:
+    """``vt new`` and act/tree's ``new`` (PEP 0026): a new box, from ``blackbox new`` (or a copy of ``source``), a git
+    repo with one first commit, published only when asked, then listed in the tree under ``parent``.
+
+    Every check that can refuse runs before anything is made (the title, the parent, the folder, ``gh auth status``), and
+    a box that fails half-way is removed again, so a refusal leaves HOME and the tree as they were."""
+
+    title = _one_line(title if title is not None else "", "a track's name", TITLE_MAX).strip()
+    if not title:
+        raise TreeError("give the track a name: vt new \"<title>\"")
+    if public and not publish:
+        raise TreeError("--public goes with --publish (a public repo is a published one)")
+    path = tree_path(vt_home)
+    tree = read(path)
+    if parent is not None:
+        _need(tree, parent)
+    src_folder, src_track = None, None
+    if source:
+        src_folder = find(tree, source)
+        src_track = source if src_folder is not None else None
+        if src_folder is None:
+            src_folder = Path(os.path.abspath(os.path.expanduser(source)))
+        lack = missing(src_folder)
+        if lack:
+            raise TreeError(f"--from {source}: no track by that id, and {src_folder} is not a box"
+                            + ("" if lack == ["the folder itself"] else f" (it has no {', '.join(lack)})"), 404)
+        if parent is None and src_track is not None:
+            parent = _by_id(tree)[src_track].get("parent")     # a fork sits beside its source
+    folder = Path(os.path.abspath(os.path.expanduser(dest))) if dest else Path.home() / slug(title)
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise TreeError(f"{short_path(folder)} exists already: pass --dir <folder> for the new box", 409)
+    owner = None
+    if publish:
+        signed = _gh(["auth", "status"])
+        if signed.returncode != 0:
+            raise TreeError("publishing needs gh signed in to GitHub: run `gh auth login`, then the same command again; "
+                            "nothing was made", 412)
+        who = _gh(["api", "user"])
+        try:
+            owner = json.loads(who.stdout).get("login") if who.returncode == 0 else None
+        except ValueError:
+            owner = None
+    existed = folder.exists()
+    try:
+        if src_folder is not None:
+            folder.mkdir(parents=True, exist_ok=True)
+            _copy_box(src_folder, folder, title)
+            made_by = f"as a copy of {src_track or short_path(src_folder)}, without its history"
+        else:
+            run = starter()
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            argv = [*run["argv"], "new", str(folder), "--name", title] + (["--owner", owner] if owner else [])
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=300, cwd=str(folder.parent),
+                                  stdin=subprocess.DEVNULL)
+            if done.returncode != 0:
+                raise TreeError(f"blackbox new failed: {(done.stderr or done.stdout).strip()[-500:]}", 500)
+            if _git(folder, "rev-parse", "--verify", "-q", "HEAD").returncode != 0:
+                raise TreeError(f"blackbox new made no first commit in {folder}", 500)
+            made_by = f"with blackbox new (blackbox-agent {run['version']}, {run['where']})"
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        if existed:
+            folder.mkdir(exist_ok=True)         # it was an empty folder before: leave it so
+        raise
+    published, publish_error = None, None
+    if publish:
+        create = _gh(["repo", "create", folder.name, "--public" if public else "--private", "--source", str(folder),
+                      "--push"], cwd=folder)
+        if create.returncode == 0:
+            published = next((line.strip() for line in reversed(create.stdout.splitlines()) if line.strip()), None)
+        else:
+            publish_error = (create.stderr or create.stdout).strip()[-400:]
+    with locked(path):
+        before = read(path)
+        after, said = apply(before, "new", {"path": str(folder), "parent": parent})
+        if src_track is not None and not said.get("already") and parent == _by_id(before).get(src_track, {}).get("parent"):
+            after, _ = apply(after, "move", {"id": said["id"], "parent": parent, "after": src_track})
+        if after != before:
+            if setup:
+                done_setup = _ensure_machine()
+                if done_setup:
+                    print(done_setup, file=sys.stderr)
+            write(path, after)
+    where = f" under {parent}" if parent else ""
+    said = {"id": said["id"], "path": short_path(folder), "folder": str(folder), "title": title, "parent": parent,
+            "made_by": made_by, "published": published,
+            "said": f"made {short_path(folder)} {made_by}: a git repo with one commit, listed as {said['id']}{where}"
+                    + (f"; published {published} ({'public' if public else 'private'})" if published else "")}
+    if publish_error is not None:
+        raise TreeError(f"{said['said']}; but publishing failed: {publish_error}. Publish it with: gh repo create "
+                        f"{folder.name} {'--public' if public else '--private'} --source {short_path(folder)} --push", 502)
+    return said
+
+
 def act(vt_home: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """``POST act/tree``: the page's half of every verb above, the same ``apply``."""
 
@@ -609,6 +816,17 @@ def act(vt_home: Path, payload: dict[str, Any]) -> dict[str, Any]:
         raise TreeError(f"unknown field {unknown[0]!r}: act/tree takes {', '.join(ACT_KEYS)}")
     op = payload.get("op")
     args = {k: v for k, v in payload.items() if k != "op"}
+    if op == "new":
+        # PEP 0026: the dialog's Create is `vt new` with the dialog's fields, the same make() (parity, PEP 0020)
+        for key in ("publish", "public"):
+            if not isinstance(args.get(key, False), bool):
+                raise TreeError(f"{key} is true or false")
+        for key in ("parent", "dir", "from"):
+            if args.get(key) is not None and not isinstance(args.get(key), str):
+                raise TreeError(f"{key} must be text")
+        return make(args.get("title"), parent=args.get("parent") or None, dest=args.get("dir") or None,
+                    source=args.get("from") or None, publish=bool(args.get("publish")), public=bool(args.get("public")),
+                    vt_home=vt_home)
     if op == "add":
         source = args.pop("source", None) or args.get("path")
         if not isinstance(source, str) or not source.strip():
@@ -668,6 +886,46 @@ def add_main(argv: list[str] | None = None) -> int:
         return 1
     if cloned:
         said["cloned"] = str(folder)
+    _print(said, args.json)
+    return 0
+
+
+def new_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="vt new", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Make a new track: a new black-box agent repo from blackbox_agent's starter (blackbox new; a copy "
+                    "of another box with --from), a git repo with one first commit, listed in Vibe Tracks' tree under "
+                    "--parent (PEP 0026). Nothing leaves this machine unless --publish.",
+        epilog="The note form, a track note in a space (PEP 0011), is still `vt new <space> <id> --title \"…\" "
+               "[--parent <id>] [--goal …]`.\n\nexamples:\n  vt new \"Grasping\" --parent bam\n"
+               "  vt new \"Grasping v2\" --from grasping\n  vt new \"Grasping\" --publish          (a private GitHub repo)")
+    parser.add_argument("title", help="what the track is called: its README's first heading")
+    parser.add_argument("--parent", help="the track it sits under, by its id (its box folder's name)")
+    parser.add_argument("--dir", help="the box's folder (default: ~/<the title as a folder name>, e.g. ~/grasping)")
+    parser.add_argument("--from", dest="source", metavar="TRACK",
+                        help="copy this box's files (never its history) instead of the starter; a fork sits beside it")
+    parser.add_argument("--publish", action="store_true",
+                        help="also make a GitHub repo and push the first commit: private, needs `gh auth login` first")
+    parser.add_argument("--public", action="store_true", help="with --publish: a public repo instead of a private one")
+    parser.add_argument("--json", action="store_true", help="print what was done as JSON")
+    return parser
+
+
+def new_main(argv: list[str] | None = None) -> int:
+    parser = new_parser()
+    args, extra = parser.parse_known_args(argv)
+    if extra:
+        parser.error(f"unrecognized arguments: {' '.join(extra)} (a title of several words is quoted: vt new \"Two "
+                     f"Words\"; a track note is vt new <space> <id> --title \"…\")")
+    try:
+        said = make(args.title, parent=args.parent, dest=args.dir, source=args.source, publish=args.publish,
+                    public=args.public, setup=True)
+    except TreeError as error:
+        print(f"vt new: {error}", file=sys.stderr)
+        return 1 if error.status >= 500 else 2
+    except Exception as error:  # noqa: BLE001 - vt init's own refusals (a bad config) are said, never a traceback
+        print(f"vt new: {type(error).__name__}: {error}", file=sys.stderr)
+        return 1
     _print(said, args.json)
     return 0
 
@@ -764,5 +1022,5 @@ def tree_main(argv: list[str] | None = None) -> int:
 
 
 __all__ = ["CLI_VERBS", "OPS", "REQUIRED", "SCHEMA", "TreeError", "act", "add_main", "apply", "children", "empty",
-           "facts", "fetch", "find", "full_path", "missing", "read", "short_path", "tree_main", "tree_path", "update",
-           "view", "write"]
+           "facts", "fetch", "find", "full_path", "make", "missing", "new_main", "read", "short_path", "slug", "starter",
+           "starter_version", "tree_main", "tree_path", "update", "view", "write"]

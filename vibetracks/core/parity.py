@@ -100,6 +100,10 @@ __all__ = ["NOTE_FILES", "PROPERTY_TYPE", "VIEW_FILES", "VIEW_PREFERENCES", "EXC
 #: one ``core.boxes.apply``, so the page, the shell and a hand edit of ``<vt home>/tree.json`` (the third half) say the same thing.
 TREE_WRITES = (
     ("add", "add", "boxadd"),
+    # PEP 0026: `vt new "<title>"` and the New track dialog's Create make a new box, then list it as add does; the dialog
+    # writes the very command (its fields are --parent, --dir, --publish, --public). act/tree new takes `from` too; its
+    # page control is the ··· menu's Fork (S2.3), not drawn yet: until it is, a fork is the CLI's (`vt new … --from`)
+    ("new", "new", "boxnew"),
     ("move", "tree move", "boxdrop"),
     ("pin", "tree pin", "boxpin"),
     ("unpin", "tree unpin", "boxunpin"),

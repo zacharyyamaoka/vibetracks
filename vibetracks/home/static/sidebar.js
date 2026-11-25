@@ -428,7 +428,7 @@
   // WHY "Under" (Zach, Oct 25: "one concept. that of a track. tracks can have children tracks"; PEP 0011 §14): a track
   // is made where it sits in the tree, so the command carries --parent, and a parent fixes the space (vt-track-1: a
   // parent is in the same space).
-  const NT = { name: '', space: null, parent: '' };
+  const NT = { name: '', space: null, parent: '', dir: '', publish: false, public: false };
   function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63) || 'track'; }
   /** The spaces this bundle was computed from (state.json inputs), the home space first when it names one. */
   function spaces() {
@@ -451,6 +451,9 @@
     return `vt new ${spaceOf()} ${slug(name || 'track')} --title ${JSON.stringify(name || 'New track')}${p ? ` --parent ${p.id}` : ''}\n`;
   }
   function newTrack() {
+    // PEP 0026: where the tree lists boxes, a new track is a new box (`vt new "<title>"`, boxes.js), and the dialog runs
+    // it; with no box listed the sidebar is the tree of notes, and New track still writes the note's command
+    if (VT.boxes && VT.boxes.active() && VT.boxes.newDialog) return VT.boxes.newDialog(NT, parentsList());
     const ok = !!NT.name.trim(), p = parentTrack(), many = spaces().length > 1, space = spaceOf();
     const options = [`<option value=""${p ? '' : ' selected'}>Nothing: a top-level track</option>`]
       .concat(parentsList().map(({ t, depth }) => `<option value="${esc(t.id)}"${p && p.id === t.id ? ' selected' : ''}>${' '.repeat(depth)}${esc(t.title)}${many && t.space ? ` (${esc(t.space)})` : ''}</option>`)).join('');
@@ -473,8 +476,12 @@
   /** Typing the name updates the command and the Copy button in place (no re-render takes the input from under the
    *  cursor); choosing the parent re-renders the dialog, whose title and space follow it. */
   document.addEventListener('input', (ev) => {
-    if (!(ev.target.dataset && ev.target.dataset.nt === 'name')) return;
+    const field = ev.target.dataset && ev.target.dataset.nt;
+    const boxed = VT.boxes && VT.boxes.active() && VT.boxes.syncNew;
+    if (field === 'dir' && boxed) { NT.dir = ev.target.value; VT.boxes.syncNew(NT); return; }
+    if (field !== 'name') return;
     NT.name = ev.target.value;
+    if (boxed) { VT.boxes.syncNew(NT); return; }
     const text = commandText();
     const pre = document.querySelector('[data-testid="vt-newtrack-command"]');
     if (pre) pre.textContent = text;
@@ -484,7 +491,14 @@
     if (nameless) nameless.hidden = !!NT.name.trim();
   });
   document.addEventListener('change', (ev) => {
-    if (!(ev.target.dataset && ev.target.dataset.nt === 'parent')) return;
+    const field = ev.target.dataset && ev.target.dataset.nt;
+    if (field === 'publish' || field === 'public') {
+      NT[field] = !!ev.target.checked;
+      if (!NT.publish) NT.public = false;
+      VT.render();
+      return;
+    }
+    if (field !== 'parent') return;
     NT.parent = ev.target.value;
     VT.render();
   });
@@ -509,7 +523,12 @@
     rowcopy(el) { VT.pop = null; VT.copy(el.dataset.text, el.dataset.what); },
     theme(el) { VT.S.theme = el.dataset.id; VT.applyTheme(); },
     /** Opens New track: the sidebar's button makes a top-level track; a row's ··· "New sub-track…" names its parent. */
-    newtrack(el) { NT.parent = (el.dataset && el.dataset.parent) || ''; VT.pop = 'newtrack'; },
+    newtrack(el) {
+      NT.parent = (el.dataset && el.dataset.parent) || '';
+      // WHY Publish starts off each time (PEP 0026): local-only is the default, and a push reaches other people
+      Object.assign(NT, { publish: false, public: false });
+      VT.pop = 'newtrack';
+    },
     ntspace(el) { NT.space = el.dataset.id; },
     /** Opens the Share dialog for a track (its ··· menu, or the track page's Share button). */
     share(el) { VT.shareFor = el.dataset.id; VT.pop = 'share'; },
