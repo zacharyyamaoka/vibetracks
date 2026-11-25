@@ -334,6 +334,8 @@ CASES = [
     ("vt-record-1", {**ANSWER, "of": "need:arm/bench-window"}, False,
      "targets are objects (a subagent sid can't be split from a string)"),
     ("vt-record-1", EDIT, True, "an edit"),
+    ("vt-record-1", {**EDIT, "why": 'answer a1: "Pause it"\t\u00e9'}, True, "an edit carries the why it was made for (PEP 0029)"),
+    ("vt-record-1", {**EDIT, "why": 7}, False, "an edit's why is a string"),
     ("vt-record-1", {**EDIT, "key": "vibe-kpi", "value": [{"local": "~/.ssh"}]}, False, "ref-bearing keys are writer-host only"),
     ("vt-record-1", {**EDIT, "key": "vibe-sessions"}, False, "join rules are writer-host only"),
     ("vt-record-1", without(EDIT, "base"), False, "an edit names the note version it was made against"),

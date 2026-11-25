@@ -1613,6 +1613,10 @@ def _say_outcome(decisions: list[dict] | None, record_id: str, pending_on: str) 
     return f"{mine['outcome']}: {mine['why']}"
 
 
+#: The record schema's bound on ``why`` (vt-record-1).
+SET_WHY_MAX = 500
+
+
 def cmd_set(args: argparse.Namespace, ctx: Ctx) -> int:
     from . import apply as apply_mod  # noqa: PLC0415
 
@@ -1622,7 +1626,14 @@ def cmd_set(args: argparse.Namespace, ctx: Ctx) -> int:
     if not args.unset and not args.value:
         raise VerbError(f"vt set {note.track} {key} <value>, or --unset")
     writer = _writer_is_me(note.space, ctx.host)
+    why = args.why
+    if why is not None and len(why) > SET_WHY_MAX:
+        raise VerbError(f"--why is at most {SET_WHY_MAX} characters (the record schema's bound), stored exactly as typed")
     if key in WRITER_ONLY_KEYS:
+        if why is not None:
+            # WHY refused, not dropped (PEP 0029): this path writes the note directly and leaves no record to hold it
+            raise VerbError(f"--why has nowhere to live on {key}: a key that points at files is written straight into "
+                            "the note on the writer host, with no record. Run it without --why.")
         # WHY the writer host only, and no longer "by a person": agents do everything a person does (PEP 0011 §16)
         if not writer:
             raise Refused(f"{key} points at files (or steers the join), so it is edited on the writer host only, in "
@@ -1644,6 +1655,8 @@ def cmd_set(args: argparse.Namespace, ctx: Ctx) -> int:
     said = read_records(ctx.config)
     base = apply_mod.expected_base(note, said, ctx.host)
     line = {"type": "edit", "track": note.track, "by": ctx.by(), "key": key, "value": value, "base": base}
+    if why is not None:
+        line["why"] = why
     full, _ = say(line, now=ctx.now)
     name = writer_name(note.space, ctx.host)
     outcome = _say_outcome(_try_apply_now(ctx, note.track), full["id"], f"pending on {name}") if writer \
@@ -1968,6 +1981,7 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("key", help=f"one of {', '.join(k.removeprefix('vibe-') for k in edit_keys())}")
         p.add_argument("value", nargs="*")
         p.add_argument("--unset", action="store_true", help="remove the key")
+        p.add_argument("--why", help="the reason, kept as typed on the edit record (not for a key that points at files)")
     elif verb in ("accept", "reject"):
         p.description = f"{verb.title()} an edit or a new track (rejecting a new track archives it)."
         p.add_argument("record")

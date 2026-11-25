@@ -300,6 +300,47 @@ class RemoteKpiEditTest(TwoMachines):
         self.assertIn("not one of work's owner_hosts", decision["why"])
 
 
+class SetWhyTest(TwoMachines):
+    """PEP 0029: ``vt set --why`` is kept verbatim on the edit record it writes, as ``why``."""
+
+    WHY = 'answer a1: "Pause it"\tcafé — 休止'
+
+    def test_why_is_stored_byte_for_byte_with_the_stamped_by(self) -> None:
+        out = self.ws.json("set", "arm", "status", "paused", "--why", self.WHY, agent="s-7")
+        self.assertEqual(out["why"].encode(), self.WHY.encode())
+        edit = next(r for r in self.ws.records(self.work) if r["type"] == "edit")
+        self.assertEqual(edit["why"].encode(), self.WHY.encode())
+        self.assertEqual(edit["by"]["agent"], "fake")
+        self.assertEqual(edit["by"]["sid"], "fake:s-7")
+        self.assertEqual(self.front()["vibe-status"], "paused")
+        print(json.dumps(edit, ensure_ascii=False))
+
+    def test_without_why_there_is_no_why_key(self) -> None:
+        self.ws.ok("set", "arm", "status", "paused")
+        edit = next(r for r in self.ws.records(self.work) if r["type"] == "edit")
+        self.assertNotIn("why", edit)
+
+    def test_why_survives_a_second_host_and_the_writers_apply(self) -> None:
+        edit = self.laptop.json("set", "arm", "goal", "Pick two objects", "--why", self.WHY)
+        self.drain(self.laptop)
+        self.sync()
+        self.apply()
+        mine = next(r for r in self.ws.records(self.work / "hosts" / self.laptop.host) if r["id"] == edit["id"])
+        self.assertEqual(mine["why"], self.WHY)
+
+    def test_a_writer_only_key_refuses_why_and_changes_nothing(self) -> None:
+        before = self.note.read_bytes()
+        done = self.ws.vt("set", "arm", "kpi", "producers/arm", "--why", "because")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("--why", done.stdout + done.stderr)
+        self.assertEqual(self.note.read_bytes(), before)
+
+    def test_a_why_over_the_schema_bound_is_refused(self) -> None:
+        done = self.ws.vt("set", "arm", "status", "paused", "--why", "x" * 501)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn("vibe-status", self.front())
+
+
 class AgentEditTest(TwoMachines):
     def test_an_agents_set_is_applied_and_recorded_as_the_agents(self) -> None:
         out = self.ws.ok("set", "arm", "stall-hours", "48", agent="s-3")

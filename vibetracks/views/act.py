@@ -385,8 +385,13 @@ def build_record(config: ServeConfig, verb: str, payload: Mapping[str, Any], sta
             raise ActError(400, "of is required: {kind: need, track, id} | {kind: record, id} | {kind: ask, sid, ask}")
         return _record(config, "ack", track, by, of=dict(of))
     if verb == "set":
-        _only(payload, {"track", "key", "value", "base"})
+        _only(payload, {"track", "key", "value", "base", "why"})
         key, value = payload.get("key"), payload.get("value")
+        extra = {}
+        if "why" in payload:
+            if not isinstance(payload["why"], str) or len(payload["why"]) > 500:
+                raise ActError(400, "why is a string of at most 500 characters, stored as typed")
+            extra["why"] = payload["why"]
         if key not in edit_keys():
             raise ActError(400, f"key must be one of {', '.join(edit_keys())}: a key that points at a file is edited "
                                 "on the writer host only")
@@ -401,7 +406,7 @@ def build_record(config: ServeConfig, verb: str, payload: Mapping[str, Any], sta
             base = hashlib.sha256(_note_bytes(config, summary)).hexdigest()
         elif not isinstance(base, str) or not re.fullmatch(r"[0-9a-f]{64}", base):
             raise ActError(400, "base must be the sha256 (hex) of the note bytes the edit was made against")
-        return _record(config, "edit", track, by, key=key, value=value, base=base)
+        return _record(config, "edit", track, by, key=key, value=value, base=base, **extra)
     if verb == "feedback":
         return _record(config, "feedback", track, by, **feedback_fields(payload, state, track, doc))
     if verb == "relation":
