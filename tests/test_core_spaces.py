@@ -517,6 +517,78 @@ class IngestTest(TempCase):
         ingest.run_once(now=T0, poll=False)
         self.assertFalse((self.local / "live.json").exists())
 
+    # -- an idle pass writes nothing (vt serve passes every 10 s; vibetracks_agent's S1.5 compares HOME by content)
+
+    def steady_adapter(self) -> Path:
+        """One adapter that reports the same open session on every poll, with a session_env (adapters.json)."""
+
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        script(bin_dir / "vt-adapter-steady", textwrap.dedent('''\
+            import json, sys
+            assert sys.argv[1:] == ["poll"]
+            print(json.dumps({"schema": "vt-adapter/1", "name": "steady", "ok": True, "sees_all": True,
+                              "open": ["steady:s1"], "unsure": [], "session_env": "STEADY_SESSION"}))
+            '''))
+        return bin_dir
+
+    def home_bytes(self) -> dict[str, str]:
+        """Every file under this machine's HOME (but its temp dir), by content, temp files included."""
+
+        out = {}
+        for path in sorted(self.machine.home.rglob("*")):
+            rel = path.relative_to(self.machine.home)
+            if path.is_file() and rel.parts[0] != "tmp":
+                out[rel.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+        return out
+
+    def test_an_idle_pass_leaves_home_byte_for_byte(self) -> None:
+        with mock.patch.dict(os.environ, {"PATH": str(self.steady_adapter())}):
+            ingest.run_once(now=T0)
+            ingest.run_once(now=T0 + timedelta(seconds=5))
+            before = self.home_bytes()
+            for seconds in (10, 20, 30, 40):          # vt serve's cadence: a pass every 10 s, nothing new
+                ingest.run_once(now=T0 + timedelta(seconds=5 + seconds))
+                after = self.home_bytes()
+                changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+                self.assertEqual(changed, [], f"an idle pass {5 + seconds} s in rewrote {changed}")
+
+    def test_an_idle_minute_refreshes_the_live_file_and_the_last_pass(self) -> None:
+        with mock.patch.dict(os.environ, {"PATH": str(self.steady_adapter())}):
+            ingest.run_once(now=T0)
+            ingest.run_once(now=T0 + timedelta(seconds=30))
+            self.assertEqual(json.loads((self.local / "live.json").read_text())["ts"], ts(T0), "30 s: still the first")
+            ingest.run_once(now=T0 + timedelta(seconds=61))
+            live = json.loads((self.local / "live.json").read_text())
+            self.assertEqual(live["ts"], ts(T0 + timedelta(seconds=61)), "a minute on: fresh again, well inside its ttl")
+            self.assertLess(ingest.LIVE_REFRESH_S * 2, live["ttl_s"])
+            state = json.loads((self.local / "cursors" / "ingest.json").read_text())
+            self.assertEqual(state["last_pass"], ts(T0 + timedelta(seconds=61)))
+
+    def test_a_change_in_the_live_file_is_written_at_once(self) -> None:
+        bin_dir = self.steady_adapter()
+        with mock.patch.dict(os.environ, {"PATH": str(bin_dir)}):
+            ingest.run_once(now=T0)
+            script(bin_dir / "vt-adapter-steady", textwrap.dedent('''\
+                import json
+                print(json.dumps({"schema": "vt-adapter/1", "name": "steady", "ok": True, "sees_all": True,
+                                  "open": [], "unsure": []}))
+                '''))
+            ingest.run_once(now=T0 + timedelta(seconds=10))
+        live = json.loads((self.local / "live.json").read_text())
+        self.assertEqual((live["ts"], live["adapters"][0]["open"]), (ts(T0 + timedelta(seconds=10)), []))
+
+    def test_the_lock_holder_line_is_one_per_process(self) -> None:
+        with mock.patch.object(ingest, "_now", return_value=T0), ingest.ingest_lock(self.local):
+            first = (self.local / "ingest.lock").read_text()
+        with mock.patch.object(ingest, "_now", return_value=T0 + timedelta(seconds=10)), ingest.ingest_lock(self.local):
+            second = (self.local / "ingest.lock").read_text()
+        self.assertEqual(first, second, "the same process holding it again rewrites nothing")
+        self.assertTrue(first.startswith(f"pid {os.getpid()} "), first)
+        (self.local / "ingest.lock").write_text("pid 999999 since 2026-01-01T00:00:00Z\n")
+        with ingest.ingest_lock(self.local):
+            self.assertEqual((self.local / "ingest.lock").read_text(), first, "another holder's line is replaced")
+
 
 class TwoHostsTest(TempCase):
     """Two fake machines in folder-sync's layout: each writes only its own folder; peers' copies land under hosts/."""

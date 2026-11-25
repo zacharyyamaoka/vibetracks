@@ -59,6 +59,12 @@ POLL_S = 10
 FLUSH_EVERY_S = 60
 LIVE_EVERY_S = 60
 TTL_S = 600
+#: An idle pass (nothing new from the spool or the adapters) refreshes this host's live file and the cursor's
+#: ``last_pass`` at most this often, and otherwise writes nothing: vt serve passes every 10 s, and a file rewritten with
+#: only a new time each pass is churn (vibetracks_agent's S1.5 compares HOME by content around a refused ``vt add``,
+#: and a pass landing in its window failed it, 2026-11-25). WHY a minute: the live file's ttl is TTL_S (10 min), so its
+#: ``ts`` is never more than a minute behind and never near stale; a change is written in the pass that sees it.
+LIVE_REFRESH_S = 60
 ROLL_BYTES = 4 * 1024 * 1024
 ADAPTER_PREFIX = "vt-adapter-"
 ADAPTER_TIMEOUT_S = 120
@@ -119,6 +125,35 @@ def _write_atomic(path: Path, text: str) -> None:
         except OSError:
             pass
         raise
+
+
+def _write_changed(path: Path, text: str) -> bool:
+    """``_write_atomic`` when the file does not already hold exactly ``text``; True when it wrote. WHY: a rewrite of
+    the same bytes still makes a temp file and a new mtime, which a watcher of HOME sees as a change."""
+
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return False
+    except (OSError, ValueError):
+        pass
+    _write_atomic(path, text)
+    return True
+
+
+def _same_but(old: Any, new: dict[str, Any], stamp: str) -> bool:
+    """Whether ``old`` (a file's JSON as read) equals ``new`` in every key but ``stamp``."""
+
+    return isinstance(old, dict) and {k: v for k, v in old.items() if k != stamp} == {
+        k: v for k, v in new.items() if k != stamp}
+
+
+def _fresh(stamp: Any, now: datetime, within: float) -> bool:
+    """Whether a file's own time ``stamp`` (RFC 3339) is less than ``within`` seconds before ``now``."""
+
+    try:
+        return 0 <= (now - rules.parse_ts(stamp)).total_seconds() < within
+    except (TypeError, ValueError):
+        return False
 
 
 def _append(path: Path, payload: str) -> None:
@@ -340,6 +375,10 @@ class Pending:
 # ------------------------------------------------------------------------------------------------ the lock
 
 
+#: This process's holder line for ingest.lock, by pid (a forked child writes its own).
+_HOLDER: dict[int, str] = {}
+
+
 @contextmanager
 def ingest_lock(local: Path) -> Iterator[None]:
     """This host's ingest lock: an OS lock on an open handle of ``ingest.lock``, released by the kernel when the
@@ -361,10 +400,16 @@ def ingest_lock(local: Path) -> Iterator[None]:
             except OSError:
                 holder = ""
             raise Busy(f"another vt ingest holds {local / 'ingest.lock'}" + (f" ({holder})" if holder else "")) from None
+        # WHY one line per process, written only when it is not already there: vt serve takes this lock twice a pass,
+        # every 10 s, and a line with the time of each hold rewrote the file each time (see LIVE_REFRESH_S). It names
+        # who holds the lock (a waiting ingest's Busy says so), and since when this process first held it.
+        line = _HOLDER.setdefault(os.getpid(), f"pid {os.getpid()} since {rules.fmt_ts(_now())}\n")
         handle.seek(0)
-        handle.truncate()
-        handle.write(f"pid {os.getpid()} since {rules.fmt_ts(_now())}\n")
-        handle.flush()
+        if handle.read() != line:
+            handle.seek(0)
+            handle.truncate()
+            handle.write(line)
+            handle.flush()
         yield
     finally:
         if locked:
@@ -738,7 +783,7 @@ class Ingest:
             # WHY kept locally: the person-only CLI verbs refuse inside an agent session, detected by the env var each
             # adapter names (PEP 0011 §2.5); vt-live/1 has no field for it, so it lives beside the cursors.
             try:
-                _write_atomic(self.local / "adapters.json", json.dumps(envs, indent=1, sort_keys=True) + "\n")
+                _write_changed(self.local / "adapters.json", json.dumps(envs, indent=1, sort_keys=True) + "\n")
             except OSError:
                 pass
         return statuses
@@ -784,6 +829,7 @@ def run_once(config: cfg.Config | None = None, now: datetime | None = None, flus
         run = Ingest(config, host, now)
         state_path = local / "cursors" / "ingest.json"
         state = _read_state(state_path)
+        held_state = dict(state)
         run.drain()
         # ad-hoc pytest runs the vt_pytest_json plugin spooled, filed under the track whose suite they ran (PEP 0012
         # §2.4); best-effort, it never raises
@@ -795,11 +841,15 @@ def run_once(config: cfg.Config | None = None, now: datetime | None = None, flus
         failures = int(state.get("failures") or 0) + 1 if run.result.failures else 0
         problem = run.result.failures[-1] if run.result.failures else None
         if statuses is not None:
-            # every poll: this host's own current live file (vt state reads it for this host)
-            try:
-                _write_atomic(local / "live.json", json.dumps(run.live_doc(statuses, failures, problem), indent=1) + "\n")
-            except OSError as exc:
-                run.result.failures.append(f"live.json: {exc}")
+            # every poll: this host's own current live file (vt state reads it for this host); one that says the same
+            # but its time is left as it is for up to LIVE_REFRESH_S (an idle pass writes nothing)
+            doc = run.live_doc(statuses, failures, problem)
+            held = _read_state(local / "live.json")
+            if not (_same_but(held, doc, "ts") and _fresh(held.get("ts"), now, LIVE_REFRESH_S)):
+                try:
+                    _write_atomic(local / "live.json", json.dumps(doc, indent=1) + "\n")
+                except OSError as exc:
+                    run.result.failures.append(f"live.json: {exc}")
         # the synced copies, batched
         last_flush = state.get("last_flush")
         due = (flush or last_flush is None or any(_urgent(line) for line in run.pending.lines)
@@ -831,11 +881,14 @@ def run_once(config: cfg.Config | None = None, now: datetime | None = None, flus
             run.result.notes.append("no home space: the live file stays local (run `vt init`)")
         state["failures"] = int(state.get("failures") or 0) + 1 if run.result.failures else 0
         state["last_problem"] = run.result.failures[-1] if run.result.failures else None
-        state["last_pass"] = rules.fmt_ts(now)
-        try:
-            _write_atomic(state_path, json.dumps(state, indent=1, sort_keys=True) + "\n")
-        except OSError as exc:
-            run.result.failures.append(f"cursor: {exc}")
+        # WHY the same rule as the live file: ``last_pass`` alone moving is not worth a write each pass (``vt status``
+        # shows it; it is never more than LIVE_REFRESH_S behind), anything else in the cursor is written at once
+        if not (_same_but(held_state, state, "last_pass") and _fresh(held_state.get("last_pass"), now, LIVE_REFRESH_S)):
+            state["last_pass"] = rules.fmt_ts(now)
+            try:
+                _write_atomic(state_path, json.dumps(state, indent=1, sort_keys=True) + "\n")
+            except OSError as exc:
+                run.result.failures.append(f"cursor: {exc}")
         return run.result
 
 
