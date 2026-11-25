@@ -315,9 +315,11 @@ class AgentsMdTest(unittest.TestCase):
 class FoldedBriefingsTest(unittest.TestCase):
     def test_the_old_briefings_point_at_vt_brief(self) -> None:
         self.assertFalse((REPO / "vibetracks" / "AGENT.md").exists(), "AGENT.md is folded into vt brief")
-        skill = (REPO / "agent" / "claude" / "vibetracks" / "SKILL.md").read_text(encoding="utf-8")
+        # the skill is /vibetrack since 2026-11-25 (Zach: "/vibetrack as it sounds like I am tracking something")
+        skill = (REPO / "agent" / "claude" / "vibetrack" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("vt brief", skill)
-        codex = (REPO / "agent" / "codex" / "vibetracks.md").read_text(encoding="utf-8")
+        self.assertIn("vt create", skill, "a new track is made with vt create (= vt new)")
+        codex = (REPO / "agent" / "codex" / "vibetrack.md").read_text(encoding="utf-8")
         self.assertIn("vt brief", codex)
         from vibetracks import tracks
 

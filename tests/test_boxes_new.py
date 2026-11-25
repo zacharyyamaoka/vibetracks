@@ -164,6 +164,14 @@ class NewCliTest(Home):
         for listed in (self.p, self.c):
             self.assertEqual(git(listed, "status", "--porcelain"), "", "no other box is written")
 
+    def test_create_is_new(self) -> None:
+        # Zach, 2026-11-25: "the agent should have access to the vt cli where it can go like vt create NEW_TRACK_NAME"
+        out = self.vt("create", "Reach Agent", "--parent", "p_agent")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(boxes.missing(self.home / "reach_agent"), [])
+        self.assertEqual(self.entry("reach_agent")["parent"], "p_agent")
+        self.assertIn("create", self.vt("--help").stdout)
+
     def test_the_starter_is_blackbox_new_itself(self) -> None:
         self.assertEqual(self.vt("new", "Same Agent").returncode, 0)
         made = self.home / "same_agent"
