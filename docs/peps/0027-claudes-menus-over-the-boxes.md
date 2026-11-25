@@ -40,7 +40,8 @@ state pass to show.
 | B. The tree file (`"view": {…}`) with a `vt tree view` verb | 5 | – | 4 | 5 | 2 | 82 |
 
 A grouping changes how one viewer draws the list, not the tree: Claude keeps it per app, and `core/parity.py`'s
-`VIEW_PREFERENCES` already says a view preference writes no data and has no verb.
+`VIEW_PREFERENCES` already says a view preference writes no data and has no verb (the boxes' own are listed in
+`BOX_VIEW_PREFERENCES`).
 
 ## 2. The ··· menu (and the right-click menu, the same one)
 
@@ -49,14 +50,14 @@ Claude's items in Claude's order, Claude's letters, Claude's separators, no icon
 | Group | Item | Letter | What it does |
 |---|---|---|---|
 | 1 | **Open in ›** | | Browser tab (the box's own site, on the other loopback name, PEP 0024 §5); VS Code / Cursor (`vscode://file/<folder>`, `cursor://file/<folder>`, listed only when vt serve finds the editor on this machine); GitHub (only when the box's `origin` remote is on github.com) |
-| 2 | **Pin / Unpin** | P | `vt tree pin|unpin` |
+| 2 | **Pin / Unpin** | P | `vt tree pin` / `unpin` |
 | | **Mark as unread / Mark as read** | U | this viewer's "new since you looked" (Claude's blue dot): unread until the track is opened or marked read |
 | | **Rename** | R | `vt tree rename` (the sidebar's label only) |
 | | **Fork** | F | New track's own dialog (PEP 0026) with this box as its source: `vt new "<name>" --from <id> [--parent <its parent>]`, its Create the same `act/tree new` (one path, the CLI's) |
-| 3 | **Move up / Move down** | | `vt tree move --before|--after` (Move up absent on the first sibling, Move down on the last) |
+| 3 | **Move up / Move down** | | `vt tree move --before` / `--after` (Move up absent on the first sibling, Move down on the last; both only in the manual tree, Group by Parent + Sort by Manual, where the order is the one shown) |
 | | **Move to section ›** | | `vt tree section` |
-| 4 | **Pause / Resume** | Z | `vt pause|resume` (§3): Pause on an active track, Resume on a paused one |
-| | **Archive / Unarchive** | A | `vt tree archive|unarchive` |
+| 4 | **Pause / Resume** | Z | `vt pause` / `vt resume` (§3): Pause on an active track, Resume on a paused one |
+| | **Archive / Unarchive** | A | `vt tree archive` / `unarchive` |
 | | **Delete** | D | `vt tree remove`, after its confirmation (the box's folder is never touched) |
 
 A letter runs its item while the menu is open. `Z` because P is Pin's and Z is free (vibetracks_agent PEP 0002).
@@ -104,7 +105,8 @@ shows it, and checked in the submenu.
 - **New section** asks for a name and adds an empty section (`vt tree section-add`, as before). **Reset to defaults**
   puts the four picks back. **View all** opens Home, the table of every track.
 - The picks are this viewer's (`VT.S.boxView`, `vt-home-ui-v1` in localStorage): they survive a reload and a vt serve
-  restart, as the folds do. `core/parity.py` `VIEW_PREFERENCES` names them.
+  restart, as the folds do. `core/parity.py` `BOX_VIEW_PREFERENCES` names them. A drag, Move up / Move down and
+  Alt+↑ / Alt+↓ work only in the manual tree (Parent + Manual): elsewhere the rows are not in the file's order.
 
 ## 5. Parity (PEP 0020)
 
