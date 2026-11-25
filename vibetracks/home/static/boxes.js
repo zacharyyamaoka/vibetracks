@@ -981,7 +981,15 @@
     const t = byId.get(id);
     if (!t) return false;
     VT.go(VT.boxPage.hashOf(id, page || ''));
-    go(t, wanted(t, { page }), null, frame ? { search: '', hash: frame } : null);
+    // the box's own frame (kept or new, §8.1) is sent to the hit's page and place, so a box already open moves there
+    // too. WHY explicit: the route alone shows a kept frame as it was left. (Written against go(t, …) before frames were
+    // kept, this sent nothing: a search hit in a kept box opened the box on its old page.)
+    const f = frames.get(id) || make(t);
+    go(f, t, wanted(t, { page }), null, frame ? { search: '', hash: frame } : null);
+    f.v = String(t.site_version || '');
+    f.used = ++clock;
+    present();
+    evict();
     return true;
   };
   /** The page of the open box's site the route names: its default page (site_default: the dashboard when it has one). */

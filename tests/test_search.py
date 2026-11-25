@@ -401,7 +401,10 @@ try {
   out.specAddress = decodeURIComponent(new URL(page.url()).hash);
   // the keys from inside the box's frame
   await sleep(500);
-  const frameBox = await page.evaluate(() => { const f = [...document.querySelectorAll('#vt-boxpane iframe')].find((x) => x.getBoundingClientRect().width > 0); const r = f.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  // the frame on screen: the element at the pane's centre (each box opened keeps its frame, PEP 0028 §8.1; the parked
+  // ones still have a width, out of the pane)
+  const frameBox = await page.evaluate(() => { const p = document.getElementById('vt-boxpane').getBoundingClientRect(); const x = p.x + p.width / 2, y = p.y + p.height / 2; const el = document.elementFromPoint(x, y); return el && el.tagName === 'IFRAME' ? { x, y } : null; });
+  if (!frameBox) throw new Error('no box frame at the pane centre');
   await page.mouse.click(frameBox.x, frameBox.y);
   await sleep(200);
   out.focusInFrame = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
