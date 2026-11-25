@@ -340,11 +340,15 @@
     ev.preventDefault(); ev.stopImmediatePropagation();
     el.click();
   }, true);
-  // Alt+↑ / Alt+↓ on a focused box row: Move up / Move down among its siblings
+  // Alt+↑ / Alt+↓: Move up / Move down among its siblings, for the focused box row, else (focus elsewhere in the
+  // sidebar, or nowhere) the open box: the selected row is the track a person is on
   document.addEventListener('keydown', (ev) => {
     if (!ev.altKey || ev.ctrlKey || ev.metaKey || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;
-    const row = ev.target && ev.target.closest && ev.target.closest('[data-box-section] [role="treeitem"][data-node^="track:"]');
-    const id = row ? row.dataset.node.slice('track:'.length) : null;
+    const at = ev.target && ev.target.closest ? ev.target : null;
+    const row = at && at.closest('[data-box-section] [role="treeitem"][data-node^="track:"]');
+    let id = row ? row.dataset.node.slice('track:'.length) : null;
+    if (!id && (!at || at === document.body || (at.closest('[data-testid="vt-home-sidebar"]') && !at.closest('input, textarea, select, [contenteditable]')))
+      && VT.route.name === 'track') id = VT.route.id;
     if (!id || !X.has(id)) return;
     ev.preventDefault();
     step(id, ev.key === 'ArrowUp' ? -1 : 1);
