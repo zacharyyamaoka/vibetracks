@@ -194,18 +194,22 @@ either loopback name.
 
 ## 7. Measured
 
-On his tree (49 boxes, 1,602 files), vt serve on this branch over a throwaway HOME:
+On his tree (49 boxes, 1,602 files), vt serve on this branch over a throwaway HOME, Playwright's Chromium at 1400×900;
+10 queries typed at 110 ms a key (102 keystrokes, 54 full-text answers drawn), timed in the page with
+`performance.now()` from the key's input event to the rows drawn (`window.__vtSearch.samples`), 2026-11-25 20:19 UTC:
 
-| What | p50 | max |
-|---|---|---|
-| vt serve, "ruler v1" (746 places, 44 tracks) | 40 ms | 53 ms |
-| vt serve, a typical phrase ("search palette", "S2.11", "pause") | 9-17 ms | 54 ms |
-| keystroke → quick-switch rows on screen (in-page `performance.now()`) | MEASURED_QUICK_P50 | MEASURED_QUICK_MAX |
-| keystroke → full-text rows on screen (debounce 40 ms + vt serve + draw) | MEASURED_TEXT_P50 | MEASURED_TEXT_MAX |
-| the first answer after vt serve starts (git lists 49 boxes, reads 1,602 files) | ≈ 1 s, once; the page's idle catalog read pays it |
+| What | p50 | p90 | max |
+|---|---|---|---|
+| vt serve's own time per answer (`took_ms`) | 10.4 ms | 23.2 ms | 49.2 ms |
+| keystroke → quick-switch rows on screen | 3.5 ms | 8.9 ms | 49.4 ms |
+| keystroke → full-text rows on screen (40 ms debounce + vt serve + draw) | 85.2 ms | 132.6 ms | 165 ms |
+| the first answer after vt serve starts (git lists 49 boxes, reads 1,602 files) | ≈ 1 s, once: the page's idle catalog read pays it | | |
 
-Common two-letter prefixes are slower (≈ 100-150 ms for "ru", "the"): the page asks for full text from two characters
-(Claude's palette does too) and the quick switch answers from the first.
+In process, "ruler v1" (746 places in 44 tracks) takes 20-40 ms; a typical phrase ("search palette", "S2.11", "pause")
+5-17 ms. Common two-letter prefixes are slower (≈ 100-150 ms for "ru", "the"): the page asks for full text from two
+characters, as Claude's palette does, and the quick switch answers from the first. The box frames were blocked for
+the timed run (the machine was short of memory that hour, and a box's dashboard runs in a renderer of its own, on
+another origin, so it does not share the palette's main thread); every other check ran with them.
 
 ## 8. Parity (PEP 0020)
 

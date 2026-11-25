@@ -4,7 +4,7 @@
     python3 /home/bam/vibetracks/docs/build_search_report.py [--media DIR] [--out FILE]
 
 Reads DIR (default /home/bam/vibetracks/reports/media/search-2026-11-25): the screenshots (*.png), the hero recording
-(hero.webm, hero.gif), timing.json (keystroke -> rows, in-page) and verify.json; and tools/search_bench/
+(hero.webm, hero.gif, hero-poster.jpg; stills as .webp beside their .png), timing.json (keystroke -> rows, in-page) and verify.json; and tools/search_bench/
 results-2026-11-25.json for the matcher bench. Writes FILE (default /home/bam/vibetracks/reports/media/
 search-2026-11-25.html: it inlines media, so it lives in the gitignored reports/media/).
 """
@@ -22,12 +22,12 @@ MEDIA = Path("/home/bam/vibetracks/reports/media/search-2026-11-25")
 OUT = Path("/home/bam/vibetracks/reports/media/search-2026-11-25.html")
 
 SHOTS = [
-    ("01-sidebar-search-row.png", "The sidebar's Search row", "Claude's row: the magnifier, \"Search\", and \"Ctrl+K\" at its right end, "
+    ("01-sidebar-search-row.webp", "The sidebar's Search row", "Claude's row: the magnifier, \"Search\", and \"Ctrl+K\" at its right end, "
      "below New track and above the tracks."),
-    ("02-palette-empty.png", "Ctrl+K on a track", "The empty palette: the open track's tabs, then the tracks opened last."),
-    ("03-ruler-v1.png", "\"ruler v1\", the open track first", "Zach's own case on his 49 boxes: every place the open track's files say it, "
+    ("02-palette-empty.webp", "Ctrl+K on a track", "The empty palette: the open track's tabs, then the tracks opened last."),
+    ("03-ruler-v1.webp", "\"ruler v1\", the open track first", "Zach's own case on his 49 boxes: every place the open track's files say it, "
      "its file and line, the match bold, then every other track's."),
-    ("04-landed-on-spec.png", "Enter on the first place", "S2.11's line opens Vibe Tracks Agent on its Spec tab (the box has no SOURCES.md, so a "
+    ("04-landed-on-spec.webp", "Enter on the first place", "S2.11's line opens Vibe Tracks Agent on its Spec tab (the box has no SOURCES.md, so a "
      "note's own page would be empty; the tab lists it)."),
 ]
 
@@ -49,7 +49,7 @@ def main() -> int:
 
     hero = ""
     if (media / "hero.webm").is_file():
-        poster = f' poster="{data_uri(media / "hero-poster.png", "image/png")}"' if (media / "hero-poster.png").is_file() else ""
+        poster = f' poster="{data_uri(media / "hero-poster.jpg", "image/jpeg")}"' if (media / "hero-poster.jpg").is_file() else ""
         fallback = f'<img src="{data_uri(media / "hero.gif", "image/gif")}" alt="The palette in use">' if (media / "hero.gif").is_file() else ""
         hero = (f'<figure class="hero"><video autoplay muted loop playsinline controls{poster}>'
                 f'<source src="{data_uri(media / "hero.webm", "video/webm")}" type="video/webm">{fallback}</video>'
@@ -65,7 +65,9 @@ def main() -> int:
         times = (f"<tr><td>vt serve's answer (in the response)</td><td>{t['server']['p50']} ms</td><td>{t['server']['p90']} ms</td><td>{t['server']['max']} ms</td></tr>"
                  f"<tr><td>keystroke → quick-switch rows on screen</td><td>{t['quick']['p50']} ms</td><td>{t['quick']['p90']} ms</td><td>{t['quick']['max']} ms</td></tr>"
                  f"<tr><td>keystroke → full-text rows on screen</td><td>{t['text']['p50']} ms</td><td>{t['text']['p90']} ms</td><td>{t['text']['max']} ms</td></tr>")
-        timing_note = (f"{t['keystrokes']} keystrokes over {len({s['q'] for s in t['samples'] if len(s['q']) > 2})} queries typed at 110 ms a key, "
+        typed = {s["q"] for s in t["samples"]}
+        queries = sorted(q for q in typed if not any(o != q and o.startswith(q) for o in typed))
+        timing_note = (f"{t['keystrokes']} keystrokes over {len(queries)} queries ({esc(', '.join(queries))}) typed at 110 ms a key, "
                        f"{t['answered']} full-text answers drawn; in-page <code>performance.now()</code>, measured {esc(t['when'])}.")
     else:
         times, timing_note = "", "No timing run saved."
@@ -73,7 +75,7 @@ def main() -> int:
     if verify:
         checks = "".join(f"<li class={'ok' if c['pass'] else 'bad'}>{'✓' if c['pass'] else '✗'} {esc(k)}</li>" for k, c in verify["checks"].items())
     shots = "".join(
-        f'<figure><img src="{data_uri(media / f, "image/png")}" alt="{esc(title)}"><figcaption><b>{esc(title)}.</b> {esc(cap)}</figcaption></figure>'
+        f'<figure><img src="{data_uri(media / f, "image/webp")}" alt="{esc(title)}"><figcaption><b>{esc(title)}.</b> {esc(cap)}</figcaption></figure>'
         for f, title, cap in SHOTS if (media / f).is_file())
 
     page = f"""<!doctype html>
@@ -86,7 +88,7 @@ body {{ margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 sys
 main {{ max-width: 1100px; margin: 0 auto; padding: 28px 16px 64px; }}
 h1 {{ font-size: 26px; margin: 0 0 6px; }} h2 {{ font-size: 18px; margin: 34px 0 10px; }}
 .verdict {{ font-size: 17px; margin: 8px 0 18px; }} .muted {{ color: var(--ink2); }}
-figure {{ margin: 18px 0; }} figure img, figure video {{ width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; }}
+figure {{ margin: 18px 0; }} figure video {{ width: 100%; }} figure img {{ width: auto; max-width: 100%; }} figure img, figure video {{ border-radius: 10px; border: 1px solid var(--line); display: block; }}
 figcaption {{ color: var(--ink2); font-size: 13.5px; margin-top: 6px; }}
 table {{ border-collapse: collapse; width: 100%; font-size: 14px; background: var(--card); }}
 th, td {{ border-bottom: 1px solid var(--line); padding: 7px 9px; text-align: left; font-variant-numeric: tabular-nums; }}
