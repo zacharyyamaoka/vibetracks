@@ -208,16 +208,28 @@ process.stdout.write(JSON.stringify(out));
 
 CAP = COMMON + r"""
 const ids = JSON.parse(process.argv[5]);
+const memory = JSON.parse(process.argv[6]);
 const browser = await chromium.launch();
 const out = { opened: [] };
 try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await page.addInitScript((memory) => Object.defineProperty(navigator, 'deviceMemory', { value: memory }), memory);
+  const asked = [];
+  page.on('request', (request) => asked.push(new URL(request.url()).pathname));
   await page.goto(`${base}/#/`);
   await page.waitForSelector('[data-testid="vt-side-track"]');
-  for (const id of ids) {
-    await page.evaluate((id) => { location.hash = `#/track/${id}`; }, id);
-    out.opened.push({ id, ...(await until(page, `/box/${id}/`, `site of ${id}`)) });
+  async function open(id) {
+    await row(page, id).click();
+    return { id, ...(await until(page, `/box/${id}/`, `site of ${id}`)) };
   }
+  if (memory === 8) {
+    const working = ids.slice(0, 18);
+    for (const id of working) out.opened.push(await open(id));
+    asked.length = 0;
+    for (const id of working) out.opened.push(await open(id));
+    out.revisitRequests = asked.filter((path) => path.startsWith('/box/') || path === '/static/box-frame.html');
+  }
+  for (const id of ids) out.opened.push(await open(id));
   out.keep = await page.evaluate(() => window.VT.boxes.KEEP);
   out.frames = await page.evaluate(() => [...document.querySelectorAll('#vt-boxpane iframe')].map((f) => f.dataset.box));
 } finally {
@@ -306,17 +318,26 @@ class NoBlankPaneTest(Served):
 
 @unittest.skipUnless(playwright_ready(), "no Playwright with a browser in storybook/node_modules")
 class KeptFrameCapTest(Served):
-    def test_at_most_keep_frames_the_least_recently_opened_go_first(self) -> None:
-        extra = [make_box(self.root, f"extra_{n:02d}_agent", f"Extra {n:02d} Agent") for n in range(10)]
+    def assert_cache_behavior(self, count: int, memory: int) -> dict:
+        extra = [make_box(self.root, f"extra_{n:02d}_agent", f"Extra {n:02d} Agent") for n in range(count)]
         add_to_tree(self.server, *extra)
         ids = [folder.name for folder in extra]
-        seen = run(CAP, self.server, self.package, json.dumps(ids))
+        seen = run(CAP, self.server, self.package, json.dumps(ids), json.dumps(memory))
         for step in seen["opened"]:
             self.assertTrue(step["ok"], step)
         keep = seen["keep"]
         self.assertIsInstance(keep, int)
         self.assertLess(keep, len(ids), "the test opens more boxes than are kept")
         self.assertEqual(sorted(seen["frames"]), sorted(ids[-keep:]), f"the {keep} most recently opened are kept")
+        return seen
+
+    def test_a_desktop_working_set_reopens_without_loading_and_stays_bounded(self) -> None:
+        seen = self.assert_cache_behavior(26, 8)
+        self.assertEqual(seen["revisitRequests"], [], "opening a working set again asks for none of its sites")
+
+    def test_a_low_memory_device_keeps_a_smaller_cache(self) -> None:
+        seen = self.assert_cache_behavior(10, 4)
+        self.assertEqual(seen["keep"], 8)
 
 
 if __name__ == "__main__":
