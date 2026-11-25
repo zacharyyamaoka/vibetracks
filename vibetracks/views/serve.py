@@ -302,6 +302,8 @@ class Served:
         #: whether this launch serves the owner bundle (``<vt home>/bundle``), ticking or not: its pages mark READ_MARK
         self.owner_bundle = False
         self._marked_at: float | None = None
+        #: bundle.json as last read, with the stat it was read at (``bundle``)
+        self._bundle: tuple[Any, dict[str, Any]] | None = None
         #: PEP 0028 §10: /tree.json's view, kept between reads (boxwatch.TreeView), made at the first owner read
         self.tree_view: Any = None
         self._tree_lock = threading.Lock()
@@ -390,8 +392,22 @@ class Served:
             return None
 
     def bundle(self) -> dict[str, Any]:
+        """bundle.json, read again only when its size, time or inode moved (read-only: callers never change it). WHY
+        kept: every /box/ and /tree.json answer asks ``owner()``, and a read is four syscalls, each of which waits for
+        the tick's GIL (PEP 0028 §12); a stat is one."""
+
+        try:
+            info = os.stat(self.config.bundle / "bundle.json")
+            stamp: Any = (info.st_size, info.st_mtime_ns, info.st_ino)
+        except OSError:
+            stamp = None
+        kept = self._bundle
+        if kept is not None and stamp is not None and kept[0] == stamp:
+            return kept[1]
         data = self.read_json("bundle.json")
-        return data if isinstance(data, dict) else {}
+        data = data if isinstance(data, dict) else {}
+        self._bundle = (stamp, data)
+        return data
 
     def capabilities(self) -> dict[str, bool]:
         bundle = self.bundle()
@@ -514,6 +530,42 @@ p.why {{ max-width: 860px; margin: 16px auto 0; padding: 0 28px; color: var(--fa
 </script>
 </body></html>
 """
+
+
+#: A box's cache folder's real path, kept per process: one entry per box (PEP 0028 §12).
+_REALS: dict[str, str] = {}
+
+
+def _open_in(parent: Path, name: str, rel: list[str], keep: bool = False) -> tuple[int, str] | None:
+    """An fd on ``<parent>/<name>/<rel...>`` and the path it was opened at, never out of ``<parent>/<name>``, or None.
+    ``rel``'s parts are already refused when dotted or holding a separator.
+
+    ``keep`` (a package box's build, in Vibe Tracks' own cache): the parent's real path is kept, and the file is first
+    opened under it with no link allowed on any component (``open_no_symlinks``), which, with plain parts, can only be a
+    file inside the build, the same one the full check finds. WHY: realpath is a syscall per path component, twice per
+    file of the page, and each waits for the tick's GIL (PEP 0028 §12). When that open fails (a link inside the build,
+    a build replaced since, no such file), and always for a box's own folder (which a person may move or relink), the
+    full check, as before: realpath of the base and of the target, the target inside the base, then opened."""
+
+    if keep:
+        key = str(parent)
+        real = _REALS.get(key)
+        if real is None:
+            real = _REALS[key] = os.path.realpath(parent)
+        path = os.path.join(real, name, *rel)
+        try:
+            return open_no_symlinks(path), path
+        except (UnsafePath, OSError):
+            _REALS.pop(key, None)
+    base = Path(parent) / name if name else Path(parent)
+    root = os.path.realpath(base)
+    target = os.path.realpath(os.path.join(root, *rel))
+    if os.path.commonpath([root, target]) != root:
+        return None
+    try:
+        return open_no_symlinks(target), target
+    except (UnsafePath, OSError):
+        return None
 
 
 def prebuild(view: dict[str, Any], sites: Path) -> None:
@@ -793,14 +845,14 @@ def make_handler(served: Served):
         def _box(self, rest: str, head: bool) -> None:
             if not served.owner():
                 return self._json(404, {"error": "a share bundle has no boxes"})
-            from ..core import box_sites, boxes  # noqa: PLC0415
+            from ..core import box_sites  # noqa: PLC0415
 
             track, _, sub = rest.partition("/")
             track = unquote(track)
-            try:
-                folder = boxes.find(boxes.read(boxes.tree_path(config.vt_home)), track)
-            except boxes.TreeError:
-                folder = None
+            # PEP 0028 §12: the box, how it builds and what is built, from tree.json's kept view (one stat of the tree
+            # file), never a read of the tree, the box's git files or the cache folder per file of its page
+            entry = served.tree().track(track)
+            folder = Path(entry["folder"]) if entry else None
             if folder is None or not folder.is_dir():
                 return self._json(404, {"error": f"no box {track!r} in the tree"})
             parts = [unquote(p) for p in sub.split("/")]
@@ -808,36 +860,40 @@ def make_handler(served: Served):
             if any(p.startswith(".") or "/" in p or "\\" in p or "\x00" in p for p in parts if p):
                 return self._json(404, {"error": "no such file"})
             rel = [p for p in parts if p]
-            how = box_sites.kind(folder)
-            if how == "package":
-                # PEP 0028: what blackbox build made of the box's HEAD, from Vibe Tracks' cache (never the box); the
-                # build is queued here when HEAD is not built yet, and the older build is served meanwhile
-                sites = box_sites.root(config.vt_home)
-                now = box_sites.ensure(folder, sites, opened=True)
-                base = box_sites.served_dir(folder, sites)
-                if base is None:
-                    if rel and rel != ["index.html"]:
-                        return self._json(404, {"error": f"{track}'s site is not built yet"})
-                    if now.get("phase") == "failed":
-                        return self._readme(track, folder, head, why=f"Its site did not build ({now.get('error')}), "
-                                                                       "so this is its README.")
-                    return self._building(track, folder, now, head)
+            build = entry.get("site_build") or {}
+            how = build.get("kind") or box_sites.kind(folder)
+            if not rel or sub.endswith("/"):
+                files = rel + ["index.html"]
             else:
-                site = folder / "site"
+                files = rel
+            opened = None
+            if how == "package":
+                sites = box_sites.root(config.vt_home)
+                if build.get("phase") == "built" and build.get("built"):
+                    # HEAD is what is built, as the view last saw it (a second at most): its build, at once
+                    opened = _open_in(box_sites.box_dir(sites, folder), build["built"], files, keep=True)
+                if opened is None:
+                    # PEP 0028: what blackbox build made of the box's HEAD, from Vibe Tracks' cache (never the box);
+                    # the build starts here when HEAD is not built yet (§9: at once), and the older build is served
+                    # meanwhile
+                    now = box_sites.ensure(folder, sites, opened=True)
+                    base = box_sites.served_dir(folder, sites)
+                    if base is None:
+                        if rel and rel != ["index.html"]:
+                            return self._json(404, {"error": f"{track}'s site is not built yet"})
+                        if now.get("phase") == "failed":
+                            return self._readme(track, folder, head, why=f"Its site did not build ({now.get('error')}), "
+                                                                           "so this is its README.")
+                        return self._building(track, folder, now, head)
+                    opened = _open_in(base.parent, base.name, files, keep=True)
+            else:
                 built = how == "files"
-                base = site if built else folder
                 if not rel and not built:
                     return self._readme(track, folder, head)
-            if not rel or sub.endswith("/"):
-                rel.append("index.html")
-            root = os.path.realpath(base)
-            target = os.path.realpath(os.path.join(root, *rel))
-            if os.path.commonpath([root, target]) != root:
+                opened = _open_in(folder, "site", files) if built else _open_in(folder, "", files)
+            if opened is None:
                 return self._json(404, {"error": "no such file"})
-            try:
-                fd = open_no_symlinks(target)
-            except (UnsafePath, OSError):
-                return self._json(404, {"error": "no such file"})
+            fd, target = opened
             with os.fdopen(fd, "rb") as handle:
                 info = os.fstat(handle.fileno())
                 if not stat.S_ISREG(info.st_mode):

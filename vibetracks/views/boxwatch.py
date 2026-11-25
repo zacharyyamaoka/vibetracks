@@ -268,6 +268,8 @@ class TreeView:
         self.body: bytes | None = None
         self.tree_stamp: tuple | None = None
         self.epochs: dict[str, int] = {}
+        #: the current view's tracks by id (``track``), with the view they index
+        self._index: tuple[dict[str, Any], dict[str, dict[str, Any]]] | None = None
         #: a box this process wrote into: the next read computes (read-your-writes for act/boxfeedback)
         self.forced = False
         #: the last view whose tree file parsed: shown while a hand edit of the file does not
@@ -295,6 +297,15 @@ class TreeView:
         box_sites.unlisten(self.wake.set)
         if self.watch is not None:
             self.watch.close()
+
+    def track(self, track_id: str) -> dict[str, Any] | None:
+        """One track of the current view (``current``: one stat of the tree file), by id; None when the tree has none."""
+
+        view = self.current()[0]
+        index = self._index
+        if index is None or index[0] is not view:
+            index = self._index = (view, {t["id"]: t for t in view.get("tracks") or []})
+        return index[1].get(track_id)
 
     def moved(self, folder: str) -> None:
         """A box this process wrote into (act/boxfeedback): read again at the next read, without waiting for the look."""

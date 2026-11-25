@@ -11,6 +11,9 @@ What must hold:
 - vt serve: GET /box/<id>/ of a package box builds it in the background and serves the stock landing, its data and its
   dashboard; GET /tree.json carries the box's ``site_build`` and a ``site_version`` that is the commit served; a new
   commit is built again and the version moves, so the open page reloads in place (S1.4);
+- (§12) a file of a built package box is served from tree.json's kept view: no read of the tree, the box's git files,
+  its workflows or the cache folder, no realpath, per file; a link inside the build is still followed within it, one
+  out of it still refused, and a view older than the build still finds the file;
 - (§9) vt serve builds every package box of its tree in the background, at start and when one joins the tree, so no
   click waits for a first build; ``PREBUILD_AT_ONCE`` background builds at a time; a box being opened jumps the queue
   (its build starts at once, whatever the background is doing); the tree bounds the cache (every listed box keeps its
@@ -337,6 +340,70 @@ class PrebuildTest(Root):
             box_sites.ensure(made[0], self.cache, opened=True)
             self.assertTrue(box_sites.wait(30))
         self.assertEqual(fake.done, [made[0].name], "a box being opened builds whatever the disk")
+
+
+class BoxFileTest(unittest.TestCase):
+    """PEP 0028 §12: the per-file work of a box page's ~95 files."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.server = Server(self.root, {"edit": True})
+        self.addCleanup(self.server.close)
+        self.addCleanup(box_sites.wait, 120)
+        self.box = make_package_box(self.root, "fast_agent", "Fast Agent")
+        path = boxes.tree_path(self.server.config.vt_home)
+        tree, _ = boxes.apply(boxes.read(path), "add", {"path": str(self.box)})
+        boxes.write(path, tree)
+        self.sha = git(self.box, "rev-parse", "HEAD")
+        end = time.monotonic() + 120
+        while time.monotonic() < end:
+            status, _, body = self.server.request("GET", "/tree.json")
+            row = json.loads(body)["tracks"][0]
+            if row["site_build"].get("phase") == "built":
+                break
+            time.sleep(0.1)
+        self.assertEqual(row["site_build"]["built"], self.sha, row)
+        self.built = box_sites.box_dir(self.server.config.vt_home / "cache" / "box-sites", self.box) / self.sha
+
+    def get(self, path: str):
+        return self.server.request("GET", path)
+
+    def test_a_built_box_file_reads_no_tree_no_git_file_no_cache_listing_no_realpath(self) -> None:
+        self.get("/box/fast_agent/dashboard/")            # the kept view and the kept real path are in place
+        with mock.patch.object(boxes, "read", wraps=boxes.read) as read, \
+                mock.patch.object(box_sites, "head", wraps=box_sites.head) as head, \
+                mock.patch.object(box_sites, "kind", wraps=box_sites.kind) as kind, \
+                mock.patch.object(box_sites, "_builds", wraps=box_sites._builds) as listing, \
+                mock.patch("os.path.realpath", wraps=os.path.realpath) as realpath:
+            for rel in ("", "dashboard/", "data/state.json", "nav.json", "dashboard/index.html"):
+                status, _, body = self.get(f"/box/fast_agent/{rel}")
+                self.assertEqual(status, 200, rel)
+                self.assertEqual(body, (self.built / (rel + "index.html" if rel.endswith("/") or not rel else rel))
+                                 .read_bytes(), rel)
+        self.assertEqual((read.call_count, head.call_count, kind.call_count, listing.call_count,
+                          realpath.call_count), (0, 0, 0, 0, 0))
+
+    def test_a_link_inside_the_build_is_followed_and_one_out_of_it_refused(self) -> None:
+        (self.built / "alias.json").symlink_to(self.built / "data" / "state.json")
+        (self.built / "out.md").symlink_to(self.box / "README.md")
+        status, _, body = self.get("/box/fast_agent/alias.json")
+        self.assertEqual((status, body), (200, (self.built / "data" / "state.json").read_bytes()), "as before")
+        self.assertEqual(self.get("/box/fast_agent/out.md")[0], 404, "never out of the build")
+        self.assertEqual(self.get("/box/fast_agent/missing.js")[0], 404)
+
+    def test_a_view_older_than_the_build_still_finds_the_file(self) -> None:
+        tree = self.server.served.tree()
+        real = tree.track
+
+        def stale(track_id):
+            entry = real(track_id)
+            return {**entry, "site_build": {**entry["site_build"], "built": "0" * 40}} if entry else entry
+
+        with mock.patch.object(tree, "track", stale):
+            status, _, body = self.get("/box/fast_agent/data/state.json")
+        self.assertEqual((status, body), (200, (self.built / "data" / "state.json").read_bytes()))
 
 
 class ServeTest(unittest.TestCase):

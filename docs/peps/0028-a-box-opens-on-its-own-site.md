@@ -3,8 +3,9 @@
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
   ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes). Amended
   2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) §9 (every box built before it is
-  clicked, the tree bounds the cache) , §10 (`GET /tree.json` reads no box that has not moved) and §11
-  (answers leave at once: no Nagle); lane S, `vt/speed-prebuild`.
+  clicked, the tree bounds the cache) , §10 (`GET /tree.json` reads no box that has not moved), §11
+  (answers leave at once: no Nagle) and §12 (a box page's files are served from the kept view); lane S,
+  `vt/speed-prebuild`.
 - **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
   computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
   ends up showing"; "The cool thing is beacuse its local, we can literatly like see the data updating live." Seen
@@ -218,3 +219,26 @@ headers are acknowledged, and the browser delays that acknowledgement (Linux: at
 dashboard's 95 files over six connections took 700 ms that way. vt serve's handler now sets `TCP_NODELAY`
 (`disable_nagle_algorithm`): 1.2-1.9 ms per file, 180 ms for the 95. No answer changes; every route, the page's own files
 and bundle included, gains the same. Lane S (`vt/speed-prebuild`).
+
+## 12. Amendment, 2026-11-25: a box page's files are served from the kept view
+
+Each of the ~95 files of a box's page read the tree file, the box's workflows, its HEAD (two or three git files), the
+cache folder's listing (twice) and build.json, and took the real path of the build and of the file: 177 syscalls per
+file (counted with strace on his robot_sdk_agent's dashboard), each of which waits for the tick's GIL. Lane S
+(`vt/speed-prebuild`).
+
+- **From the kept view** (`TreeView.track`): the box's folder and its `site_build` come from §10's view (one stat of the
+  tree file). A package box whose view says `built` is served from `<cache>/<box>/<built sha>/` at once; anything else
+  (pending, building, failed, a files or readme box) takes the path of §3 and §9 as before, and so does a file the
+  view's build no longer holds (a build replaced in the second since the view).
+- **No realpath when nothing on the way is a link** (`serve._open_in`, package builds only): the cache folder's real
+  path is kept per box, and the file is opened under it with no link allowed on any component, which, with the plain
+  parts `/box/` already insists on, is the file the full check would find. When that open fails (a link inside the
+  build, no such file), the full check runs as before: a link inside the build is still followed within it, one out of
+  it still refused. A box's own folder (files and readme boxes) always takes the full check: a person may move or
+  relink it.
+- **bundle.json** (`Served.bundle`, asked by every `/box/` and `/tree.json` answer) is read again only when its stat
+  moved.
+- **Measured:** 177 → 51 syscalls per file (strace, the same 190 requests); a GIL-holding thread beside it, sequential
+  files p50 18-42 ms → 13-21 ms. With a half-typed hand edit of the tree file, a box's files are now served from the
+  last good tree (they were 404 until the edit parsed), as the sidebar already was.
