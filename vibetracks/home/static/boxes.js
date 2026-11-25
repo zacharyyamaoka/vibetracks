@@ -61,7 +61,7 @@
   function asTrack(t, parent) {
     return { id: t.id, title: t.label || t.title, box: t, state: t.state, tree: { parent }, children: [],
       last_action: t.updated ? { ts: t.updated } : null, summary: { sessions: { total_7d: null } }, sessions_live: null,
-      rollup: null, needs_you: null };
+      rollup: null, needs_you: { open: t.waits || 0 } };
   }
   /** Where each shown box is drawn: 'pinned', 'section:<name>', or in the tree under its parent (null: a root). */
   function layout() {
@@ -85,6 +85,19 @@
   }
   X.tracks = () => { if (!view) return []; const L = layout(); return L.list.map((t) => asTrack(t, L.parentOf.get(t.id))); };
   X.track = (id) => { const t = byId.get(id); return t ? asTrack(t, t.parent) : null; };
+  /** Home's rows for the boxes (views.js lists them before the notes): each box in the tree's own order and nesting
+   *  (pins and sections are the sidebar's), with what Home's columns read. WHY no numbers of its own: a box's
+   *  activity, KPIs and waits are on its own page; Home says so rather than showing a 0 nobody measured. */
+  X.homeTracks = () => {
+    if (!view) return [];
+    const L = layout();
+    return L.list.map((t) => Object.assign(asTrack(t, L.parentOf.get(t.id)), {
+      children: L.list.filter((k) => L.parentOf.get(k.id) === t.id).map((k) => k.id),
+      health: { color: 'none' }, headline: null, target: null, priority: null,
+      progress: { value: null, unknown: 'on its own page' },
+      answer: { moving: { why: 'a box: its own page shows its activity' }, improving: { why: 'on the box\'s own page' },
+        waiting: { count: 0, why: 'a box: its waits are on its own page' } } }));
+  };
 
   const folded = (key) => !!((VT.S.boxFold || {})[key]);
   /** Every row of a section, depth-first, through trackRow (sidebar.js), and the tree object trackRow reads. */

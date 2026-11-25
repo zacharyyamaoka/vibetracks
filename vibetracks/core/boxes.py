@@ -229,9 +229,25 @@ def _agents_working(folder: Path) -> int:
     return count
 
 
+def _waits(folder: Path) -> int:
+    """The asks still open in the box's own ideas.md, under "## Suggestions for Zach" (the format's place for them)."""
+
+    try:
+        text = (folder / "ideas.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    count, inside = 0, False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line[3:].strip().lower().startswith("suggestions for")
+        elif inside and re.match(r"^\s*- \[ \]", line):
+            count += 1
+    return count
+
+
 def _signature(folder: Path) -> tuple:
     out = []
-    for rel in ("README.md", "status.json", "site/index.html", "agents"):
+    for rel in ("README.md", "status.json", "site/index.html", "agents", "ideas.md"):
         try:
             info = (folder / rel).stat()
             out.append((rel, info.st_size, info.st_mtime_ns))
@@ -271,6 +287,7 @@ def facts(folder: Path) -> dict[str, Any]:
         "site": site_version is not None,
         "site_version": site_version,
         "agents_working": _agents_working(folder),
+        "waits": _waits(folder),
         "problem": None if not lack else (f"{folder} is gone" if lack == ["the folder itself"]
                                           else f"not a box any more: it has no {', '.join(lack)}"),
     }
