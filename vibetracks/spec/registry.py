@@ -133,9 +133,33 @@ def command_line(pid: int, platform: str | None = None, ps=subprocess.run) -> by
     return b"" if done.returncode == 1 and not out.strip() else None
 
 
+def _windows_alive(pid: int) -> bool:
+    """Whether a Windows pid names a running process (``OpenProcess`` + ``GetExitCodeProcess``). WHY not
+    ``os.kill(pid, 0)`` there: on Windows signal 0 is ``CTRL_C_EVENT``, so the probe sends Ctrl+C to the console, and
+    vt serve (and the windows CI job's pytest beside it) got a KeyboardInterrupt (2026-11-25)."""
+
+    import ctypes  # noqa: PLC0415 - Windows only
+    from ctypes import wintypes  # noqa: PLC0415
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ctypes.get_last_error() == 5             # ERROR_ACCESS_DENIED: it exists, as another user's
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True                                 # can't tell: as the POSIX branch does with a PermissionError
+        return code.value == 259                        # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def alive(pid: Any, platform: str | None = None, ps=subprocess.run) -> bool:
     if not isinstance(pid, int) or pid <= 0:
         return False
+    if os.name == "nt":
+        return _windows_alive(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

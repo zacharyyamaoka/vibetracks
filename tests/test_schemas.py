@@ -708,7 +708,8 @@ class CheckCommandTest(unittest.TestCase):
             {**CATALOG, "kpis": [{"id": "picks", "level": 0, "direction": "higher"}]}))
         write(self.space / "producers" / "arm" / "kpi_series.jsonl", jsonl(point("picks", "2026-10-20T10:00:00Z", 1)))
         write(self.space / "events" / H1 / "2026-10-20.jsonl", jsonl({**BEAT, "id": "beat-0001"}))
-        self.env = mock.patch.dict(os.environ, {"HOME": str(self.tmp / "home"), "VT_HOME": str(self.tmp / "home" / ".vibetracks")})
+        self.env = mock.patch.dict(os.environ, {"HOME": str(self.tmp / "home"), "USERPROFILE": str(self.tmp / "home"),
+                                                "VT_HOME": str(self.tmp / "home" / ".vibetracks")})
         self.env.start()
 
     def tearDown(self) -> None:
@@ -891,6 +892,8 @@ class CheckCommandTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertProblem(report, "error", "unique across spaces")
 
+    @unittest.skipIf(os.name == "nt", "Windows cannot make these names (a colon, case twins): the check exists so "
+                                      "another OS never syncs them to a Windows machine")
     def test_names_that_differ_only_in_case_and_illegal_names(self) -> None:
         write(self.space / "tracks" / "arm" / "Matrix.html", "<p>")
         write(self.space / "tracks" / "arm" / "matrix.html", "<p>")
@@ -1000,8 +1003,8 @@ class PublishableTest(unittest.TestCase):
         self.home = self.tmp / "person"
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
-        self.env = mock.patch.dict(os.environ, {"HOME": str(self.home), "VT_HOME": str(self.home / ".vibetracks"),
-                                                "GIT_AUTHOR_NAME": "Someone", "GIT_AUTHOR_EMAIL": "someone@example.com",
+        self.env = mock.patch.dict(os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home),
+                                                "VT_HOME": str(self.home / ".vibetracks"), "GIT_AUTHOR_NAME": "Someone", "GIT_AUTHOR_EMAIL": "someone@example.com",
                                                 "GIT_COMMITTER_NAME": "Someone",
                                                 "GIT_COMMITTER_EMAIL": "someone@example.com"})
         self.env.start()

@@ -4,7 +4,7 @@ Windows runner; the Linux gate runs everything here that is not Windows-only.
 
 - **Imports.** No module but ``vibetracks/oslock.py`` imports ``fcntl``, none reads a POSIX-only ``os``/``signal`` name
   at import time outside an ``os.name``/``sys.platform`` branch, and every module imports with the POSIX-only stdlib
-  modules gone. WHY: ``safe_open``'s top-level ``import fcntl`` (and its ``os.O_DIRECTORY`` flags) kept
+  modules gone. No pid is probed with ``os.kill(pid, 0)`` where Windows can reach it (there it is Ctrl+C). WHY: ``safe_open``'s top-level ``import fcntl`` (and its ``os.O_DIRECTORY`` flags) kept
   ``tests/test_vt_serve.py`` from even being collected on Windows, so the windows job was red from its first run.
   Each rule is shown able to fail on a planted module.
 - **The lock** (``oslock``): another process holding it is seen, waited for, and let go of when it dies; the holder's
@@ -47,6 +47,11 @@ POSIX_ONLY_NAMES = {
 #: The one module that imports ``fcntl`` (and only off Windows), and the ones that may import ``msvcrt``.
 FCNTL_OWNER = "vibetracks/oslock.py"
 MSVCRT_OWNERS = {"vibetracks/oslock.py", "vibetracks/safe_open.py"}
+#: The functions that may probe a pid with ``os.kill(pid, 0)``: each is never reached on Windows, where signal 0 is
+#: ``CTRL_C_EVENT`` and the probe sends Ctrl+C to the whole console (vt serve and the CI job's pytest got a
+#: KeyboardInterrupt, 2026-11-25). ``alive`` returns ``_windows_alive`` first; ``verify`` never calls ``_posix_alive``
+#: on Windows.
+KILL_ZERO_OWNERS = {("vibetracks/spec/registry.py", "alive"), ("vt_adapters/claude_code/reader.py", "_posix_alive")}
 PACKAGES = ("vibetracks", "vt_adapters")
 
 
@@ -108,6 +113,23 @@ def import_time_names(tree: ast.Module) -> list[tuple[int, str]]:
     return found
 
 
+def kill_zero_calls(tree: ast.AST) -> list[tuple[int, str]]:
+    """Every ``os.kill(<pid>, 0)``: (line, the function it is in)."""
+
+    out: list[tuple[int, str]] = []
+
+    def visit(node: ast.AST, where: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inside = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else where
+            if (isinstance(child, ast.Call) and ast.unparse(child.func) == "os.kill" and len(child.args) == 2
+                    and isinstance(child.args[1], ast.Constant) and child.args[1].value == 0):
+                out.append((child.lineno, where))
+            visit(child, inside)
+
+    visit(tree, "<module>")
+    return out
+
+
 def lint(root: Path = REPO) -> list[str]:
     problems = []
     for path in shipped_files(root):
@@ -120,6 +142,9 @@ def lint(root: Path = REPO) -> list[str]:
                 problems.append(f"{rel}:{line}: imports msvcrt (take an OS lock with vibetracks.oslock)")
         for line, name in import_time_names(tree):
             problems.append(f"{rel}:{line}: reads {name} at import (Windows has no such name)")
+        for line, function in kill_zero_calls(tree):
+            if (rel, function) not in KILL_ZERO_OWNERS:
+                problems.append(f"{rel}:{line}: os.kill(pid, 0) in {function} (on Windows that is Ctrl+C to the console)")
     return problems
 
 
@@ -176,10 +201,11 @@ class ImportTest(unittest.TestCase):
                 "try:\n    import pwd\nexcept ImportError:\n    pwd = None\n"
                 "def later():\n    return signal.SIGKILL, os.getuid()\n")
             (root / "vt_adapters" / "users.py").write_text("import pwd\n")
+            (root / "vibetracks" / "probe.py").write_text("import os\ndef running(pid):\n    os.kill(pid, 0)\n")
             said = lint(root)
-            self.assertEqual(len(said), 4, said)
+            self.assertEqual(len(said), 5, said)
             for planted in ("top.py:1: imports fcntl", "lazy.py:2: imports msvcrt", "flags.py:2: reads os.O_DIRECTORY",
-                            "default.py:2: reads signal.SIGKILL"):
+                            "default.py:2: reads signal.SIGKILL", "probe.py:3: os.kill(pid, 0) in running"):
                 self.assertTrue(any(planted in line for line in said), (planted, said))
             self.assertFalse(any("guarded.py" in line for line in said), said)
             failed = import_all(root)

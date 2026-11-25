@@ -684,8 +684,9 @@ class CommandTest(unittest.TestCase):
             hosts.mkdir(parents=True)
             (hosts / "host.json").write_text(json.dumps({"schema": "folder-sync-host/1", "id": H1, "name": "ws"}),
                                              encoding="utf-8")
-            old = os.environ.get("HOME")
-            os.environ["HOME"] = str(root / "home")
+            # WHY USERPROFILE too: Path.home() reads it on Windows and ignores HOME
+            fake_home = mock.patch.dict(os.environ, {"HOME": str(root / "home"), "USERPROFILE": str(root / "home")})
+            fake_home.start()
             try:
                 out, err = io.StringIO(), io.StringIO()
                 with redirect_stdout(out), redirect_stderr(err):
@@ -702,10 +703,7 @@ class CommandTest(unittest.TestCase):
                 self.assertEqual({p: p.stat().st_mtime_ns for p in bundle.rglob("*.json")}, first,
                                  "unchanged content: no file rewritten")
             finally:
-                if old is None:
-                    os.environ.pop("HOME", None)
-                else:
-                    os.environ["HOME"] = old
+                fake_home.stop()
 
 
 if __name__ == "__main__":

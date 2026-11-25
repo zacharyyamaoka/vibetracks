@@ -39,6 +39,8 @@ from vibetracks.views.config import load
 from vibetracks.views.serve import TOKEN_HEADER, serve
 from vibetracks.views.serve import main as serve_main
 
+from .executables import script
+
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "fixtures"
 HOST = "b55e9683-7854-4121-a56a-9bae7c3ab1da"
@@ -375,8 +377,9 @@ class SpoolSeamTest(unittest.TestCase):
         self.assertEqual(logged[0]["by"], {"person": PERSON, "via": "page"})
 
 
-FAKE_ADAPTER = """#!/bin/sh
-if [ "$1" = "session-env" ]; then echo '{"schema":"vt-adapter/1","name":"fake","ok":true,"sees_all":true,"open":[],"session_env":"FAKE_AGENT_SESSION"}'; fi
+FAKE_ADAPTER = """import sys
+if sys.argv[1:2] == ["session-env"]:
+    print('{"schema":"vt-adapter/1","name":"fake","ok":true,"sees_all":true,"open":[],"session_env":"FAKE_AGENT_SESSION"}')
 """
 
 
@@ -389,9 +392,7 @@ class SessionEnvTest(unittest.TestCase):
         self.root = Path(folder.name)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
-        adapter = bin_dir / "vt-adapter-fake"
-        adapter.write_text(FAKE_ADAPTER, encoding="utf-8")
-        adapter.chmod(0o755)
+        script(bin_dir / "vt-adapter-fake", FAKE_ADAPTER)
         self.env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", "FAKE_AGENT_SESSION": "sess-123"}
 
     def test_the_adapter_names_its_variable_and_clearing_it_is_what_stamps_the_person(self) -> None:
@@ -445,11 +446,10 @@ class SessionEnvTest(unittest.TestCase):
 
 #: What the bundled adapters' ``session-env`` mode prints, in their own shape: ``env`` names the variable, the Claude
 #: Code one adds ``clear`` (every variable that marks its session), and it exits 1 when this shell is in no session.
-SHAPED_ADAPTER = """#!/bin/sh
-if [ "$1" = "session-env" ]; then
-  echo '{"agent":"shaped","env":"SHAPED_AGENT_SESSION","clear":["SHAPED_AGENT_SESSION","SHAPED_AGENT_MARKER"],"sid":null}'
-  exit 1
-fi
+SHAPED_ADAPTER = """import sys
+if sys.argv[1:2] == ["session-env"]:
+    print('{"agent":"shaped","env":"SHAPED_AGENT_SESSION","clear":["SHAPED_AGENT_SESSION","SHAPED_AGENT_MARKER"],"sid":null}')
+    sys.exit(1)
 """
 #: Fixture values only: never a real session id in this public repo.
 FIXTURE_SESSION, FIXTURE_THREAD = "fixture-session-0001", "fixture-thread-0001"
@@ -509,9 +509,7 @@ class BundledSessionEnvTest(unittest.TestCase):
         self.assertEqual(act.stamp(config, names, environ=environ), {"person": PERSON, "via": "page"})
 
     def test_the_session_env_line_the_adapters_print_names_every_variable_to_clear(self) -> None:
-        adapter = self.bin / "vt-adapter-shaped"
-        adapter.write_text(SHAPED_ADAPTER, encoding="utf-8")
-        adapter.chmod(0o755)
+        script(self.bin / "vt-adapter-shaped", SHAPED_ADAPTER)
         environ = {**self.environ, "SHAPED_AGENT_SESSION": "fixture-shaped", "SHAPED_AGENT_MARKER": "1"}
         names = act.session_env_names(environ)
         self.assertEqual(names[:2], [("shaped", "SHAPED_AGENT_SESSION"), ("shaped", "SHAPED_AGENT_MARKER")],

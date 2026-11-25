@@ -305,7 +305,7 @@ class Materializer:
             line = lines[self.written_lines]
             path = self.home / line.path
             path.parent.mkdir(parents=True, exist_ok=True)
-            with open(path, "a", encoding="utf-8") as handle:
+            with open(path, "a", encoding="utf-8", newline="\n") as handle:  # LF on Windows too, as Claude Code writes
                 handle.write(json.dumps(line.row, separators=(",", ":")) + "\n")
             self.written_lines += 1
         changes = self.world.changes

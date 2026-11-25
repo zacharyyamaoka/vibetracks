@@ -1,3 +1,7 @@
 # install.cmd is committed with CRLF line ends and served byte for byte: cmd.exe can misread labels (goto) in a batch
 # file with LF-only line ends. -text keeps git from converting it either way.
 install/install.cmd -text
+
+# The test fixtures are inputs and goldens read byte for byte (an adapter's event ids hash a line's byte offset), so a
+# Windows checkout must not turn their LF into CRLF (the windows CI job, 2026-11-25).
+tests/fixtures/** -text
