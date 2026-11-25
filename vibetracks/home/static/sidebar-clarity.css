@@ -1,0 +1,59 @@
+/* TEMPORARY (Zach, Nov 25 2026, Daily Note "improving clarity of side bar"): five ways the nested sidebar can show depth,
+   switched by the bottom-right drop-down (sidebar-clarity.js) until he picks one; then the pick moves into home.css and
+   this file and its switch go. <html data-clarity> names the variant; sidebar-clarity.js marks the selected row's
+   branch on the rows (--gpath: how many guides, from the left, belong to it; .vt-anc: an ancestor of the selected row).
+   WHY only rows below the top level change: S2.2 (Claude's sidebar) measures top-level rows, which have no depth cue in
+   Claude either; height, pitch, type, dot and fills stay Claude's in every variant.
+
+   Geometry of a guide: the line for level k hangs under the dot of the level-k ancestor, at
+   row-px + k * indent + half the leading slot, and runs down every row of that ancestor's subtree (the rows are flat
+   siblings, so each row draws its own share, through the 2 px stack gap below it so the line never breaks). */
+
+:root { --g-ind: var(--tree-ind); --g-off: transparent; --g-on: transparent; }
+html[data-clarity] .srow.tnode { position: relative; }
+html[data-clarity] .srow.tnode::before {
+  content: ''; position: absolute; pointer-events: none; z-index: 0;
+  top: 0; bottom: calc(-1 * var(--row-stack-gap)); left: calc(var(--row-px) + var(--leading-slot) / 2 - .5px);
+  width: calc(var(--g-ind) * var(--depth, 0));
+  background-image:
+    repeating-linear-gradient(to right, var(--g-on) 0 1px, transparent 1px var(--g-ind)),
+    repeating-linear-gradient(to right, var(--g-off) 0 1px, transparent 1px var(--g-ind));
+  background-size: calc(var(--g-ind) * var(--gpath, 0)) 100%, 100% 100%;
+  background-repeat: no-repeat;
+  transition: opacity .1s;
+}
+/* the row's own content stays above its guides */
+html[data-clarity] .srow.tnode > * { position: relative; z-index: 1; }
+
+/* 1 · today: 14 px steps, no lines (Claude has no depth; Notion's row) */
+html[data-clarity="today"] .srow.tnode::before { content: none; }
+
+/* 2 · Notion / Linear: no lines; wider 18 px steps, and the hover / selected pill steps in with the row, so each row's
+   shape says its depth (Notion's sidebar draws no guides; Linear's sub-teams are indent only) */
+html[data-clarity="notion"] .side { --tree-ind: 18px; }
+html[data-clarity="notion"] .srow.tnode::before { content: none; }
+html[data-clarity="notion"] .srow.tnode { padding-left: var(--row-px); margin-left: calc(var(--tree-ind) * var(--depth, 0));
+  width: calc(100% - var(--tree-ind) * var(--depth, 0)); }
+
+/* 3 · lines on hover: faint 1 px guides that fade in while the pointer or the focus is in the sidebar (VS Code's default
+   renderIndentGuides: onHover; GitHub Primer's TreeView) */
+html[data-clarity="hover"] .side { --g-off: color-mix(in srgb, var(--ink) 14%, transparent); }
+html[data-clarity="hover"] .side:not(:hover):not(:focus-within) .srow.tnode::before { opacity: 0; }
+
+/* 4 · faint lines + your branch (recommended): always-on 1 px guides at 12 % (Obsidian's file explorer, which Zach
+   reads all day), the selected row's branch drawn at 40 % (VS Code's active indent guide) and its ancestors' titles in
+   full ink, so "where am I" reads from the root down */
+html[data-clarity="guides"] .side { --g-off: color-mix(in srgb, var(--ink) 12%, transparent); --g-on: color-mix(in srgb, var(--ink) 40%, transparent); }
+html[data-clarity="guides"] .srow.tnode.vt-anc { color: var(--ink); }
+
+/* 5 · your branch only: no lines at rest; just the selected row's branch, and its ancestors in full ink (Linear's quiet
+   sidebar: muted rows, no dividers) */
+html[data-clarity="trail"] .side { --g-on: color-mix(in srgb, var(--ink) 40%, transparent); }
+html[data-clarity="trail"] .srow.tnode.vt-anc { color: var(--ink); }
+
+/* the switch: bottom-right, above the release chip's corner (the chip sits 6 px above it on Stable and Preview) */
+.vt-clarity-switch { position: fixed; right: 12px; bottom: 44px; z-index: 60; display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 10px; border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); color: var(--ink-3);
+  font: 12px/1.4 var(--font); }
+.vt-clarity-switch select { font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px;
+  padding: 2px 4px; }
