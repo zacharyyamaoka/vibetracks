@@ -66,6 +66,11 @@ committed `site/`) and a `site/index.html`, so they stay `files`.
   files, never a process). One worker thread per vt serve builds the queue in order, one `blackbox build` process at a
   time; a box folder's build holds an OS lock, so Stable and Preview (one vt home) never build the same box twice. A
   failed build is not retried by the same vt serve until HEAD moves.
+- **Trust:** the build runs the box's own fold tools at that commit when it has them (`ablations/costs.py`,
+  `ablations/study.py`, run by blackbox_agent's fold as a subprocess on a `git archive`), exactly as `blackbox serve` and
+  the box's own CI do. So listing a box is trusting its code, as running its tests would be. All of Zach's boxes are his
+  own; a box `vt add`-ed from someone else's URL keeps its page sandboxed on the other origin (PEP 0024 §5), but its build
+  runs here. An opt-out key on the tree entry (build it never, show its README) is left for when a foreign box is listed.
 - **While it builds:** the older build is served (the page stays on the last commit, then moves); before the first one,
   a one-line page says it is being built. A box whose build fails shows its README with the reason above it.
 - **Bounded:** one finished build per box (the previous one is removed when the next lands), at most 16 box folders and
