@@ -109,6 +109,11 @@ class DefaultPageTest(Served):
     def test_a_dashboard_added_later_moves_the_default(self) -> None:
         self.assertEqual(self.track("files_agent")["site_default"], "")
         with_dashboard(self.files, "files_agent")
+        # PEP 0028 §10: a box's own change reaches tree.json within one look of the box watch and one ask (~2 s), no
+        # longer on the very next read
+        end = time.monotonic() + 10
+        while time.monotonic() < end and self.track("files_agent")["site_default"] != "dashboard/":
+            time.sleep(0.1)
         self.assertEqual(self.track("files_agent")["site_default"], "dashboard/")
 
     def test_the_frame_host_is_served_on_both_loopback_names(self) -> None:
