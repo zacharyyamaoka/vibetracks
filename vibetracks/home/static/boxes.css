@@ -35,6 +35,25 @@
 /* the menus */
 .menu .mi .mk { font-size: var(--fs-footnote); color: var(--ink-3); padding-left: 12px; }
 .menu .mi.danger, .menu .mi.danger .sd { color: var(--danger-ink); }
+/* Claude's menus (PEP 0027 §2; Zach's screenshots of Claude Desktop, Nov 24): words from a 12 px inset, no icons, the
+   letter or the current pick muted on the right with a ›, groups between hairlines, Delete in red */
+.menu.clmenu { padding: 6px; border-radius: 12px; }
+.menu.clmenu .mi { gap: 8px; padding: 0 10px 0 12px; min-height: 30px; border-radius: 8px; text-align: left; text-decoration: none; }
+.menu.clmenu .mi .ml { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu.clmenu .mi .r { flex: none; margin-left: auto; padding-left: 12px; color: var(--ink-3); font-size: var(--fs-footnote); }
+.menu.clmenu .mi .mchev { font-size: 15px; line-height: 1; }
+.menu.clmenu .mi .mval { flex: none; color: var(--ink-3); font-size: var(--fs-footnote); white-space: nowrap; }
+.menu.clmenu .mi .mval + .mchev { padding-left: 4px; }
+.menu.clmenu .mi .mcheck { flex: none; width: 14px; height: 14px; color: var(--ink-2); }
+.menu.clmenu a.mi:hover, .menu.clmenu .mi:focus-visible { background: var(--hover); outline: none; }
+.menu.clmenu .sep { margin: 5px 6px; }
+/* a paused row (PEP 0027 §3): the pause glyph in the status dot's slot, the title in the muted ink */
+.sd.pausedot { color: var(--ink-3); }
+.sd.pausedot svg { display: block; width: 10px; height: 10px; fill: currentColor; }
+/* WHY it stays on hover and focus in a leaf row: home.css hides the dot there for the fold chevron, and a leaf has none,
+   so a focused paused row (a right-click focuses it) would show nothing at all where it says paused */
+.srow.nrow .lead-slot:not(:has(> .lchev)) > .sd.pausedot { opacity: 1; }
+.srow.nrow .t.paused { color: var(--ink-3); }
 .btn.primary.danger { background: var(--danger-ink); border-color: var(--danger-ink); color: #fff; }
 .boxadd { display: flex; gap: 8px; margin-bottom: 8px; }
 .boxadd input { flex: 1; min-width: 0; }

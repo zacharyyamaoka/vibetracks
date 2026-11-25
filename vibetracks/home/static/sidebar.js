@@ -222,9 +222,11 @@
       : n ? `<span class="n" data-live="${n}" title="${n} live session${n === 1 ? '' : 's'}${folded ? ' across this track and its sub-tracks' : ''}">${n}</span>`
         : unknown ? `<span class="n unk" data-live="unknown" title="${esc(liveWhy)}">?</span>` : '';
     const fold = nkids ? { kind: 'track', id: t.id, kids: nkids, open, noun: 'sub-track', name: t.title } : null;
+    // PEP 0027 §3: a paused box wears the pause glyph in its dot's slot and a muted title; its hover says who paused it
+    const paused = t.box && t.box.paused && VT.boxes && VT.boxes.pausedLead ? t.box.paused : null;
     // WHY the full title on the text itself (truthful rendering): the row ellipsizes a long title, the text keeps it
-    return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_} title="${esc(title)}">`
-      + `${leadSlot(leadHtml, fold)}<span class="t" title="${esc(t.title)}">${esc(t.title)}</span>`
+    return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_}${paused ? ' data-paused="1"' : ''} title="${esc(paused ? `${VT.boxes.pausedWhy(paused)} · ${title}` : title)}">`
+      + `${leadSlot(paused ? VT.boxes.pausedLead(paused) : leadHtml, fold)}<span class="t${paused ? ' paused' : ''}" title="${esc(t.title)}">${esc(t.title)}</span>`
       + `<span class="meta">${age}${count}</span>${more('track', t.id, t.title)}</a>`;
   }
 
@@ -448,7 +450,7 @@
   // WHY "Under" (Zach, Oct 25: "one concept. that of a track. tracks can have children tracks"; PEP 0011 §14): a track
   // is made where it sits in the tree, so the command carries --parent, and a parent fixes the space (vt-track-1: a
   // parent is in the same space).
-  const NT = { name: '', space: null, parent: '', dir: '', publish: false, public: false };
+  const NT = { name: '', space: null, parent: '', dir: '', from: '', publish: false, public: false };
   function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63) || 'track'; }
   /** The spaces this bundle was computed from (state.json inputs), the home space first when it names one. */
   function spaces() {
@@ -545,6 +547,10 @@
     /** Opens New track: the sidebar's button makes a top-level track; a row's ··· "New sub-track…" names its parent. */
     newtrack(el) {
       NT.parent = (el.dataset && el.dataset.parent) || '';
+      // PEP 0027: a box's ··· Fork opens this dialog with its source (`vt new --from`) and a name; New track, with none
+      const from = (el.dataset && el.dataset.from) || '';
+      if (from || NT.from) NT.name = from ? el.dataset.name || '' : '';
+      NT.from = from;
       // WHY Publish starts off each time (PEP 0026): local-only is the default, and a push reaches other people
       Object.assign(NT, { publish: false, public: false });
       VT.pop = 'newtrack';

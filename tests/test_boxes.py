@@ -292,12 +292,12 @@ class VerbsTest(Root):
         self.assertNotEqual(boxes.view(boxes.read(self.path))["version"], v1, "a box's own change changes the version")
 
 
-def vt(home: Path, *args: str) -> subprocess.CompletedProcess:
-    """`vt <args>` in a temporary HOME with nothing inherited, as the acceptance stage runs it."""
+def vt(home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    """`vt <args>` in a temporary HOME with nothing inherited, as the acceptance stage runs it (plus ``env``)."""
 
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C.UTF-8", "TZ": "UTC", "PYTHONPATH": str(REPO),
            "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_NOSYSTEM": "1", "XDG_CONFIG_HOME": str(home / ".config"),
-           "XDG_DATA_HOME": str(home / ".local/share"), "XDG_STATE_HOME": str(home / ".local/state")}
+           "XDG_DATA_HOME": str(home / ".local/share"), "XDG_STATE_HOME": str(home / ".local/state"), **(env or {})}
     return subprocess.run([sys.executable, "-c", "import sys; sys.argv[0] = 'vt'; from vibetracks.cli import vt_main; "
                            "sys.exit(vt_main())", *args], capture_output=True, text=True, env=env, cwd=str(home), timeout=120)
 

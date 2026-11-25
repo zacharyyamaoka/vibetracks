@@ -7,6 +7,7 @@
     vt new "<title>" [--parent <track>] [--dir <folder>] [--from <track>] [--publish [--public]] [--json]   (PEP 0026)
     vt tree list [--json] | move | pin | unpin | rename | archive | unarchive | section-add | section-remove | section
             | remove                                                            (``vt tree <verb> --help`` says what each takes)
+    vt pause <track> [--why "<text>"] | vt resume <track> [--why "<text>"]     (PEP 0027: the track's ``status`` list)
 
 A box is a folder in the blackbox_agent format (README.md, OBJECTIVES.md, AGENTS.md, ledger.jsonl, status.json, then
 specs/, feedback/, site/ …). It knows nothing of Vibe Tracks: Vibe Tracks reads a box (its README's title, status.json's
@@ -30,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,19 +44,26 @@ FILE = "tree.json"
 REQUIRED = ("README.md", "OBJECTIVES.md", "AGENTS.md", "ledger.jsonl", "status.json")
 #: A track's id is its box folder's basename (the name the CLI takes, ``--parent kestrel_grasp_agent``).
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
-ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived")
+ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived", "status")
 #: status.json's ``status`` (ai-team-status/1) as the page's state words. WHY blocked reads as Needs you: a blocked box
 #: waits on someone, and Claude's amber dot is "waits on you"; the box's own word stays in ``why``.
 STATE_WORDS = {"working": "working", "blocked": "needs_you", "idle": "idle", "done": "done", "paused": "paused"}
-#: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``, ``new`` is ``vt new``, PEP 0026) and an
-#: ``act/tree`` op (PEP 0024 §4). In the tree, ``new`` is an ``add`` of the box it has just made.
+#: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``, ``new`` is ``vt new``, PEP 0026;
+#: ``pause`` / ``resume`` are ``vt pause`` / ``vt resume``, PEP 0027) and an ``act/tree`` op (PEP 0024 §4). In the tree,
+#: ``new`` is an ``add`` of the box it has just made.
 OPS = ("add", "new", "move", "pin", "unpin", "rename", "archive", "unarchive", "section-add", "section-remove",
-       "section", "remove")
+       "section", "remove", "pause", "resume")
+#: The ops that are a verb of ``vt`` itself rather than of ``vt tree`` (PEP 0027: ``vt pause``, the name his ask used).
+TOP_VERBS = ("add", "new", "pause", "resume")
 #: The CLI verbs that write the tree (``core/parity.py`` TREE_WRITES names one per op).
-CLI_VERBS = ("add", "new") + tuple(f"tree {op}" for op in OPS if op not in ("add", "new"))
-#: act/tree's body keys (``title``, ``from``, ``publish`` and ``public`` are ``new``'s: PEP 0026).
+CLI_VERBS = TOP_VERBS + tuple(f"tree {op}" for op in OPS if op not in TOP_VERBS)
+#: act/tree's body keys (``title``, ``from``, ``publish`` and ``public`` are ``new``'s: PEP 0026; ``why`` is a pause's,
+#: PEP 0027). WHY no ``by``: a pause's record is signed by vt (vt serve stamps the page's), never the caller.
 ACT_KEYS = ("op", "id", "parent", "before", "after", "index", "label", "name", "source", "path", "dir", "title", "from",
-            "publish", "public")
+            "publish", "public", "why")
+#: A track's ``status`` record (vibetracks_agent PEP 0002): ``paused`` or ``active``; the latest wins, none is active.
+STATUS_WORDS = ("paused", "active")
+WHY_MAX = 4000
 URL = re.compile(r"^(https?://|ssh://|git://|file://|git@[^:/\s]+:)")
 LABEL_MAX = 200
 
@@ -300,6 +309,92 @@ def facts(folder: Path) -> dict[str, Any]:
     return out
 
 
+_CREATED: dict[str, str] = {}
+_CREATED_MISS: dict[str, float] = {}
+_REPO: dict[str, tuple[Any, str | None]] = {}
+_OPENERS: list[str] | None = None
+#: Open in ›'s editors (PEP 0027 §2): the URL scheme each answers to, and the command that says it is installed here.
+EDITORS = (("vscode", "code"), ("cursor", "cursor"))
+GITHUB = re.compile(r"^(?:https?://|ssh://git@|git@)github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+
+
+def created(folder: Path) -> str | None:
+    """When the box began, in its own words: the first row of its ledger.jsonl (``t``), else its first commit. Kept
+    once known (neither changes); None when the box says neither, never a guess."""
+
+    key = str(folder)
+    if key in _CREATED:
+        return _CREATED[key]
+    if time.monotonic() - _CREATED_MISS.get(key, -60.0) < 60:
+        return None                     # WHY: a box with neither is asked again in a minute, not on every 1 s read
+    when = None
+    try:
+        with open(Path(folder) / "ledger.jsonl", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if line.strip():
+                    row = json.loads(line)
+                    when = row.get("t") if isinstance(row, dict) and isinstance(row.get("t"), str) else None
+                    break
+    except (OSError, ValueError):
+        when = None
+    if when is None and (Path(folder) / ".git").exists():
+        out = subprocess.run(["git", "-C", str(folder), "log", "--max-parents=0", "--format=%cI", "HEAD"],
+                             capture_output=True, text=True)
+        stamps = sorted(line.strip() for line in out.stdout.splitlines() if line.strip()) if out.returncode == 0 else []
+        if stamps:
+            try:
+                when = datetime.fromisoformat(stamps[0]).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                when = None
+    if when is not None:
+        _CREATED[key] = when
+    else:
+        _CREATED_MISS[key] = time.monotonic()
+    return when
+
+
+def repo_url(folder: Path) -> str | None:
+    """The box's GitHub repo, from its own ``origin`` remote (``.git/config``, read, never run): ``https://github.com/
+    <owner>/<repo>``, or None when it has none or another host (Open in › GitHub shows only for one)."""
+
+    config = Path(folder) / ".git" / "config"
+    try:
+        info = config.stat()
+        sig: Any = (info.st_size, info.st_mtime_ns)
+    except OSError:
+        return None
+    hit = _REPO.get(str(folder))
+    if hit and hit[0] == sig:
+        return hit[1]
+    url, inside = None, False
+    try:
+        lines = config.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        text = line.strip()
+        if text.startswith("["):
+            inside = re.fullmatch(r'\[remote\s+"origin"\]', text) is not None
+        elif inside and re.match(r"url\s*=", text):
+            found = GITHUB.match(text.split("=", 1)[1].strip())
+            url = f"https://github.com/{found.group(1)}/{found.group(2)}" if found else None
+    _REPO[str(folder)] = (sig, url)
+    return url
+
+
+def openers(which: Any = None) -> list[str]:
+    """The editors Open in › offers (``vscode``, ``cursor``): those whose command this machine has. Asked once per
+    process unless ``which`` is given (the tests')."""
+
+    global _OPENERS
+    if which is None and _OPENERS is not None:
+        return list(_OPENERS)
+    found = [scheme for scheme, command in EDITORS if (which or shutil.which)(command)]
+    if which is None:
+        _OPENERS = found
+    return list(found)
+
+
 # ------------------------------------------------------------------------------------------------ the verbs
 
 
@@ -396,6 +491,47 @@ def _set(entry: dict[str, Any], key: str, value: Any) -> None:
     entry.update(ordered)
 
 
+def latest_status(entry: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """(the track's latest status record, or None for active), and what is wrong with a hand edit of the list, if
+    anything (then it reads as active: a list that does not say paused never holds a track still)."""
+
+    raw = entry.get("status")
+    if raw is None or raw == []:
+        return None, None
+    if not isinstance(raw, list):
+        return None, f"{entry.get('id')}'s status is not a list of records: it is drawn as active"
+    last = raw[-1]
+    if not isinstance(last, dict) or last.get("status") not in STATUS_WORDS:
+        return None, f"{entry.get('id')}'s latest status record is not {{at, status: paused | active, by}}: it is drawn as active"
+    return (last if last["status"] == "paused" else None), None
+
+
+def _status(tree: dict[str, Any], entry: dict[str, Any], word: str, args: dict[str, Any]) -> tuple[dict, dict]:
+    """Pause / Resume (PEP 0027 §3): one record appended to the entry's ``status`` list. ``by`` is vt's stamp, passed in
+    by the CLI or vt serve, never read from a caller's body; ``why`` is kept byte for byte. A pause of a paused track
+    (a resume of an active one) changes nothing: the record is a change of state, and a second pause by an agent would
+    otherwise bury a person's (the Agent Activity Agent reads the latest)."""
+
+    track, by, why = entry["id"], args.get("by"), args.get("why")
+    if not isinstance(by, dict) or not isinstance(by.get("person"), str) or not by.get("person") \
+            or by.get("via") not in ("page", "cli"):
+        raise TreeError("a pause or resume is signed by vt (its person, and via page or cli); this call had no stamp")
+    if why is not None and (not isinstance(why, str) or len(why) > WHY_MAX):
+        raise TreeError(f"why is text of at most {WHY_MAX} characters")
+    if "status" in entry and not isinstance(entry["status"], list):
+        raise TreeError(f"{track}'s status in the tree file is not a list (a hand edit?): nothing is written over it", 409)
+    paused, _problem = latest_status(entry)
+    if (word == "paused") == (paused is not None):
+        state = "paused" if paused is not None else "not paused"
+        return tree, {"id": track, "already": True, "said": f"{track} is {state} already: nothing written"}
+    record: dict[str, Any] = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "status": word,
+                              "by": dict(by)}
+    if why is not None:
+        record["why"] = why
+    _set(entry, "status", [*(entry.get("status") or []), record])
+    return tree, {"id": track, "status": word, "said": f"{'paused' if word == 'paused' else 'resumed'} {track}"}
+
+
 def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """One tree verb on a copy of ``tree``: (the new tree, what to say). Raises TreeError for a verb it cannot take.
     Never reads or writes a box beyond ``missing`` (a box is checked before it is listed)."""
@@ -486,6 +622,8 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
     if op in ("archive", "unarchive"):
         _set(entry, "archived", op == "archive")
         return tree, {"id": track, "said": f"{op}d {track}"}
+    if op in ("pause", "resume"):
+        return _status(tree, entry, "paused" if op == "pause" else "active", args)
     if op == "section":
         name = args.get("name")
         name = "" if name is None else _one_line(name, "a section's name", 80).strip()
@@ -560,9 +698,13 @@ def view(tree: dict[str, Any]) -> dict[str, Any]:
             problems.append(f"{raw['id']}'s section {section!r} is not one of the sections")
             section = None
         label = raw.get("label") if isinstance(raw.get("label"), str) and raw.get("label").strip() else None
+        paused, bad = latest_status(raw)
+        if bad:
+            problems.append(bad)
         out_tracks.append({"id": raw["id"], "path": raw["path"], "folder": str(folder), "parent": parent_of[raw["id"]],
                            "label": label, "section": section, "archived": raw.get("archived") is True,
-                           "pinned": raw["id"] in pinned, **facts(folder)})
+                           "pinned": raw["id"] in pinned, **facts(folder), "paused": paused,
+                           "created": created(folder), "repo_url": repo_url(folder)})
     from . import rollups  # noqa: PLC0415
 
     # PEP 0025: each track's subtree (agents working, how many below, the worst of them when worse), and the sidebar
@@ -570,7 +712,7 @@ def view(tree: dict[str, Any]) -> dict[str, Any]:
     rollups.roll_up(out_tracks)
     feedback_open = sum(t["feedback_open"] for t in out_tracks if not t["archived"])
     out = {"schema": SCHEMA, "pinned": pinned, "sections": sections, "tracks": out_tracks, "problems": problems,
-           "feedback_open": feedback_open}
+           "feedback_open": feedback_open, "openers": openers()}
     out["version"] = hashlib.sha256(json.dumps(out, sort_keys=True).encode("utf-8")).hexdigest()[:16]
     return out
 
@@ -817,14 +959,17 @@ def make(title: Any, parent: str | None = None, dest: str | None = None, source:
     return said
 
 
-def act(vt_home: Path, payload: dict[str, Any]) -> dict[str, Any]:
-    """``POST act/tree``: the page's half of every verb above, the same ``apply``."""
+def act(vt_home: Path, payload: dict[str, Any], by: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``POST act/tree``: the page's half of every verb above, the same ``apply``. ``by`` is vt serve's own stamp for a
+    pause or resume (PEP 0027 §3); the body cannot carry one (``by`` is not an act/tree key)."""
 
     unknown = sorted(set(payload) - set(ACT_KEYS))
     if unknown:
         raise TreeError(f"unknown field {unknown[0]!r}: act/tree takes {', '.join(ACT_KEYS)}")
     op = payload.get("op")
     args = {k: v for k, v in payload.items() if k != "op"}
+    if op in ("pause", "resume"):
+        args["by"] = by
     if op == "new":
         # PEP 0026: the dialog's Create is `vt new` with the dialog's fields, the same make() (parity, PEP 0020)
         for key in ("publish", "public"):
@@ -988,7 +1133,7 @@ def _listing(tree_view: dict[str, Any]) -> str:
     def walk(parent: str | None, depth: int) -> None:
         for t in kids.get(parent, []):
             marks = [m for m, on in (("pinned", t["pinned"]), (f"in {t['section']}", t["section"]),
-                                     ("archived", t["archived"])) if on]
+                                     ("archived", t["archived"]), ("paused", t.get("paused"))) if on]
             name = t["label"] or t["title"]
             lines.append(f"{'  ' * depth}{t['id']}  {name}  [{t['state']['word']}]{'  (' + ', '.join(marks) + ')' if marks else ''}"
                          f"{'  !' + t['problem'] if t['problem'] else ''}")
@@ -1030,6 +1175,48 @@ def tree_main(argv: list[str] | None = None) -> int:
     return 0
 
 
-__all__ = ["CLI_VERBS", "OPS", "REQUIRED", "SCHEMA", "TreeError", "act", "add_main", "apply", "children", "empty",
-           "facts", "fetch", "find", "full_path", "make", "missing", "new_main", "read", "short_path", "slug", "starter",
+def status_main(argv: list[str] | None = None, op: str = "pause") -> int:
+    """``vt pause <track> [--why "<text>"]`` / ``vt resume …`` (PEP 0027 §3): one record on the track's ``status``
+    list, stamped by vt (``core/records.py`` ``stamp``): the person, and the agent and its session when an agent's
+    session runs it."""
+
+    word = "Pause" if op == "pause" else "Resume"
+    parser = argparse.ArgumentParser(prog=f"vt {op}", description=f"{word} a track (PEP 0027): one record on its status "
+                                     "list in Vibe Tracks' own tree file, signed by vt (you, or the agent whose session "
+                                     "runs this). Never writes the box.")
+    parser.add_argument("id", help="the track, by its id (its box folder's name)")
+    parser.add_argument("--why", help="why, stored on the record verbatim (the Agent Activity Agent cites an answer here)")
+    parser.add_argument("--json", action="store_true", help="print what was done as JSON")
+    args = parser.parse_args(argv)
+    path = tree_path()
+    try:
+        from . import config as cfg  # noqa: PLC0415
+        from .records import agent_session, stamp  # noqa: PLC0415
+
+        _need(read(path), args.id)                     # an unknown track is said before any adapter is asked
+        body: dict[str, Any] = {"id": args.id, "by": stamp(cfg.read_config(), agent_session(), "cli")}
+        if args.why is not None:
+            body["why"] = args.why
+        said = update(path, op, body)
+    except TreeError as error:
+        print(f"vt {op}: {error}", file=sys.stderr)
+        return 2
+    except Exception as error:  # noqa: BLE001 - no person in config.toml, a broken config: said, never a traceback
+        print(f"vt {op}: {error}", file=sys.stderr)
+        return 2
+    _print(said, args.json)
+    return 0
+
+
+def pause_main(argv: list[str] | None = None) -> int:
+    return status_main(argv, "pause")
+
+
+def resume_main(argv: list[str] | None = None) -> int:
+    return status_main(argv, "resume")
+
+
+__all__ = ["CLI_VERBS", "OPS", "REQUIRED", "SCHEMA", "STATUS_WORDS", "TreeError", "act", "add_main", "apply",
+           "children", "created", "empty", "facts", "fetch", "find", "full_path", "latest_status", "make", "missing",
+           "new_main", "openers", "pause_main", "read", "repo_url", "resume_main", "short_path", "slug", "starter",
            "starter_version", "tree_main", "tree_path", "update", "view", "write"]

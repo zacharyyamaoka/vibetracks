@@ -258,6 +258,10 @@ CORE_VERBS = {
     # cloned first); `vt tree` is every other verb on Vibe Tracks' own tree file. Both write <vt home>/tree.json only.
     "add": ("vibetracks.core.boxes", "add_main"),
     "tree": ("vibetracks.core.boxes", "tree_main"),
+    # PEP 0027: Pause / Resume a track, one signed record on its status list in the same file (``vt pause <track>
+    # [--why]``, Zach's own name for it: "pause/resume"); the Agent Activity Agent reads who paused it
+    "pause": ("vibetracks.core.boxes", "pause_main"),
+    "resume": ("vibetracks.core.boxes", "resume_main"),
 }
 #: ``vt spec <track> add|edit|defer|activate|withdraw|list`` (PEP 0019) shares ``spec`` with PEP 0007's runner verbs
 #: (``vt spec run|gaps|tree|brief|backfill``): the runner's verb comes first, a spec item's track comes first.
