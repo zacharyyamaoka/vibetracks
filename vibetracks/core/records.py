@@ -402,19 +402,43 @@ def _lines(raw: bytes) -> Iterable[str]:
     return chunks[:-1]                         # a last line with no newline is a write in progress: skipped
 
 
+#: What SpecVerdicts and its readers read of an item row: ``_is`` (item_id, title), ``verdict`` (success, features),
+#: state's guards (the latest row's title and features). A row keeps these and nothing else (:func:`_item_rows`).
+VERDICT_FIELDS = ("item_id", "title", "success", "features")
+#: One row per distinct verdict row, by a digest of its JSON text, across every kept items file; started over past
+#: ``_ROWS_MAX`` (bounded as state's line memo).
+_ROWS: dict[bytes, dict] = {}
+_ROWS_MAX = 100_000
+
+
 def _item_rows(raw: bytes) -> tuple[list[dict], dict[str, list[dict]]]:
     """A spec run's items file (``runs_table.jsonl``'s ``items.path``): its rows that ran, and an empty map that
     ``SpecVerdicts.hits`` fills with the rows each test it is asked about matches (the file never changes under it: a
-    changed file is parsed anew, with a new map)."""
+    changed file is parsed anew, with a new map).
+
+    WHY a row is what a verdict reads, one per distinct row (2026-11-25): every counted run's items were kept in full,
+    once per run, and the issue guards read every run since an issue was reported. ClaudeParty's unit suite writes
+    ~2,800 rows a run (1.4 MB) and had 120 counted runs: 558 MB of vt serve's resident memory, ~5.5 MB more with each
+    run. A row's message, duration, links and media are read by nothing here, and run after run the four fields that
+    are read are the same: kept as one shared row they cost a pointer per run. Equal JSON text is the key, so a
+    ``success`` of ``1`` is never taken for ``true`` (a verdict asks ``is True``). Shared and read-only, as everything
+    filecache keeps."""
 
     rows = []
+    if len(_ROWS) >= _ROWS_MAX:
+        _ROWS.clear()
     for body in _lines(raw):
         try:
             row = json.loads(body) if body.strip() else None
         except ValueError:
             continue
         if isinstance(row, dict) and row.get("ran") is not False:
-            rows.append(filecache.shared_keys(row))
+            slim = {key: row[key] for key in VERDICT_FIELDS if key in row}
+            text = hashlib.blake2b(json.dumps(slim, ensure_ascii=False).encode("utf-8"), digest_size=16).digest()
+            held = _ROWS.get(text)
+            if held is None:
+                held = _ROWS[text] = filecache.shared_keys(slim)
+            rows.append(held)
     return rows, {}
 
 

@@ -328,8 +328,11 @@ class Input:
 
 
 #: Lines already checked against a schema in this process: (schema name, digest of the line's text) -> valid.
+#: WHY 250k, not 1M (2026-11-25): since the file cache keeps each line's verdict with the file (``Reader._steps``), this
+#: memo serves only a file read again (today's, growing; one a peer's sync rewrote), and at ~160 bytes an entry a
+#: million is 160 MB that vt serve held for verdicts it already had (400k entries, 63 MB, on the real machine).
 _VALID: dict[tuple[str, bytes], bool] = {}
-_VALID_MAX = 1_000_000
+_VALID_MAX = 250_000
 
 
 def valid_line(name: str, body: str, check: Any, line: dict) -> bool:
@@ -351,6 +354,20 @@ def valid_line(name: str, body: str, check: Any, line: dict) -> bool:
 
 #: What a line of a day file does (Reader._steps): it may count; an old beat (its time only); bad; a newer type; a problem.
 _LINE, _OLD_BEAT, _BAD, _NEWER, _PROBLEM = range(5)
+#: How far the window moves before a kept file's beats that turned old are dropped to their times (:func:`_aged`).
+AGED_EVERY = timedelta(hours=1)
+
+
+def _aged(steps: list[tuple], cutoff: datetime) -> list[tuple]:
+    """A kept file's steps with each beat older than ``cutoff`` as ``(_OLD_BEAT, ts or None)``: what :meth:`Reader._steps`
+    makes of it at a read with this cutoff, and what :meth:`Reader.lines` already does with it at a replay (its time
+    only, before any check).
+
+    WHY (2026-11-25): a beat read inside the window was kept as its full line for as long as vt serve ran, so a vt serve
+    up for a week held twice the window's beats (the window holds ~145k on the real machine, ~600 bytes each kept)."""
+
+    return [(_OLD_BEAT, step[2][1]) if step[0] == _LINE and step[2] is not None and step[2][0] < cutoff else step
+            for step in steps]
 
 
 class Reader:
@@ -383,8 +400,9 @@ class Reader:
         lines, 70 MB on the real machine; a past day's file never changes), ~20 % of a state pass. :meth:`_steps` reads
         a file once per change (filecache) into what each line does; each pass replays that here, so the counts, the
         times, the dedupe across files and which beats are old stay exactly as a full read makes them. A beat old at
-        the read is kept as its time only (it never counts again); a pass with an earlier ``now`` (a replay, a test)
-        reads the file again."""
+        the read is kept as its time only (it never counts again), and so is one that turned old since, once the window
+        has moved :data:`AGED_EVERY` (:func:`_aged`); a pass with an earlier ``now`` (a replay, a test) reads the file
+        again."""
 
         cutoff = self._cutoff()
         key = (os.fspath(path), ("Reader.lines", expect, name, row.host))
@@ -393,6 +411,9 @@ class Reader:
             found, held = filecache.get(key, seal)
             if not found or cutoff < held[0]:
                 held = (cutoff, *self._steps(path, path.read_bytes().decode("utf-8"), expect, name, row.host, cutoff))
+                filecache.put(key, seal, held)
+            elif cutoff - held[0] >= AGED_EVERY:
+                held = (cutoff, held[1], _aged(held[2], cutoff))
                 filecache.put(key, seal, held)
         except (OSError, UnicodeDecodeError) as exc:
             row.problems.append(f"{path.name}: unreadable ({exc})")

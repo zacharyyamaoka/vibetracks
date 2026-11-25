@@ -262,3 +262,83 @@ their number; it is a rewrite of the fold.
 | Q-4 | A tab left open in the background keeps its stream, so it is a reader (the page's poll already stops while hidden; its stream does not). Closing the stream on `visibilitychange` would make it lazy too, at a pass of wait when it is shown again | not done: a page change |
 | Q-5 | `vt service run` keeps today's cadence: it has no reader signal (not installed on this machine) | as before |
 | Q-6 | Nothing here reaches Zach until Stable is made from it: the Stable vt serve runs a release from before b036eb6 (76 % of a core, measured 2026-11-13, pid 140227, no page open) | Make Preview Stable |
+
+## 8. What the file cache keeps resident (amended 2026-11-25)
+
+- **Source:** the Sim to Real Agent's report, 2026-11-25 01:49-01:51 MST, with the host paging MEMORY LOW at 7.6 %
+  available: the Stable vt serve at 3.04-3.18 GB RSS (peak 3.49 GB, up 15 h, a release from before §2.3's file cache),
+  Preview at 1.96 GB 41 min after a restart (peak 2.05 GB), nearly all of it anonymous. Lane `vt/serve-memory`.
+- **The cause, measured** on a copy of this machine's spaces, feedback folder and vt home (main 8ba03b2, the tick's
+  passes in one process, each kept file's parsed value sized object by object): after the first state pass the cache
+  held 1.25 GB of a 1.55 GB RSS (peak 2.64 GB). It is a cache that grows with its inputs, not a leak of passes: three
+  passes held the same, and RSS stayed within 2 %.
+
+  | what the cache held | files | on disk | kept, main | kept, this change |
+  |---|---|---|---|---|
+  | a spec run's items (`records._item_rows`), every row in full, once per run | 120 | 166 MB | **558 MB** | 4.1 MB |
+  | the event log's lines (`Reader.lines`), every value its own string | 105 | 233 MB (134 MB kept as lines) | **458 MB** | 260 MB |
+  | the producers' series and tables (`_jsonl_lines`) | 98 | 57 MB in the spaces, and 14 host-local files | 228 MB | 142 MB |
+  | the line memo (`state._VALID`, 400k entries) | | | 63 MB | at most 40 MB (250k) |
+
+  The items are ClaudeParty's unit suite (`~/.local/state/claude-200x-sidebar/kpi/unit-tests/`, a host-local folder a
+  note declares): ~2,800 rows a run, 120 counted release runs since Oct 28, and the issue guards (`State.guards`, the
+  proof timeline) read every run since an issue was reported, so every run's items stayed resident, ~5.5 MB more with
+  each run (several an hour on Nov 24-25). That and the event log are what grew between the readings.
+- **The change** (`core/filecache.py`, `core/records.py`, `core/state.py`): a kept item row is the four fields a
+  verdict reads (`records.VERDICT_FIELDS`: item_id, title, success, features), one shared row per distinct row across
+  runs; every kept file's repeated string values are one string each (`filecache.shared_keys`, a bounded table, as its
+  keys already were); a kept beat that turned old since its file was read is dropped to its time once the window has
+  moved an hour (`state._aged`), so a long-running vt serve holds the window, not its uptime; the line memo is bounded
+  at 250k. What a reader gets is unchanged: every value equal, the bundle byte for byte a cold read's (the golden
+  tests), every verdict and hit the full rows give (`tests/test_serve_memory.py`). No reader in §7.2 changes.
+- **Measured**, side by side on that copy (its own vt home, no sign-in, so no sync rounds), one scratch vt serve at a
+  time with `--tick` from main 8ba03b2 and from this change, for 600-720 s each with the same stand-in agent stream (an
+  adapter writing beats and turns for 8 sessions every 10 s) and a page polling `bundle.json` every 10 s and reading
+  `state.json` and every track file on each new one (`VT.refresh`), so state ran at an open page's cadence. RSS and
+  peak from `/proc/<pid>/status`; CPU from `/proc/<pid>/stat` (the process and its reaped adapter polls) between the
+  first and the last state pass, divided by the passes between:
+
+  | vt serve, a page open | RSS at start | after the first state pass | after 10 passes | at the end | peak | state passes a minute | CPU-s a state pass |
+  |---|---|---|---|---|---|---|---|
+  | the copy, main 8ba03b2 | 44 MB | killed by the host's memory guard at 1.52 GB, 72 s into its first pass (MemAvailable under 6 %) | | | | | |
+  | the copy, this change (720 s) | 44 MB | 756 MB | 824 MB | 840 MB | 859 MB | 2.4 | 10.3 |
+  | a slice, main 8ba03b2 (600 s) | 44 MB | 863 MB | 972 MB | 974 MB | 985 MB | 2.7 | 7.2 |
+  | a slice, this change (600 s) | 45 MB | 458 MB | 488 MB | 543 MB | 553 MB | 2.8 | 6.6 |
+
+  The slice is the same copy with the event log from Nov 18 on (53 MB) and ClaudeParty's last 40 unit runs (64 MB),
+  so main fits beside the host's other work. Both slices level off from ~7 minutes on (main 951-981 MB, this change
+  514-543 MB); CPU a state pass is the same or lower (load 35-39 in both). Preview, which is main on the live data
+  with the live stream, read 1.73-1.96 GB.
+
+  One process on the whole copy, each pass forced to compute (`service.loop` as the Ticker runs it), cold then warm
+  (the two ran 20 minutes apart at load ~35; the slices above are the CPU comparison):
+
+  | | RSS after pass 1 | peak | RSS after pass 3 | CPU, pass 1 (cold) | CPU, passes 2-3 (warm) |
+  |---|---|---|---|---|---|
+  | main 8ba03b2 | 1,555 MB | 2,644 MB | 1,537 MB | 64.1 s | 5.6 s, 7.1 s |
+  | this change | 706 MB | 1,014 MB | 741 MB | 61.6 s | 7.4 s, 8.5 s |
+
+- **Checks:** `tests/test_serve_memory.py`: 40 runs of the same 400 tests hold less than 4 times one run (main: 40
+  times, 29.9 MB), a kept row holds the four fields, one row per distinct row (a test that passes and fails is two;
+  `1` is never `true`); every verdict and every hit's title, features and success are the ones full rows give (the
+  guard: green on main too); kept event lines share their host, schema, source, type and session id, a kept beat
+  costs under 750 bytes (main: ~990); a beat that turned old is kept as its time only, with the window part way
+  through a file and past it, each a cold read's lines, times and counts; the value table is bounded and skips long
+  text. Red first on main (7 of 8). Mutation-tested red: no shared values (3 tests), full item rows (2), rows copied
+  per run (2), rows keyed so `1` equals `true` (1), no aging (1), aging a day too far (1). The golden-bundle tests of
+  `tests/test_filecache.py` pass unchanged.
+- **How to revert:** `git revert -m 1 <the merge>`, or one part at a time: `records._item_rows` back to keeping each
+  row (`slim = row`, no `_ROWS`), `filecache.shared_keys` back to keys only, the `_aged` branch of `Reader.lines`
+  removed, `_VALID_MAX` back to 1,000,000.
+- **Stable keeps the old memory until it is made from this.** The Stable vt serve runs release 806db09f (main 4beb594,
+  2026-11-11, before §2.3's file cache): it keeps no file cache but parses every file in every pass (~800k event lines,
+  every counted run's items, every series), so what it holds is a pass's working set, not profiled here (it must not
+  be attached to): 3.2 GB RSS at the report. Make Preview Stable to give it this change.
+
+### 8.1 Gaps
+
+| id | gap | here |
+|---|---|---|
+| M-1 | The kept event log is still the largest holder (260 MB): every line since the first, as a dict, because the fold runs whole each pass. Folding each closed day once would hold sessions, not lines | not done: a rewrite of the fold (§7.5's complement) |
+| M-2 | A producer series line keeps its own nested dicts (`labels`, `source`, `slice`), most of them equal to the line before's; sharing equal small dicts as the item rows are shared is the next cut for the series | not done, not sized (folder-sync's series: 31 MB on disk, kept 104 MB on main, 66 MB now) |
+| M-3 | The first pass after a start is cold (~65 s of CPU on this machine's data) and is the peak | as before |
