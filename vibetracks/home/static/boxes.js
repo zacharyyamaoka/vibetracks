@@ -15,7 +15,9 @@
      box's code can neither read this page's token nor call act/*; its site changing on disk reloads only the frame;
    - the row menu's tree verbs, a drag that moves a row between rows or onto one, the view menu's New section, the
      Delete confirmation, and vt add's half in the New track dialog: each is POST act/tree, the same core.boxes.apply as
-     `vt tree` (parity, core/parity.py TREE_WRITES).
+     `vt tree` (parity, core/parity.py TREE_WRITES);
+   - the New track dialog itself where the tree lists boxes (PEP 0025): the `vt new` its fields make, Copy, and Create,
+     which is act/tree new (core.boxes.make, the function `vt new` runs); a track new to the tree unfolds its parent.
    NOT here: Claude's whole ··· menu, the view menu's grouping and sorting, Headless Tree under the drag, the roll-ups.
    The drag is a small pointer handler over act/tree's move, to be swapped for Headless Tree's core (PEP 0024 §8). */
 (function () {
@@ -41,6 +43,7 @@
       const was = view;
       view = next;
       byId = new Map(next.tracks.map((t) => [t.id, t]));
+      if (was) { const old = new Set(was.tracks.map((t) => t.id)); next.tracks.forEach((t) => { if (!old.has(t.id)) reveal(t.id); }); }
       // WHY no render mid-drag: the rows under the pointer are what the drop is measured against
       if (!drag || !drag.active) VT.render();
       if (was) live(was);
@@ -261,6 +264,69 @@
   X.addBlock = () => (VT.B && VT.B.can('edit') ? `<div class="fl">Or add a box that exists <span class="faint">· its folder, or a git URL to clone (vt add)</span></div>
       <div class="boxadd"><input data-testid="vt-box-add" aria-label="A box's folder or git URL" placeholder="~/kestrel_grasp_agent or https://github.com/…" autocomplete="off" spellcheck="false"><button class="btn" data-act="boxadd" data-testid="vt-box-add-go">Add</button></div>` : '');
 
+  // ------------------------------------------------------------------ New track: a new box (PEP 0025)
+  // Zach, Nov 24: "Ok love this cool how it makes the CLI command that you copy and run..."; Oct 30: "I 100% should have
+  // the option to just run it from within the GUI." The dialog writes the exact `vt new` its fields make, and Create
+  // runs that same command (POST act/tree {op: new}: core.boxes.make, which `vt new` calls), so the two never differ.
+  // WHY Publish starts off: "we should support local only tracks" (Nov 24), and a first push is the one step here that
+  // reaches anyone else (OBJECTIVES §10.6: private unless Public is ticked as well).
+  /** A string as a shell reads it back: double quotes (the form Zach copies), single quotes when a "!" would expand. */
+  const shq = (s) => (/!/.test(s) ? `'${s.replace(/'/g, `'\\''`)}'` : `"${s.replace(/(["\\$`])/g, '\\$1')}"`);
+  const shPath = (p) => (/^[A-Za-z0-9_./~+-]+$/.test(p) ? p : p.startsWith('~/') ? `~/${shq(p.slice(2))}` : shq(p));
+  /** The box's folder name from its title, exactly as core.boxes.slug makes it (so the line under Folder is the truth). */
+  X.slug = (s) => (s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64).replace(/_+$/, '') || 'box');
+  const parentOf = (nt) => (nt.parent && byId.has(nt.parent) ? byId.get(nt.parent) : null);
+  X.command = (nt) => {
+    const name = (nt.name || '').trim(), dir = (nt.dir || '').trim(), p = parentOf(nt);
+    return `vt new ${shq(name || 'New track')}${p ? ` --parent ${p.id}` : ''}${dir ? ` --dir ${shPath(dir)}` : ''}`
+      + `${nt.publish ? ' --publish' : ''}${nt.publish && nt.public ? ' --public' : ''}`;
+  };
+  const folderOf = (nt) => ((nt.dir || '').trim() || `~/${X.slug((nt.name || '').trim() || 'New track')}`);
+  /** sidebar.js's newTrack() where the tree lists boxes: Name, Under, Publish to GitHub, the command, Copy and Create. */
+  X.newDialog = (nt, parents) => {
+    X.nt = nt;
+    const ok = !!(nt.name || '').trim(), p = parentOf(nt), text = X.command(nt);
+    const options = [`<option value=""${p ? '' : ' selected'}>Nothing: a top-level track</option>`]
+      .concat(parents.map(({ t, depth }) => `<option value="${esc(t.id)}"${p && p.id === t.id ? ' selected' : ''}>${'\u2003'.repeat(depth)}${esc(t.title)}</option>`)).join('');
+    const busy = !!X.creating;
+    return `<div class="dialog-scrim"><div class="dialog boxnew" data-pop data-testid="vt-newtrack" role="dialog" aria-modal="true" aria-label="New track">
+      <div class="dh"><b>${p ? `New sub-track of ${esc(X.nameOf(p.id))}` : 'New track'}</b><button class="btn icon ghost" data-act="pop" data-id="newtrack" aria-label="Close">${VT.ui.icon({ name: 'x' })}</button></div>
+      <p class="dsub">A track is a black-box agent repo on this machine. Create copies blackbox_agent's starter box into a new folder, makes it a git repo with one first commit and lists it here. Nothing leaves this machine unless you publish it.</p>
+      <label class="fl">Name<input data-nt="name" data-testid="vt-newtrack-name" value="${esc(nt.name || '')}" placeholder="What the track is called" autocomplete="off"></label>
+      <label class="fl">Under<select data-nt="parent" data-testid="vt-newtrack-parent">${options}</select></label>
+      <label class="fl">Folder <span class="faint">· optional</span><input data-nt="dir" data-testid="vt-newtrack-dir" value="${esc(nt.dir || '')}" placeholder="${esc(folderOf(Object.assign({}, nt, { dir: '' })))}" autocomplete="off" spellcheck="false"></label>
+      <label class="boxcheck" data-testid="vt-newtrack-publish"><input type="checkbox" role="switch" data-nt="publish"${nt.publish ? ' checked' : ''}><span>Publish to GitHub</span><span class="faint">a private repo, pushed once; needs gh signed in</span></label>
+      ${nt.publish ? `<label class="boxcheck boxsubcheck" data-testid="vt-newtrack-public"><input type="checkbox" data-nt="public"${nt.public ? ' checked' : ''}><span>Make it public</span><span class="faint">anyone can see it; a first public push cannot be taken back</span></label>` : ''}
+      <div class="fl">Command <span class="faint">· what Create runs; copy it for a shell or an agent</span></div>
+      <pre class="desc" data-testid="vt-newtrack-command">${esc(text)}</pre>
+      <p class="dnote" data-testid="vt-newtrack-where"><span class="warnword" data-testid="vt-newtrack-noname"${ok ? ' hidden' : ''}>Give it a name. </span>Makes <span data-testid="vt-newtrack-folder">${esc(folderOf(nt))}</span>${p ? `, under ${esc(X.nameOf(p.id))}` : ', at the top level'}${nt.publish ? `, and a ${nt.public ? 'public' : 'private'} GitHub repo` : ', on this machine only'}.</p>
+      ${X.addBlock()}
+      <div class="dfoot"><button class="btn" data-act="pop" data-id="newtrack">Cancel</button><button class="btn" data-act="copy" data-what="the vt new command" data-text="${esc(text)}" data-testid="vt-newtrack-copy" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy command</button><button class="btn primary" data-act="boxnew" data-testid="vt-newtrack-create" ${ok && !busy ? '' : 'disabled'}>${busy ? 'Creating…' : 'Create'}</button></div>
+    </div></div>`;
+  };
+  /** Typing in Name or Folder: the command, Copy, Create and the Makes line follow in place (no re-render takes the
+   *  field from under the cursor). */
+  X.syncNew = (nt) => {
+    const q = (id) => document.querySelector(`[data-testid="vt-newtrack-${id}"]`);
+    const ok = !!(nt.name || '').trim(), text = X.command(nt);
+    if (q('command')) q('command').textContent = text;
+    if (q('copy')) { q('copy').dataset.text = text; q('copy').disabled = !ok; }
+    if (q('create')) q('create').disabled = !ok || !!X.creating;
+    if (q('noname')) q('noname').hidden = ok;
+    if (q('folder')) q('folder').textContent = folderOf(nt);
+    if (q('dir')) q('dir').placeholder = folderOf(Object.assign({}, nt, { dir: '' }));
+  };
+  /** A track that was not in the tree before: its ancestors unfold, so the new row is on screen under its parent at once
+   *  (S4.4), whether the page, a shell or an agent made it. */
+  function reveal(id) {
+    const seen = new Set();
+    for (let p = (byId.get(id) || {}).parent; p && !seen.has(p); p = (byId.get(p) || {}).parent) {
+      seen.add(p);
+      if ((VT.S.tree || {})[p]) VT.treeFold(p, false);
+    }
+  }
+  X.reveal = reveal;
+
   // ------------------------------------------------------------------ the actions (app.js calls VT.actions[data-act])
   const idOf = (el) => el.dataset.id || (VT.rowMenu && VT.rowMenu.id);
   Object.assign(VT.actions, {
@@ -304,6 +370,28 @@
       tree(Object.assign({ op: 'add', source }, parent ? { parent } : {})).then((said) => { if (said) { VT.pop = null; VT.render(); } });
       return false;
     },
+    /** New track's Create: `vt new` with the dialog's fields (act/tree new), then the new row, open, under its parent. */
+    boxnew() {
+      const nt = X.nt;
+      const title = nt ? (nt.name || '').trim() : '';
+      if (!title || X.creating) return false;
+      const p = parentOf(nt), dir = (nt.dir || '').trim();
+      const body = Object.assign({ op: 'new', title }, p ? { parent: p.id } : {}, dir ? { dir } : {},
+        nt.publish ? { publish: true } : {}, nt.publish && nt.public ? { public: true } : {});
+      X.creating = true;
+      tree(body).then((said) => {
+        X.creating = false;
+        if (said && said.id) {
+          Object.assign(nt, { name: '', dir: '', publish: false, public: false });
+          VT.pop = null;
+          if (said.parent && (VT.S.tree || {})[said.parent]) VT.treeFold(said.parent, false);
+          VT.save();
+          // "selected if it was made from the page" (S4.4): the new track opens, as a row clicked would
+          VT.go(`#/track/${encodeURIComponent(said.id)}`);
+        }
+        VT.render();
+      });
+    },
     /** The end of a drag: one move, as `vt tree move` would make it. */
     boxdrop(target) { if (target && target.ok) tree(target.body, true); return false; },
   });
@@ -314,6 +402,13 @@
     if (i < 0 || j < 0 || j >= sib.list.length) return;
     tree(Object.assign({ op: 'move', id, parent: sib.parent }, by < 0 ? { before: sib.list[j] } : { after: sib.list[j] }), true);
   }
+  // New track's Name and Folder: Enter is Create, as in Claude's own dialogs
+  document.addEventListener('keydown', (ev) => {
+    const nt = ev.target && ev.target.dataset ? ev.target.dataset.nt : null;
+    if (ev.key !== 'Enter' || (nt !== 'name' && nt !== 'dir') || VT.pop !== 'newtrack' || !X.active() || !X.nt) return;
+    ev.preventDefault();
+    if (VT.actions.boxnew() !== false) VT.render();
+  });
   // The new section's name field: Enter makes it, Esc (or leaving it empty) does not
   document.addEventListener('keydown', (ev) => {
     const input = ev.target && ev.target.dataset && ev.target.dataset.testid === 'vt-box-name' ? ev.target : null;

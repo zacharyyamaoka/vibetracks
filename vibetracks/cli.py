@@ -260,8 +260,12 @@ CORE_VERBS = {
 #: ``vt spec <track> add|edit|defer|activate|withdraw|list`` (PEP 0019) shares ``spec`` with PEP 0007's runner verbs
 #: (``vt spec run|gaps|tree|brief|backfill``): the runner's verb comes first, a spec item's track comes first.
 SPEC_RUNNER_VERBS = ("run", "gaps", "tree", "brief", "backfill")
-#: ``vt new <space> <id> --title …`` (PEP 0011 §7) shares its name with the Aug 25 ``vibetracks new "<title>"``.
-NEW_FLAGS = ("--title", "--parent", "--goal", "--done-when", "--target", "--json")
+#: ``vt new <space> <id> --title …`` (PEP 0011 §7) shares its name with the Aug 25 ``vibetracks new "<title>"``, and,
+#: since PEP 0025, with ``vt new "<title>" [--parent …]``, a new box. The note form is told by its own flags (``--title``
+#: is required there and never a box's); the box form by being ``vt``'s, or by a flag only it has.
+NOTE_NEW_FLAGS = ("--title", "--goal", "--done-when", "--target", "--priority", "--body")
+BOX_NEW_FLAGS = ("--parent", "--dir", "--from", "--publish", "--public", "--json")
+NEW_FLAGS = NOTE_NEW_FLAGS + BOX_NEW_FLAGS
 
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> None:
@@ -295,12 +299,18 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
         # the Aug 25 scaffold, which goes with the other Aug 25 verbs at close-out (3.3, N3).
         if prog == "vt" or any(arg.split("=", 1)[0] in INIT_FLAGS for arg in arguments[1:]):
             raise SystemExit(init_main(arguments[1:]))
-    if arguments[:1] == ["new"] and (prog == "vt" or any(arg.split("=", 1)[0] in NEW_FLAGS for arg in arguments[1:])):
-        from .core.records import new_main  # noqa: PLC0415
+    flags = {arg.split("=", 1)[0] for arg in arguments[1:]}
+    if arguments[:1] == ["new"] and flags & set(NOTE_NEW_FLAGS):
+        from .core import records  # noqa: PLC0415
 
         # WHY two news for now, as with init: the Aug 25 feature note (`vibetracks new "Title" --area …`) goes with
-        # the Aug 25 verbs at close-out (step 3.3); `vt new` and any `--title` form are PEP 0011's new track.
-        raise SystemExit(new_main(arguments[1:]))
+        # the Aug 25 verbs at close-out (step 3.3); any `--title` form is PEP 0011's new track note.
+        raise SystemExit(records.new_main(arguments[1:]))
+    if arguments[:1] == ["new"] and (prog == "vt" or flags & set(BOX_NEW_FLAGS)):
+        from .core import boxes  # noqa: PLC0415
+
+        # PEP 0025: `vt new "<title>"` (no --title) is a new box, from blackbox_agent's starter, listed in the tree
+        raise SystemExit(boxes.new_main(arguments[1:]))
     args = build_parser().parse_args(arguments)
     try:
         _run(args)
