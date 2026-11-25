@@ -213,6 +213,7 @@ parts.append("""<h2>Where it stands</h2>
 <h3>Done and checked</h3><ul>
 <li>Three organizations, each rendered in a throwaway app (screenshots above) and written as a text tree. Each one accounts for all 49 tracks.</li>
 <li>Proposal 2 applied to <code>~/.vibetracks/tree.json</code> with <code>vt tree section-add / move / section</code>: parents, order and sections match the proposal exactly; Robot Brain's pause is kept.</li>
+<li><b>Gate, pytest: 2089 passed, 5 skipped, 1 failed</b> (<code>test_roadmap_api_r4 Y01</code>, red on main too). The first full run hit <i>No space left on device</i> in 91 tests: the machine's root disk was full (132 MB free of 915 GB, not from this work). Those 91 were rerun with their temp dir on <code>/dev/shm</code>: 90 passed, plus Y01. <b>Storybook: the four sidebar story files pass</b> (Sidebar 13, SidebarBoxes 10, SidebarTree 12, TrackParent 9: 44 of 44). The full suite could not run: free memory sat at 5.3-5.9 %, under fleet-throttle's 6 % line, and its guard stopped every larger vitest run (exit 143). Storybook loads the page's files by name, and the two new files are not among them, so this change cannot alter a story.</li>
 <li>Five depth variants plus the remembered switch on <code>vt/sidebar-clarity</code>: two new files (<code>sidebar-clarity.css</code>, <code>sidebar-clarity.js</code>) and two lines in <code>index.html</code>. They don't touch any other lane's files.</li>
 </ul>
 <h3>Decided for you (each one undoable)</h3><ul>
