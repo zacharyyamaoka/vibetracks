@@ -270,6 +270,8 @@
       // one tree, one kind of row: every track, a top-level track at the first level (PEP 0011 §14)
       const tree = VT.treeOf(VT.B.viewsOf(d), VT.ACTIVE, seenAt);
       const rows = trackRows(r, ui, tree);
+      // WHY a header (S2.2): Claude's list is headed (Recents, Pinned), 13 px --group-font, --group-pt above; style hook .sgh only
+      if (rows) h += `<div class="sgh" data-testid="vt-side-tracks-header">Tracks</div>`;
       if (rows) h += `<div class="stree" role="tree" aria-label="Tracks" data-testid="vt-side-tree">${rows}</div>`;
       const other = typeof d.other_sessions === 'number' ? d.other_sessions : 0;
       if (other) {

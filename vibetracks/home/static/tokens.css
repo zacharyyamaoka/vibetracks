@@ -20,8 +20,12 @@
   --radius: 6px;
   /* the sidebar's geometry, default density (.dframe-sidebar): row 26 px + 2 px stack gap = 28 px pitch */
   --side-w: 288px; --side-inset: 8px;
-  --row-h: 26px; --row-px: 2px; --row-gap: 4px; --row-font: 13px; --row-stack-gap: 2px; --row-pad-end: 8px;
-  --group-font: 12px; --group-pt: 12px;
+  /* S2.2 ruler (vibetracks_agent ruler/reference/claude-sidebar.json, Claude Desktop 3.6556.1 sidebar-controls.yaml):
+     row-h 32 + stack gap 2 = pitch 34, row-font 14, radius-pill 8, group-font 13, group-pt 16, ··· button 24 px,
+     title 36 px into the pill (2 + 28 slot + 6 gap); it replaces the 26 px / 13 px / 6 px values of the Oct 9 extraction */
+  --row-h: 32px; --row-px: 2px; --row-gap: 6px; --row-font: 14px; --row-stack-gap: 2px; --row-pad-end: 4px; --row-radius: 8px;
+  --row-ctl: 24px;
+  --group-font: 13px; --group-pt: 16px;
   /* observed (Zach's screenshot at its 1.286 scale): the dot centres 16 px and the text starts 34 px into the row, which
      is a 28 px leading slot (the token default is 24); the header text starts ~11 px in. */
   --leading-slot: 28px; --label-inset: 9px; --icon: 16px; --foot-btn-h: 28px;
@@ -37,6 +41,7 @@
   --alpha-2: rgba(11, 11, 11, .10);   /* --cds-alpha-2: border, selected:hover */
   --alpha-3: rgba(11, 11, 11, .20);   /* --cds-border-strong */
   --hover: var(--alpha-1);
+  --more-hover: var(--alpha-2);
   --selected: var(--alpha-2);
   /* the sidebar's row hover IS its selected fill: Claude's session list sets --df-selected = --df-hover (claude-hub-
      sidebar app/src/styles/sidebar.css, from the Desktop's shared-styles @31453) */
@@ -57,12 +62,13 @@
     color-scheme: dark;
     --page: #0d0d0d;             /* --df-bg-page: --_gray-890 (0 0% 5%) */
     --surface: #1a1a1a;          /* --df-z1 (10.2%) */
-    --side: #121212;             /* --df-sidebar-bg: hsl(0 0% 7% / .95) over the page; observed #111111 */
+    --side: #1f1f1f;             /* S2.2: Claude 3.6556.1 sidebar_bg rgb(31,31,31) (was #121212, the Oct 9 'darker' variant) */
     --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #898781;
     --alpha-1: rgba(255, 255, 255, .05); --alpha-2: rgba(255, 255, 255, .10); --alpha-3: rgba(255, 255, 255, .20);
     --hover: rgba(255, 255, 255, .06);   /* --df-hover, dark web variant */
-    --selected: #343434;         /* observed: Zach's selected row; no token found (alpha-2 would give #2a2a2a) */
-    --side-hover: #343434;       /* measured by Claude Hub: rgb(52,52,52) under every hovered row (its shots 13, 14, 16, 18) */
+    --selected: #404040;         /* S2.2: Claude 3.6556.1 selected_bg rgb(64,64,64), white 15 % (was #343434) */
+    --side-hover: #303030;       /* S2.2: Claude 3.6556.1 hover_bg rgb(48,48,48), white 7.5 % (was #343434) */
+    --more-hover: rgba(255, 255, 255, .15);   /* S2.2: the hovered ··· box rgb(78,78,78) over the hover fill */
     --line: #252525;             /* --panel-hairline, darker */
     --accent: #2a78d6; --accent-ink: #6da7ec;
     --warn: #fab219; --warn-ink: #db9300;
@@ -73,10 +79,10 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #0d0d0d; --surface: #1a1a1a; --side: #121212;
+  --page: #0d0d0d; --surface: #1a1a1a; --side: #1f1f1f;
   --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #898781;
   --alpha-1: rgba(255, 255, 255, .05); --alpha-2: rgba(255, 255, 255, .10); --alpha-3: rgba(255, 255, 255, .20);
-  --hover: rgba(255, 255, 255, .06); --selected: #343434; --side-hover: #343434; --line: #252525;
+  --hover: rgba(255, 255, 255, .06); --selected: #404040; --side-hover: #303030; --more-hover: rgba(255, 255, 255, .15); --line: #252525;
   --accent: #2a78d6; --accent-ink: #6da7ec;
   --warn: #fab219; --warn-ink: #db9300;
   --danger: #d03b3b; --danger-ink: #ec7e7e;
