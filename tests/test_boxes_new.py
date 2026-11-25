@@ -281,7 +281,8 @@ class StarterTest(unittest.TestCase):
     def test_the_vendored_copy_is_exactly_what_vendor_json_says(self) -> None:
         record = json.loads((VENDOR / "VENDOR.json").read_text(encoding="utf-8"))
         on_disk = {p.relative_to(VENDOR).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                   for p in VENDOR.rglob("*") if p.is_file() and p.name != "VENDOR.json" and "__pycache__" not in p.parts}
+                   for p in VENDOR.rglob("*") if p.is_file() and p != VENDOR / "VENDOR.json" and "__pycache__" not in p.parts}
+        # WHY only the top VENDOR.json is left out: the release's dashboard keeps its own parts' VENDOR.json files (PEP 0028)
         self.assertEqual(on_disk, record["files"])
         self.assertEqual(record["package"], "blackbox-agent")
         self.assertRegex(record["commit"], r"^[0-9a-f]{40}$")

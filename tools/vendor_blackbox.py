@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Vendor blackbox_agent's `blackbox new` (the starter box) into vibetracks/vendor/blackbox_agent/, pinned by commit:
+"""Vendor the released blackbox_agent package, whole, into vibetracks/vendor/blackbox_agent/, pinned by release tag:
 
-    python3 /home/bam/vibetracks/tools/vendor_blackbox.py --ref HEAD
+    python3 /home/bam/vibetracks/tools/vendor_blackbox.py --repo ~/blackbox_agent/outputs/public --ref v0.1.8
 
-Copied from a `git archive` of the commit, so the copy is that commit's, never a checkout's uncommitted edits: the
-package modules `blackbox new` runs (cli, box, site, lint), its scaffold/ (the stock files of a box) and the three
-template/ files it fills (the README's live-page line, its test, the site bar). Nothing is edited: `vt new` runs the
-copy as `blackbox new` itself (core/boxes.py, `starter()`), and tests/test_boxes_new.py holds every file to its sha256
-in VENDOR.json. WHY vendored (PEP 0026): `vt new` must work offline and in the acceptance stage, which has no network
-and no `blackbox` on PATH, so `uvx --from git+…@v0 blackbox new` cannot run there; an installed `blackbox` that is
-newer than this copy is used instead (the newest at use time). Re-run this when blackbox_agent releases.
+``--repo`` is a checkout of the RELEASE repo (github.com/zacharyyamaoka/blackbox_agent, what
+``uvx --from git+…@v0 blackbox`` installs; the lab keeps one at ``outputs/public``), never the lab itself: the lab's
+``package/src/blackbox_agent/`` holds only the CLI, and its fold, dashboard and template are assembled into the release by
+the lab's tools/publish_package.py. Copied from a ``git archive`` of the tag, so the copy is that release's, never a
+checkout's uncommitted edits: every file under ``src/blackbox_agent/`` (the CLI, ``scaffold/``, ``fold/``, ``dashboard/``,
+``template/``, ``skill/``) and the LICENSE. Nothing is edited. tests/test_boxes_new.py holds every file to its sha256 in
+VENDOR.json.
+
+WHY the whole package (PEP 0028, which extends PEP 0026's copy of `blackbox new`): Vibe Tracks shows a box's site as the
+box builds it, and Zach's boxes build theirs with ``blackbox build`` (it needs the fold, the dashboard and the stock
+landing); one pinned copy serves both ``vt new`` and the site build, offline and in the acceptance stage (no network,
+no ``blackbox`` on PATH). An installed ``blackbox`` newer than this copy is used instead (the newest at use time).
+Re-run this when blackbox_agent releases.
 """
 
 from __future__ import annotations
@@ -25,13 +31,10 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TARGET = ROOT / "vibetracks" / "vendor" / "blackbox_agent"
-DEFAULT_REPO = pathlib.Path.home() / "blackbox_agent"
-PACKAGE = "package/src/blackbox_agent"
-#: package/src/blackbox_agent/<these> -> <these>: the modules `blackbox new` imports, and its data
-MODULES = ("__init__.py", "__main__.py", "cli.py", "box.py", "site.py", "lint.py")
-#: template/<these> -> template/<these>: the files box.new() reads from the stock template
-TEMPLATE = ("README.header.md", "site/nav.json", "tests/test_readme_landing_link.py")
-LICENSE = "package/LICENSE"
+DEFAULT_REPO = pathlib.Path.home() / "blackbox_agent" / "outputs" / "public"
+PACKAGE = "src/blackbox_agent"
+LICENSE = "LICENSE"
+LAB_COMMIT = re.compile(r"from one lab commit \(([0-9a-f]{7,40})\)")
 
 
 def git(repo: pathlib.Path, *args: str) -> str:
@@ -40,16 +43,17 @@ def git(repo: pathlib.Path, *args: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--repo", type=pathlib.Path, default=DEFAULT_REPO)
-    parser.add_argument("--ref", default="HEAD")
+    parser.add_argument("--repo", type=pathlib.Path, default=DEFAULT_REPO, help="a checkout of the release repo")
+    parser.add_argument("--ref", default="HEAD", help="the release tag (v0.1.8) or commit")
     args = parser.parse_args()
     repo = args.repo.expanduser()
     commit = git(repo, "rev-parse", f"{args.ref}^{{commit}}")
-    sources = {f"{PACKAGE}/{m}": m for m in MODULES}
-    sources.update({f"template/{t}": f"template/{t}" for t in TEMPLATE})
+    listed = [p for p in git(repo, "ls-tree", "-r", "--name-only", commit, PACKAGE).splitlines() if p]
+    if not any(p == f"{PACKAGE}/site.py" for p in listed) or not any(p.startswith(f"{PACKAGE}/dashboard/") for p in listed):
+        raise SystemExit(f"{repo} @ {args.ref} is not a blackbox_agent release (no {PACKAGE}/site.py and dashboard/): "
+                         "point --repo at the release repo, not the lab")
+    sources = {p: p[len(PACKAGE) + 1:] for p in listed if "__pycache__" not in p}
     sources[LICENSE] = "LICENSE"
-    scaffold = [p for p in git(repo, "ls-tree", "-r", "--name-only", commit, f"{PACKAGE}/scaffold").splitlines() if p]
-    sources.update({p: p[len(PACKAGE) + 1:] for p in scaffold if "__pycache__" not in p})
     with tempfile.TemporaryDirectory() as work_name:
         work = pathlib.Path(work_name)
         archive = subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", commit, *sorted(sources)],
@@ -64,17 +68,24 @@ def main() -> int:
             (TARGET / dest).write_bytes(data)
             files[dest] = hashlib.sha256(data).hexdigest()
     version = re.search(r'__version__ = "([^"]+)"', (TARGET / "__init__.py").read_text(encoding="utf-8")).group(1)
+    message = git(repo, "log", "-1", "--format=%B", commit)
+    lab = LAB_COMMIT.search(message)
+    tag = git(repo, "tag", "--points-at", commit).split()
     (TARGET / "VENDOR.json").write_text(json.dumps({
-        "package": "blackbox-agent", "version": version, "repo": "~/blackbox_agent (the blackbox_agent lab)",
+        "package": "blackbox-agent", "version": version,
+        "repo": "github.com/zacharyyamaoka/blackbox_agent (the release repo; the lab keeps a checkout at "
+                "~/blackbox_agent/outputs/public)",
         "released_as": "uvx --from git+https://github.com/zacharyyamaoka/blackbox_agent@v0 blackbox",
-        "commit": commit, "commit_date": git(repo, "show", "-s", "--format=%cI", commit),
+        "tag": next((t for t in tag if t.startswith("v") and t != "v0"), None),
+        "commit": commit, "lab_commit": lab.group(1) if lab else None,
+        "commit_date": git(repo, "show", "-s", "--format=%cI", commit),
         "subject": git(repo, "log", "-1", "--format=%s", commit),
-        "copied": {"modules": f"{PACKAGE}/{{{','.join(MODULES)}}}", "scaffold": f"{PACKAGE}/scaffold/",
-                   "template": [f"template/{t}" for t in TEMPLATE], "license": LICENSE},
-        "skipped": {"dashboard/, fold/, skill/": "`blackbox new` never reads them (the site build does)",
-                    "template/ (the rest)": "box.new() reads only the three files above"},
-        "run_as": "python3 -I -B -c '…from blackbox_agent.cli import main…' new <dir> --name <title> [--owner <login>]",
-        "license": "MIT (LICENSE)", "files": files}, indent=1) + "\n", encoding="utf-8")
+        "copied": {"package": f"{PACKAGE}/ (every file: the CLI, scaffold/, fold/, dashboard/, template/, skill/)",
+                   "license": LICENSE},
+        "run_as": "python3 -I -B -c '…from blackbox_agent.cli import main…' new <dir> --name <title> [--owner <login>] "
+                  "| build --box <box> --ref <sha> --out <vt home>/cache/box-sites/<box>/<sha>",
+        "license": "MIT (LICENSE); the dashboard's own vendored parts keep theirs (dashboard/viewer/vendor/*/)",
+        "files": files}, indent=1) + "\n", encoding="utf-8")
     print(f"vendored blackbox-agent {version} @ {commit[:7]} ({len(files)} files) into {TARGET.relative_to(ROOT)}")
     return 0
 
