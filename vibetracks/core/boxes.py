@@ -761,7 +761,7 @@ def make(title: Any, parent: str | None = None, dest: str | None = None, source:
         if src_folder is not None:
             folder.mkdir(parents=True, exist_ok=True)
             _copy_box(src_folder, folder, title)
-            made_by = f"a copy of {src_track or short_path(src_folder)}"
+            made_by = f"as a copy of {src_track or short_path(src_folder)}, without its history"
         else:
             run = starter()
             folder.parent.mkdir(parents=True, exist_ok=True)
@@ -772,7 +772,7 @@ def make(title: Any, parent: str | None = None, dest: str | None = None, source:
                 raise TreeError(f"blackbox new failed: {(done.stderr or done.stdout).strip()[-500:]}", 500)
             if _git(folder, "rev-parse", "--verify", "-q", "HEAD").returncode != 0:
                 raise TreeError(f"blackbox new made no first commit in {folder}", 500)
-            made_by = f"blackbox new (blackbox-agent {run['version']}, {run['where']})"
+            made_by = f"with blackbox new (blackbox-agent {run['version']}, {run['where']})"
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         if existed:
@@ -800,7 +800,7 @@ def make(title: Any, parent: str | None = None, dest: str | None = None, source:
     where = f" under {parent}" if parent else ""
     said = {"id": said["id"], "path": short_path(folder), "folder": str(folder), "title": title, "parent": parent,
             "made_by": made_by, "published": published,
-            "said": f"made {short_path(folder)} ({made_by}): a git repo with one commit, listed as {said['id']}{where}"
+            "said": f"made {short_path(folder)} {made_by}: a git repo with one commit, listed as {said['id']}{where}"
                     + (f"; published {published} ({'public' if public else 'private'})" if published else "")}
     if publish_error is not None:
         raise TreeError(f"{said['said']}; but publishing failed: {publish_error}. Publish it with: gh repo create "

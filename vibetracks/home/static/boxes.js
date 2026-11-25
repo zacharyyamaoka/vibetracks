@@ -288,11 +288,16 @@
   /** The box's folder name from its title, exactly as core.boxes.slug makes it (so the line under Folder is the truth). */
   X.slug = (s) => (s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64).replace(/_+$/, '') || 'box');
   const parentOf = (nt) => (nt.parent && byId.has(nt.parent) ? byId.get(nt.parent) : null);
-  X.command = (nt) => {
+  /** The command as its words: `vt new "<name>"`, then each flag with its value. */
+  function commandParts(nt) {
     const name = (nt.name || '').trim(), dir = (nt.dir || '').trim(), p = parentOf(nt);
-    return `vt new ${shq(name || 'New track')}${p ? ` --parent ${p.id}` : ''}${dir ? ` --dir ${shPath(dir)}` : ''}`
-      + `${nt.publish ? ' --publish' : ''}${nt.publish && nt.public ? ' --public' : ''}`;
-  };
+    return [`vt new ${shq(name || 'New track')}`, p ? `--parent ${p.id}` : '', dir ? `--dir ${shPath(dir)}` : '',
+      nt.publish ? '--publish' : '', nt.publish && nt.public ? '--public' : ''].filter(Boolean);
+  }
+  X.command = (nt) => commandParts(nt).join(' ');
+  /** The same text, drawn so a line breaks only between two flags, never inside one ("--" / "publish"). The text it
+   *  holds is the command exactly: one space between the words. */
+  const commandHtml = (nt) => commandParts(nt).map((w, i) => (i ? ` <span class="boxarg">${esc(w)}</span>` : esc(w))).join('');
   const folderOf = (nt) => ((nt.dir || '').trim() || `~/${X.slug((nt.name || '').trim() || 'New track')}`);
   /** sidebar.js's newTrack() where the tree lists boxes: Name, Under, Publish to GitHub, the command, Copy and Create. */
   X.newDialog = (nt, parents) => {
@@ -310,7 +315,7 @@
       <label class="boxcheck" data-testid="vt-newtrack-publish"><input type="checkbox" role="switch" data-nt="publish"${nt.publish ? ' checked' : ''}><span>Publish to GitHub</span><span class="faint">a private repo, pushed once; needs gh signed in</span></label>
       ${nt.publish ? `<label class="boxcheck boxsubcheck" data-testid="vt-newtrack-public"><input type="checkbox" data-nt="public"${nt.public ? ' checked' : ''}><span>Make it public</span><span class="faint">anyone can see it; a first public push cannot be taken back</span></label>` : ''}
       <div class="fl">Command <span class="faint">· what Create runs; copy it for a shell or an agent</span></div>
-      <pre class="desc" data-testid="vt-newtrack-command">${esc(text)}</pre>
+      <pre class="desc" data-testid="vt-newtrack-command">${commandHtml(nt)}</pre>
       <p class="dnote" data-testid="vt-newtrack-where"><span class="warnword" data-testid="vt-newtrack-noname"${ok ? ' hidden' : ''}>Give it a name. </span>Makes <span data-testid="vt-newtrack-folder">${esc(folderOf(nt))}</span>${p ? `, under ${esc(X.nameOf(p.id))}` : ', at the top level'}${nt.publish ? `, and a ${nt.public ? 'public' : 'private'} GitHub repo` : ', on this machine only'}.</p>
       ${X.addBlock()}
       <div class="dfoot"><button class="btn" data-act="pop" data-id="newtrack">Cancel</button><button class="btn" data-act="copy" data-what="the vt new command" data-text="${esc(text)}" data-testid="vt-newtrack-copy" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy command</button><button class="btn primary" data-act="boxnew" data-testid="vt-newtrack-create" ${ok && !busy ? '' : 'disabled'}>${busy ? 'Creating…' : 'Create'}</button></div>
@@ -321,7 +326,7 @@
   X.syncNew = (nt) => {
     const q = (id) => document.querySelector(`[data-testid="vt-newtrack-${id}"]`);
     const ok = !!(nt.name || '').trim(), text = X.command(nt);
-    if (q('command')) q('command').textContent = text;
+    if (q('command')) q('command').innerHTML = commandHtml(nt);
     if (q('copy')) { q('copy').dataset.text = text; q('copy').disabled = !ok; }
     if (q('create')) q('create').disabled = !ok || !!X.creating;
     if (q('noname')) q('noname').hidden = ok;

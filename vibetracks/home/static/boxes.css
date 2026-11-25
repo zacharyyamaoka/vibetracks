@@ -45,3 +45,4 @@
 .dialog .boxcheck input[type="checkbox"] { display: inline-block; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
 .dialog .boxcheck .faint { grid-column: 2; font-size: var(--fs-footnote); }
 .dialog .boxcheck.boxsubcheck { margin: 6px 0 4px 24px; }
+.dialog pre.desc .boxarg { white-space: nowrap; }
