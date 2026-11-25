@@ -110,7 +110,9 @@ def _adapters_on_path(environ: Mapping[str, str]) -> list[tuple[str, str]]:
     """(agent name, executable) for every ``vt-adapter-<agent>`` on PATH, first hit per name (git's ``git-<cmd>`` rule)."""
 
     found: dict[str, str] = {}
-    exts = [""] + [e.lower() for e in environ.get("PATHEXT", "").split(os.pathsep) if e] if os.name == "nt" else [""]
+    # WHY ingest's default when PATHEXT is unset: the same names are adapters here as for vt ingest (find_adapters)
+    pathext = environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    exts = [""] + [e.lower() for e in pathext.split(os.pathsep) if e] if os.name == "nt" else [""]
     for folder in environ.get("PATH", "").split(os.pathsep):
         try:
             names = sorted(os.listdir(folder or "."))

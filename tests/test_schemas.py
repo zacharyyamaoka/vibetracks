@@ -954,12 +954,12 @@ class CheckCommandTest(unittest.TestCase):
         home = self.tmp / "home"
         write(home / ".folder-sync" / "host.json", json.dumps({"schema": "folder-sync-host/1", "id": H2, "name": "laptop",
                                                                 "created_at": TS}))
-        write(home / ".vibetracks" / "config.toml", f'person = "owner@example.com"\n[spaces.work]\npath = "{self.space}"\n'
+        write(home / ".vibetracks" / "config.toml", f'person = "owner@example.com"\n[spaces.work]\npath = "{self.space.as_posix()}"\n'
                                                      f'writer = "{H1}"\n')
         code, report = self.vt(str(self.space), "--sync")
         self.assertEqual(code, 1)
         self.assertProblem(report, "error", "propose a note with `vt new`, change one with `vt set`")
-        write(home / ".vibetracks" / "config.toml", f'[spaces.work]\npath = "{self.space}"\nwriter = "{H2}"\n')
+        write(home / ".vibetracks" / "config.toml", f'[spaces.work]\npath = "{self.space.as_posix()}"\nwriter = "{H2}"\n')
         self.assertEqual(self.vt(str(self.space), "--sync")[0], 0)
 
     def test_summary(self) -> None:

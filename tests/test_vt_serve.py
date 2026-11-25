@@ -490,11 +490,12 @@ class BundledSessionEnvTest(unittest.TestCase):
         self.bin.mkdir()
         path = no_adapter_path()
         patch = mock.patch.dict(os.environ, {"PATH": path, "VT_HOME": str(self.vt_home),
-                                             "HOME": str(self.root / "machine")})
+                                             "HOME": str(self.root / "machine"), "USERPROFILE": str(self.root / "machine")})
         patch.start()
         self.addCleanup(patch.stop)
+        # WHY USERPROFILE: on Windows Path.home() reads it, not HOME, and without it the codex adapter has no home
         self.environ = {"PATH": f"{self.bin}{os.pathsep}{path}", "HOME": str(self.root / "machine"),
-                        "VT_HOME": str(self.vt_home), "CLAUDE_CODE_SESSION_ID": FIXTURE_SESSION,
+                        "USERPROFILE": str(self.root / "machine"), "VT_HOME": str(self.vt_home), "CLAUDE_CODE_SESSION_ID": FIXTURE_SESSION,
                         "CODEX_THREAD_ID": FIXTURE_THREAD}
 
     def test_with_no_adapter_on_path_the_bundled_ones_name_their_variables(self) -> None:
@@ -625,7 +626,7 @@ class LocalRefTest(unittest.TestCase):
         (root / "secret.json").write_text('{"secret": true}\n', encoding="utf-8")
         (self.kpi / "leak.json").symlink_to(root / "secret.json")
         self.readme = outside / "README.md"
-        self.readme.write_text("# Local readme\n", encoding="utf-8")
+        self.readme.write_text("# Local readme\n", encoding="utf-8", newline="\n")
         reports = outside / "reports"
         reports.mkdir()
         for name in ("a.html", "b.html", "notes.txt"):
@@ -633,7 +634,7 @@ class LocalRefTest(unittest.TestCase):
         self.reports = reports
         self.repo = root / "kpi-repo"
         (self.repo / "kpi").mkdir(parents=True)
-        (self.repo / "kpi" / "kpi_catalog.json").write_text('{"from": "repo"}\n', encoding="utf-8")
+        (self.repo / "kpi" / "kpi_catalog.json").write_text('{"from": "repo"}\n', encoding="utf-8", newline="\n")
         self.spec_repo = root / "spec-repo"
         (self.spec_repo / "tests").mkdir(parents=True)
         (self.spec_repo / "kpi_catalog.json").write_text('{"spec": "never served"}\n', encoding="utf-8")
@@ -761,8 +762,7 @@ class ReservedSpaceTest(unittest.TestCase):
 
 
 TICK_SID = "test:serve-tick-0001"
-TICK_ADAPTER = '''#!{python}
-import datetime, json, os, sys
+TICK_ADAPTER = '''import datetime, json, os, sys
 if sys.argv[1:] != ["poll"]:
     print(json.dumps({{"schema": "vt-adapter/1", "name": "test", "ok": True, "sees_all": True, "open": [],
                       "session_env": None}}))
@@ -811,10 +811,7 @@ class TickMachine:
                       for name, path in self.spaces.items())
             # WHY only the fake adapter: a real one would read this machine's real agent logs
             + '\n[ingest]\nadapters = ["test"]\n', encoding="utf-8")
-        adapter = self.bin / "vt-adapter-test"
-        adapter.write_text(TICK_ADAPTER.format(python=sys.executable, marker=str(self.marker), sid=TICK_SID),
-                           encoding="utf-8")
-        adapter.chmod(0o755)
+        script(self.bin / "vt-adapter-test", TICK_ADAPTER.format(marker=str(self.marker), sid=TICK_SID))
         self.env = {"HOME": str(self.home), "USERPROFILE": str(self.home), "VT_HOME": str(self.vt_home),
                     "TMPDIR": str(self.tmp), "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}"}
         self.before = self.snapshot()
@@ -1011,6 +1008,8 @@ class TickTest(unittest.TestCase):
         self.assertFalse(self.machine.marker.exists(), "no adapter was polled")
         self.assertEqual(self.machine.written(), [], "--no-tick: nothing ingested, applied or computed")
 
+    @unittest.skipIf(os.name == "nt", "POSIX only: Windows has no SIGTERM to send (send_signal is TerminateProcess, as "
+                                      "schtasks /End is), and every write a pass makes is a rename, so a kill tears none")
     def test_sigterm_ends_the_tick_after_its_pass(self) -> None:
         process, port = self.run_cli()
         self.assertTrue(wait_for(lambda: self.health(port)["tick"]["last_pass"], 25))

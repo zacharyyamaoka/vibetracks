@@ -274,6 +274,10 @@ def walk_transcripts(homes: Iterable[Path]) -> tuple[list[tuple[Path, str, str, 
                         continue
                     link = entry.is_symlink()
                     info = os.stat(entry.path) if link else entry.stat(follow_symlinks=False)
+                    if not info.st_ino:
+                        # WHY: on Windows a DirEntry's stat has st_ino and st_dev 0, so every transcript had the one
+                        # key below and all but the first were dropped as its links (the windows CI job, 2026-11-25)
+                        info = os.stat(entry.path)
                 except OSError:
                     continue
                 found.append((entry.path, account, kind, session, info, link))

@@ -277,7 +277,7 @@ class CadenceTest(unittest.TestCase):
                     if len(texts) != written.get(rel, 0):
                         path = home / rel
                         path.parent.mkdir(parents=True, exist_ok=True)
-                        with open(path, "a", encoding="utf-8") as handle:
+                        with open(path, "a", encoding="utf-8", newline="\n") as handle:  # LF, as Codex writes
                             handle.write("".join(t + "\n" for t in texts[written.get(rel, 0):]))
                         written[rel] = len(texts)
                 (home / "sessions").mkdir(parents=True, exist_ok=True)

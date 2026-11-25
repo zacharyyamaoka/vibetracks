@@ -256,7 +256,7 @@ class WheelTest(unittest.TestCase):
         metadata = self.wheel.read(f"{dist}/METADATA").decode()
         from vibetracks import __version__  # noqa: PLC0415
 
-        self.assertIn(f"\nVersion: {__version__}\n", metadata)
+        self.assertIn(f"Version: {__version__}", metadata.splitlines())   # CRLF when the wheel is built on Windows
 
     def test_it_holds_the_two_packages_and_nothing_else(self) -> None:
         tops = {name.split("/")[0] for name in self.names}
