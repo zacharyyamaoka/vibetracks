@@ -804,7 +804,13 @@ def make_handler(served: Served):
             from ..core import boxes  # noqa: PLC0415
 
             try:
-                said = boxes.act(config.vt_home, payload)
+                # PEP 0027: a pause or resume is signed by vt serve (the person, via page), as every page record is;
+                # the body cannot carry a ``by`` (act/tree refuses the field)
+                pausing = isinstance(payload, dict) and payload.get("op") in ("pause", "resume")
+                by = act.stamp(config, served.session_names, via="page") if pausing else None
+                said = boxes.act(config.vt_home, payload, by=by)
+            except act.ActError as error:
+                return self._json(error.status, {"error": str(error)})
             except boxes.TreeError as error:
                 return self._json(error.status, {"error": str(error)})
             return self._json(202, {"ok": True, **said})

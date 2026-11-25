@@ -101,8 +101,8 @@ __all__ = ["NOTE_FILES", "PROPERTY_TYPE", "VIEW_FILES", "VIEW_PREFERENCES", "EXC
 TREE_WRITES = (
     ("add", "add", "boxadd"),
     # PEP 0026: `vt new "<title>"` and the New track dialog's Create make a new box, then list it as add does; the dialog
-    # writes the very command (its fields are --parent, --dir, --publish, --public). act/tree new takes `from` too; its
-    # page control is the ··· menu's Fork (S2.3), not drawn yet: until it is, a fork is the CLI's (`vt new … --from`)
+    # writes the very command (its fields are --parent, --dir, --publish, --public). act/tree new takes `from` too: the
+    # ··· menu's Fork (S2.3, PEP 0027) opens this dialog with the box as its source, and its Create sends it
     ("new", "new", "boxnew"),
     ("move", "tree move", "boxdrop"),
     ("pin", "tree pin", "boxpin"),
@@ -114,11 +114,16 @@ TREE_WRITES = (
     ("section-remove", "tree section-remove", "boxsectionremove"),
     ("section", "tree section", "boxsection"),
     ("remove", "tree remove", "boxdelete"),
+    # PEP 0027: Pause / Resume, one record on the track's status list signed by vt (``by``: the person, via page or cli,
+    # and the agent when an agent's session ran the verb); the third half is that list in the file
+    ("pause", "pause", "boxpause"),
+    ("resume", "resume", "boxresume"),
 )
 #: The ``data-act`` names in boxes.js that are no write of their own: menus and fields opening, folds, and the extra controls of a write
 #: above (Move up / Move down are ``move``). A new one must be listed here or in TREE_WRITES.
 TREE_PAGE_ONLY = frozenset(("""
     boxmenu boxsub boxfold boxviewmenu boxnaming boxdeleteask boxshowarchived boxmoveup boxmovedown boxcancel
+    boxmarkunread boxmarkread boxfork
 """).split())
 
 #: PEP 0025: the one write into a box, a feedback note in its own feedback/ (act route, CLI verb, page control in
@@ -133,3 +138,14 @@ BOX_FEEDBACK_CLI_ONLY = {"--json": "how a verb prints"}
 ROLLUP_PAGE_ONLY = frozenset(("""
     rupreset rufbopen rufbcancel
 """).split())
+#: PEP 0027: the sidebar's own view preferences over the boxes (the same decision as VIEW_PREFERENCES: they change how
+#: this viewer draws the list, nothing in the tree file, nothing another person or an agent sees), by localStorage key.
+BOX_VIEW_PREFERENCES = {
+    "vt-home-seen-v1": "when this viewer last opened each track (Claude's blue dot) and which they marked unread: Claude's "
+                       "Mark as unread is per viewer too, and a track with new activity reads as new by itself",
+}
+#: PEP 0027: why each of the ··· menu's new page-only controls has no verb of its own. Mark as unread / read is this
+#: viewer's "new since you looked" (``vt-home-seen-v1``, BOX_VIEW_PREFERENCES); Open in is links, it writes nothing; Fork
+#: opens New track's dialog with its source, whose Create is PEP 0026's ``new`` (``vt new --from``, ``boxnew``).
+TREE_PAGE_ONLY_WHY = {"boxmarkunread": "this viewer's unread mark", "boxmarkread": "this viewer's seen time",
+                      "boxfork": "opens New track's dialog with the box as its source (vt new --from)"}

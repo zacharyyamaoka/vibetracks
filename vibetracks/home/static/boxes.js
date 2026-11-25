@@ -17,9 +17,11 @@
      Delete confirmation, and vt add's half in the New track dialog: each is POST act/tree, the same core.boxes.apply as
      `vt tree` (parity, core/parity.py TREE_WRITES);
    - the New track dialog itself where the tree lists boxes (PEP 0026): the `vt new` its fields make, Copy, and Create,
-     which is act/tree new (core.boxes.make, the function `vt new` runs); a track new to the tree unfolds its parent.
-   NOT here: Claude's whole ··· menu, the view menu's grouping and sorting, Headless Tree under the drag. The roll-ups (a
-   parent's pip and agents, PEP 0025) are vt serve's (tree.json `rollup`); sidebar.js draws them, rollups.js the pages.
+     which is act/tree new (core.boxes.make, the function `vt new` runs); a track new to the tree unfolds its parent;
+   - Claude's ··· menu item for item (PEP 0027 §2: Open in ›, Pin P, Mark as unread U, Rename R, Fork F, Move up/down,
+     Move to section ›, Pause Z, Archive A, Delete D), and a paused row's look (§3: the pause glyph in the dot's slot).
+   NOT here: the view menu's grouping and sorting, Headless Tree under the drag. The roll-ups (a parent's pip and agents,
+   PEP 0025) are vt serve's (tree.json `rollup`); sidebar.js draws them, rollups.js the pages.
    The drag is a small pointer handler over act/tree's move, to be swapped for Headless Tree's core (PEP 0024 §8). */
 (function () {
   'use strict';
@@ -197,6 +199,18 @@
   function item(icon, text, act, extra = '', key = '', cls = '') {
     return `<button class="mi${cls ? ' ' + cls : ''}" role="menuitem" data-act="${act}"${extra}${key ? ` data-key="${key}" aria-keyshortcuts="${key}"` : ''}><span class="sd">${icon}</span><span>${esc(text)}</span>${key ? `<span class="r mk">${key}</span>` : ''}</button>`;
   }
+  // Claude's menus (PEP 0027 §2, Zach's screenshot of Claude Desktop, Nov 24): a word, its letter on the right, a › for a
+  // submenu, separators between the groups, Delete in red, and no icons
+  const SEP = '<div class="sep" role="separator"></div>';
+  /** One of Claude's items: its words, its letter (run while the menu is open), or the › of a submenu. */
+  function citem(text, act, { extra = '', key = '', cls = '', sub = '' } = {}) {
+    const keyAttr = key ? ` data-key="${key}" aria-keyshortcuts="${key}"` : '';
+    const subAttr = sub ? ` data-boxsub="${sub}" aria-haspopup="menu"` : '';
+    const right = key ? `<span class="r mk">${key}</span>` : sub ? '<span class="r mchev" aria-hidden="true">›</span>' : '';
+    return `<button class="mi${cls ? ' ' + cls : ''}" role="menuitem" data-act="${act}"${extra}${keyAttr}${subAttr}><span class="ml">${esc(text)}</span>${right}</button>`;
+  }
+  /** Claude's groups, the empty ones left out, a separator between two that have items. */
+  const groups = (...gs) => gs.filter(Boolean).join(SEP);
   /** The visible siblings a row sits among in the tree section (Move up / Move down), or null outside it. */
   function siblingsOf(id) {
     const L = layout(), t = L.here.get(id);
@@ -205,57 +219,109 @@
     const list = p ? L.kids.get(p) : L.roots(null);
     return { list: list.map((x) => x.id), parent: p };
   }
+  /** The track object sidebar.js draws for a box (its dot reads the viewer's seen time; Mark as unread flips it). */
+  const rowTrack = (t) => asTrack(t, t.parent);
+  /** Claude's ··· menu for a box (PEP 0027 §2), item for item: Open in › | Pin P, Mark as unread U, Rename R, Fork F |
+   *  Move up, Move down, Move to section › | Pause Z, Archive A, Delete D. What this page cannot do is absent, never
+   *  greyed (docs/VIEWS.md); Open in and Mark as unread write nothing, so every viewer has them. */
   X.menu = (m) => {
     const t = byId.get(m.id);
     if (!t) return '';
     const can = VT.B && VT.B.can('edit');
     const pinned = view.pinned.includes(t.id);
     const at = ` data-id="${esc(t.id)}"`;
-    let items = '';
+    const unread = VT.isUnread(rowTrack(t));
+    const open = citem('Open in', 'boxsub', { extra: at, sub: 'open' });
+    let mine = '';
+    if (can) mine += pinned ? citem('Unpin', 'boxunpin', { extra: at, key: 'P' }) : citem('Pin', 'boxpin', { extra: at, key: 'P' });
+    mine += unread ? citem('Mark as read', 'boxmarkread', { extra: at, key: 'U' }) : citem('Mark as unread', 'boxmarkunread', { extra: at, key: 'U' });
+    if (can && VT.canRename()) mine += citem('Rename', 'boxrename', { extra: at, key: 'R' });
+    if (can) mine += citem('Fork', 'boxfork', { extra: at, key: 'F' });
+    let place = '';
     if (can) {
-      items += pinned ? item(ICON.pin, 'Unpin', 'boxunpin', at, 'P') : item(ICON.pin, 'Pin', 'boxpin', at, 'P');
-      if (VT.canRename()) items += item(VT.ui.icon({ name: 'pencil' }), 'Rename', 'boxrename', at, 'R');
       const sib = siblingsOf(t.id);
       if (sib) {
         const i = sib.list.indexOf(t.id);
-        if (i > 0) items += item(ICON.up, 'Move up', 'boxmoveup', at);
-        if (i >= 0 && i < sib.list.length - 1) items += item(ICON.down, 'Move down', 'boxmovedown', at);
+        if (i > 0) place += citem('Move up', 'boxmoveup', { extra: at });
+        if (i >= 0 && i < sib.list.length - 1) place += citem('Move down', 'boxmovedown', { extra: at });
       }
-      items += item(ICON.section, 'Move to section', 'boxsub', `${at} data-boxsub="section" aria-haspopup="menu"`).replace('</button>', '<span class="r">›</span></button>');
-      items += t.archived ? item(ICON.archive, 'Unarchive', 'boxunarchive', at, 'A') : item(ICON.archive, 'Archive', 'boxarchive', at, 'A');
-      items += item(ICON.trash, 'Delete', 'boxdeleteask', at, 'D', 'danger');
+      place += citem('Move to section', 'boxsub', { extra: at, sub: 'section' });
     }
-    if (!items) items = '<div class="mi faint">Nothing to do here: this page cannot write</div>';
+    let end = '';
+    if (can) {
+      // WHY Pause right before Archive, and Z (vibetracks_agent PEP 0002; Zach, Nov 25: "in the 3 button menu You can give
+      // like a pause/resume, archive, delete"): P is Pin's letter and Z is free
+      end += t.paused ? citem('Resume', 'boxresume', { extra: at, key: 'Z' }) : citem('Pause', 'boxpause', { extra: at, key: 'Z' });
+      end += t.archived ? citem('Unarchive', 'boxunarchive', { extra: at, key: 'A' }) : citem('Archive', 'boxarchive', { extra: at, key: 'A' });
+      end += citem('Delete', 'boxdeleteask', { extra: at, key: 'D', cls: 'danger' });
+    }
+    const items = groups(open, mine, place, end);
     const anchor = document.querySelector(`[data-testid="vt-side-more"][data-node="${CSS.escape(m.key)}"]`);
     const b = m.at ? { left: m.at.x, bottom: m.at.y - 4 } : anchor ? anchor.getBoundingClientRect() : { left: m.left, bottom: m.bottom };
-    const w = 220;
+    const w = 232;
     const left = Math.max(8, Math.min(window.innerWidth - w - 8, b.left));
-    const top = Math.max(8, Math.min(b.bottom + 4, window.innerHeight - 260));
-    let h = `<div class="menu rowmenu" data-pop data-testid="vt-side-rowmenu" role="menu" aria-label="Actions" style="left:${left}px;top:${top}px;width:${w}px">${items}</div>`;
-    if (X.sub && X.sub.id === t.id) h += sectionMenu(t);
+    const top = Math.max(8, Math.min(b.bottom + 4, window.innerHeight - 400));
+    let h = `<div class="menu rowmenu clmenu" data-pop data-testid="vt-side-rowmenu" role="menu" aria-label="Actions" style="left:${left}px;top:${top}px;width:${w}px">${items}</div>`;
+    if (X.sub && X.sub.id === t.id) h += X.sub.kind === 'open' ? openMenu(t) : sectionMenu(t);
     return h;
   };
-  function sectionMenu(t) {
-    const s = X.sub, w = 200;
-    let items = view.sections.map((name) => item(ICON.section, name, 'boxsection', ` data-id="${esc(t.id)}" data-name="${esc(name)}"${t.section === name ? ' aria-checked="true"' : ''}`)).join('');
-    if (t.section) items += item(VT.ui.icon({ name: 'back' }), 'Back to the tree', 'boxsection', ` data-id="${esc(t.id)}" data-name=""`);
-    items += `<div class="sep" role="separator"></div>${item(VT.ui.icon({ name: 'plus' }), 'New section…', 'boxnaming', ` data-kind="section" data-then="${esc(t.id)}"`)}`;
+  /** Where a submenu opens: beside its item, flipped to the left at the window's edge. */
+  function subAt(w, n) {
+    const s = X.sub;
     const left = s.x + w + 8 > window.innerWidth ? Math.max(8, s.left - w - 4) : s.x;
-    const top = Math.max(8, Math.min(s.y - 5, window.innerHeight - 40 - 30 * (view.sections.length + 2)));
-    return `<div class="menu rowmenu boxsubmenu" data-pop data-testid="vt-box-sections" role="menu" aria-label="Move to section" style="left:${left}px;top:${top}px;width:${w}px">${items}</div>`;
+    const top = Math.max(8, Math.min(s.y - 5, window.innerHeight - 16 - 32 * n));
+    return `left:${left}px;top:${top}px;width:${w}px`;
   }
-  /** Hovering "Move to section ›" opens its submenu beside it; hovering another item of the menu closes it. */
+  function sectionMenu(t) {
+    let items = view.sections.map((name) => citem(name, 'boxsection', { extra: ` data-id="${esc(t.id)}" data-name="${esc(name)}"${t.section === name ? ' aria-checked="true"' : ''}` })).join('');
+    if (t.section) items += citem('Back to the tree', 'boxsection', { extra: ` data-id="${esc(t.id)}" data-name=""` });
+    items += (items ? SEP : '') + citem('New section…', 'boxnaming', { extra: ` data-kind="section" data-then="${esc(t.id)}"` });
+    return `<div class="menu rowmenu clmenu boxsubmenu" data-pop data-testid="vt-box-sections" role="menu" aria-label="Move to section" style="${subAt(200, view.sections.length + 2)}">${items}</div>`;
+  }
+  /** The box's own site in a browser tab, the editors this machine has (vt serve looked: tree.json `openers`), its
+   *  GitHub repo when its origin is one. Links only: Open in writes nothing. */
+  const EDITORS = { vscode: 'VS Code', cursor: 'Cursor' };
+  function openMenu(t) {
+    const link = (text, href, extra = '') => `<a class="mi" role="menuitem" href="${esc(href)}" target="_blank" rel="noopener noreferrer" data-boxopen${extra}><span class="ml">${esc(text)}</span></a>`;
+    let items = link('Browser tab', siteOf(t), ' data-testid="vt-box-open-site"');
+    for (const scheme of view.openers || []) {
+      if (EDITORS[scheme]) items += link(EDITORS[scheme], `${scheme}://file${encodeURI(t.folder.startsWith('/') ? t.folder : '/' + t.folder)}`);
+    }
+    if (t.repo_url) items += SEP + link('GitHub', t.repo_url, ' data-testid="vt-box-open-github"');
+    return `<div class="menu rowmenu clmenu boxsubmenu" data-pop data-testid="vt-box-openin" role="menu" aria-label="Open in" style="${subAt(180, 4)}">${items}</div>`;
+  }
+  /** Hovering an item with a › opens its submenu beside it; hovering another item of the menu closes it. */
   document.addEventListener('pointerover', (ev) => {
     if (VT.pop !== 'rowmenu' || !VT.rowMenu || !X.has(VT.rowMenu.id)) return;
     const mi = ev.target.closest && ev.target.closest('[data-testid="vt-side-rowmenu"] .mi');
     if (!mi) return;
     if (mi.dataset.boxsub) {
-      if (X.sub && X.sub.id === mi.dataset.id) return;
+      if (X.sub && X.sub.id === mi.dataset.id && X.sub.kind === mi.dataset.boxsub) return;
       const r = mi.getBoundingClientRect(), menu = mi.closest('.menu').getBoundingClientRect();
-      X.sub = { id: mi.dataset.id, x: menu.right - 2, y: r.top, left: menu.left };
+      X.sub = { id: mi.dataset.id, kind: mi.dataset.boxsub, x: menu.right - 2, y: r.top, left: menu.left };
       VT.render();
     } else if (X.sub) { X.sub = null; VT.render(); }
   });
+  // a link of Open in opens its tab (or the editor); the menu then closes, as Claude's does
+  document.addEventListener('click', (ev) => {
+    if (!(ev.target.closest && ev.target.closest('a[data-boxopen]'))) return;
+    setTimeout(() => { VT.pop = null; X.sub = null; VT.render(); }, 0);
+  });
+
+  /** A paused row's lead (PEP 0027 §3): two bars in the status dot's slot, in the muted ink; the hover says who paused
+   *  it. WHY a glyph and not a grey dot: Claude has no paused row, and an idle dot is already a grey ring. */
+  X.pausedLead = (rec) => `<span class="sd pausedot" data-testid="vt-side-paused">`
+    + `<svg viewBox="0 0 10 10" width="10" height="10" role="img" aria-label="Paused"><title>Paused</title>`
+    + '<rect x="2" y="1.5" width="2" height="7" rx="0.6"/><rect x="6" y="1.5" width="2" height="7" rx="0.6"/></svg></span>';
+  /** "Paused by Zach from the page, Nov 25 08:10 · why": the row's hover. */
+  X.pausedWhy = (rec) => {
+    if (!rec) return '';
+    const by = rec.by || {};
+    const who = by.agent ? `${by.agent}${by.person ? ` (for ${by.person})` : ''}` : (by.person || 'someone');
+    const when = rec.at ? new Date(rec.at) : null;
+    const at = when && !isNaN(when) ? when.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    return `Paused by ${who}${by.via ? ` from the ${by.via === 'cli' ? 'shell' : 'page'}` : ''}${at ? `, ${at}` : ''}${rec.why ? ` · ${rec.why}` : ''}`;
+  };
 
   // ------------------------------------------------------------------ the view menu, the delete confirmation
   X.overlay = (pop) => {
@@ -294,8 +360,9 @@
   /** The command as its words: `vt new "<name>"`, then each flag with its value. */
   function commandParts(nt) {
     const name = (nt.name || '').trim(), dir = (nt.dir || '').trim(), p = parentOf(nt);
-    return [`vt new ${shq(name || 'New track')}`, p ? `--parent ${p.id}` : '', dir ? `--dir ${shPath(dir)}` : '',
-      nt.publish ? '--publish' : '', nt.publish && nt.public ? '--public' : ''].filter(Boolean);
+    const from = nt.from && byId.has(nt.from) ? nt.from : null;
+    return [`vt new ${shq(name || 'New track')}`, p ? `--parent ${p.id}` : '', from ? `--from ${from}` : '',
+      dir ? `--dir ${shPath(dir)}` : '', nt.publish ? '--publish' : '', nt.publish && nt.public ? '--public' : ''].filter(Boolean);
   }
   X.command = (nt) => commandParts(nt).join(' ');
   /** The same text, drawn so a line breaks only between two flags, never inside one ("--" / "publish"). The text it
@@ -309,9 +376,14 @@
     const options = [`<option value=""${p ? '' : ' selected'}>Nothing: a top-level track</option>`]
       .concat(parents.map(({ t, depth }) => `<option value="${esc(t.id)}"${p && p.id === t.id ? ' selected' : ''}>${'\u2003'.repeat(depth)}${esc(t.title)}</option>`)).join('');
     const busy = !!X.creating;
-    return `<div class="dialog-scrim"><div class="dialog boxnew" data-pop data-testid="vt-newtrack" role="dialog" aria-modal="true" aria-label="New track">
-      <div class="dh"><b>${p ? `New sub-track of ${esc(X.nameOf(p.id))}` : 'New track'}</b><button class="btn icon ghost" data-act="pop" data-id="newtrack" aria-label="Close">${VT.ui.icon({ name: 'x' })}</button></div>
-      <p class="dsub">A track is a black-box agent repo on this machine. Create copies blackbox_agent's starter box into a new folder, makes it a git repo with one first commit and lists it here. Nothing leaves this machine unless you publish it.</p>
+    // PEP 0027: the ··· menu's Fork opens this same dialog with a source box (`--from`): its files, none of its history
+    const from = nt.from && byId.has(nt.from) ? byId.get(nt.from) : null;
+    const head = from ? `Fork ${esc(X.nameOf(from.id))}` : p ? `New sub-track of ${esc(X.nameOf(p.id))}` : 'New track';
+    const what = from ? `A fork is a new box with ${esc(X.nameOf(from.id))}'s files and none of its history (<code>${esc(from.path)}</code> is not touched): a git repo with one first commit, listed here. Nothing leaves this machine unless you publish it.`
+      : 'A track is a black-box agent repo on this machine. Create copies blackbox_agent\'s starter box into a new folder, makes it a git repo with one first commit and lists it here. Nothing leaves this machine unless you publish it.';
+    return `<div class="dialog-scrim"><div class="dialog boxnew" data-pop data-testid="vt-newtrack" role="dialog" aria-modal="true" aria-label="${from ? 'Fork' : 'New track'}">
+      <div class="dh"><b>${head}</b><button class="btn icon ghost" data-act="pop" data-id="newtrack" aria-label="Close">${VT.ui.icon({ name: 'x' })}</button></div>
+      <p class="dsub">${what}</p>
       <label class="fl">Name<input data-nt="name" data-testid="vt-newtrack-name" value="${esc(nt.name || '')}" placeholder="What the track is called" autocomplete="off"></label>
       <label class="fl">Under<select data-nt="parent" data-testid="vt-newtrack-parent">${options}</select></label>
       <label class="fl">Folder <span class="faint">· optional</span><input data-nt="dir" data-testid="vt-newtrack-dir" value="${esc(nt.dir || '')}" placeholder="${esc(folderOf(Object.assign({}, nt, { dir: '' })))}" autocomplete="off" spellcheck="false"></label>
@@ -320,8 +392,8 @@
       <div class="fl">Command <span class="faint">· what Create runs; copy it for a shell or an agent</span></div>
       <pre class="desc" data-testid="vt-newtrack-command">${commandHtml(nt)}</pre>
       <p class="dnote" data-testid="vt-newtrack-where"><span class="warnword" data-testid="vt-newtrack-noname"${ok ? ' hidden' : ''}>Give it a name. </span>Makes <span data-testid="vt-newtrack-folder">${esc(folderOf(nt))}</span>${p ? `, under ${esc(X.nameOf(p.id))}` : ', at the top level'}${nt.publish ? `, and a ${nt.public ? 'public' : 'private'} GitHub repo` : ', on this machine only'}.</p>
-      ${X.addBlock()}
-      <div class="dfoot"><button class="btn" data-act="pop" data-id="newtrack">Cancel</button><button class="btn" data-act="copy" data-what="the vt new command" data-text="${esc(text)}" data-testid="vt-newtrack-copy" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy command</button><button class="btn primary" data-act="boxnew" data-testid="vt-newtrack-create" ${ok && !busy ? '' : 'disabled'}>${busy ? 'Creating…' : 'Create'}</button></div>
+      ${from ? '' : X.addBlock()}
+      <div class="dfoot"><button class="btn" data-act="pop" data-id="newtrack">Cancel</button><button class="btn" data-act="copy" data-what="the vt new command" data-text="${esc(text)}" data-testid="vt-newtrack-copy" ${ok ? '' : 'disabled'}>${VT.ui.icon({ name: 'copy' })}Copy command</button><button class="btn primary" data-act="boxnew" data-testid="vt-newtrack-create" ${ok && !busy ? '' : 'disabled'}>${busy ? (from ? 'Forking…' : 'Creating…') : (from ? 'Fork' : 'Create')}</button></div>
     </div></div>`;
   };
   /** Typing in Name or Folder: the command, Copy, Create and the Makes line follow in place (no re-render takes the
@@ -354,6 +426,20 @@
     boxunpin(el) { VT.pop = null; tree({ op: 'unpin', id: idOf(el) }, true); },
     boxrename(el) { const id = idOf(el); VT.pop = null; X.sub = null; VT.startRename('track', id, 'side'); return false; },
     boxarchive(el) { VT.pop = null; tree({ op: 'archive', id: idOf(el) }); },
+    /** Pause / Resume (PEP 0027 §3): vt serve signs the record (the person, via page); the page sends no `by`. */
+    boxpause(el) { VT.pop = null; X.sub = null; tree({ op: 'pause', id: idOf(el) }, true); },
+    boxresume(el) { VT.pop = null; X.sub = null; tree({ op: 'resume', id: idOf(el) }, true); },
+    /** Claude's Mark as unread / read: this viewer's "new since you looked" (the blue dot), until the track is opened. */
+    boxmarkunread(el) { VT.pop = null; X.sub = null; VT.markUnread(idOf(el)); },
+    boxmarkread(el) { VT.pop = null; X.sub = null; VT.markSeen(idOf(el)); },
+    /** Fork (PEP 0027 §2): New track's own dialog (PEP 0026) with this box as its source, `vt new "<name>" --from <id>`,
+     *  beside it in the tree; its Create is the same act/tree new, so a fork has one path, the CLI's. */
+    boxfork(el) {
+      const id = idOf(el), t = byId.get(id);
+      X.sub = null;
+      VT.actions.newtrack({ dataset: { parent: t && t.parent && byId.has(t.parent) ? t.parent : '', from: id, name: `${X.nameOf(id)} fork` } });
+      X.focusNew = true;
+    },
     boxunarchive(el) { VT.pop = null; tree({ op: 'unarchive', id: idOf(el) }); },
     boxsection(el) { VT.pop = null; X.sub = null; tree({ op: 'section', id: idOf(el), name: el.dataset.name || '' }, true); },
     boxsectionremove(el) { tree({ op: 'section-remove', name: el.dataset.name }); },
@@ -364,7 +450,8 @@
     boxmovedown(el) { VT.pop = null; step(idOf(el), 1); },
     boxsub(el) {
       const r = el.getBoundingClientRect(), menu = el.closest('.menu').getBoundingClientRect();
-      X.sub = X.sub ? null : { id: el.dataset.id, x: menu.right - 2, y: r.top, left: menu.left };
+      const kind = el.dataset.boxsub || 'section';
+      X.sub = X.sub && X.sub.kind === kind ? null : { id: el.dataset.id, kind, x: menu.right - 2, y: r.top, left: menu.left };
     },
     boxviewmenu(el) {
       const r = el.getBoundingClientRect();
@@ -395,14 +482,14 @@
       const nt = X.nt;
       const title = nt ? (nt.name || '').trim() : '';
       if (!title || X.creating) return false;
-      const p = parentOf(nt), dir = (nt.dir || '').trim();
-      const body = Object.assign({ op: 'new', title }, p ? { parent: p.id } : {}, dir ? { dir } : {},
+      const p = parentOf(nt), dir = (nt.dir || '').trim(), from = nt.from && byId.has(nt.from) ? nt.from : null;
+      const body = Object.assign({ op: 'new', title }, p ? { parent: p.id } : {}, dir ? { dir } : {}, from ? { from } : {},
         nt.publish ? { publish: true } : {}, nt.publish && nt.public ? { public: true } : {});
       X.creating = true;
       tree(body).then((said) => {
         X.creating = false;
         if (said && said.id) {
-          Object.assign(nt, { name: '', dir: '', publish: false, public: false });
+          Object.assign(nt, { name: '', dir: '', from: '', publish: false, public: false });
           VT.pop = null;
           if (said.parent && (VT.S.tree || {})[said.parent]) VT.treeFold(said.parent, false);
           VT.save();
@@ -422,6 +509,15 @@
     if (i < 0 || j < 0 || j >= sib.list.length) return;
     tree(Object.assign({ op: 'move', id, parent: sib.parent }, by < 0 ? { before: sib.list[j] } : { after: sib.list[j] }), true);
   }
+  // Esc in a field of New track (or Fork) closes the dialog, as Claude's do (app.js only blurs a field on Esc, and Fork
+  // puts the cursor in Name, so a dialog that only blurred would stay over the sidebar)
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || VT.pop !== 'newtrack' || !X.active()) return;
+    if (!(ev.target && ev.target.closest && ev.target.closest('[data-testid="vt-newtrack"]'))) return;
+    ev.preventDefault(); ev.stopPropagation();
+    VT.pop = null;
+    VT.render();
+  }, true);
   // New track's Name and Folder: Enter is Create, as in Claude's own dialogs
   document.addEventListener('keydown', (ev) => {
     const nt = ev.target && ev.target.dataset ? ev.target.dataset.nt : null;
@@ -444,7 +540,7 @@
       VT.render();
     } else ev.stopPropagation();
   }, true);
-  // The menu's letters (Claude's: P pin, R rename, A archive, D delete), while a box's menu is open
+  // The menu's letters (Claude's: P pin, U unread, R rename, F fork, A archive, D delete; Z pause), while a box's menu is open
   document.addEventListener('keydown', (ev) => {
     if (VT.pop !== 'rowmenu' || !VT.rowMenu || !X.has(VT.rowMenu.id) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (ev.target && ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable]')) return;
@@ -637,6 +733,10 @@
   // the name field of a new section takes the focus once it is drawn
   if (home && window.MutationObserver) {
     new MutationObserver(() => {
+      if (X.focusNew) {
+        const name = document.querySelector('[data-testid="vt-newtrack-name"]');
+        if (name) { X.focusNew = false; name.focus(); name.select(); }
+      }
       if (!X.focusNaming) return;
       const input = document.querySelector('[data-testid="vt-box-name"]');
       if (input) { X.focusNaming = false; input.focus(); }

@@ -52,7 +52,7 @@ Claude's items in Claude's order, Claude's letters, Claude's separators, no icon
 | 2 | **Pin / Unpin** | P | `vt tree pin|unpin` |
 | | **Mark as unread / Mark as read** | U | this viewer's "new since you looked" (Claude's blue dot): unread until the track is opened or marked read |
 | | **Rename** | R | `vt tree rename` (the sidebar's label only) |
-| | **Fork** | F | the Fork dialog: a new box duplicated from this one, `vt new "<name>" --from <id>` (PEP 0026's verb) |
+| | **Fork** | F | New track's own dialog (PEP 0026) with this box as its source: `vt new "<name>" --from <id> [--parent <its parent>]`, its Create the same `act/tree new` (one path, the CLI's) |
 | 3 | **Move up / Move down** | | `vt tree move --before|--after` (Move up absent on the first sibling, Move down on the last) |
 | | **Move to section ›** | | `vt tree section` |
 | 4 | **Pause / Resume** | Z | `vt pause|resume` (§3): Pause on an active track, Resume on a paused one |
@@ -110,8 +110,8 @@ shows it, and checked in the submenu.
 
 `TREE_WRITES` gains `("pause", "pause", "boxpause")` and `("resume", "resume", "boxresume")`; the third half is the
 `status` list in the file, which a person may append to by hand. Mark as unread / read, Open in, the view menu's picks
-and Fork's dialog are page-only (`TREE_PAGE_ONLY`): the first three write nothing, and Fork's write is PEP 0026's
-`new`.
+and Fork are page-only (`TREE_PAGE_ONLY`): the first three write nothing, and Fork opens New track's dialog, whose
+Create is PEP 0026's `new` (`boxnew`).
 
 ## 6. Out of scope
 

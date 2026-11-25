@@ -79,6 +79,17 @@
   try { seen = JSON.parse(localStorage.getItem(SEEN) || '{}'); } catch (e) { seen = {}; }
   VT.seenAt = (id) => seen[id] || seen.__first || null;
   VT.markSeen = (id) => { seen[id] = Date.now(); try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (e) { /* ok */ } };
+  // Claude's "Mark as unread" (PEP 0027 §2): the track reads new to this viewer until it is opened or marked read. WHY a
+  // seen time of 1 (the epoch's first millisecond): every action is newer than it, and it is still this one store
+  VT.UNREAD = 1;
+  VT.markUnread = (id) => { seen[id] = VT.UNREAD; try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (e) { /* ok */ } };
+  /** New to this viewer since they last looked (Claude's blue dot), or marked unread. */
+  VT.isUnread = (t, seenAt) => {
+    const at = (seenAt || VT.seenAt)(t.id);
+    if (at === VT.UNREAD) return true;
+    const last = t.last_action ? Date.parse(t.last_action.ts) : 0;
+    return !!(last && at && last > at);
+  };
   if (!seen.__first) { seen.__first = Date.now(); try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (e) { /* ok */ } }
 
   // ------------------------------------------------------------------ small helpers
@@ -270,8 +281,7 @@
     if (w === 'working') return 'running';
     if (w === 'done' || w === 'archived') return 'done';
     if (w === 'paused') return 'idle';   // a person's verdict: never "new since you looked"
-    const last = t.last_action ? Date.parse(t.last_action.ts) : 0, at = (seenAt || VT.seenAt)(t.id);
-    if (last && at && last > at) return 'ready';
+    if (VT.isUnread(t, seenAt)) return 'ready';
     return 'idle';
   };
   VT.sessionDot = (s) => {
