@@ -172,6 +172,79 @@ class ClassifierPromptTest(unittest.TestCase):
         self.assertIn("track", said.SYSTEM)
 
 
+#: What ``claude -p --output-format json`` printed, exit 1, when the account the hourly miner runs as had signed out
+#: (2026-11-24 23:00 on): the error is the ``result``, far past the first 300 characters the classifier kept.
+SIGNED_OUT = {
+    "duration_api_ms": 0, "stop_reason": "stop_sequence", "session_id": "23dcdac6-efde-43e4-9697-cff39d095a95",
+    "total_cost_usd": 0, "usage": {"output_tokens_details": {"thinking_tokens": 0}, "input_tokens": 0,
+                                   "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0,
+                                   "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0},
+                                   "service_tier": "standard"},
+    "terminal_reason": "api_error", "fast_mode_state": "off", "is_error": True, "num_turns": 1, "subtype": "success",
+    "api_error_status": None,
+    "result": "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` "
+              "to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs",
+    "type": "result", "duration_ms": 164,
+}
+
+
+class ClassifierErrorTest(unittest.TestCase):
+    """A failed classification says why, in claude's own words (vt-feedback-mine.service, 2026-11-25: it failed every
+    hour and its journal never said why)."""
+
+    def test_a_failed_claude_call_raises_with_claudes_own_error(self) -> None:
+        def run(command, **kw):
+            return subprocess.CompletedProcess(command, 1, stdout=json.dumps(SIGNED_OUT), stderr="")
+
+        with self.assertRaises(RuntimeError) as caught:
+            said.classify([{"n": 0, "text": "the search box is off"}], run=run)
+        self.assertIn("Failed to authenticate: this login reached its time limit", str(caught.exception))
+        self.assertIn("claude auth login", str(caught.exception))
+
+    def test_an_error_answer_with_exit_0_is_an_error_too(self) -> None:
+        def run(command, **kw):
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(SIGNED_OUT), stderr="")
+
+        with self.assertRaises(RuntimeError) as caught:
+            said.classify([{"n": 0, "text": "the search box is off"}], run=run)
+        self.assertIn("Failed to authenticate", str(caught.exception))
+
+    @unittest.skipIf(os.name == "nt", "the stand-in claude is a POSIX script")
+    def test_every_adapter_says_the_error_in_one_line_and_exits_1(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            claude = Path(tmp) / "claude"
+            claude.write_text(f"#!{sys.executable}\nimport json, sys\nsys.stdin.read()\n"
+                              f"print(json.dumps({SIGNED_OUT!r}))\nsys.exit(1)\n", encoding="utf-8")
+            claude.chmod(claude.stat().st_mode | stat.S_IEXEC)
+            env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ.get('PATH', '')}", "PYTHONPATH": str(REPO)}
+            ask = json.dumps({"messages": [{"n": 0, "text": "the search box is off"}], "tracks": []})
+            for module, name in (("claude_code", "vt-adapter-claude-code"), ("codex", "vt-adapter-codex"),
+                                 ("notes", "vt-adapter-notes")):
+                with self.subTest(adapter=name):
+                    done = subprocess.run([sys.executable, "-m", f"vt_adapters.{module}", "classify"], input=ask,
+                                          env=env, capture_output=True, text=True, timeout=60, cwd=str(REPO))
+                    self.assertEqual(done.returncode, 1, done.stderr)
+                    self.assertEqual(done.stdout, "")
+                    self.assertNotIn("Traceback", done.stderr)
+                    self.assertIn(f"{name} classify: claude -p exit 1: Failed to authenticate", done.stderr)
+
+
+class AdapterErrorTailTest(unittest.TestCase):
+    """The miner names an adapter's failure by the end of what it said: a traceback's error is its last line."""
+
+    def test_a_short_error_is_kept_whole(self) -> None:
+        self.assertEqual(mine.adapter_said("  not logged in \n"), "not logged in")
+
+    def test_a_long_traceback_keeps_its_last_line_and_stays_bounded(self) -> None:
+        frames = "".join(f'  File "/x/{i}.py", line {i}, in f{i}\n    return f{i + 1}()\n' for i in range(200))
+        text = "Traceback (most recent call last):\n" + frames + "RuntimeError: claude -p exit 1: Failed to authenticate"
+        kept = mine.adapter_said(text)
+        self.assertTrue(kept.endswith("RuntimeError: claude -p exit 1: Failed to authenticate"), kept[-200:])
+        self.assertLessEqual(len(kept), mine.ADAPTER_SAID_MAX + 2)
+        self.assertTrue(kept.startswith("…\n"), "says it was cut")
+        self.assertIn(kept[2:].split("\n")[0], text.split("\n"), "cut at a line's start")
+
+
 class Mining(TwoMachines):
     """A real machine and a real ``vt feedback mine``; the adapter is a stand-in with the modes the verb asks for."""
 
@@ -189,6 +262,11 @@ class Mining(TwoMachines):
             elif mode == "classify":
                 if os.path.exists(home + "/classify-fails"):
                     sys.stderr.write("claude -p exit 1: not logged in")
+                    sys.exit(1)
+                if os.path.exists(home + "/classify-traceback"):
+                    sys.stderr.write("Traceback (most recent call last):\\n" + "".join(
+                        f'  File "/x/{{i}}.py", line {{i}}, in f{{i}}\\n    return f{{i + 1}}()\\n' for i in range(40))
+                        + "RuntimeError: claude -p exit 1: Failed to authenticate: this login reached its time limit\\n")
                     sys.exit(1)
                 body = json.load(sys.stdin)
                 open(os.path.dirname(home) + "/classify-in.json", "w", encoding="utf-8").write(json.dumps(body))
@@ -429,6 +507,17 @@ class Mining(TwoMachines):
         (self.ws.home / "classify-fails").unlink()
         report = json.loads(self.ws.ok("feedback", "mine", "--json"))
         self.assertEqual([r["observed"] for r in report["rows"]], [text], "the next run still sees it")
+
+    def test_a_failed_adapter_is_named_by_its_error_line_however_long_its_traceback(self) -> None:
+        text = "The chart is too loud for me"
+        self.table = {text: [self.found(text)]}
+        self.messages(self.said("m-1", text, at="2026-10-30T11:00:00Z"))
+        (self.ws.home / "classify-traceback").write_text("", encoding="utf-8")
+        done = self.ws.vt("feedback", "mine", "--json")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("RuntimeError: claude -p exit 1: Failed to authenticate: this login reached its time limit",
+                      done.stderr)
+        self.assertLess(len(done.stderr), mine.ADAPTER_SAID_MAX + 400, "bounded, not the whole traceback")
 
     def test_the_default_start_is_the_watermark_and_since_overrides_it(self) -> None:
         self.table = {}

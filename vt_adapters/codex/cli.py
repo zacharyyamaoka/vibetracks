@@ -166,7 +166,12 @@ def cmd_classify(args: argparse.Namespace) -> int:
     from .said import classify  # noqa: PLC0415
 
     asked = json.loads(sys.stdin.read())
-    print(json.dumps(classify(asked["messages"], args.model, tracks=asked.get("tracks")), ensure_ascii=False))
+    try:
+        found = classify(asked["messages"], args.model, tracks=asked.get("tracks"))
+    except RuntimeError as error:  # the classifier failed and said why: one line, never a traceback (vt feedback mine)
+        print(f"vt-adapter-codex classify: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(found, ensure_ascii=False))
     return 0
 
 
