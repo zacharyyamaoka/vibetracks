@@ -79,6 +79,9 @@
   X.nameOf = (id) => { const t = byId.get(id); return t ? (t.label || t.title) : id; };
   /** PEP 0025: the sidebar Feedback row's count, vt serve's sum of every listed box's open feedback notes (null: no tree). */
   X.feedbackOpen = () => (view && typeof view.feedback_open === 'number' ? view.feedback_open : null);
+  /** PEP 0031: a box's row of GET tree.json as last read (its title, folder, site_default), null when none; the tree's boxes in its order. */
+  X.get = (id) => byId.get(id) || null;
+  X.list = () => (view ? view.tracks.slice() : []);
   // ------------------------------------------------------------------ the view menu's picks (PEP 0027 §4)
   // Zach, Nov 24: "so one goruping is for example all of them flat shorted by recent / One could be to group it by like
   // the parents, etc..." Claude's view menu: Group by, Sort by, Show. WHY this viewer's (VT.S, localStorage, like the
@@ -875,6 +878,16 @@
     frame.dataset.loaded = '1';
     frame.src = url;
   }
+  /** PEP 0031 (search): open a track on a page of its site (`page` as the route names it: '' its default, 'landing', a
+   *  path) at a place in that page (`frame`, the page's own hash: the dashboard's #spec, #node=spec:S2.11). The route
+   *  moves as a click on the row moves it; the frame is sent to the place at once, so the page's own hash lands. */
+  X.openAt = (id, page, frame) => {
+    const t = byId.get(id);
+    if (!t) return false;
+    VT.go(VT.boxPage.hashOf(id, page || ''));
+    go(t, wanted(t, { page }), null, frame ? { search: '', hash: frame } : null);
+    return true;
+  };
   /** The page of the open box's site the route names: its default page (site_default: the dashboard when it has one). */
   const wanted = (t, r) => VT.boxPage.pathOf(r && r.page, t.site_default);
   function sync() {
