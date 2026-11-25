@@ -644,6 +644,8 @@ class ErrorsTest(unittest.TestCase):
                                                    "invalid_request", "unknown", None)],
                          ["rate_limit", "auth", "overloaded", "invalid_request", "other", "other"])
 
+    @unittest.skipUnless(has_zone("America/Vancouver"), "no IANA zone database here (Windows without tzdata): the "
+                                                         "card's reset is read in this machine's own zone then")
     def test_a_card_without_quota_limits_still_gives_its_reset(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home, proc = copy_fixture(Path(tmp))

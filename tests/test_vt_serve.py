@@ -899,8 +899,14 @@ class TickTest(unittest.TestCase):
                         "the owner bundle is written while vt serve is open")
         self.assertIn(TICK_SID, wait_for(lambda: self.sessions(served, "t-busy"), 25) or [],
                       "the adapter's session is on its track, joined by branch")
-        tick = json.loads(self.get(served, "/health")[1])["tick"]
-        self.assertTrue(tick["running"], tick)
+        # WHY wait: the bundle is written mid-pass (state), and last_pass is when the pass ENDS (after project, the
+        # notes and sync's start); on the Windows runner that end was still to come when the session first showed
+        def ended() -> dict | None:
+            now = json.loads(self.get(served, "/health")[1])["tick"]
+            return now if now["last_pass"] else None
+
+        tick = wait_for(ended, 25)
+        self.assertTrue(tick and tick["running"], tick)
         self.assertRegex(tick["last_pass"] or "", r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$")
         for space in self.machine.spaces.values():
             self.assertFalse((space / "exports").exists(), "vt serve never exports")
