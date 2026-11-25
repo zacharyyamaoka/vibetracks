@@ -376,18 +376,29 @@ class BoxFileTest(unittest.TestCase):
 
     def test_a_built_box_file_reads_no_tree_no_git_file_no_cache_listing_no_realpath(self) -> None:
         self.get("/box/fast_agent/dashboard/")            # the kept view and the kept real path are in place
-        with mock.patch.object(boxes, "read", wraps=boxes.read) as read, \
-                mock.patch.object(box_sites, "head", wraps=box_sites.head) as head, \
-                mock.patch.object(box_sites, "kind", wraps=box_sites.kind) as kind, \
-                mock.patch.object(box_sites, "_builds", wraps=box_sites._builds) as listing, \
-                mock.patch("os.path.realpath", wraps=os.path.realpath) as realpath:
+        calls: list[str] = []
+
+        def on_request_path(name, real):
+            # WHY only the request threads: the claim is about serving a file; vt serve's own background thread (the
+            # tree view woken by the box watch, PEP 0028 §10) may read a box at any moment, and counting it made this
+            # test fail about 1 run in 4 (seen 2026-11-25 on main @ 2f0db64)
+            def counted(*args, **kwargs):
+                if "process_request_thread" in threading.current_thread().name:
+                    calls.append(name)
+                return real(*args, **kwargs)
+            return counted
+
+        with mock.patch.object(boxes, "read", on_request_path("read", boxes.read)), \
+                mock.patch.object(box_sites, "head", on_request_path("head", box_sites.head)), \
+                mock.patch.object(box_sites, "kind", on_request_path("kind", box_sites.kind)), \
+                mock.patch.object(box_sites, "_builds", on_request_path("_builds", box_sites._builds)), \
+                mock.patch("os.path.realpath", on_request_path("realpath", os.path.realpath)):
             for rel in ("", "dashboard/", "data/state.json", "nav.json", "dashboard/index.html"):
                 status, _, body = self.get(f"/box/fast_agent/{rel}")
                 self.assertEqual(status, 200, rel)
                 self.assertEqual(body, (self.built / (rel + "index.html" if rel.endswith("/") or not rel else rel))
                                  .read_bytes(), rel)
-        self.assertEqual((read.call_count, head.call_count, kind.call_count, listing.call_count,
-                          realpath.call_count), (0, 0, 0, 0, 0))
+        self.assertEqual(calls, [], "serving a built box's file reads no tree, git file, cache listing or realpath")
 
     def test_a_link_inside_the_build_is_followed_and_one_out_of_it_refused(self) -> None:
         (self.built / "alias.json").symlink_to(self.built / "data" / "state.json")
