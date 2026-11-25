@@ -20,7 +20,8 @@ the process dies, so a stale ``ingest.lock`` file never blocks):
    ``VT_HOST`` (the name the adapters read) and ``VT_HOME`` set. Every stdout line but the last is a ``vt-event/1`` line (into ``pending.jsonl``); the last is its
    ``vt-adapter/1`` status, which goes into the live file. An adapter that fails is ``ok: false`` with its problem.
 3. **This host's own files, every poll:** ``~/.vibetracks/live.json`` (``vt-live/1``) and ``pending.jsonl``, so local
-   views are never behind the flush.
+   views are never behind the flush. The live file is rewritten on the poll that changes what it says, and an idle
+   poll only refreshes its ``ts`` once a ``LIVE_REFRESH_S`` (an idle pass leaves HOME byte for byte).
 4. **The synced copies, batched** (folder-sync re-uploads every changed file and keeps the old one in ``_trash/``):
    pending events are appended to ``<home space>/events/<host>/<UTC day>.jsonl`` at most once a minute, or on the next
    10 s poll when an ``ask.*``, a ``session.end`` or an error ``turn.end`` is waiting; the live file is copied to
