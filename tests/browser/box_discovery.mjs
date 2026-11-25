@@ -169,7 +169,9 @@ try {
 } finally {
   if (browser) await browser.close()
   if (child) await stop(child)
-  if (!failures) rmSync(tmp, { recursive: true, force: true })   // kept when a check failed, to look at
+  // kept when a check failed, to look at; WHY the retries: a box-site build vt serve started may still be writing its
+  // last file into the machine's cache as the server stops (ENOTEMPTY, seen 2026-11-25)
+  if (!failures) rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
 console.log(failures ? `FAIL ${NAME}: ${failures} check(s) failed (the machine is kept: ${tmp})` : `ok ${NAME}`)
 process.exit(failures ? 1 : 0)
