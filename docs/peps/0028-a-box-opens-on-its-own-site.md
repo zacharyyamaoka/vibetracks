@@ -2,7 +2,7 @@
 
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
   ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes). Amended
-  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) and §8.1-8.2 (a track's page shows
+  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) and §8.1-8.3 (a track's page shows
   fast when it is clicked; lane F, `vt/speed-frames`).
 - **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
   computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
@@ -197,4 +197,26 @@ sites, a cheaper `tree.json`) is lane `vt/speed-prebuild`.
   the box actually clicked; the press is the first moment the box is chosen. Measured (the probe's 90 ms press): the first
   request for the box's site went from 120-170 ms after the press to 8-12 ms (medians per pass, 4 of Zach's boxes); the
   time to the drawn page moves by the same amount but was inside the shared machine's noise (load 50-90 on 24 cores).
+- **No blank pane while a box draws itself** (§8.3). The frame host says, with each word, whether the box's page has
+  drawn itself yet: `{vt: 'box-frame', href, ready}`. The stock dashboard says so itself (`window.__dash.ready`, the word
+  blackbox_agent's `dashboard.js` names "what a headless check waits on", or an error in `__dash.errors`); any other page
+  (a landing, a README, the "building" line) has drawn itself by its `load`. `ready` is per page of the frame: once
+  true it stays true for that page (the dashboard's own tab changes say nothing new). A page that never says is taken
+  as drawn after 17 s, the dashboard's own longest wait before it says ready (400 animation frames, ~6.7 s at 60 Hz, then
+  up to 10 s for a note); the page gives a frame whose host never speaks (vt serve restarting under it, an error page)
+  the same 17 s. A host that sends no `ready` is taken at its word: drawn.
+  - **From a box:** the box clicked loads in the pane, invisible, and the last box's page stays on screen exactly as it
+    was until the new one has drawn, then the two swap in one frame. The kept page is `inert` meanwhile (it is no longer
+    the route's: nothing in it can be clicked), and a thin line in the accent colour moves along the pane's top.
+  - **From Home** (no box on screen to keep): the pane in the page's own colours says "Opening <name>…" until the page
+    has drawn.
+  - The address, the sidebar's selection and the page title move at the click, as before; a frame moving within its own
+    box (a link in it, Back, a live reload) stays on screen as before. The line and the label show only after 100 ms,
+    so a switch done by then (a kept box, a press's frame already drawn) shows neither: under 0.1 s a change reads as
+    instantaneous (Nielsen, *Usability Engineering*, 1993, ch. 5).
+  - WHY keep the last page rather than a placeholder each time: the white Zach saw was the dashboard's own empty
+    `<body>` (`background: #fff`) waiting for its ~90 modules, and a placeholder in the page's colours is as blank in the
+    light theme (`--page` is `#fcfcfb`); a held page then one swap is one change on screen where a placeholder is two,
+    and it is how Chrome itself moves between two pages of one site (paint holding: the old page stays until the new
+    one's first paint).
 

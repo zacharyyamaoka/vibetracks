@@ -8,7 +8,10 @@
      nothing else. It holds no token and listens to nobody: the page moves it by replacing its address.
 
      ?src=/box/<id>/<path>   the box page to show (only a page of a box of this vt serve)
-     ?parent=<origin>        who to tell: a loopback name on this port, else this origin -->
+     ?parent=<origin>        who to tell: a loopback name on this port, else this origin
+
+     It says {vt: 'box-frame', href, ready}: the box page's path, search and hash, and whether that page has drawn
+     itself yet (PEP 0028 §8.3), on each load (again once it has drawn) and on each change of its hash. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -39,14 +42,36 @@
   inner.setAttribute('referrerpolicy', 'no-referrer');
   // set before it joins the page, so its first page replaces the frame's blank one: no history entry of its own
   inner.src = src;
+  // PEP 0028 §8.3: whether the box's page has drawn itself, so the page can keep the last box on screen until then
+  // instead of a blank pane. The stock dashboard says so itself (blackbox_agent's dashboard.js: window.__dash.ready,
+  // "what a headless check waits on", or an error in __dash.errors); any other page has drawn itself by its load.
+  // WHY 17 s at most: the dashboard's own longest wait before it says ready (400 animation frames, ~6.7 s at 60 Hz, then
+  // up to 10 s for a note to open), so a page that never says it is shown anyway.
+  var MOST = 17000;
+  var page = 0;       // which page of the frame this is: each load is a new one
+  var drawn = false;  // has this page drawn itself (once true, it stays true for the page)
+  function hasDrawn() {
+    try {
+      var d = inner.contentWindow.__dash;
+      if (d && typeof d === 'object') return !!(d.ready || (d.errors && d.errors.length));
+    } catch (e) { /* off this origin: nothing to wait for */ }
+    return true;
+  }
   function tell() {
     var href;
     // a page off this origin (a link out of the box's site) cannot be read, and says nothing
     try { var l = inner.contentWindow.location; href = l.pathname + l.search + l.hash; } catch (e) { return; }
-    try { parent.postMessage({ vt: 'box-frame', href: href }, to); } catch (e) { /* the page went away */ }
+    try { parent.postMessage({ vt: 'box-frame', href: href, ready: drawn }, to); } catch (e) { /* the page went away */ }
   }
   inner.addEventListener('load', function () {
+    var mine = ++page, since = Date.now();
+    drawn = hasDrawn();
     tell();
+    (function watch() {
+      if (drawn || mine !== page) return;
+      if (hasDrawn() || Date.now() - since > MOST) { drawn = true; tell(); return; }
+      setTimeout(watch, 16);
+    })();
     // each page of the box is a new window: its own tab changes (the dashboard's #spec) are heard on it
     try {
       var w = inner.contentWindow;

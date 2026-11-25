@@ -12,7 +12,10 @@ What must hold, in a browser (Playwright from storybook/node_modules, skipped wh
   history entry, and opening the box then shows the new commit on the tab it was on;
 - at most ``VT.boxes.KEEP`` frames are kept, the least recently opened going first;
 - a box's site starts loading on the press of its row (pointerdown), before the click; the press alone moves nothing on
-  screen, and a press on the row's own ··· menu loads nothing.
+  screen, and a press on the row's own ··· menu loads nothing;
+- no blank pane while a box loads: the last box's page stays on screen exactly as it was, under a thin moving line,
+  until the new one has drawn itself; opened from Home (no box to keep), the pane says "Opening <name>…" in the page's
+  own colours; the address and sidebar move at once.
 """
 
 from __future__ import annotations
@@ -161,6 +164,48 @@ try {
 process.stdout.write(JSON.stringify(out));
 """
 
+HOLD = COMMON + r"""
+const browser = await chromium.launch();
+const out = {};
+try {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  // files_agent's page answers 1.5 s late: what does the pane show meanwhile?
+  let slow = true;
+  await context.route((u) => slow && u.pathname.startsWith('/box/files_agent/'), async (route) => { await sleep(1500); await route.continue(); });
+  const page = await context.newPage();
+  const pane = async () => { const r = await page.locator('[data-testid="vt-box-pane"]').boundingBox(); return { x: r.x, y: r.y + 4, width: r.width, height: r.height - 4 }; };
+  const wait = () => page.evaluate(() => { const w = document.querySelector('[data-testid="vt-box-wait"]'); return w ? { shown: !w.hidden && getComputedStyle(w).display !== 'none', alone: w.classList.contains('alone'), text: w.innerText.trim() } : null; });
+  // from a box: the last page stays exactly as it was until the new one has drawn
+  await page.goto(`${base}/#/track/dashfiles_agent`);
+  out.open = await until(page, '/box/dashfiles_agent/dashboard/', 'dashboard of dashfiles_agent');
+  await sleep(500);
+  const before = (await page.screenshot({ clip: await pane() })).toString('base64');
+  await row(page, 'files_agent').click();
+  out.held = [];
+  for (const ms of [250, 800]) {
+    await sleep(ms === 250 ? 250 : 550);
+    out.held.push({ ms, same: (await page.screenshot({ clip: await pane() })).toString('base64') === before, wait: await wait(), address: address(page) });
+  }
+  out.after = await until(page, '/box/files_agent/', 'site of files_agent');
+  out.afterWait = await wait();
+  // from Home: no box to keep, so the pane says which box is opening, in the page's colours
+  await page.goto(`${base}/#/`);
+  await page.reload();
+  await page.waitForSelector('[data-testid="vt-side-track"]');
+  await sleep(500);
+  await row(page, 'files_agent').click();
+  await sleep(400);
+  out.alone = await wait();
+  out.aloneFrame = await shown(page);
+  out.aloneFrame = out.aloneFrame && out.aloneFrame.url.pathname;
+  out.alone2 = await until(page, '/box/files_agent/', 'site of files_agent');
+  out.alone2.wait = await wait();
+} finally {
+  await browser.close();
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
 CAP = COMMON + r"""
 const ids = JSON.parse(process.argv[5]);
 const browser = await chromium.launch();
@@ -234,6 +279,29 @@ class PressTest(Served):
         self.assertEqual(seen["clicked"]["address"], "#/track/files_agent")
         self.assertTrue(seen["menu"]["found"], "the row's ··· button was found")
         self.assertEqual(seen["menu"]["asked"], 0, "a press on a row's own ··· menu loads nothing")
+
+
+@unittest.skipUnless(playwright_ready(), "no Playwright with a browser in storybook/node_modules")
+class NoBlankPaneTest(Served):
+    def test_the_last_page_stays_until_the_new_one_has_drawn(self) -> None:
+        seen = run(HOLD, self.server, self.package)
+        self.assertTrue(seen["open"]["ok"], seen["open"])
+        for held in seen["held"]:
+            self.assertTrue(held["same"], f"the pane changed before the new box had drawn (white or half-drawn): {held}")
+            self.assertTrue(held["wait"] and held["wait"]["shown"] and not held["wait"]["alone"],
+                            f"the line over the kept page shows that a box is opening: {held}")
+            self.assertEqual(held["address"], "#/track/files_agent", "the address and sidebar move at once")
+        self.assertTrue(seen["after"]["ok"], seen["after"])
+        self.assertFalse(seen["afterWait"]["shown"], "the line goes once the new box is on screen")
+
+    def test_from_home_the_pane_says_which_box_is_opening(self) -> None:
+        seen = run(HOLD, self.server, self.package)
+        alone = seen["alone"]
+        self.assertTrue(alone and alone["shown"] and alone["alone"], f"no quiet placeholder while it loads: {alone}")
+        self.assertEqual(alone["text"], "Opening Files Agent…")
+        self.assertIsNone(seen["aloneFrame"], "no half-drawn box page on screen meanwhile")
+        self.assertTrue(seen["alone2"]["ok"], seen["alone2"])
+        self.assertFalse(seen["alone2"]["wait"]["shown"])
 
 
 @unittest.skipUnless(playwright_ready(), "no Playwright with a browser in storybook/node_modules")
