@@ -10,6 +10,18 @@ TMPDIR=<your scratch>/tmp PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:c
 npm --prefix storybook test
 ```
 
+## Where a landing goes: `dev`, never `origin`
+
+Land on local `main`, then push the private dev line only: `git push dev main` and
+`git push dev main:claude/vibetracks-contracts` (its default branch). **Never push to `origin`**
+(github.com/zacharyyamaoka/vibetracks, public): it stays at its Oct 14 tip because the history since has private paths.
+Cutting a clean public history is Zach's call, not a landing step.
+
+WHY (2026-11-25): lanes briefed to "push origin main" published 421 private commits to the public repo for six hours
+before it was caught. Public `main` was forced back to `7f59d24`; the published tips are tagged locally as
+`archive/origin-main-overpush-2026-11-25` and `archive/origin-vt-win-ci-2026-11-25`. The rule had lived only in the
+vault's integration-queue note, which no lane read.
+
 ## Principle #1: parity
 
 Zach, 2026-10-30: "as a human I can do everything that AI can do, and that the AI can do everything the human can do."
