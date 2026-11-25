@@ -221,7 +221,11 @@ class WheelTest(unittest.TestCase):
         # PEP 0030: Headless Tree's core under the sidebar's tree and drag (index.mjs, package.json, LICENSE, manifest, VENDOR)
         tree = len([p for p in (static / "vendor" / "headless-tree").rglob("*") if p.is_file()])
         self.assertEqual(tree, 5)
-        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]), 23 + dataui + viewer + box_viewer + tree)
+        # PEP 0031: MiniSearch under the search palette's quick switch (index.js, package.json, LICENSE.txt, manifest, VENDOR)
+        minisearch = len([p for p in (static / "vendor" / "minisearch").rglob("*") if p.is_file()])
+        self.assertEqual(minisearch, 5)
+        self.assertEqual(len([n for n in self.names if n.startswith("vibetracks/home/static/vendor/")]),
+                         23 + dataui + viewer + box_viewer + tree + minisearch)
         for path in static.iterdir():
             if path.is_file():
                 self.assertIn(f"vibetracks/home/static/{path.name}", self.names)
