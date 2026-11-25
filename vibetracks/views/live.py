@@ -291,8 +291,12 @@ class NotesWatch:
 
     def __init__(self, folders: list[Path], moved: Callable[[list[str]], None], interval: float = NOTES_S) -> None:
         self.moved = moved
+        # WHY cwd: Windows refuses to delete a folder that is a process's working directory, and this child can outlive vt
+        # serve for a moment (a killed parent): it must not pin the caller's folder (a checkout, a scratch HOME, a test's
+        # temp dir). vibetracks-dev CI run 45693736250 (windows, 2026-11-25); tests/test_child_cwd.py
         self.proc = subprocess.Popen([sys.executable, "-S", "-c", NOTES_LOOK, str(interval), *map(str, folders)], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                                     cwd=os.path.dirname(os.path.abspath(__file__)))
         self.thread = threading.Thread(target=self._run, name="vt-serve-notes", daemon=True)
 
     def start(self) -> "NotesWatch":
