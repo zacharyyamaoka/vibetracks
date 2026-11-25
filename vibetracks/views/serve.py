@@ -45,11 +45,14 @@ GET (the page and what it reads; nothing here computes a state word, a headline 
     /shares.json                 which shares cover which track (shares.py), owner bundle only: the Sharing part
     /tree.json                   PEP 0024: Vibe Tracks' own tree file over the boxes, each box with what its own files
                                  say (README title, status.json state, a built site); an ETag, so the page's 1 s ask is
-                                 a 304 until something changed; owner bundle only
+                                 a 304 until something changed; a read reads no box that has not moved (PEP 0028 §10:
+                                 a child process looks, boxwatch.py); owner bundle only
     /rollup/review.json          PEP 0025: every box's open asks, each with its track (Review); owner bundle only
     /rollup/feedback.json        PEP 0025: every box's feedback/*.md, one row each, with its track (Feedback)
-    /box/<id>/<path>             a box's built site/ as files (its README, rendered, when it has none); read-only, never
-                                 .git or a dotted name, never out of the box; owner bundle only
+    /box/<id>/<path>             a box's built site/ as files (its README, rendered, when it has none); a package box's
+                                 blackbox build from Vibe Tracks' cache (PEP 0028; every box of the tree is built in the
+                                 background, §9); read-only, never .git or a dotted name, never out of the box; owner
+                                 bundle only
     /sync.json                   this machine's sync status (core/sync.py: state, text, spaces; never the token), owner
                                  bundle only: the settings menu's Sync line
     /processes                   the process registry (vt-process/1), local only     (capability processes)
@@ -95,7 +98,6 @@ page is the runtime's Stable server's, which forwards here, so its loopback orig
 from __future__ import annotations
 
 import argparse
-import hashlib
 import hmac
 import json
 import os
@@ -243,6 +245,9 @@ class Server(ThreadingHTTPServer):
             self.watcher.close()
         if self.notes_watcher is not None:
             self.notes_watcher.close()
+        served = getattr(self, "served", None)
+        if served is not None and served.tree_view is not None:
+            served.tree_view.close()
         try:
             super().server_close()
         finally:
@@ -297,8 +302,24 @@ class Served:
         #: whether this launch serves the owner bundle (``<vt home>/bundle``), ticking or not: its pages mark READ_MARK
         self.owner_bundle = False
         self._marked_at: float | None = None
-        #: PEP 0024: the last /tree.json that parsed, shown while a hand edit of the file does not
-        self.last_tree: dict[str, Any] | None = None
+        #: bundle.json as last read, with the stat it was read at (``bundle``)
+        self._bundle: tuple[Any, dict[str, Any]] | None = None
+        #: PEP 0028 §10: /tree.json's view, kept between reads (boxwatch.TreeView), made at the first owner read
+        self.tree_view: Any = None
+        self._tree_lock = threading.Lock()
+
+    def tree(self) -> Any:
+        """The tree view /tree.json answers with (PEP 0028 §10: a child process looks at the boxes; each new view queues
+        the background builds, §9). Made once, at the first ask."""
+
+        with self._tree_lock:
+            if self.tree_view is None:
+                from ..core import box_sites  # noqa: PLC0415
+                from .boxwatch import TreeView  # noqa: PLC0415
+
+                sites = box_sites.root(self.config.vt_home)
+                self.tree_view = TreeView(self.config.vt_home, after=lambda view: prebuild(view, sites)).start()
+            return self.tree_view
 
     def reader(self) -> bool:
         """Whether a page reads the bundle now: an open ``/api/events`` stream, or a bundle file read over HTTP in the
@@ -371,8 +392,22 @@ class Served:
             return None
 
     def bundle(self) -> dict[str, Any]:
+        """bundle.json, read again only when its size, time or inode moved (read-only: callers never change it). WHY
+        kept: every /box/ and /tree.json answer asks ``owner()``, and a read is four syscalls, each of which waits for
+        the tick's GIL (PEP 0028 §12); a stat is one."""
+
+        try:
+            info = os.stat(self.config.bundle / "bundle.json")
+            stamp: Any = (info.st_size, info.st_mtime_ns, info.st_ino)
+        except OSError:
+            stamp = None
+        kept = self._bundle
+        if kept is not None and stamp is not None and kept[0] == stamp:
+            return kept[1]
         data = self.read_json("bundle.json")
-        return data if isinstance(data, dict) else {}
+        data = data if isinstance(data, dict) else {}
+        self._bundle = (stamp, data)
+        return data
 
     def capabilities(self) -> dict[str, bool]:
         bundle = self.bundle()
@@ -497,12 +532,77 @@ p.why {{ max-width: 860px; margin: 16px auto 0; padding: 0 28px; color: var(--fa
 """
 
 
+#: A box's cache folder's real path, kept per process: one entry per box (PEP 0028 §12).
+_REALS: dict[str, str] = {}
+
+
+def _open_in(parent: Path, name: str, rel: list[str], keep: bool = False) -> tuple[int, str] | None:
+    """An fd on ``<parent>/<name>/<rel...>`` and the path it was opened at, never out of ``<parent>/<name>``, or None.
+    ``rel``'s parts are already refused when dotted or holding a separator.
+
+    ``keep`` (a package box's build, in Vibe Tracks' own cache): the parent's real path is kept, and the file is first
+    opened under it with no link allowed on any component (``open_no_symlinks``), which, with plain parts, can only be a
+    file inside the build, the same one the full check finds. WHY: realpath is a syscall per path component, twice per
+    file of the page, and each waits for the tick's GIL (PEP 0028 §12). When that open fails (a link inside the build,
+    a build replaced since, no such file), and always for a box's own folder (which a person may move or relink), the
+    full check, as before: realpath of the base and of the target, the target inside the base, then opened."""
+
+    if keep:
+        key = str(parent)
+        real = _REALS.get(key)
+        if real is None:
+            real = _REALS[key] = os.path.realpath(parent)
+        path = os.path.join(real, name, *rel)
+        try:
+            return open_no_symlinks(path), path
+        except (UnsafePath, OSError):
+            _REALS.pop(key, None)
+    base = Path(parent) / name if name else Path(parent)
+    root = os.path.realpath(base)
+    target = os.path.realpath(os.path.join(root, *rel))
+    if os.path.commonpath([root, target]) != root:
+        return None
+    try:
+        return open_no_symlinks(target), target
+    except (UnsafePath, OSError):
+        return None
+
+
+def prebuild(view: dict[str, Any], sites: Path) -> None:
+    """PEP 0028 §9: the tree bounds the box-site cache, and every package box in it whose HEAD is not built (not
+    building, not failed) joins the background build queue, the tree's open boxes before its archived ones. Reads only
+    what ``view`` already says; never waits."""
+
+    from ..core import box_sites  # noqa: PLC0415
+
+    tracks = sorted(view.get("tracks") or [], key=lambda t: bool(t.get("archived")))
+    box_sites.listed(sites, [Path(t["folder"]) for t in tracks])
+    for track in tracks:
+        build = track.get("site_build") or {}
+        if build.get("kind") == "package" and build.get("phase") == "pending":
+            box_sites.ensure(Path(track["folder"]), sites)
+
+
+def prebuild_at_start(config: ServeConfig, served: "Served") -> None:
+    """PEP 0028 §9: soon after vt serve starts, every package box of its tree is built in the background, page open or
+    not (a thread, so the first request never waits for it)."""
+
+    if not served.owner():
+        return
+    served.tree().current()             # a new view queues every unbuilt box (TreeView's ``after``)
+
+
 def make_handler(served: Served):
     config = served.config
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "vt-serve/1"
         protocol_version = "HTTP/1.1"
+        # WHY no Nagle (TCP_NODELAY): an answer goes out as two writes, the headers (end_headers) and then the body, and
+        # on a kept-alive connection Nagle holds the body until the headers are acknowledged, which the browser delays
+        # (Linux: at least 40 ms). Measured 2026-11-25 on a box's dashboard: 43 ms per file before, 1.2-1.9 ms after;
+        # its 95 files over 6 connections 700 ms before, 180 ms after (PEP 0028 §11).
+        disable_nagle_algorithm = True
 
         def log_message(self, fmt: str, *args: Any) -> None:
             sys.stdout.write("[vt serve] " + (fmt % args) + "\n")
@@ -698,29 +798,14 @@ def make_handler(served: Served):
             if not served.owner():
                 # WHY: the tree is this machine's own list of folders; a share's viewer sees only what it carries
                 return self._json(404, {"error": "a share bundle has no tree"})
-            from ..core import box_sites, boxes  # noqa: PLC0415
-
-            path = boxes.tree_path(config.vt_home)
-            sites = box_sites.root(config.vt_home)
-            try:
-                view = boxes.view(boxes.read(path), sites)
-                served.last_tree = view
-                # PEP 0028: a box that has a build and a newer HEAD is built again (the page asks every second), so an
-                # open box's page follows its commits; a box never opened is built only when it is opened
-                for track in view["tracks"]:
-                    build = track.get("site_build") or {}
-                    if build.get("kind") == "package" and build.get("built") and build.get("phase") == "pending":
-                        box_sites.ensure(Path(track["folder"]), sites)
-            except boxes.TreeError as error:
-                # WHY the last good tree: a hand edit half-typed in an editor must not empty the sidebar
-                good = served.last_tree or {**boxes.empty(), "problems": []}
-                view = {**good, "problems": [str(error)] + list(good.get("problems") or [])}
-                view["version"] = hashlib.sha256(json.dumps(view, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+            # PEP 0028 §10: the kept view when nothing moved (one stat of the tree file); a new view also queues the
+            # background builds of every box that joined the tree or has a new HEAD (§9)
+            view, body, _changed = served.tree().current()
             etag = f'"{view["version"]}"'
             headers = {"Content-Type": "application/json; charset=utf-8", "ETag": etag, "Cache-Control": "no-cache"}
             if (self.headers.get("If-None-Match") or "") == etag:
                 return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
-            return self._send(200, json.dumps(view, ensure_ascii=False).encode("utf-8"), headers, head)
+            return self._send(200, body, headers, head)
 
         def _rollup(self, what: str, head: bool) -> None:
             """PEP 0025: Review's waits and Feedback's notes across every box, computed from the boxes' own files on
@@ -728,12 +813,9 @@ def make_handler(served: Served):
 
             if not served.owner():
                 return self._json(404, {"error": "a share bundle has no boxes"})
-            from ..core import box_sites, boxes, rollups  # noqa: PLC0415
+            from ..core import rollups  # noqa: PLC0415
 
-            try:
-                view = boxes.view(boxes.read(boxes.tree_path(config.vt_home)), box_sites.root(config.vt_home))
-            except boxes.TreeError:
-                view = served.last_tree or {**boxes.empty(), "problems": []}
+            view = served.tree().current()[0]
             answer = rollups.review(view) if what == "review" else rollups.feedback(view)
             etag = f'"{answer["version"]}"'
             headers = {"Content-Type": "application/json; charset=utf-8", "ETag": etag, "Cache-Control": "no-cache"}
@@ -752,19 +834,25 @@ def make_handler(served: Served):
                 said = rollups.add_feedback(config.vt_home, payload)
             except boxes.TreeError as error:
                 return self._json(error.status, {"error": str(error)})
+            try:
+                folder = boxes.find(boxes.read(boxes.tree_path(config.vt_home)), said["track"])
+            except boxes.TreeError:
+                folder = None
+            if folder is not None:
+                served.tree().moved(str(folder))    # PEP 0028 §10: the next tree.json counts the new note
             return self._json(202, {"ok": True, **said})
 
         def _box(self, rest: str, head: bool) -> None:
             if not served.owner():
                 return self._json(404, {"error": "a share bundle has no boxes"})
-            from ..core import box_sites, boxes  # noqa: PLC0415
+            from ..core import box_sites  # noqa: PLC0415
 
             track, _, sub = rest.partition("/")
             track = unquote(track)
-            try:
-                folder = boxes.find(boxes.read(boxes.tree_path(config.vt_home)), track)
-            except boxes.TreeError:
-                folder = None
+            # PEP 0028 §12: the box, how it builds and what is built, from tree.json's kept view (one stat of the tree
+            # file), never a read of the tree, the box's git files or the cache folder per file of its page
+            entry = served.tree().track(track)
+            folder = Path(entry["folder"]) if entry else None
             if folder is None or not folder.is_dir():
                 return self._json(404, {"error": f"no box {track!r} in the tree"})
             parts = [unquote(p) for p in sub.split("/")]
@@ -772,36 +860,40 @@ def make_handler(served: Served):
             if any(p.startswith(".") or "/" in p or "\\" in p or "\x00" in p for p in parts if p):
                 return self._json(404, {"error": "no such file"})
             rel = [p for p in parts if p]
-            how = box_sites.kind(folder)
-            if how == "package":
-                # PEP 0028: what blackbox build made of the box's HEAD, from Vibe Tracks' cache (never the box); the
-                # build is queued here when HEAD is not built yet, and the older build is served meanwhile
-                sites = box_sites.root(config.vt_home)
-                now = box_sites.ensure(folder, sites)
-                base = box_sites.served_dir(folder, sites)
-                if base is None:
-                    if rel and rel != ["index.html"]:
-                        return self._json(404, {"error": f"{track}'s site is not built yet"})
-                    if now.get("phase") == "failed":
-                        return self._readme(track, folder, head, why=f"Its site did not build ({now.get('error')}), "
-                                                                       "so this is its README.")
-                    return self._building(track, folder, now, head)
+            build = entry.get("site_build") or {}
+            how = build.get("kind") or box_sites.kind(folder)
+            if not rel or sub.endswith("/"):
+                files = rel + ["index.html"]
             else:
-                site = folder / "site"
+                files = rel
+            opened = None
+            if how == "package":
+                sites = box_sites.root(config.vt_home)
+                if build.get("phase") == "built" and build.get("built"):
+                    # HEAD is what is built, as the view last saw it (a second at most): its build, at once
+                    opened = _open_in(box_sites.box_dir(sites, folder), build["built"], files, keep=True)
+                if opened is None:
+                    # PEP 0028: what blackbox build made of the box's HEAD, from Vibe Tracks' cache (never the box);
+                    # the build starts here when HEAD is not built yet (§9: at once), and the older build is served
+                    # meanwhile
+                    now = box_sites.ensure(folder, sites, opened=True)
+                    base = box_sites.served_dir(folder, sites)
+                    if base is None:
+                        if rel and rel != ["index.html"]:
+                            return self._json(404, {"error": f"{track}'s site is not built yet"})
+                        if now.get("phase") == "failed":
+                            return self._readme(track, folder, head, why=f"Its site did not build ({now.get('error')}), "
+                                                                           "so this is its README.")
+                        return self._building(track, folder, now, head)
+                    opened = _open_in(base.parent, base.name, files, keep=True)
+            else:
                 built = how == "files"
-                base = site if built else folder
                 if not rel and not built:
                     return self._readme(track, folder, head)
-            if not rel or sub.endswith("/"):
-                rel.append("index.html")
-            root = os.path.realpath(base)
-            target = os.path.realpath(os.path.join(root, *rel))
-            if os.path.commonpath([root, target]) != root:
+                opened = _open_in(folder, "site", files) if built else _open_in(folder, "", files)
+            if opened is None:
                 return self._json(404, {"error": "no such file"})
-            try:
-                fd = open_no_symlinks(target)
-            except (UnsafePath, OSError):
-                return self._json(404, {"error": "no such file"})
+            fd, target = opened
             with os.fdopen(fd, "rb") as handle:
                 info = os.fstat(handle.fileno())
                 if not stat.S_ISREG(info.st_mode):
@@ -1203,6 +1295,7 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
         raise SystemExit(f"refusing to bind {host}: vt serve is loopback only")
     served = Served(config, port, session_names, cleared, token)
     server = Server((host, port), make_handler(served))
+    server.served = served
     served.hub = server.hub = live.Hub(config.bundle).start()
     if port == 0:
         served.port = server.server_address[1]
@@ -1221,6 +1314,7 @@ def serve(config: ServeConfig, port: int, *, host: str = "127.0.0.1", session_na
         served.ticker = server.ticker = Ticker(echo=echo, after=served.hub.check, demand=served.reader).start()
         served.watcher = server.watcher = live.Watcher(served.ticker.wake, person=served.ticker.person).start()
         served.notes_watcher = server.notes_watcher = _notes_watcher(config, served)
+    threading.Thread(target=prebuild_at_start, args=(config, served), name="vt-box-prebuild", daemon=True).start()
     return server, served
 
 
