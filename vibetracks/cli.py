@@ -261,7 +261,7 @@ CORE_VERBS = {
 #: (``vt spec run|gaps|tree|brief|backfill``): the runner's verb comes first, a spec item's track comes first.
 SPEC_RUNNER_VERBS = ("run", "gaps", "tree", "brief", "backfill")
 #: ``vt new <space> <id> --title …`` (PEP 0011 §7) shares its name with the Aug 25 ``vibetracks new "<title>"``, and,
-#: since PEP 0025, with ``vt new "<title>" [--parent …]``, a new box. The note form is told by its own flags (``--title``
+#: since PEP 0026, with ``vt new "<title>" [--parent …]``, a new box. The note form is told by its own flags (``--title``
 #: is required there and never a box's); the box form by being ``vt``'s, or by a flag only it has.
 NOTE_NEW_FLAGS = ("--title", "--goal", "--done-when", "--target", "--priority", "--body")
 BOX_NEW_FLAGS = ("--parent", "--dir", "--from", "--publish", "--public", "--json")
@@ -309,7 +309,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> None:
     if arguments[:1] == ["new"] and (prog == "vt" or flags & set(BOX_NEW_FLAGS)):
         from .core import boxes  # noqa: PLC0415
 
-        # PEP 0025: `vt new "<title>"` (no --title) is a new box, from blackbox_agent's starter, listed in the tree
+        # PEP 0026: `vt new "<title>"` (no --title) is a new box, from blackbox_agent's starter, listed in the tree
         raise SystemExit(boxes.new_main(arguments[1:]))
     args = build_parser().parse_args(arguments)
     try:

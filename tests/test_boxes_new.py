@@ -1,4 +1,4 @@
-"""New track (PEP 0025): `vt new "<title>"` makes a new box from blackbox_agent's starter, and the page does the same.
+"""New track (PEP 0026): `vt new "<title>"` makes a new box from blackbox_agent's starter, and the page does the same.
 
 What must hold (vibetracks_agent's ruler v1, S4.1-S4.4):
 - `vt new "<title>" [--parent <track>]` runs `blackbox new` (the vendored copy, offline; an installed `blackbox` only

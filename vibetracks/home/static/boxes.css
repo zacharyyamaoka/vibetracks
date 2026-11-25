@@ -39,7 +39,7 @@
 .boxadd { display: flex; gap: 8px; margin-bottom: 8px; }
 .boxadd input { flex: 1; min-width: 0; }
 
-/* New track (PEP 0025): Publish to GitHub and Make it public, a checkbox with its words beside it, never the dialog's
+/* New track (PEP 0026): Publish to GitHub and Make it public, a checkbox with its words beside it, never the dialog's
    full-width field look (home.css's .dialog input) */
 .dialog .boxcheck { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; margin: 12px 0 4px; font-size: 13px; cursor: pointer; }
 .dialog .boxcheck input[type="checkbox"] { display: inline-block; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }

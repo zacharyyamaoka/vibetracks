@@ -16,7 +16,7 @@
    - the row menu's tree verbs, a drag that moves a row between rows or onto one, the view menu's New section, the
      Delete confirmation, and vt add's half in the New track dialog: each is POST act/tree, the same core.boxes.apply as
      `vt tree` (parity, core/parity.py TREE_WRITES);
-   - the New track dialog itself where the tree lists boxes (PEP 0025): the `vt new` its fields make, Copy, and Create,
+   - the New track dialog itself where the tree lists boxes (PEP 0026): the `vt new` its fields make, Copy, and Create,
      which is act/tree new (core.boxes.make, the function `vt new` runs); a track new to the tree unfolds its parent.
    NOT here: Claude's whole ··· menu, the view menu's grouping and sorting, Headless Tree under the drag, the roll-ups.
    The drag is a small pointer handler over act/tree's move, to be swapped for Headless Tree's core (PEP 0024 §8). */
@@ -28,14 +28,26 @@
   const X = (VT.boxes = {});
   let view = null;              // GET tree.json as it was last read
   let byId = new Map();
-  let reading = false;
+  let reading = null;           // the read in flight, if any
 
   // ------------------------------------------------------------------ the tree file, as vt serve reads it
-  async function poll() {
-    if (reading || document.hidden) return;
-    reading = true;
+  function poll() {
+    if (document.hidden) return Promise.resolve();
+    if (!reading) reading = read().finally(() => { reading = null; });
+    return reading;
+  }
+  /** A read that starts after this moment (a write's own result, never the read already in flight before it). */
+  async function fresh() {
+    if (reading) await reading;
+    return poll();
+  }
+  async function read() {
+    // WHY a time limit: one read that never answers (a stalled keep-alive, vt serve restarting mid-reply) would hold
+    // `reading` for good, and the sidebar would stop seeing new boxes (S4.4: on screen within a few seconds)
+    const ctl = window.AbortController ? new AbortController() : null;
+    const limit = ctl ? setTimeout(() => ctl.abort(), 4000) : null;
     try {
-      const r = await fetch('tree.json', { cache: 'no-cache', headers: { Accept: 'application/json' } });
+      const r = await fetch('tree.json', { cache: 'no-cache', headers: { Accept: 'application/json' }, signal: ctl ? ctl.signal : undefined });
       if (r.status === 404) { if (view) { view = null; byId = new Map(); VT.render(); } return; }
       if (!r.ok) return;
       const next = await r.json();
@@ -47,8 +59,8 @@
       // WHY no render mid-drag: the rows under the pointer are what the drop is measured against
       if (!drag || !drag.active) VT.render();
       if (was) live(was);
-    } catch (e) { /* vt serve restarting: the next second asks again */ } finally {
-      reading = false;
+    } catch (e) { /* vt serve restarting, or the read ran out of time: the next second asks again */ } finally {
+      if (limit) clearTimeout(limit);
     }
   }
   X.refresh = poll;
@@ -158,7 +170,7 @@
   async function tree(body, quiet) {
     let answer;
     try { answer = await VT.B.act('tree', body); } catch (e) { answer = { ok: false, body: { error: e.message || String(e) } }; }
-    await poll();
+    await fresh();
     if (!answer.ok) { VT.toast(`Not done: ${(answer.body && answer.body.error) || 'HTTP ' + answer.status}`); return null; }
     if (!quiet && answer.body && answer.body.said) VT.toast(answer.body.said);
     return answer.body;
@@ -264,7 +276,7 @@
   X.addBlock = () => (VT.B && VT.B.can('edit') ? `<div class="fl">Or add a box that exists <span class="faint">· its folder, or a git URL to clone (vt add)</span></div>
       <div class="boxadd"><input data-testid="vt-box-add" aria-label="A box's folder or git URL" placeholder="~/kestrel_grasp_agent or https://github.com/…" autocomplete="off" spellcheck="false"><button class="btn" data-act="boxadd" data-testid="vt-box-add-go">Add</button></div>` : '');
 
-  // ------------------------------------------------------------------ New track: a new box (PEP 0025)
+  // ------------------------------------------------------------------ New track: a new box (PEP 0026)
   // Zach, Nov 24: "Ok love this cool how it makes the CLI command that you copy and run..."; Oct 30: "I 100% should have
   // the option to just run it from within the GUI." The dialog writes the exact `vt new` its fields make, and Create
   // runs that same command (POST act/tree {op: new}: core.boxes.make, which `vt new` calls), so the two never differ.

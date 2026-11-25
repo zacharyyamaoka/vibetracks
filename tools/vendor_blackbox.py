@@ -7,7 +7,7 @@ Copied from a `git archive` of the commit, so the copy is that commit's, never a
 package modules `blackbox new` runs (cli, box, site, lint), its scaffold/ (the stock files of a box) and the three
 template/ files it fills (the README's live-page line, its test, the site bar). Nothing is edited: `vt new` runs the
 copy as `blackbox new` itself (core/boxes.py, `starter()`), and tests/test_boxes_new.py holds every file to its sha256
-in VENDOR.json. WHY vendored (PEP 0025): `vt new` must work offline and in the acceptance stage, which has no network
+in VENDOR.json. WHY vendored (PEP 0026): `vt new` must work offline and in the acceptance stage, which has no network
 and no `blackbox` on PATH, so `uvx --from git+…@v0 blackbox new` cannot run there; an installed `blackbox` that is
 newer than this copy is used instead (the newest at use time). Re-run this when blackbox_agent releases.
 """

@@ -451,7 +451,7 @@
     return `vt new ${spaceOf()} ${slug(name || 'track')} --title ${JSON.stringify(name || 'New track')}${p ? ` --parent ${p.id}` : ''}\n`;
   }
   function newTrack() {
-    // PEP 0025: where the tree lists boxes, a new track is a new box (`vt new "<title>"`, boxes.js), and the dialog runs
+    // PEP 0026: where the tree lists boxes, a new track is a new box (`vt new "<title>"`, boxes.js), and the dialog runs
     // it; with no box listed the sidebar is the tree of notes, and New track still writes the note's command
     if (VT.boxes && VT.boxes.active() && VT.boxes.newDialog) return VT.boxes.newDialog(NT, parentsList());
     const ok = !!NT.name.trim(), p = parentTrack(), many = spaces().length > 1, space = spaceOf();
@@ -525,7 +525,7 @@
     /** Opens New track: the sidebar's button makes a top-level track; a row's ··· "New sub-track…" names its parent. */
     newtrack(el) {
       NT.parent = (el.dataset && el.dataset.parent) || '';
-      // WHY Publish starts off each time (PEP 0025): local-only is the default, and a push reaches other people
+      // WHY Publish starts off each time (PEP 0026): local-only is the default, and a push reaches other people
       Object.assign(NT, { publish: false, public: false });
       VT.pop = 'newtrack';
     },

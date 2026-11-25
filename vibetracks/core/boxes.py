@@ -4,7 +4,7 @@
                            which box is in one, which are archived, and a box's label in the sidebar. This machine only.
 
     vt add <folder | git url> [--parent <track>] [--dir <folder>] [--json]
-    vt new "<title>" [--parent <track>] [--dir <folder>] [--from <track>] [--publish [--public]] [--json]   (PEP 0025)
+    vt new "<title>" [--parent <track>] [--dir <folder>] [--from <track>] [--publish [--public]] [--json]   (PEP 0026)
     vt tree list [--json] | move | pin | unpin | rename | archive | unarchive | section-add | section-remove | section
             | remove                                                            (``vt tree <verb> --help`` says what each takes)
 
@@ -46,13 +46,13 @@ ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived")
 #: status.json's ``status`` (ai-team-status/1) as the page's state words. WHY blocked reads as Needs you: a blocked box
 #: waits on someone, and Claude's amber dot is "waits on you"; the box's own word stays in ``why``.
 STATE_WORDS = {"working": "working", "blocked": "needs_you", "idle": "idle", "done": "done", "paused": "paused"}
-#: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``, ``new`` is ``vt new``, PEP 0025) and an
+#: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``, ``new`` is ``vt new``, PEP 0026) and an
 #: ``act/tree`` op (PEP 0024 §4). In the tree, ``new`` is an ``add`` of the box it has just made.
 OPS = ("add", "new", "move", "pin", "unpin", "rename", "archive", "unarchive", "section-add", "section-remove",
        "section", "remove")
 #: The CLI verbs that write the tree (``core/parity.py`` TREE_WRITES names one per op).
 CLI_VERBS = ("add", "new") + tuple(f"tree {op}" for op in OPS if op not in ("add", "new"))
-#: act/tree's body keys (``title``, ``from``, ``publish`` and ``public`` are ``new``'s: PEP 0025).
+#: act/tree's body keys (``title``, ``from``, ``publish`` and ``public`` are ``new``'s: PEP 0026).
 ACT_KEYS = ("op", "id", "parent", "before", "after", "index", "label", "name", "source", "path", "dir", "title", "from",
             "publish", "public")
 URL = re.compile(r"^(https?://|ssh://|git://|file://|git@[^:/\s]+:)")
@@ -604,10 +604,10 @@ def fetch(source: str, dest: str | None = None) -> tuple[Path, bool]:
     return folder, True
 
 
-# ------------------------------------------------------------------------------------------------ a new box (PEP 0025)
+# ------------------------------------------------------------------------------------------------ a new box (PEP 0026)
 #: blackbox_agent's ``blackbox new``, vendored whole and pinned (tools/vendor_blackbox.py; VENDOR.json holds the commit
 #: and a sha256 per file). WHY vendored: ``vt new`` must work offline, and the acceptance stage has no network and no
-#: ``blackbox`` on PATH, so ``uvx --from git+…@v0 blackbox new`` cannot run there (PEP 0025 §2).
+#: ``blackbox`` on PATH, so ``uvx --from git+…@v0 blackbox new`` cannot run there (PEP 0026 §2).
 VENDOR = Path(__file__).resolve().parents[1] / "vendor"
 TITLE_MAX = 200
 
@@ -715,7 +715,7 @@ def _copy_box(source: Path, dest: Path, title: str) -> None:
 
 def make(title: Any, parent: str | None = None, dest: str | None = None, source: str | None = None,
          publish: bool = False, public: bool = False, vt_home: Path | None = None, setup: bool = False) -> dict[str, Any]:
-    """``vt new`` and act/tree's ``new`` (PEP 0025): a new box, from ``blackbox new`` (or a copy of ``source``), a git
+    """``vt new`` and act/tree's ``new`` (PEP 0026): a new box, from ``blackbox new`` (or a copy of ``source``), a git
     repo with one first commit, published only when asked, then listed in the tree under ``parent``.
 
     Every check that can refuse runs before anything is made (the title, the parent, the folder, ``gh auth status``), and
@@ -817,7 +817,7 @@ def act(vt_home: Path, payload: dict[str, Any]) -> dict[str, Any]:
     op = payload.get("op")
     args = {k: v for k, v in payload.items() if k != "op"}
     if op == "new":
-        # PEP 0025: the dialog's Create is `vt new` with the dialog's fields, the same make() (parity, PEP 0020)
+        # PEP 0026: the dialog's Create is `vt new` with the dialog's fields, the same make() (parity, PEP 0020)
         for key in ("publish", "public"):
             if not isinstance(args.get(key, False), bool):
                 raise TreeError(f"{key} is true or false")
@@ -895,7 +895,7 @@ def new_parser() -> argparse.ArgumentParser:
         prog="vt new", formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Make a new track: a new black-box agent repo from blackbox_agent's starter (blackbox new; a copy "
                     "of another box with --from), a git repo with one first commit, listed in Vibe Tracks' tree under "
-                    "--parent (PEP 0025). Nothing leaves this machine unless --publish.",
+                    "--parent (PEP 0026). Nothing leaves this machine unless --publish.",
         epilog="The note form, a track note in a space (PEP 0011), is still `vt new <space> <id> --title \"…\" "
                "[--parent <id>] [--goal …]`.\n\nexamples:\n  vt new \"Grasping\" --parent bam\n"
                "  vt new \"Grasping v2\" --from grasping\n  vt new \"Grasping\" --publish          (a private GitHub repo)")
