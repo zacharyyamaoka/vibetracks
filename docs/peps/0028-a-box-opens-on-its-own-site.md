@@ -2,8 +2,8 @@
 
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s
   ruler v2: S1.1 kept, S1.4; the real-box site is not measured by v2, so it is proved on Zach's own boxes). Amended
-  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) and §8.1 (a track's page shows fast
-  when it is clicked; lane F, `vt/speed-frames`).
+  2026-11-25 by §8 (a track opens on its box's dashboard; lane D, `vt/dash-first`) and §8.1-8.2 (a track's page shows
+  fast when it is clicked; lane F, `vt/speed-frames`).
 - **Source:** Zach's Daily Note, Nov 24 2026, "# Vibe tracks", frozen in `vibetracks_agent/OBJECTIVES.md` §1: "on my
   computer I basically like download the blackbox agent repos / And when you click each page that is eaxactly what it
   ends up showing"; "The cool thing is beacuse its local, we can literatly like see the data updating live." Seen
@@ -185,4 +185,16 @@ sites, a cheaper `tree.json`) is lane `vt/speed-prebuild`.
   the machine was shared, load 50 on 24 cores): opening a box again went from 494 ms and 100 requests (all 304s) to
   148 ms and none of its site (the requests left are the page's own one-second polls; the click's own press, 90 ms in
   the probe, is inside both numbers).
+- **A box starts loading on the press** (§8.2, `static/boxes.js` `prepare`): the `pointerdown` of a link that opens a box
+  (a sidebar row, a row on Home; the primary button, no modifier key, not on the row's own ··· menu or fold) makes that
+  box's frame and starts its site loading, so the load overlaps the press (however long the button is down) instead
+  of starting at the click. The press moves nothing on screen: the frame loads unseen, in the pane but invisible
+  (`data-frame="loading"`), so the browser renders it (out of the viewport it would not run the animation frames the
+  stock dashboard waits on before it draws); the click then shows it. A box already kept is left as it is. A press that
+  turns into a drag or goes nowhere leaves a frame kept like any other, within `KEEP`. WHY not on hover: a
+  pointer on its way down the list crosses many rows, each a ~100-request load on the one vt serve, and loads at once
+  slow each other (measured: 6 dashboards loading together took 4.5 s each, against 1.1 s alone), so a hover would slow
+  the box actually clicked; the press is the first moment the box is chosen. Measured (the probe's 90 ms press): the first
+  request for the box's site went from 120-170 ms after the press to 8-12 ms (medians per pass, 4 of Zach's boxes); the
+  time to the drawn page moves by the same amount but was inside the shared machine's noise (load 50-90 on 24 cores).
 

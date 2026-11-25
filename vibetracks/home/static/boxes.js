@@ -884,7 +884,7 @@
     el.title = 'The box\'s own site';
     el.setAttribute('referrerpolicy', 'no-referrer');
     el.dataset.box = t.id;
-    const f = { el, box: t.id, onPage: null, v: String(t.site_version || ''), used: 0 };
+    const f = { el, box: t.id, onPage: null, v: String(t.site_version || ''), used: 0, seen: false };
     frames.set(t.id, f);
     return f;
   }
@@ -892,6 +892,7 @@
     const url = siteOf(t, path, version, keep);
     f.onPage = { box: t.id, path, search: keep ? keep.search : '', hash: keep ? keep.hash : '' };
     f.el.dataset.page = path;
+    f.seen = false;
     // WHY replace: moving the frame must not add a history entry (Back leaves the box page, not the frame's last page)
     try { if (f.el.isConnected && f.el.contentWindow && f.el.dataset.loaded) { f.el.contentWindow.location.replace(url); return; } } catch (e) { /* not loaded */ }
     f.el.dataset.loaded = '1';
@@ -899,12 +900,16 @@
     f.el.src = url;
     if (!f.el.isConnected) pane.appendChild(f.el);
   }
-  /** Which frame is on screen: the route's; every other one parked (data-frame), out of the pane, where the browser does
-   *  not render it and nothing (a click, a Tab, a screen reader, a text search right of the sidebar) reaches it. */
+  /** Which frame is on screen: the route's. Every other one is out of sight (data-frame) and reached by nothing (a click,
+   *  a Tab, a screen reader): parked out of the pane, where the browser does not render it, once it has been seen; in
+   *  the pane but invisible while its page loads unseen (a press's frame, a parked one's live reload), so it renders and
+   *  is ready when it is opened. WHY not parked then: the browser runs no animation frame in a frame out of the
+   *  viewport, and the stock dashboard waits on them before it draws (measured: parked, it never got ready). */
   function present() {
     for (const f of frames.values()) {
       const on = f === current;
-      f.el.dataset.frame = on ? 'shown' : 'parked';
+      if (on) f.seen = true;
+      f.el.dataset.frame = on ? 'shown' : f.seen ? 'parked' : 'loading';
       f.el.inert = !on;
       if (on) f.el.removeAttribute('aria-hidden'); else f.el.setAttribute('aria-hidden', 'true');
     }
@@ -921,6 +926,28 @@
   }
   /** The page of the open box's site the route names: its default page (site_default: the dashboard when it has one). */
   const wanted = (t, r) => VT.boxPage.pathOf(r && r.page, t.site_default);
+  /** PEP 0028 §8.2: a box's frame starts loading on the press of a link that opens it (a sidebar row, a row on Home),
+   *  not on the click that follows, so its site loads while the button is down. A box already kept is left as it is
+   *  (the click shows it, or moves it to the page the link names). A press that turns into a drag or goes nowhere
+   *  leaves a frame loaded unseen, which is kept like any other, within KEEP. */
+  function prepare(id, page) {
+    const t = byId.get(id);
+    if (!t || !X.active() || frames.has(id)) return;
+    const f = make(t);
+    go(f, t, wanted(t, { page }));
+    f.v = String(t.site_version || '');
+    f.used = ++clock;
+    present();
+    evict();
+  }
+  document.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || !ev.target || !ev.target.closest) return;
+    const a = ev.target.closest('a[href^="#/track/"]');
+    // a row's own controls (its ··· menu, its fold) open no page
+    if (!a || ev.target.closest('[data-act]') !== a.closest('[data-act]')) return;
+    const r = VT.routeOf(a.getAttribute('href'));
+    if (r && r.name === 'track' && X.has(r.id)) prepare(r.id, r.page);
+  }, true);
   function sync() {
     const r = VT.route;
     const t = r && r.name === 'track' ? byId.get(r.id) : null;

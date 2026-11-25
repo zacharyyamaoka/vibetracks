@@ -10,6 +10,9 @@
    out of the pane, so the browser does not render it (measured: a cross-origin frame out of the viewport runs no
    animation frames) and it is clipped from every hit test; visibility too, so it is never painted on top */
 #vt-boxpane iframe[data-frame="parked"] { transform: translateX(calc(-100% - 100vw)); visibility: hidden; }
+/* a frame loading unseen (PEP 0028 §8.2: a press's, a parked frame's live reload): in the pane, so the browser renders
+   it (the stock dashboard waits on animation frames before it draws), but invisible and hit-tested by nothing */
+#vt-boxpane iframe[data-frame="loading"] { visibility: hidden; }
 /* the frame must not take the pointer from a sidebar resize or a drag that crosses it */
 .vt-resizing #vt-boxpane, .vt-boxdragging #vt-boxpane { pointer-events: none; }
 .boxmain { min-height: 100vh; }

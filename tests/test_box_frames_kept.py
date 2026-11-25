@@ -10,7 +10,9 @@ What must hold, in a browser (Playwright from storybook/node_modules, skipped wh
   (the row's click is the one entry);
 - a kept box's frame follows the box while it is not shown (S1.4): a new commit reloads it in place, unseen, with no
   history entry, and opening the box then shows the new commit on the tab it was on;
-- at most ``VT.boxes.KEEP`` frames are kept, the least recently opened going first.
+- at most ``VT.boxes.KEEP`` frames are kept, the least recently opened going first;
+- a box's site starts loading on the press of its row (pointerdown), before the click; the press alone moves nothing on
+  screen, and a press on the row's own ··· menu loads nothing.
 """
 
 from __future__ import annotations
@@ -125,6 +127,40 @@ try {
 process.stdout.write(JSON.stringify(out));
 """
 
+PRESS = COMMON + r"""
+const browser = await chromium.launch();
+const out = {};
+try {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const asked = [];
+  page.on('request', (r) => asked.push(r.url()));
+  await page.goto(`${base}/#/track/served_agent`);
+  out.open = await until(page, '/box/served_agent/dashboard/', 'ready');
+  const b = await row(page, 'files_agent').boundingBox();
+  await page.mouse.move(b.x + 30, b.y + b.height / 2);
+  asked.length = 0;
+  await page.mouse.down();
+  await sleep(400);
+  out.pressed = { asked: asked.filter((u) => u.includes('/box/files_agent/') || decodeURIComponent(u).includes('src=/box/files_agent/')).length,
+                  address: address(page) };
+  await page.mouse.up();
+  out.clicked = await until(page, '/box/files_agent/', 'site of files_agent');
+  out.clicked.address = address(page);
+  // a press on the row's own ··· menu loads nothing
+  const r2 = await row(page, 'dashfiles_agent').boundingBox();
+  await page.mouse.move(r2.x + 30, r2.y + r2.height / 2);
+  await sleep(200);
+  const more = row(page, 'dashfiles_agent').locator('[data-act="rowmenu"]').first();
+  asked.length = 0;
+  const mb = await more.boundingBox();
+  if (mb) { await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2); await page.mouse.down(); await sleep(300); await page.mouse.up(); }
+  out.menu = { found: !!mb, asked: asked.filter((u) => decodeURIComponent(u).includes('/box/dashfiles_agent/')).length };
+} finally {
+  await browser.close();
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
 CAP = COMMON + r"""
 const ids = JSON.parse(process.argv[5]);
 const browser = await chromium.launch();
@@ -183,6 +219,21 @@ class KeptFrameTest(Served):
         opened = seen["liveOpened"]
         self.assertTrue(opened["v"], f"opened again, the box shows the new commit: {opened}")
         self.assertEqual(opened["hash"], "#spec")
+
+
+@unittest.skipUnless(playwright_ready(), "no Playwright with a browser in storybook/node_modules")
+class PressTest(Served):
+    def test_a_box_starts_loading_on_the_press_not_the_click(self) -> None:
+        self.build()
+        seen = run(PRESS, self.server, self.package)
+        self.assertTrue(seen["open"]["ok"], seen["open"])
+        pressed = seen["pressed"]
+        self.assertGreater(pressed["asked"], 0, f"nothing of files_agent's site was asked for while the button was down: {pressed}")
+        self.assertEqual(pressed["address"], "#/track/served_agent", "the press alone moves nothing on screen")
+        self.assertTrue(seen["clicked"]["ok"], seen["clicked"])
+        self.assertEqual(seen["clicked"]["address"], "#/track/files_agent")
+        self.assertTrue(seen["menu"]["found"], "the row's ··· button was found")
+        self.assertEqual(seen["menu"]["asked"], 0, "a press on a row's own ··· menu loads nothing")
 
 
 @unittest.skipUnless(playwright_ready(), "no Playwright with a browser in storybook/node_modules")
