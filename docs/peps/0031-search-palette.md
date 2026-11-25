@@ -251,4 +251,5 @@ row's "Ctrl+K" ends ≤ 32 px from its right end below New track and above the t
 lists the open track's places first and a hit names `README.md:5`, Enter on a README line of the box with no site opens
 its landing with the line on screen, Enter on a spec line of the linked box opens `#node=spec:S1.1`, and Ctrl+K pressed
 inside a box's frame opens the palette. The Vibe Tracks Agent's ruler v3 group `search.mjs` (S2.11) checks the same
-from outside.
+from outside: 7 of 7 against this branch at 9c15718 (`ruler/stage.py run --seed 1 --only S2.11`, its own fixture of
+boxes, real keys and pointer).

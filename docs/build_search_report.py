@@ -71,6 +71,17 @@ def main() -> int:
                        f"{t['answered']} full-text answers drawn; in-page <code>performance.now()</code>, measured {esc(t['when'])}.")
     else:
         times, timing_note = "", "No timing run saved."
+    ruler = ""
+    junit = media / "ruler-v3-S2.11-junit.xml"
+    if junit.is_file():
+        import xml.etree.ElementTree as ET  # noqa: PLC0415
+        cases = [c for c in ET.parse(junit).getroot().iter("testcase") if c.get("name", "").startswith("S2.11")]
+        ok = [c for c in cases if c.find("failure") is None and c.find("error") is None]
+        ruler = (f"<p><b>{len(ok)} of {len(cases)}</b> of the Vibe Tracks Agent's ruler v3 S2.11 checks pass against this branch "
+                 "(<code>ruler/stage.py run --seed 1 --only S2.11</code>: its own fixture of boxes, real keys and pointer):</p><ul class=checks>"
+                 + "".join(f"<li class={'ok' if c in ok else 'bad'}>{'✓' if c in ok else '✗'} {esc(c.get('name'))}</li>" for c in cases) + "</ul>")
+    gate = json.loads((media / "gate.json").read_text(encoding="utf-8")) if (media / "gate.json").is_file() else None
+    gate_html = "".join(f"<li>{esc(line)}</li>" for line in gate["lines"]) if gate else ""
     checks = ""
     if verify:
         checks = "".join(f"<li class={'ok' if c['pass'] else 'bad'}>{'✓' if c['pass'] else '✗'} {esc(k)}</li>" for k, c in verify["checks"].items())
@@ -110,8 +121,12 @@ code {{ font-size: 13px; }}
 <table><tr><th>Library</th><th>Build</th><th>p50 / key</th><th>p95</th><th>max</th><th>Wanted item first</th><th>In top 5</th><th>MRR</th></tr>{rows}</table>
 <p class="muted">Full text stays on vt serve (PhraseScan, stdlib): MiniSearch over every line would ship 4.8 MB and build for 1.2 s in the page, and its
 token AND is not a phrase (1,619 lines for "ruler v1", 716 of which say it).</p>
-<h2>Checks in the real app</h2>
+<h2>Checks</h2>
+{ruler}
+<p>In the real app over his tree (Playwright, the scratch vt serve):</p>
 <ul class="checks">{checks}</ul>
+<p>The repo's gate:</p>
+<ul>{gate_html}</ul>
 <h2>The backend contract (one, with the Keyword Search Agent)</h2>
 <p><code>index(docs)</code>, <code>search(query, k=20, scope=None) → [{{id, score, line?}}]</code>; a doc is one section of one file,
 <code>{{id, scope, file, title, heading, line, text}}</code>. vt serve loads <code>VT_SEARCH_BACKEND</code> (default
