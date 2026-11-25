@@ -666,16 +666,19 @@ def main(argv: list[str] | None = None) -> int:
                      "space yet: they show once vt ingest runs)\n")
         text += note_line
         data["undrained_records"] = pending
-    sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=1) + "\n" if args.json else text)
-    sys.stdout.flush()
+    problem = None
     if not args.no_bind and args.bundle is None:
+        # WHY before the brief prints (lane H, 2026-11-25): agents pipe it (`vt brief x | head -40`), and a reader that
+        # closes the pipe ends this process at the write, so a bind spooled after it never was
         try:
             session = rec.agent_session()
         except Exception:  # noqa: BLE001 - the brief always prints; the bind is best-effort
             session = None
         problem = _bind(track, session)
-        if problem:
-            print(problem, file=sys.stderr)
+    sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=1) + "\n" if args.json else text)
+    sys.stdout.flush()
+    if problem:
+        print(problem, file=sys.stderr)
     return 0
 
 

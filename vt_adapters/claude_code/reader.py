@@ -348,3 +348,77 @@ def find_transcript(home: str | os.PathLike[str], native: str) -> str | None:
     for match in sorted(Path(home, "projects").glob(f"*/{native}.jsonl")):
         return str(match)
     return None
+
+
+def subagent_transcripts(home: str | os.PathLike[str], native: str) -> list[str]:
+    """Every subagent and workflow-agent transcript of one session, any age (``<project>/<native>/subagents/**``)."""
+
+    out: list[str] = []
+    pattern = os.path.join(glob.escape(str(home)), "projects", "*", glob.escape(native), "subagents")
+    for folder in sorted(glob.glob(pattern)):
+        for root, _dirs, files in os.walk(folder):
+            out += [os.path.join(root, f) for f in files if f.startswith("agent-") and f.endswith(".jsonl")]
+    return sorted(out)
+
+
+#: How much of a transcript's end :func:`running_commands` reads. WHY a tail: a transcript reaches tens of MB and this
+#: runs inside every vt verb an agent calls, while a call and its result are written together at the end.
+TAIL_B = 256 * 1024
+
+
+def running_commands(path: str | os.PathLike[str], tail: int = TAIL_B) -> list[str]:
+    """The commands of the tool calls at the end of a transcript that have no result yet: what that session (or
+    subagent) is running now. Claude Code writes a call's line before it runs it (measured on 2.1.3xx: a Bash call's
+    own command is in its transcript while it runs). A call with no ``command`` input (Read, Agent) is left out."""
+
+    try:
+        with open(path, "rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            start = max(0, size - tail)
+            handle.seek(start)
+            data = handle.read()
+    except OSError:
+        return []
+    lines = data.split(b"\n")
+    if start:
+        lines = lines[1:]                        # the first line of a tail is cut
+    calls: dict[str, str] = {}
+    answered: set[str] = set()
+    for raw in lines:
+        if b'"tool_' not in raw:
+            continue
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        message = row.get("message") if isinstance(row, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        for part in content if isinstance(content, list) else []:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "tool_use" and isinstance(part.get("id"), str):
+                given = part.get("input")
+                command = given.get("command") if isinstance(given, dict) else None
+                if isinstance(command, str) and command.strip():
+                    calls[part["id"]] = command
+            elif part.get("type") == "tool_result" and isinstance(part.get("tool_use_id"), str):
+                answered.add(part["tool_use_id"])
+    return [command for call, command in calls.items() if call not in answered]
+
+
+def ancestors(pid: int, proc_root: str | os.PathLike[str] = "/proc", stop: int | None = None,
+              limit: int = 64) -> list[list[str]]:
+    """The argv of ``pid`` and of each process above it, up to (not including) ``stop`` or pid 1; empty when
+    ``<proc_root>`` can't be read (a Mac, Windows). WHY: a Bash tool's shell holds its command in its argv."""
+
+    out: list[list[str]] = []
+    while pid > 1 and pid != stop and len(out) < limit:
+        try:
+            argv = Path(proc_root, str(pid), "cmdline").read_bytes().decode("utf-8", errors="replace")
+            stat = Path(proc_root, str(pid), "stat").read_text(encoding="utf-8", errors="replace")
+            parent = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            break
+        out.append([arg for arg in argv.split("\0") if arg])
+        pid = parent
+    return out

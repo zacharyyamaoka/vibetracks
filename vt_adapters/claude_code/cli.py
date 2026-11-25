@@ -21,6 +21,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import Iterable
 
 from . import reader
 from .fold import parse_ts
@@ -112,8 +113,10 @@ def cmd_hook(args: argparse.Namespace) -> int:
     return 0
 
 
-def session_env(environ: dict | None = None, homes: list[Path] | None = None) -> dict:
-    """Which Claude Code session this process runs inside, from the env var the adapter names (PEP 0011 §2.5)."""
+def session_env(environ: dict | None = None, homes: list[Path] | None = None, *,
+                proc_root: str | os.PathLike[str] = "/proc", pid: int | None = None, now: float | None = None) -> dict:
+    """Which Claude Code session this process runs inside, from the env var the adapter names (PEP 0011 §2.5).
+    ``proc_root``, ``pid`` (this process) and ``now`` are for fixtures."""
 
     environ = dict(os.environ if environ is None else environ)
     native = environ.get(SESSION_ENV) or None
@@ -125,11 +128,65 @@ def session_env(environ: dict | None = None, homes: list[Path] | None = None) ->
         model = _last_model(transcript)
     info = {"agent": NAME, "env": SESSION_ENV, "clear": list(SESSION_VARS),
             "sid": f"{NAME}:{native}" if native else None, "account": account, "model": model}
-    if environ.get(CHILD_ENV):
-        # WHY (fix round C-13): inside a workflow subagent, the session id in the env is the PARENT's; vt brief and
-        # vt bind read "child" and never bind it, or the orchestrator would follow whichever lane briefed last
-        info["child"] = True
+    if native and environ.get(CHILD_ENV):
+        searched = [Path(home)] if home else (homes if homes is not None else reader.claude_homes())
+        stop = environ.get("CLAUDE_PID")
+        if _a_subagents_shell(native, searched, now=time.time() if now is None else now, proc_root=proc_root,
+                              pid=os.getpid() if pid is None else pid,
+                              stop=int(stop) if stop and stop.isdigit() else None):
+            # WHY (fix round C-13): inside a workflow subagent, the session id in the env is the PARENT's; vt brief
+            # and vt bind read "child" and never bind it, or the orchestrator would follow whichever lane briefed last
+            info["child"] = True
     return info
+
+
+#: A subagent whose transcript was written this recently may be running the command this process runs in. WHY 15 min:
+#: a call is written when it starts, and the Bash tool's longest timeout is 10 min.
+RUNNING_S = 15 * 60
+
+
+def _a_subagents_shell(native: str, homes: Iterable[Path], *, now: float, proc_root: str | os.PathLike[str],
+                       pid: int, stop: int | None) -> bool:
+    """Is this shell a subagent's of session ``native`` rather than the session's own? Only on evidence: a subagent of
+    it has a command running now, and either the session itself has none or this shell's command is the subagent's.
+
+    WHY not the env flag alone (lane H, 2026-11-25): Claude Code 2.1.3xx sets CLAUDE_CODE_CHILD_SESSION=1 in every
+    Bash shell it opens, a top-level chat's included (a desktop chat's own ``env`` shows it), so the C-13 rule "the
+    flag means a subagent" refused every chat's bind: one bind event reached the log from Nov 12 to Nov 25, and a
+    headless ``claude -p`` that ran ``vt brief pick-place-r1`` counted on the bam_ws catch-all, not on its track. The
+    env of a subagent's shell is its parent's, byte for byte, so the transcripts are the only witness left."""
+
+    homes = list(homes)
+    lanes: list[str] = []
+    for home in homes:
+        for path in reader.subagent_transcripts(home, native):
+            try:
+                written = os.stat(path).st_mtime
+            except OSError:
+                continue
+            if now - written <= RUNNING_S:
+                lanes += reader.running_commands(path)
+    if not lanes:
+        return False                                  # no subagent is running a command: this is the session's own
+    own: list[str] = []
+    for home in homes:
+        transcript = reader.find_transcript(home, native)
+        if transcript:
+            own += reader.running_commands(transcript)
+    if not own:
+        return True                                   # the session waits (on its Agent call): a subagent runs this
+    shells = reader.ancestors(pid, proc_root, stop)
+    # WHY conservative when it can't be told (no /proc, both commands match): a wrong refusal costs one bind, which
+    # the next brief or `vt bind --sid` gives back; a wrong bind moves the orchestrator to a lane's track (C-13)
+    return not (any(_runs(c, shells) for c in own) and not any(_runs(c, shells) for c in lanes))
+
+
+def _runs(command: str, shells: list[list[str]]) -> bool:
+    """Is ``command`` the one a shell above this process runs? Claude Code's Bash tool runs it as
+    ``bash -c "... eval '<command>' ..."`` with each ``'`` written ``'"'"'`` (measured on 2.1.3xx)."""
+
+    want = command.strip()
+    return bool(want) and any(want in arg or want in arg.replace("'\"'\"'", "'") for argv in shells for arg in argv)
 
 
 def _last_model(transcript: str | None, tail: int = 256 * 1024) -> str | None:
@@ -175,7 +232,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
 
 
 def cmd_session_env(args: argparse.Namespace) -> int:
-    info = session_env()
+    info = session_env(proc_root=args.proc_root, now=_now(args.now) if args.now else None)
     print(json.dumps(info))
     return 0 if info["sid"] else 1
 
