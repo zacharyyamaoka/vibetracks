@@ -287,6 +287,8 @@
     // WHY "New track" (Zach, Oct 25: "one concept. that of a track"): it makes a top-level track or, under a parent, a
     // sub-track; the parent is chosen in the dialog, or by a row's ··· "New sub-track…".
     if (VT.B && VT.B.can('edit')) h += row({ act: 'newtrack', id: '', testid: 'vt-side-newtrack', lead: lead('plus'), text: 'New track' });
+    // PEP 0031: Claude's "Search  Ctrl+K" row, below New track (Claude's order: New, then Search); Ctrl+K, Ctrl+O, Ctrl+P open it too (search.js)
+    if (VT.search) h += row({ act: 'search', id: '', testid: 'vt-side-search', lead: lead('search'), text: 'Search', title: 'Search tracks, pages and the boxes\' files (Ctrl+K, Ctrl+O, Ctrl+P)', meta: `<span class="kbd-hint">${VT.search.HINT}</span>` });
     h += '</nav><div class="side-list">';
     // PEP 0024: when Vibe Tracks' own tree file lists a box, the sidebar lists the boxes (Pinned, the tree, the named
     // sections; boxes.js), with this file's own row; with none it is the tree of notes below, as before

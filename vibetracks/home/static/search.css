@@ -1,0 +1,85 @@
+/* Vibe Tracks home · the search palette (PEP 0031; static/search.js).
+
+   The look is Claude Desktop's own search palette (claude-hub/test/fixtures/real-gui/10-search-modal.png and
+   19-search-palette.png), as ClaudeParty's port of it measured (claude-hub app/src/styles/palette.css): a panel over the
+   window, its query box on top with ✕, the type tabs, a 1 px rule, groups in 12 px muted words, rows of 8 px radius
+   with a 20 px icon slot, the match bold in the primary ink, the key hints at the foot. WHY a centred modal and not the
+   sidebar-anchored one ClaudeParty draws: ClaudeParty is a 300 px window beside Claude; Vibe Tracks is the whole window,
+   where Claude's own Ctrl+K palette is this centred panel. Nothing here restyles anything outside #vt-search. */
+
+#vt-search { --pl-bg: var(--surface); --pl-hi: var(--side-hover); --pl-rule: var(--line); --pl-kbd: var(--alpha-2, rgba(0, 0, 0, .12)); }
+@media (prefers-color-scheme: dark) {
+  /* measured: the panel is --cds-surface-3, #20201f in 19-search-palette.png; the highlighted row rgb(49,49,48);
+     the rule under the tabs rgb(55,54,54) (ClaudeParty's palette.css) */
+  :root:not([data-theme="light"]) #vt-search { --pl-bg: #20201f; --pl-hi: rgb(49 49 48); --pl-rule: #373636; --pl-kbd: #454443; }
+}
+:root[data-theme="dark"] #vt-search { --pl-bg: #20201f; --pl-hi: rgb(49 49 48); --pl-rule: #373636; --pl-kbd: #454443; }
+
+#vt-search { position: fixed; inset: 0; z-index: 75; display: flex; justify-content: center; align-items: flex-start;
+  padding: max(16px, 12vh) 16px 16px; background: rgba(0, 0, 0, .28); font-family: var(--font); color: var(--ink-2); }
+#vt-search[hidden] { display: none; }
+.pl { width: min(720px, 100%); max-height: min(720px, calc(100vh - max(16px, 12vh) - 16px)); display: flex; flex-direction: column;
+  background: var(--pl-bg); border-radius: 16px; box-shadow: var(--shadow), 0 16px 48px rgba(0, 0, 0, .28); overflow: hidden; }
+
+/* the query box: Claude's "Search" field, 16 px, with ✕ at its right */
+.pl-head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 6px 20px; flex: none; }
+.pl-q { flex: 1; min-width: 0; height: 32px; border: 0; outline: none; background: transparent; color: var(--ink);
+  font: inherit; font-size: 16px; }
+#vt-search .pl-q:focus, #vt-search .pl-q:focus-visible { outline: none; box-shadow: none; }
+.pl-q::placeholder { color: var(--ink-3); }
+.pl-x { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px;
+  color: var(--ink-3); background: transparent; border: 0; cursor: pointer; }
+.pl-x:hover { background: var(--pl-hi); color: var(--ink); }
+.pl-x svg { width: 16px; height: 16px; }
+
+/* the type tabs (All · Tracks · Pages · Text), Claude's pills */
+.pl-tabs { display: flex; gap: 4px; padding: 4px 14px 10px; flex: none; }
+.pl-tab { height: 28px; padding: 0 10px; border-radius: 8px; border: 0; background: transparent; font: inherit; font-size: 14px;
+  color: var(--ink-3); cursor: pointer; }
+.pl-tab:hover { color: var(--ink-2); }
+.pl-tab.on { background: var(--pl-hi); color: var(--ink); }
+.pl-tab .n { margin-left: 5px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.pl-rule { height: 1px; background: var(--pl-rule); flex: none; }
+
+.pl-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px 10px; overscroll-behavior: contain; }
+.pl-group { display: flex; align-items: baseline; gap: 8px; padding: 12px 12px 6px; font-size: 12px; color: var(--ink-3); }
+.pl-group .gt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-group .gn { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
+.pl-group.open .gt { color: var(--ink-2); }
+.pl-note { padding: 10px 12px; font-size: 12px; color: var(--ink-3); }
+.pl-note.bad { color: var(--danger-ink); }
+
+/* a row: icon slot, two lines (title; where and the line), the Enter mark on the highlighted one */
+.pl-row { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 7px 12px; border-radius: 8px;
+  cursor: default; color: var(--ink-2); }
+.pl-row.sel { background: var(--pl-hi); color: var(--ink); }
+.pl-icon { flex: none; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
+.pl-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pl-row.sel .pl-icon { color: var(--ink-2); }
+.pl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pl-title { font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-meta { font-size: 12px; line-height: 17px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-loc { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pl-row.sel .pl-loc { color: var(--ink); }
+.pl-snip { font-size: 13px; line-height: 19px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the match, bold in the primary ink (Claude: font-semibold text-primary) */
+.pl-m { font-weight: 600; color: var(--ink); }
+.pl-cut { color: var(--ink-3); }
+.pl-side { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+.pl-enter { display: none; }
+.pl-row.sel .pl-enter { display: inline-flex; color: var(--ink-3); }
+.pl-enter svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pl-more .pl-title { color: var(--ink-3); font-size: 13px; }
+.pl-row.sel.pl-more .pl-title { color: var(--ink-2); }
+
+/* the key hints (Claude's foot: Close Esc · Change type ← → · …) */
+.pl-foot { flex: none; display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 9px 16px 11px; border-top: 1px solid var(--pl-rule);
+  font-size: 12px; color: var(--ink-3); }
+.pl-foot span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pl-foot .took { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pl-foot kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px;
+  border: 1px solid var(--pl-kbd); border-radius: 4px; font: inherit; font-size: 11px; color: var(--ink-2); }
+
+/* the sidebar's Search row: Claude's "Search  Ctrl+K", the shortcut at the row's right end (S2.11) */
+.srow .meta .kbd-hint { font-size: 12px; color: var(--ink-3); letter-spacing: .01em; }
+.side-top .srow[data-testid="vt-side-search"] .meta { margin-right: 4px; }

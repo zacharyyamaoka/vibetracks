@@ -708,6 +708,9 @@ def make_handler(served: Served):
                 return self._rollup(path[len("/rollup/"):-len(".json")], head)
             if path.startswith("/box/"):
                 return self._box(path[len("/box/"):], head)
+            if path in ("/search", "/search/catalog"):
+                from ..core import search  # noqa: PLC0415 - PEP 0031: the search palette's read-only answers
+                return self._send(*search.route(served, config, path, query, self.headers), head)
             if path.lstrip("/") in refs.BUNDLE_TOP or path.startswith("/tracks/"):
                 served.arriving(read=True)      # a page reads the bundle: the tick computes for it (PEP 0017 §7)
             if path == "/bundle.json" and not (config.bundle / "bundle.json").is_file():

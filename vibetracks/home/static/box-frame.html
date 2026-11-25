@@ -77,6 +77,13 @@
       var w = inner.contentWindow;
       w.addEventListener('hashchange', tell);
       w.addEventListener('popstate', tell);
+      // PEP 0031: Ctrl+K, Ctrl+O and Ctrl+P inside the box's page open the search palette of the page around it
+      w.addEventListener('keydown', function (e) {
+        var k = String(e.key || '').toLowerCase();
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || 'kop'.indexOf(k) < 0 || k.length !== 1) return;
+        e.preventDefault();
+        try { parent.postMessage({ vt: 'box-key', key: k }, to); } catch (err) { /* the page went away */ }
+      }, true);
     } catch (e) { /* off this origin */ }
   });
   document.body.appendChild(inner);
