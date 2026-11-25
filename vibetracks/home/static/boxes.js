@@ -349,9 +349,25 @@
     if (t.repo_url) items += SEP + link('GitHub', t.repo_url, ' data-testid="vt-box-open-github"');
     return `<div class="menu rowmenu clmenu boxsubmenu" data-pop data-testid="vt-box-openin" role="menu" aria-label="Open in" style="${subAt(180, 4)}">${items}</div>`;
   }
+  /** A menu's items answer the pointer once it has moved since the menu opened. WHY (2026-11-25): a menu kept on screen
+   *  near the window's bottom opens over the ··· the pointer just clicked, and the browser reports the item that
+   *  appears under the still pointer as hovered; Open in then opened its submenu by itself, and a letter typed next
+   *  went beside the menu Zach was reading. Claude's menus (Radix) open a submenu on the pointer's movement over its
+   *  item, never on the item appearing under it. tests/test_box_menu_hover.py */
+  // a press or a key (how a menu opens, or is driven by keys) disarms the hover until the pointer moves again
+  const still = { moved: false };
+  const movedSince = () => still.moved;
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { still.moved = false; }, true);
+  document.addEventListener('pointermove', (ev) => {
+    if (still.moved || !(ev.movementX || ev.movementY)) return;
+    still.moved = true;
+    // the first real move over the item that was already under the pointer: answer it now (no new pointerover comes)
+    if (VT.pop === 'rowmenu' || VT.pop === 'boxview') ev.target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: ev.clientX, clientY: ev.clientY }));
+  }, true);
   /** Hovering an item with a › opens its submenu beside it; hovering another item of the menu closes it. */
   document.addEventListener('pointerover', (ev) => {
     if (VT.pop !== 'rowmenu' || !VT.rowMenu || !X.has(VT.rowMenu.id)) return;
+    if (!movedSince()) return;
     const mi = ev.target.closest && ev.target.closest('[data-testid="vt-side-rowmenu"] .mi');
     if (!mi) return;
     if (mi.dataset.boxsub) {
@@ -417,6 +433,7 @@
   /** Hovering Group by, Sort by or Show opens its submenu beside it; hovering New section, Reset or View all closes it. */
   document.addEventListener('pointerover', (ev) => {
     if (VT.pop !== 'boxview') return;
+    if (!movedSince()) return;   // as the row menu: only once the pointer has moved (see above)
     const mi = ev.target.closest && ev.target.closest('[data-testid="vt-box-viewmenu"] .mi');
     if (!mi) return;
     const kind = mi.dataset.viewsub || null;
@@ -964,7 +981,15 @@
     const t = byId.get(id);
     if (!t) return false;
     VT.go(VT.boxPage.hashOf(id, page || ''));
-    go(t, wanted(t, { page }), null, frame ? { search: '', hash: frame } : null);
+    // the box's own frame (kept or new, §8.1) is sent to the hit's page and place, so a box already open moves there
+    // too. WHY explicit: the route alone shows a kept frame as it was left. (Written against go(t, …) before frames were
+    // kept, this sent nothing: a search hit in a kept box opened the box on its old page.)
+    const f = frames.get(id) || make(t);
+    go(f, t, wanted(t, { page }), null, frame ? { search: '', hash: frame } : null);
+    f.v = String(t.site_version || '');
+    f.used = ++clock;
+    present();
+    evict();
     return true;
   };
   /** The page of the open box's site the route names: its default page (site_default: the dashboard when it has one). */
