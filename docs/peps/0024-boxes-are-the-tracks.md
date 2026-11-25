@@ -58,6 +58,10 @@ travels by its own git remote).
   `-2`), the name every verb takes. `path` is the folder (`~/…` when under HOME). `parent` is another entry's id; siblings
   sit in the order their entries do. `label` is the sidebar's name for it (a rename); the box's own title stays its
   README's first heading. `section` names an entry of `sections`; `archived: true` hides it. A key left out is its default.
+- **Open to new keys:** a reader ignores an entry key it does not know, and every verb keeps it as written, so a later
+  key needs no migration. The next one planned is a track's append-only `status` list for Pause/Resume
+  (`vibetracks_agent` PEP 0002: `{at, status: paused | active, by}`, latest wins, empty is active), which the Agent
+  Activity Agent reads from this file.
 - **`pinned`**: ids, in pin order (the first pinned sits on top). **`sections`**: the named sections, in order.
 - A pin or a section is where a row is *shown*; its `parent` and place are kept, so unpinning or leaving a section puts it
   back where it was.

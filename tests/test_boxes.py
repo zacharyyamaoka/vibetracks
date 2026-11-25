@@ -250,6 +250,22 @@ class VerbsTest(Root):
         self.assertTrue(self.folders["c1_agent"].is_dir())
         self.assert_boxes_untouched()
 
+    def test_a_key_this_version_does_not_know_survives_every_verb(self) -> None:
+        # WHY: the tree grows keys (a track's append-only status list, vibetracks_agent PEP 0002) with no migration
+        tree = boxes.read(self.path)
+        later = [{"at": "2026-11-25T08:00:00Z", "status": "paused", "by": {"person": "owner@example.com", "via": "cli"}}]
+        next(t for t in tree["tracks"] if t["id"] == "c1_agent")["status"] = later
+        boxes.write(self.path, tree)
+        for op, args in (("move", {"id": "c1_agent", "parent": None}), ("pin", {"id": "c1_agent"}),
+                         ("rename", {"id": "c1_agent", "label": "C1"}), ("archive", {"id": "c1_agent"}),
+                         ("remove", {"id": "p_agent"})):
+            self.run_op(op, **args)
+        entry = next(t for t in boxes.read(self.path)["tracks"] if t["id"] == "c1_agent")
+        self.assertEqual(entry["status"], later)
+        self.assertEqual(schema.validator("vt-tree-1").errors(boxes.read(self.path)), [])
+        self.assertNotIn("status", next(t for t in boxes.view(boxes.read(self.path))["tracks"] if t["id"] == "c1_agent"),
+                         "the view says what this version knows; the key waits in the file")
+
     def test_an_unknown_op_or_track_is_refused(self) -> None:
         with self.assertRaises(boxes.TreeError):
             boxes.apply(boxes.read(self.path), "explode", {})

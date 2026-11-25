@@ -31,11 +31,11 @@
       "type": "array",
       "items": {
         "type": "object",
+        "description": "One box. A reader ignores a key it does not know and every verb keeps it as written, so a later key (a track's append-only status list for Pause/Resume, vibetracks_agent PEP 0002) needs no migration.",
         "required": [
           "id",
           "path"
         ],
-        "additionalProperties": false,
         "properties": {
           "id": {
             "$ref": "#/$defs/id"
