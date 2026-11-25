@@ -377,6 +377,9 @@ def build(folder: Path, cache: Path, sha: str | None = None, builder: dict[str, 
         shutil.rmtree(tmp, ignore_errors=True)
         started = time.monotonic()
         argv = [*run["argv"], "build", "--box", str(folder), "--ref", sha, "--out", str(tmp)]
+        # WHY this is safe here: vt serve is loopback-only. GitHub Pages builds keep the repo-only handoff.
+        if (boxes._version(run["version"]) or ()) >= (0, 1, 20):
+            argv.append("--handoff-local")
         try:
             done = subprocess.run(argv, capture_output=True, text=True, timeout=BUILD_TIMEOUT_S, stdin=subprocess.DEVNULL,
                                   cwd=str(where))

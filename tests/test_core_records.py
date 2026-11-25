@@ -28,6 +28,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -555,6 +556,33 @@ class StampTest(TwoMachines):
         self.assertEqual(human["by"], "human")
         cleared = self.ws.json("bind", "--clear", "--sid", "fake:s-8")
         self.assertIsNone(cleared["track"])
+
+    def test_box_bind_finds_only_active_peers_on_that_track(self) -> None:
+        home = self.ws.home / ".vibetracks"
+        box = self.ws.home / "example_box"
+        box.mkdir()
+        (home / "tree.json").write_text(json.dumps({"schema": "vt-tree/1", "tracks": [
+            {"id": "example_box", "path": str(box)}]}))
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        peers = ["codex:active", "claude-code:active"]
+        (home / "live.json").write_text(json.dumps({"schema": "vt-live/1", "ts": now, "ttl_s": 600,
+            "host": self.ws.host, "host_name": "ws", "os": "linux", "vt": "test", "adapters": [
+                {"name": "codex", "ok": True, "problem": None, "sees_all": True, "open": [peers[0], "codex:other"], "unsure": []},
+                {"name": "claude-code", "ok": True, "problem": None, "sees_all": True, "open": [peers[1]], "unsure": []},
+            ]}))
+        lines = []
+        for index, (sid, cwd) in enumerate([(peers[0], box), (peers[1], self.ws.home),
+                                            ("codex:other", self.ws.home), ("codex:ended", box)]):
+            agent = sid.split(":")[0]
+            line = {"schema": "vt-event/1", "ts": now, "host": self.ws.host, "src": f"{agent}/log", "sid": sid}
+            lines += [{**line, "id": f"session-start-{index:04}", "type": "session.start", "cwd": str(cwd),
+                       "agent": agent, "kind": "interactive"},
+                      {**line, "id": f"agent-activity-{index:04}", "type": "beat", "t0": now, "t1": now, "n": 1}]
+        (home / "pending.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+        self.ws.json("bind", "example_box", "--sid", peers[1])  # still in the spool when the next agent joins
+        result = self.ws.json("bind", "--box", str(box), "--peers", agent="s-8")
+        self.assertEqual((result["track"], result["sid"], result["by"]), ("example_box", "fake:s-8", "agent"))
+        self.assertCountEqual([peer["sid"] for peer in result["active_peers"]], peers)
 
 
 class ApplyIdempotentTest(TwoMachines):

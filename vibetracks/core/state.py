@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
-from ..activity.join import Bind, match, parse_rules
+from ..activity.join import Bind, SessionRules, match, parse_rules
 from . import feedback_notes, attachments, blackbox, filecache, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items, viewfiles
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 from .decisions import read_records
@@ -566,6 +566,17 @@ class Reader:
             self.ingested = True
             row = self.input(self.ctx.home, host)
             self.events.extend(self.lines(local / "pending.jsonl", "vt-event/1", "vt-event-1", row))
+
+    def local_spool(self) -> None:
+        from .ingest import spool_dirs
+
+        if self.ctx.host is None:
+            return
+        row = self.input(self.ctx.home or "local", self.ctx.host)
+        # WHY read the spool too: a second agent can join before the next ingest drains the first agent's bind.
+        for folder in spool_dirs():
+            for path in sorted(folder.glob("*.jsonl")):
+                self.events.extend(self.lines(path, "vt-event/1", "vt-event-1", row))
 
 
 # ---------------------------------------------------------------- sessions, folded from events
@@ -1257,11 +1268,13 @@ class State:
         return out
 
     # -- joins
-    def join_sessions(self, sessions: dict[str, Session], shown: set[str]) -> int:
+    def join_sessions(self, sessions: dict[str, Session], shown: set[str], *,
+                      extra_rules: Iterable[SessionRules] = ()) -> int:
         """Joins every session (an old ``prev`` or parent still lends its bind or track), lists only ``shown`` ones and
         returns how many of those joined no track ("Other sessions": a count only)."""
 
         rule_set = [parse_rules(t.id, t.data.get("vibe-sessions"), t.depth) for t in self.tracks.values()]
+        rule_set.extend(extra_rules)
         known = set(self.tracks)
 
         def depth(session: Session) -> int:
@@ -2453,18 +2466,23 @@ class State:
         return min(dues) if dues else None
 
     # -- the pass
-    def compute(self) -> dict[str, Any]:
-        ctx = self.ctx
-        for space in ctx.spaces:
+    def activity_sessions(self, *, include_spool: bool = False) -> dict[str, Session]:
+        for space in self.ctx.spaces:
             self.reader.space(space)
         self.reader.local()
-        self.read_notes()
-        self.check_tree()
+        if include_spool:
+            self.reader.local_spool()
         sessions = fold_sessions(self.reader.events)
-        self.sessions = sessions
         for session in sessions.values():
             live = self.reader.lives.get(session.host)
             session.live = rules.liveness(session.sid, live, self.now) if live else None
+        return sessions
+
+    def compute(self) -> dict[str, Any]:
+        ctx = self.ctx
+        sessions = self.sessions = self.activity_sessions()
+        self.read_notes()
+        self.check_tree()
         other_sessions = self.join_sessions(sessions, {sid for sid, s in sessions.items() if self.in_window(s)})
         for track in self.tracks.values():
             self.fold_copies(track)

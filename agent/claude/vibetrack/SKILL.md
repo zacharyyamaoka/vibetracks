@@ -46,6 +46,10 @@ In the sidebar: double-click to rename, right-click or ··· for the menu, drag
 
 ## Work an existing track
 
+From the box checkout, run `vt bind --box . --peers --json` to register your session with the track. Introduce yourself
+to the returned active sessions over their native agent messaging, with the lane you intend to take. Confirm who owns
+any shared files before editing them. Check active branches and worktrees when a peer's messaging route is unavailable.
+
 Open the box and read its `AGENTS.md` first. It says the order (verify, read the objectives, pick an idea, propose a
 solution, score it, keep the losers), and its OBJECTIVES.md is the whole outside view. Never edit the ruler
 (OBJECTIVES.md, `specs/`, `ruler/`) except as a new ruler version through a PEP. A track that is still a note in a
