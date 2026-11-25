@@ -50,7 +50,8 @@ Every folder a **root** names that holds the five files every box has (`missing(
 
 **Roots** are globs of folders: `<vt home>/config.toml`'s `[boxes] roots`, default `["~/*"]` (every folder directly in
 HOME, where Zach's boxes live as `~/<name>_agent`). `roots = []` turns discovery off; a value that is not a list of text
-reads as the default. A `*` never matches a dotted name unless the pattern starts with a dot (glob's rule).
+reads as the default. A relative root (`work/*`) is under HOME, as `~/work/*` is: never the working directory, which vt
+serve leaves once its config is read (27ce5bc), so it says nothing about where a box is. A `*` never matches a dotted name unless the pattern starts with a dot (glob's rule).
 
 **Cost:** one `scandir` per root (a folder's type comes from the listing, no stat), then one stat per folder that is no
 box, the rarest file first (`OBJECTIVES.md`); the other checks run only for the few that are. No process, no git.

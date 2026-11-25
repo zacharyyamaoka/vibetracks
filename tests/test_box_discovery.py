@@ -161,6 +161,13 @@ class DiscoverTest(Home):
             self.assertEqual(boxes.discover_roots(self.vthome), ["~/work/*"])
             self.assertEqual([Path(f["folder"]).name for f in boxes.discover(boxes.empty(), vt_home=self.vthome)],
                              ["w_agent"])
+            (self.vthome / "config.toml").write_text('[boxes]\nroots = ["work/*"]\n', encoding="utf-8")
+            elsewhere = self.home / "elsewhere"
+            elsewhere.mkdir()
+            with mock.patch.object(os, "getcwd", return_value=str(elsewhere)):
+                self.assertEqual([Path(f["folder"]).name for f in boxes.discover(boxes.empty(), vt_home=self.vthome)],
+                                 ["w_agent"], "a relative root is under HOME, never the working directory (vt serve "
+                                              "leaves the folder it was started in)")
             (self.vthome / "config.toml").write_text('[boxes]\nroots = []\n', encoding="utf-8")
             self.assertEqual(boxes.discover(boxes.empty(), vt_home=self.vthome), [], "roots = [] is off")
             (self.vthome / "config.toml").write_text('[boxes]\nroots = "~/*"\n', encoding="utf-8")

@@ -679,9 +679,12 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
 
 
 def _key(path: str | Path) -> str:
-    """A folder as discovery and the removed list compare it: absolute, ``~`` expanded, links not followed (no syscall)."""
+    """A folder as discovery and the removed list compare it: absolute, ``~`` expanded, links not followed (no syscall).
+    WHY a relative path is taken from HOME, never the working directory: vt serve leaves the folder it was started in
+    (views/serve.py ``main``), so the working directory says nothing about where a box is."""
 
-    return os.path.normpath(os.path.abspath(os.path.expanduser(str(path))))
+    path = os.path.expanduser(str(path))
+    return os.path.normpath(path if os.path.isabs(path) else os.path.join(str(Path.home()), path))
 
 
 def _unremove(tree: dict[str, Any], folder: Path) -> None:
@@ -856,7 +859,8 @@ def find(tree: dict[str, Any], track: str) -> Path | None:
 
 
 def discover_roots(vt_home: Path | None = None) -> list[str]:
-    """Where discovery looks: ``<vt home>/config.toml``'s ``[boxes] roots`` (globs of folders), else DISCOVER_ROOTS.
+    """Where discovery looks: ``<vt home>/config.toml``'s ``[boxes] roots`` (globs of folders; a relative one is under
+    HOME, never the working directory), else DISCOVER_ROOTS.
     An empty list turns discovery off; a value that is not a list of text, or a config that does not parse, reads as the
     default (vt serve says what is wrong with a config elsewhere)."""
 
@@ -876,7 +880,7 @@ def _folders(root: str) -> Iterator[str]:
     """The folders a root names (``~/*``: every folder directly in HOME), from one ``scandir`` of its parent: a folder's
     type comes from the listing (no stat), and a dotted name only when the pattern starts with a dot (glob's rule)."""
 
-    pattern = os.path.normpath(os.path.abspath(os.path.expanduser(root)))
+    pattern = _key(root)                    # a relative root is under HOME, as ``~/…`` is
     parent, last = os.path.split(pattern)
     parents = sorted(glob.glob(parent)) if re.search(r"[*?[]", parent) else [parent]
     for base in parents:
