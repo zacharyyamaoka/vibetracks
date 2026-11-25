@@ -213,6 +213,47 @@ class RoutesTest(unittest.TestCase):
         self.assertTrue(any(line.get("withdrawn") is True for line in self.server.spooled()))
 
 
+def tree_gaps(writes=None, ops=None, cli=None, drawn=None) -> list[str]:
+    """PEP 0024: every tree op has its ``vt tree`` (or ``vt add``) verb, its act/tree op and a page control, both ways."""
+
+    from vibetracks.core import boxes
+
+    writes = parity.TREE_WRITES if writes is None else writes
+    ops = boxes.OPS if ops is None else ops
+    cli = set(boxes.CLI_VERBS) if cli is None else cli
+    if drawn is None:
+        text = (STATIC / "boxes.js").read_text(encoding="utf-8")
+        drawn = set(re.findall(r'data-act="([a-z]+)"', text)) | set(re.findall(r"^    ([a-z]+)\(", text, re.M))
+    out = []
+    named = {op for op, _verb, _control in writes}
+    for op in ops:
+        if op not in named:
+            out.append(f"act/tree {op} has no row in parity.TREE_WRITES")
+    for op, verb, control in writes:
+        if op not in ops:
+            out.append(f"parity.TREE_WRITES names act/tree {op}, which core.boxes does not have")
+        if verb not in cli:
+            out.append(f"parity.TREE_WRITES names `vt {verb}`, which the CLI does not have")
+        if control not in drawn:
+            out.append(f"parity.TREE_WRITES names the control {control}, which boxes.js does not draw or handle")
+    return out
+
+
+class TreeParityTest(unittest.TestCase):
+    def test_every_tree_write_has_its_three_halves(self) -> None:
+        self.assertEqual(tree_gaps(), [])
+        self.assertIn("tree", act.VERBS + ("tree",))
+
+    def test_the_tree_check_itself_fails(self) -> None:
+        from vibetracks.core import boxes
+
+        self.assertIn("act/tree explode has no row in parity.TREE_WRITES", tree_gaps(ops=(*boxes.OPS, "explode")))
+        writes = tuple(w for w in parity.TREE_WRITES if w[0] != "pin")
+        self.assertIn("act/tree pin has no row in parity.TREE_WRITES", tree_gaps(writes=writes))
+        self.assertTrue(any("does not draw" in g for g in tree_gaps(drawn=set())))
+        self.assertTrue(any("CLI does not have" in g for g in tree_gaps(cli=set())))
+
+
 class TheCheckItselfFails(unittest.TestCase):
     """The check is only worth its green if it goes red: each of these takes a half away."""
 
