@@ -149,6 +149,9 @@ export const ViewMenu = {
     const menu = await until(() => canvasElement.querySelector('[data-testid="vt-box-viewmenu"]'), 'the view menu');
     await expect(menuItems(canvasElement, 'vt-box-viewmenu')).toEqual(['Group by', 'Sort by', 'Show', '|', 'New section', '|', 'Reset to defaults', 'View all']);
     await expect([...menu.querySelectorAll('.mval')].map((v) => v.textContent)).toEqual(['Parent', 'Manual']);
+    // WHY a real move first (boxes.js `movedSince`, main 08e9588): a menu answers hovering only once the pointer has
+    // moved since it opened, so a submenu never opens under a still pointer; user-event's hover sends no movement
+    document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, movementX: 4, movementY: 1 }));
     await userEvent.hover(menu.querySelector('[data-viewsub="group"]'));
     const sub = await until(() => canvasElement.querySelector('[data-testid="vt-box-view-group"]'), 'Group by ›');
     await expect([...sub.querySelectorAll('.ml')].map((x) => x.textContent)).toEqual(['None', 'Parent', 'State']);
