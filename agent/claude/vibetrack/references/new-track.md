@@ -49,7 +49,7 @@ scaffold workers report back to the agent choosing the ruler. The lead selects t
 
 Put the complete review in `site/analysis/new-track-report.html`. Use `New Track Report` for the page title and
 H1. Add `<meta name="vt-new-track-report" content="<track-id>">` to identify the tree entry that owns the report.
-Use semantic sections with the IDs below. Anchor each claim to the relevant box file, data, citation or evidence.
+Use HTML `<section id="…">` elements with the IDs below. Anchor each claim to the relevant box file, data, citation or evidence.
 
 | Section ID | What Zach can review |
 |---|---|
@@ -78,8 +78,8 @@ and use the new track's own evidence and decisions in each.
 In chat, share the three definitions of success with gates, the five lessons with source links, the ten ideas and
 queue strategy, and the three goals with your pick. Give the current measurement or “unmeasured,” the first
 experiment underway, and the report link. For feedback, record Zach's words in `feedback/`, update the report
-with the dated decision and apply the agreed change. If scoring has started, change the ruler through the box's
-new-version process so earlier scores keep their meaning.
+with the dated decision and apply the agreed change. Once a ruler is frozen, change it through the box's
+new-version process even if its baseline remains unmeasured. Earlier scores keep their meaning.
 
 ## Tracked files and checks
 
