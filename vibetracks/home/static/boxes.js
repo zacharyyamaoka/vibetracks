@@ -1000,9 +1000,10 @@
   }
   /** A page of the box's site, framed by the frame host (box-frame.html) on the box's origin, which says where the box's
    *  page is as the reader moves in it (PEP 0028 §8). */
-  function siteOf(t, path, version, keep) {
+  function siteOf(t, path, version, keep, generation) {
     const src = VT.boxPage.hrefOf(t.id, path, version, keep);
-    return `${boxOrigin()}/static/box-frame.html?src=${encodeURIComponent(src)}&parent=${encodeURIComponent(location.origin)}`;
+    const issued = generation ? `&generation=${generation}` : '';
+    return `${boxOrigin()}/static/box-frame.html?src=${encodeURIComponent(src)}&parent=${encodeURIComponent(location.origin)}${issued}`;
   }
   // WHY use site_version: the server keys it by the served artifact, even when an upgrade keeps the box commit.
   const siteRevision = (t) => String(t.site_version || '');
@@ -1020,11 +1021,11 @@
   const MOST_MS = 17000;
   function go(f, t, path, version, keep) {
     if (waking?.frame === f) waking = null;
-    const url = siteOf(t, path, version, keep);
+    const gen = (f.gen = (f.gen || 0) + 1);
+    const url = siteOf(t, path, version, keep, gen);
     f.onPage = { box: t.id, path, search: keep ? keep.search : '', hash: keep ? keep.hash : '' };
     f.el.dataset.page = path;
     f.ready = false;
-    const gen = (f.gen = (f.gen || 0) + 1);
     setTimeout(() => { if (f.gen === gen && !f.ready && frames.get(f.box) === f) { f.ready = true; present(); } }, MOST_MS);
     // WHY replace: moving the frame must not add a history entry (Back leaves the box page, not the frame's last page)
     try { if (f.el.isConnected && f.el.contentWindow && f.el.dataset.loaded) { f.el.contentWindow.location.replace(url); return; } } catch (e) { /* not loaded */ }
@@ -1245,8 +1246,8 @@
     }
     if (!m || m.vt !== 'box-frame' || typeof m.href !== 'string') return;
     const here = VT.boxPage.at(m.href);
-    // WHY the box is the frame's, never the message's alone: a late word from a page the frame already left is not news
-    if (!here || here.box !== f.box) return;
+    // WHY the generation: the same WindowProxy lives across wrapper navigations, including late reports.
+    if (!here || here.box !== f.box || m.generation !== String(f.gen)) return;
     f.onPage = here;
     f.el.dataset.page = here.path;
     // §8.3: has its page drawn itself (a host that does not say is taken at its word: drawn)
@@ -1257,6 +1258,9 @@
     const query = (location.hash.split('?')[1]) || '';
     const hash = VT.boxPage.hashOf(here.box, VT.boxPage.pageOf(here.path, t.site_default), query);
     if (hash === location.hash) return;
+    // WHY read the address too: a user can choose a new route before its queued hashchange updates VT.route.
+    const requested = VT.parseRoute();
+    if (requested.name !== r.name || requested.id !== r.id || requested.page !== r.page) return;
     try { history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`); } catch (e) { return; }
     VT.route = VT.parseRoute();
   });

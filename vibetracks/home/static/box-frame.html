@@ -29,6 +29,7 @@
   'use strict';
   var q = new URLSearchParams(location.search);
   var src = q.get('src') || '';
+  var generation = q.get('generation');
   // WHY only /box/<id>/…: this page must frame nothing but a box page of the vt serve it comes from
   if (!/^\/box\/[^/?#]+\//.test(src)) { document.body.textContent = 'No box page to show.'; return; }
   var to = q.get('parent') || '';
@@ -69,7 +70,7 @@
     var href;
     // a page off this origin (a link out of the box's site) cannot be read, and says nothing
     try { var l = inner.contentWindow.location; href = l.pathname + l.search + l.hash; } catch (e) { return; }
-    try { parent.postMessage({ vt: 'box-frame', href: href, ready: drawn }, to); } catch (e) { /* the page went away */ }
+    try { parent.postMessage({ vt: 'box-frame', href: href, ready: drawn, generation: generation }, to); } catch (e) { /* the page went away */ }
   }
   inner.addEventListener('load', function () {
     var mine = ++page, since = Date.now();
