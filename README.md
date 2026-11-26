@@ -115,6 +115,8 @@ or computes a state word. Controls follow the bundle's capabilities, so an expor
 Stop, re-run, rename or Accept; they are absent, not greyed out. [`docs/VIEWS.md`](docs/VIEWS.md) is the view set, one
 view per pick.
 
+The owner sidebar supports dragging tracks across sections and into parents. [See the sidebar walkthrough](reports/sidebar-reordering-2026-11-25.html).
+
 ## Develop
 
 ```bash

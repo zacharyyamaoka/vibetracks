@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe Tracks sidebar</title>
+<style>
+:root{color-scheme:dark;background:#14171d;color:#edf1f7;font:16px/1.55 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:clamp(20px,5vw,54px)}h1{font-size:clamp(2.4rem,6vw,4rem);line-height:1.08;letter-spacing:-.045em;margin:0 0 .5em}
+h2{margin-top:1.8em}p{max-width:72ch}a{color:#a9d9ff}figure{margin:1.1rem 0}
+img,video{display:block;width:100%;height:auto;border:1px solid #363f50;border-radius:12px;background:#202630}
+figcaption{margin-top:.55rem;color:#bec9d7}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+@media(max-width:550px){.grid{grid-template-columns:1fr}}
+</style>
+<main>
+<h1>Reorder tracks in the sidebar</h1>
+<p>Drag between named sections, place a track next to a sibling, or drop onto a parent to nest it. A successful drop in an automatic view switches the sidebar to Manual so you can see where the track landed.</p>
+<figure>
+<video autoplay controls muted loop playsinline aria-label="Reordering tracks between BAM and Personal in Vibe Tracks">
+<source src="media/sidebar-drag.mp4" type="video/mp4">
+<img src="media/sidebar-drag.gif" alt="Dragging and reordering tracks in a Vibe Tracks test tree">
+</video>
+<figcaption>Actual Chrome test with a disposable track tree. <a href="media/sidebar-drag.gif">Open GIF</a>.</figcaption>
+</figure>
+<h2>Section chevrons</h2>
+<p>Each section name shows its control at rest. The chevron points down while expanded and right while collapsed. Click the section label or focus it and press Enter to toggle it.</p>
+<div class="grid">
+<figure><img src="media/sections-expanded.webp" alt="BAM and Personal expanded with visible down chevrons"><figcaption>Expanded</figcaption></figure>
+<figure><img src="media/sections-collapsed.webp" alt="BAM collapsed with a right chevron and Personal expanded"><figcaption>Collapsed</figcaption></figure>
+</div>
+<p><a href="http://127.0.0.1:4396/">Open Preview</a> · <a href="http://127.0.0.1:42377/">Try Claude’s parent-row chevron proposal</a>.</p>
+</main>
+</html>

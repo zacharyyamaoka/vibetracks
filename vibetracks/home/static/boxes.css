@@ -33,7 +33,10 @@
 
 :where(.boxsec) { padding: var(--group-pt, 12px) var(--label-inset, 8px) 4px; font-size: var(--group-font, 12px); color: var(--ink-3); white-space: nowrap; }
 .boxsec { display: flex; align-items: center; gap: 4px; user-select: none; }
-.boxsec .boxsech { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: pointer; border-radius: 4px; }
+.boxsec .boxsech { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.boxsec .boxseclabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.boxsec .boxsecchevron { flex: 0 0 auto; color: var(--ink-2); }
+.boxsec .boxsech[aria-expanded="true"] .boxsecchevron { transform: rotate(90deg); }
 .boxsec .boxsech:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .boxsec .boxtools { display: inline-flex; gap: 2px; margin: -4px 0; opacity: 0; transition: opacity .08s; }
 .side:hover .boxsec .boxtools, .boxsec:focus-within .boxtools { opacity: 1; }
@@ -50,11 +53,12 @@
 /* the drop: a line between two rows, or the row it would go under */
 .boxdropline { position: fixed; height: 2px; border-radius: 1px; background: var(--accent); z-index: 45; pointer-events: none; }
 .boxdropline[hidden] { display: none; }
-.srow.boxdroponto { box-shadow: inset 0 0 0 2px var(--accent); }
+.srow.boxdroponto, .boxsec.boxdroponto, .box-drop-inline.boxdroponto { box-shadow: inset 0 0 0 2px var(--accent); }
+.vt-boxdragging .box-drop-inline { min-height: 8px; }
 /* while a row is dragged, each row of the tree also takes the 2 px gap below it, so a drop between two rows is always
    over one of them (Headless Tree reads the row under the pointer, PEP 0030); nothing is painted there */
-.vt-boxdragging [data-box-section="Tracks"] > .srow { position: relative; }
-.vt-boxdragging [data-box-section="Tracks"] > .srow::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: var(--row-stack-gap, 2px); }
+.vt-boxdragging [data-box-section] > .srow { position: relative; }
+.vt-boxdragging [data-box-section] > .srow::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: var(--row-stack-gap, 2px); }
 .vt-boxdragging, .vt-boxdragging * { cursor: grabbing !important; user-select: none !important; }
 
 /* the menus */

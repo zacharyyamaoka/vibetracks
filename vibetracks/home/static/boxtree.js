@@ -55,9 +55,9 @@
       // WHY never: a fold is this viewer's own (VT.S, sidebar.js); hovering must not open one under the pointer
       openOnDropDelay: 0,
       ignoreHotkeysOnInputs: true,
-      canDrag: () => !!opts.canDrag(),
+      canDrag: (items) => !!opts.canDrag(items),
       // a row may take any row as its parent; Headless Tree itself refuses the dragged row and its own subtree
-      canDrop: () => true,
+      canDrop: opts.canDrop || (() => true),
       // WHY not awaited: Headless Tree holds its drag state until onDrop resolves, and the page must read the tree file
       // again (the write's own answer) with the drag over
       onDrop: (items, target) => { const body = moveOf(items, target); if (body) opts.onMove(body); },

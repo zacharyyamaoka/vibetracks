@@ -51,6 +51,12 @@ function render(args, ctx) {
   VT.S.boxArchived = false;
   VT.pop = null;
   BOX.tree = tree();
+  if (args.sections) {
+    BOX.tree.sections = ['BAM', 'Personal'];
+    BOX.tree.tracks[0].section = 'BAM';
+    BOX.tree.tracks[3].section = 'Personal';
+    BOX.tree.tracks[5].section = 'Personal';
+  }
   BOX.moves = [];
   const root = live(() => VT.ui.sidebar({ doc: set.doc, route: { name: 'home' }, width: 288, folded: VT.S.tree, menu: VT.pop === 'rowmenu' && VT.rowMenu ? VT.rowMenu.key : null })
     + (VT.pop ? VT.pages.sidebar.overlay(VT.pop) : ''), { bare: true });
@@ -238,6 +244,18 @@ export const Drag = {
     await expect(own).toEqual({ line: null, onto: [] });
     await expect(BOX.moves.length).toBe(count);
     await expect(document.documentElement.classList.contains('vt-boxdragging')).toBe(false);
+  },
+};
+/** The first drop in an automatic view moves the track, then reveals the result in Manual. */
+export const SectionDrag = {
+  name: 'Drag · across named sections from Last updated',
+  args: { sections: true, view: { group: 'parent', sort: 'updated' } },
+  play: async ({ canvasElement }) => {
+    await until(() => rowOf(canvasElement, 'heron_agent')?.draggable || null, 'Headless Tree in BAM');
+    const between = await dragTo(canvasElement, 'heron_agent', 'dunlin_agent', 0.1, 60, () => line());
+    await expect(between).not.toBeNull();
+    await expect(BOX.moves).toEqual([{ op: 'move', id: 'heron_agent', before: 'dunlin_agent', section: 'Personal' }]);
+    await expect(window.VT.boxes.prefs().sort).toBe('manual');
   },
 };
 /** Headless Tree's keyboard drag: Ctrl+Shift+D on a row, ↑ to choose, Enter to drop (the arrows move no focus meanwhile). */

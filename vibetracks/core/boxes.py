@@ -62,7 +62,7 @@ CLI_VERBS = TOP_VERBS + tuple(f"tree {op}" for op in OPS if op not in TOP_VERBS)
 #: act/tree's body keys (``title``, ``from``, ``publish`` and ``public`` are ``new``'s: PEP 0026; ``why`` is a pause's,
 #: PEP 0027). WHY no ``by``: a pause's record is signed by vt (vt serve stamps the page's), never the caller.
 ACT_KEYS = ("op", "id", "parent", "before", "after", "index", "label", "name", "source", "path", "dir", "title", "from",
-            "publish", "public", "why")
+            "publish", "public", "why", "section", "pinned")
 #: A track's ``status`` record (vibetracks_agent PEP 0002): ``paused`` or ``active``; the latest wins, none is active.
 STATUS_WORDS = ("paused", "active")
 WHY_MAX = 4000
@@ -541,6 +541,31 @@ def _set(entry: dict[str, Any], key: str, value: Any) -> None:
     entry.update(ordered)
 
 
+def _sidebar_position(ids: list[str], args: dict[str, Any]) -> int:
+    """A drop next to a named-section or pinned row, checked against the current tree."""
+    before, after, index = (args.get(key) for key in ("before", "after", "index"))
+    if before is not None or after is not None:
+        anchor = before if before is not None else after
+        if anchor not in ids:
+            raise TreeError(f"{anchor!r} is no longer in the destination list")
+        return ids.index(anchor) + (before is None)
+    if index is not None and (isinstance(index, bool) or not isinstance(index, int) or index < 0):
+        raise TreeError("index is a whole number from 0")
+    return len(ids) if index is None else min(index, len(ids))
+
+
+def _move_in_section(tree: dict[str, Any], entry: dict[str, Any], name: str, args: dict[str, Any]) -> None:
+    # WHY keep parent: a named section is a sidebar placement. Removing the placement returns a track to its parent.
+    rows = [row for row in tree["tracks"] if row is not entry and row.get("section") == name
+            and isinstance(row.get("id"), str) and row["id"] not in tree["pinned"]]
+    at = _sidebar_position([row["id"] for row in rows], args)
+    _set(entry, "section", name)
+    if rows:
+        tree["tracks"].remove(entry)
+        anchor = rows[min(at, len(rows) - 1)]
+        tree["tracks"].insert(tree["tracks"].index(anchor) + (at == len(rows)), entry)
+
+
 def latest_status(entry: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
     """(the track's latest status record, or None for active), and what is wrong with a hand edit of the list, if
     anything (then it reads as active: a list that does not say paused never holds a track still)."""
@@ -628,6 +653,24 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
     entry = _need(tree, args.get("id"))
     track = entry["id"]
     if op == "move":
+        if "pinned" in args:
+            if not isinstance(args["pinned"], bool):
+                raise TreeError("pinned is true or false")
+            pins = [p for p in tree["pinned"] if p != track]
+            if args["pinned"]:
+                pins.insert(_sidebar_position(pins, args), track)
+                tree["pinned"] = pins
+                return tree, {"id": track, "said": f"placed {track} in Pinned"}
+            tree["pinned"] = pins
+        if "section" in args:
+            raw_name = args["section"]
+            name = "" if raw_name is None else _one_line(raw_name, "a section's name", 80).strip()
+            if name:
+                if name not in tree["sections"]:
+                    raise TreeError(f"no section {name!r}", 404)
+                _move_in_section(tree, entry, name, args)
+                return tree, {"id": track, "said": f"placed {track} in {name}"}
+            _set(entry, "section", None)
         parent = args.get("parent") or None
         if parent is not None:
             _need(tree, parent)
@@ -1421,6 +1464,9 @@ def tree_parser() -> argparse.ArgumentParser:
     where = move.add_mutually_exclusive_group()
     where.add_argument("--parent", help="the new parent's id")
     where.add_argument("--top", action="store_true", help="the top level")
+    where.add_argument("--section", help="a named sidebar section ('' clears the placement)")
+    where.add_argument("--pinned", action="store_true", help="place or reorder a track in Pinned")
+    move.add_argument("--unpin", action="store_true", help="remove the pin during the move")
     at = move.add_mutually_exclusive_group()
     at.add_argument("--before", help="the sibling it goes before")
     at.add_argument("--after", help="the sibling it goes after")
@@ -1505,6 +1551,10 @@ def tree_main(argv: list[str] | None = None) -> int:
             if not args.top and args.parent is None:
                 current = _need(read(path), args.id)
                 body["parent"] = current.get("parent")      # a reorder among its siblings
+            if args.section is not None:
+                body["section"] = args.section
+            if args.pinned or args.unpin:
+                body["pinned"] = args.pinned
         elif args.verb in ("section-add", "section-remove"):
             body = {"name": args.name}
         elif args.verb == "rename":
