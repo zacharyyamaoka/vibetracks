@@ -17,6 +17,10 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
   findings from both research passes where relevant. If a source cannot be verified, show what is missing and keep
   researching while other work proceeds.
 
+If you dispatch help before the ruler exists, give the worker Zach's exact request and its source, the track or
+proposal path, the relevant chat or vault pointers, one owned lane, and its expected evidence. Research and
+scaffold workers report back to the agent choosing the ruler. The lead selects the ruler and handles publication.
+
 ## Choose a ruler and a first sprint
 
 1. Share **three distinct ways to define success**. Each gets an objective, unit, direction, target, representative
@@ -35,7 +39,8 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
    date. Pick the highest-leverage goal that fits the evidence and resources, usually a couple of hours to two days,
    at most a week. Give it a goal file under `goals/` using the blackbox format (`vibe-goal`, `vibe-done-when`,
    `vibe-target`, `tier`, `set`). Link the ideas that serve it using the stock Goal, By, and Expect fields.
-5. Start the first experiment after the initial report and ruler are in place. When delegating, point each worker to
+5. Commit the initial review and ruler, share the plan, then start the first experiment. Update the report with
+   the run, claim or check that shows what started. When delegating execution, point each worker to
    the track checkout, its `AGENTS.md`, `OBJECTIVES.md`, `REFERENCES.md`, active goal, assigned idea and Analysis
    report. Include their owned files, relevant user constraints, and how to prove the result. Agent handoffs must
    still work when the original chat is unavailable.
@@ -86,7 +91,8 @@ new-version process so earlier scores keep their meaning.
 | `status.json`, `feedback/` | Current status and later human decisions |
 | `analysis/new-track-report.md`, `site/analysis/new-track-report.html` | The Analysis entry and rich review of how the initial choices were made |
 
-Run `blackbox check` and `vt check --onboarding`. Check the new row in `vt tree list` and that its `site_build`
+From the track folder, run `blackbox check` and `vt check --onboarding --json .`. Require that track’s status
+to be `ready` before calling onboarding complete. Check the new row in `vt tree list` and that its `site_build`
 reaches `built` in Preview's `tree.json`. Open Analysis and exercise the report from the actual track, including
 local media. Commit the track, use the private GitHub workflow and link it from the vault hub note. The local report
 and first experiment can proceed while remote access is unavailable.
