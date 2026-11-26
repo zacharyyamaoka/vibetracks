@@ -137,7 +137,7 @@ Vibe Tracks is a standalone app: `vt serve` is the whole of it, page and API. On
 runs as Stable / Preview release channels (`stable-preview.json`, read by the stable-preview-switcher runtime);
 [`CLAUDE.md`](CLAUDE.md) says what each channel runs and why.
 
-[Dashboard switching benchmark and capture](reports/dashboard-revisits-2026-11-25.html)
+[Dashboard switching benchmark and capture](reports/dashboard-revisits-2026-11-25.html) · [First-open architecture and benchmarks](reports/dashboard-first-open-2026-11-25.html)
 
 ## Status
 

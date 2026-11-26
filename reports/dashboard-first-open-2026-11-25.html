@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vibe Tracks · First-open performance</title>
+<style>
+:root{color-scheme:light;background:#f5f7fb;color:#19253a;font:16px/1.55 system-ui,sans-serif}
+*{box-sizing:border-box}main{width:min(920px,calc(100% - 34px));margin:42px auto 68px}
+h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;letter-spacing:-.04em;margin:0 0 12px}
+h2{font-size:1.24rem;margin:0 0 10px}p{margin:.35rem 0 .9rem}.lead{max-width:62ch;font-size:1.16rem}
+.card{background:#fff;border:1px solid #dbe1ed;border-radius:12px;padding:clamp(14px,3vw,24px);margin:18px 0}
+.diagram{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:8px;align-items:center;margin:12px 0 16px}
+.node{border:1px solid #b4c4e0;padding:12px;border-radius:9px;background:#f5f8ff;text-align:center;font-weight:600}
+.arrow{color:#3c5c93}.muted{color:#516077}a{color:#244a9c;text-underline-offset:.15em}
+figure{margin:20px 0 30px}video,figure img{width:100%;display:block;border:1px solid #dbe1ed;border-radius:11px}
+figcaption{color:#516077;font-size:.9rem;margin-top:8px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:8px 4px;text-align:right;border-bottom:1px solid #e0e5ee;vertical-align:top}
+td:first-child,th:first-child{text-align:left}th:not(:first-child),td:not(:first-child){white-space:nowrap}
+summary{cursor:pointer;font-weight:600;margin-top:14px}
+@media(max-width:530px){.diagram{grid-template-columns:1fr}.arrow{text-align:center;transform:rotate(90deg)}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Why dashboards take time on first open</h1>
+  <p class="lead">Three real tracks shipped identical Blackbox viewers under separate URLs. In a browser prototype, sharing those URLs reduced the median first visit to another track from 252 to 173 ms.</p>
+  <figure>
+    <video controls autoplay muted loop playsinline preload="metadata" poster="media/dashboard-first-open-2026-11-25/dashboard.png" aria-label="Switching between already-loaded dashboards in Vibe Tracks">
+      <source src="media/dashboard-first-open-2026-11-25/switching.mp4" type="video/mp4">
+      <img src="media/dashboard-first-open-2026-11-25/switching.gif" alt="Switching between already-loaded dashboards in Vibe Tracks">
+    </video>
+    <figcaption>Vibe Tracks switching between dashboards with the shipped revisit cache. The architecture experiments below used scratch servers. <a href="media/dashboard-first-open-2026-11-25/switching.gif">Looping GIF</a></figcaption>
+  </figure>
+  <section class="card">
+    <h2>How Preview works today</h2>
+    <div class="diagram" role="img" aria-label="Vibe Tracks serves a cached Blackbox site for each commit, and the browser opens that site in a separate frame with its own viewer and data">
+      <div class="node">One <code>vt serve</code></div><div class="arrow" aria-hidden="true">→</div>
+      <div class="node">Cached site for each track commit</div><div class="arrow" aria-hidden="true">→</div>
+      <div class="node">Browser frame loads viewer + track data</div>
+    </div>
+    <p>Blackbox builds each repo’s own static site in advance. Preview serves the sites from its cache. Each frame starts the site using that track’s URLs, including the stock JavaScript, the folded state and the site navigation. This preserves each repo’s standalone dashboard and its component overrides.</p>
+    <p>In a replay of background state computation, the same roughly 96 requests took longer. Median asset time to first byte went from 10.5 to 26.9 ms and median open from 1,015 to 1,561 ms. This four-track block ran on a busy workstation. Moving the replay into a child process gave no clear visible win in that block.</p>
+  </section>
+  <section class="card">
+    <h2>Two ways to reduce viewer loading</h2>
+    <table>
+      <thead><tr><th scope="col">Experiment</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+      <tbody>
+        <tr><td>Bundle the stock viewer · first open</td><td>417 ms</td><td>365 ms</td></tr>
+        <tr><td>Requests in bundled first open</td><td>96</td><td>8</td></tr>
+        <tr><td>Share viewer URLs · first visit to another track</td><td>252 ms</td><td>173 ms</td></tr>
+        <tr><td>Resources transferred on that first visit</td><td>103</td><td>2</td></tr>
+      </tbody>
+    </table>
+    <details>
+      <summary>Benchmark conditions</summary>
+      <p>The bundle probe used 12 paired first opens in Vibe Tracks on four real cached dashboard builds. It checked dashboard visibility and eight Spec transitions. The shared-URL probe measured the browser directly, without Vibe Tracks routing or background ticks, from navigation entry to a ready stock dashboard. Each arm visited three real tracks in a fresh context in four alternating rounds. Later first visits in each context reused the shared renderer assets. All sampled dashboards rendered the track’s own title and sections. The two probes use different timing boundaries.</p>
+      <p>The shared files were byte-identical across all three sampled tracks. Per-track folded state ranged from 57 to 431 kB. The first dashboard in a fresh browser still downloaded the viewer in both arms. <a href="media/dashboard-first-open-2026-11-25/bundle-timings.json">Bundle samples</a> · <a href="media/dashboard-first-open-2026-11-25/shared-timings.json">Shared URL samples</a></p>
+    </details>
+  </section>
+  <section class="card">
+    <h2>Architecture to test next</h2>
+    <p>Bundle the stock viewer once per Blackbox build release and give its immutable assets versioned URLs. Each track still supplies its own state, navigation and evidence. Customized sites keep their own frame and import map. The bundle reduces first-use requests, and shared URLs let the next stock dashboard start with the viewer already cached.</p>
+    <p>A single mounted viewer could also keep the stock components initialized across track changes. It would load a new track’s state and reset track-specific navigation and component state on each selection. It is a larger change to the current independent-site contract, and these tests did not measure it.</p>
+  </section>
+</main>
+</body>
+</html>
