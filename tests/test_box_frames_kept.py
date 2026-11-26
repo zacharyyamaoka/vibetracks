@@ -24,6 +24,8 @@ import json
 import subprocess
 import unittest
 
+from vibetracks.core.boxes import tree_path
+
 from .test_box_dashboard_first import STORYBOOK, Served, add_to_tree, playwright_ready
 from .test_boxes import GIT_ENV, make_box
 
@@ -286,6 +288,60 @@ try {
 process.stdout.write(JSON.stringify(out));
 """
 
+LIVE_SIDEBAR = COMMON + r"""
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+const [file, treePath] = process.argv.slice(5);
+const target = 'files_agent', other = 'dashfiles_agent';
+const browser = await chromium.launch();
+const out = {};
+const replace = (path, value) => {
+  writeFileSync(`${path}.tmp`, value);
+  renameSync(`${path}.tmp`, path);
+};
+try {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 420 } });
+  await page.goto(`${base}/#/track/${other}`);
+  out.first = await until(page, `/box/${other}/dashboard/`, 'dashboard of dashfiles_agent');
+  await row(page, target).click();
+  out.cold = await until(page, `/box/${target}/`, 'site of files_agent');
+  await row(page, other).click();
+  out.other = await until(page, `/box/${other}/dashboard/`, 'dashboard of dashfiles_agent');
+  await page.evaluate(() => { window.__previousMain = document.querySelector('#vt-home > main'); });
+  await row(page, target).click();
+  out.warm = await until(page, `/box/${target}/`, 'site of files_agent');
+  out.before = await row(page, target).evaluate((link) => {
+    link.focus({ preventScroll: true });
+    const scroller = link.closest('.side-list');
+    scroller.scrollTop = 40;
+    window.__keptScroller = scroller;
+    return { scroll: scroller.scrollTop, history: history.length,
+      mounted: window.__previousMain === document.querySelector('#vt-home > main') };
+  });
+
+  const marker = 'Fixture site changed without a new sidebar row';
+  replace(file, `<!doctype html><h1>Files Agent</h1><p>${marker}</p>\n`);
+  out.live = await until(page, `/box/${target}/`, marker, 5000);
+  out.after = await row(page, target).evaluate((link) => {
+    const scroller = link.closest('.side-list');
+    return { scroll: scroller.scrollTop, history: history.length, mounted: scroller === window.__keptScroller,
+      selected: link.classList.contains('sel'), focused: document.activeElement === link };
+  });
+
+  const tree = JSON.parse(readFileSync(treePath, 'utf8'));
+  const renamed = 'Files Agent With A New Name';
+  tree.tracks.find((entry) => entry.id === target).label = renamed;
+  replace(treePath, JSON.stringify(tree));
+  await row(page, target).getByText(renamed, { exact: true }).waitFor({ timeout: 7000 });
+  out.changed = await row(page, target).evaluate((link) => {
+    const scroller = link.closest('.side-list');
+    return { scroll: scroller.scrollTop, selected: link.classList.contains('sel') };
+  });
+} finally {
+  await browser.close();
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
 HOLD = COMMON + r"""
 const browser = await chromium.launch();
 const out = {};
@@ -398,6 +454,19 @@ class KeptFrameTest(Served):
         opened = seen["liveOpened"]
         self.assertTrue(opened["v"], f"opened again, the box shows the new commit: {opened}")
         self.assertEqual(opened["hash"], "#spec")
+
+    def test_a_live_site_update_keeps_the_sidebar_after_a_ready_switch(self) -> None:
+        extra = [make_box(self.root, f"extra_{number:02d}_agent", f"Extra {number:02d} Agent") for number in range(12)]
+        add_to_tree(self.server, *extra)
+        seen = run(LIVE_SIDEBAR, self.server, self.package, str(self.files / "site" / "index.html"),
+                   str(tree_path(self.server.config.vt_home)))
+        for step in ("first", "cold", "other", "warm", "live"):
+            self.assertTrue(seen[step]["ok"], f"{step}: {seen[step]}")
+        self.assertTrue(seen["before"]["mounted"], "the revisit must exercise the kept shell")
+        self.assertEqual(seen["before"]["scroll"], 40)
+        self.assertEqual(seen["after"], {"scroll": 40, "history": seen["before"]["history"], "mounted": True,
+                                         "selected": True, "focused": True})
+        self.assertEqual(seen["changed"], {"scroll": 40, "selected": True})
 
 
 @unittest.skipUnless(playwright_ready(), "no Playwright with a browser in storybook/node_modules")
