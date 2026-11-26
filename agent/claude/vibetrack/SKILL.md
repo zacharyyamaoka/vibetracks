@@ -14,20 +14,22 @@ vibetrack or track for X."* Agents may create, rename, move and remove tracks wi
 
 Read the [new-track checklist](references/new-track.md) for the repo files, review report and verification.
 
-1. **Find what X is in his words.** Use the current request and relevant chat. Read the vault, including imported
-   Sources, and look for an existing box or proposal. Reuse a box that already covers the work.
+1. **Load the context for X.** Start with the exact invocation, available chat and workspace instructions. Open
+   the relevant vault history, including imported Sources, and inspect existing boxes and proposals. Reuse a box
+   that already covers the work.
 2. **Create the local track** under the closest existing parent from `vt tree list` with
-   `vt create "<X> Agent" --parent <id> --dir ~/<x>_agent`. The command scaffolds and lists it. The agent fills it in.
+   `vt create "<X> Agent" --parent <id> --dir ~/<x>_agent`. The command scaffolds and lists it. Save the request,
+   provenance, constraints and relevant findings in the box so another agent can work from the checkout.
 3. **Research and share the working choice.** Follow the local pass with a search of online primary sources.
    As soon as the evidence supports a choice, post three objective and gate proposals, the five sources that
    most influenced them, what each taught you and which proposal you are taking. Send this in chat while the
    work is active and before freezing the ruler. Set up the ruler and baseline and continue without waiting.
-4. **Plan and start.** Seed Ideas with at least ten prioritized experiments and their rationale. Share three
+4. **Choose a sprint.** Seed Ideas with at least ten prioritized experiments and their rationale. Share three
    measurable sprint goals and pick one for a few hours to a couple of days (one week at most).
 5. **Leave a review Zach can revisit.** Commit the media-rich **New Track Report** in Black box → Analysis and
-   all the working track files. Check `blackbox check`, `vt check --onboarding`, and the actual dashboard. Share
-   the full idea queue, the three goals, the selected goal and the report in chat, then start the first idea.
-   Publish privately and link the vault hub note.
+   the working track files. Share the full idea queue, its strategy, all three goals, your pick and the report in
+   chat. Start the first idea as soon as the chosen ruler and sprint are ready. Record what started, then check
+   `blackbox check`, `vt check --onboarding`, and the actual dashboard. Publish privately and link the vault hub note.
 
 Many tracks at once: make every folder and tree entry first (`vt create` is quick), so the sidebar shows them all at
 once, then fill them in in parallel, one builder per related group, each owning only its own boxes.

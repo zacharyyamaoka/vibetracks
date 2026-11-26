@@ -3,6 +3,17 @@
 A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its skill for the file formats. Read the
 [onboarding scenarios](onboarding-scenarios.md) when changing this workflow.
 
+## Start from the actual inputs
+
+- The lead gets the invocation text and whatever chat history and workspace instructions its host supplies. The
+  installed Codex prompt puts its argument in **Track request**. Codex and Claude Code load this shared skill.
+  Read the source files and do the research below in the current run.
+- `vt create` registers and scaffolds the repository. Populate the template and persist the track-specific context.
+  Save the exact request, its source, confirmed constraints and labeled assumptions in the linked track spec.
+  Preserve references and research implications in `REFERENCES.md`. Link them from the box's `AGENTS.md`, along
+  with the active sprint and Analysis report once available. WHY: a future worker can reconstruct the decision in a
+  fresh chat using the box that owns it.
+
 ## Research before defining success
 
 - Search `~/zach_brain` including `Sources/` imports, the current chat, the relevant `AGENT - <X>.md` or project
@@ -11,16 +22,17 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
 - Check `vt tree list`, the local box folders, and `~/blackbox_agent/proposals-boxes/proposals.json`. If a track already
   covers the work, bind to it and continue there. Use any existing proposal as evidence.
 - Search online for original papers, maintainers' repositories, official documentation and benchmarks relevant to
-  this specific track. Verify the sources and compare the stock parts the track could actually reuse. Record the
-  searches and sources in `REFERENCES.md` with local paths or original URLs, what each taught you, how it changes
-  the track, and any important limits. Select the five most influential items for the report and handoff. Include
-  findings from both research passes where relevant. If a source cannot be verified, show what is missing and keep
-  researching while other work proceeds.
+  this specific track. Open and verify the sources and compare the stock parts the track could actually reuse.
+  Record the scope and findings of both searches in `REFERENCES.md` with local paths or original URLs, what each
+  taught you, how it changes the track, and any important limits. Rank the five most influential verified items
+  for the report and handoff, using findings from both passes where relevant. If a source cannot be verified, show
+  what is missing and keep researching while other work proceeds.
 
 If you dispatch help before the ruler exists, give the worker Zach's exact request and its source, the track or
 proposal path, the relevant chat or vault pointers, one owned lane, and its expected evidence. Include the
-applicable limits and known decisions in the brief itself. Research workers return source links, concrete lessons
-and implications. The lead combines the research, selects the ruler and handles publication.
+applicable limits and known decisions in the brief itself. Verify the worker can access any files the brief
+requires. Research workers return source links, concrete lessons and implications. The lead combines the research,
+selects the ruler and handles publication.
 
 ## Choose a ruler and a first sprint
 
@@ -32,21 +44,23 @@ and implications. The lead combines the research, selects the ruler and handles 
 2. Write the chosen objective, gates and linked spec in `OBJECTIVES.md`, with the runnable scorer under `ruler/`.
    Pin the inputs, verify a known-good measurement, and deliberately run missing or invalid inputs to make sure
    they fail closed. Freeze ruler v1. Score a real dev baseline and record its provenance in `ledger.jsonl`. The
-   Goals view uses dev rows to discover and judge solution diagnostics. Use “unmeasured” with the missing evidence
-   and how to get it when a baseline is unavailable. Record holdout results separately.
+   Goals view uses dev rows to discover solution diagnostics. Put each numeric dev diagnostic used by the sprint
+   in the ledger row’s `diagnostics` object. A scorecard, a `metrics` object, or a holdout row alone cannot
+   establish a dev diagnostic. Use “unmeasured” with the missing evidence and how to get it when a baseline is
+   unavailable. Record holdout results and their acceptance checks separately.
 3. Put **at least ten distinct ideas** in `ideas.md` using the box's queue format and stable idea IDs. For each,
    state the experiment, expected effect, criterion it serves, how to check it, and its main risk. Order the queue
    by expected progress, learning value, cost, and dependencies. Tie the experiments back to the sources or
    observations that motivated them. Share the ideas and the rationale for doing the first ones first.
 4. Propose **three first-sprint goals**. For each, give the outcome, exact done conditions, estimated effort, and due
-   date. Pick the highest-leverage goal that fits the evidence and resources, usually a couple of hours to two days,
-   at most a week. Give it a goal file under `goals/` using the blackbox format (`vibe-goal`, `vibe-done-when`,
+   date. Pick the highest-leverage goal that fits the evidence and resources, usually a couple of hours to two days
+   and never more than seven days. Give it a goal file under `goals/` using the blackbox format (`vibe-goal`, `vibe-done-when`,
    `vibe-target`, `tier`, `set`). Link the ideas that serve it using the stock Goal, By, and Expect fields.
 5. Commit the initial review and ruler, share the plan, then start the first experiment. Update the report with
    the run, claim or check that shows what started. When delegating execution, point each worker to
    the track checkout, its `AGENTS.md`, `OBJECTIVES.md`, `REFERENCES.md`, active goal, assigned idea and Analysis
-   report. Include their owned files, relevant user constraints, and how to prove the result. Agent handoffs must
-   still work when the original chat is unavailable.
+   report. Include the request and relevant decisions, current ruler version and baseline or evidence gap, owned
+   files, and how to prove the result. Agent handoffs must still work when the original chat is unavailable.
 
 ## Commit the report and Analysis entry
 

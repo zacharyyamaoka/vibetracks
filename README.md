@@ -109,8 +109,10 @@ and returns the observed active peers on that track. Use their native session me
 
 ## Start a new track with an agent
 
-The installed Vibe Track skill gives Codex and Claude Code the same onboarding checklist. It uses the current request
-and relevant chat, then reads the vault including imported Sources, existing tracks and online primary sources.
+The installed Vibe Track skill gives Codex and Claude Code the same onboarding checklist. The agent starts with the
+current request and available chat, then searches the vault including imported Sources, checks existing tracks and
+researches online primary sources. The track saves the original request and links the evidence, decisions and active
+sprint from its `AGENTS.md` so a fresh worker can pick up the work.
 Before freezing the ruler it shares three ways to define success with gates, the five most influential source lessons,
 and its working choice in chat. It keeps working, shares at least ten ordered experiments and three measurable sprint
 goals, and starts the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**.
