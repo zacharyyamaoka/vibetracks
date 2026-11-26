@@ -94,7 +94,9 @@ new-version process even if its baseline remains unmeasured. Earlier scores keep
 From the track folder, run `blackbox check` and `vt check --onboarding --json .`. Require that track’s status
 to be `ready` before calling onboarding complete. Check the new row in `vt tree list` and that its `site_build`
 reaches `built` in Preview's `tree.json`. Open Analysis and exercise the report from the actual track, including
-local media. Commit the track, use the private GitHub workflow and link it from the vault hub note. The local report
+local media. Open Goals and verify the selected sprint, the exact done conditions, and its linked Ideas. Fix a
+missing goal or invalid criterion using the Blackbox goal diagnostics. Commit the track, use the private GitHub
+workflow and link it from the vault hub note. The local report
 and first experiment can proceed while remote access is unavailable.
 
 Use the standing permissions for this work. Robotics tracks assemble the stock `robot_*` packages using
