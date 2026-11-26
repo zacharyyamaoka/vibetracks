@@ -114,7 +114,8 @@ sources. It shares three ways to define success with gates, chooses the working 
 that influenced it most. It fills Ideas with at least ten experiments, offers three measurable sprint goals and starts
 the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**. The same review is
 available as HTML from the dashboard switcher. [Onboarding checklist](agent/claude/vibetrack/references/new-track.md) ·
-[Reviewed example](reports/vibetrack-onboarding.html)
+[Review source](reports/vibetrack-onboarding.html) ·
+[Local walkthrough](http://127.0.0.1:38205/972665e49099a8ef02234e4e91f63ab9f6a2db42/reports/vibetrack-onboarding.html)
 
 `vt create` on its own makes the local scaffold. `vt check --onboarding` checks newly created local tracks for their
 committed New Track Report. The default grace period is 24 hours. Set `report_after_hours` under `[onboarding]` in
