@@ -21,7 +21,11 @@ INDEX = "analysis/new-track-report.md"
 MARKER = "vt-new-track-report"
 DEFAULT_HOURS = 24
 GIT_REF = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
-MEDIA_EXTENSIONS = frozenset((".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".webm", ".mp4", ".mov"))
+IMAGE_EXTENSIONS = frozenset((".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"))
+MEDIA_EXTENSIONS = IMAGE_EXTENSIONS | {".webm", ".mp4", ".mov"}
+NOTE_IMAGE = re.compile(r'(?<!\\)!\[(?:[^\[\]]|\[[^\]]*\])*\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)')
+NOTE_EMBED = re.compile(r"(?<!\\)!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
+INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 # HTML uses <section id="…"> for these four sections. The Analysis note uses the corresponding Markdown headings.
 SECTIONS = {"success-proposals": "Success proposals", "prior-art": "Prior art", "idea-queue": "Idea queue",
             "sprint-goals": "Sprint goals"}
@@ -158,13 +162,14 @@ def _media_signature(suffix: str, data: bytes) -> bool:
                 re.search(rb"<(?:path|rect|circle|ellipse|line|polyline|polygon|text|image)(?:\s|>)", data))
 
 
-def _valid_media(folder: Path, revision: str, source: str) -> bool:
+def _valid_media(folder: Path, revision: str, source: str, *, from_markdown: bool = False) -> bool:
+    extensions = IMAGE_EXTENSIONS if from_markdown else MEDIA_EXTENSIONS
     if source.startswith("data:"):
         media, _, value = source.partition(",")
         ext = {"data:image/png;base64": ".png", "data:image/jpeg;base64": ".jpeg", "data:image/gif;base64": ".gif",
                "data:image/webp;base64": ".webp", "data:image/svg+xml;base64": ".svg",
                "data:video/mp4;base64": ".mp4", "data:video/webm;base64": ".webm"}.get(media)
-        if not ext or not value:
+        if ext not in extensions or not value:
             return False
         try:
             header = base64.b64decode(value[:5464], validate=True)
@@ -176,13 +181,18 @@ def _valid_media(folder: Path, revision: str, source: str) -> bool:
     except ValueError:
         return False
     raw = unquote(ref.path)
-    if ref.scheme or ref.netloc or not raw or raw.startswith("/") or "\\" in raw or "\x00" in raw:
+    if ref.scheme or ref.netloc or not raw or "\\" in raw or "\x00" in raw:
         return False
-    name = posixpath.normpath(posixpath.join(posixpath.dirname(REPORT), raw))
-    if not name.startswith("site/") or any(part.startswith(".") for part in PurePosixPath(name).parts):
+    # WHY: Blackbox resolves Markdown embeds from the note's folder or the box root, and carries the named images.
+    # Standalone HTML opens under site/, so its relative assets must come from there.
+    base = posixpath.dirname(INDEX if from_markdown else REPORT)
+    name = posixpath.normpath(raw.lstrip("/") if from_markdown and raw.startswith("/") else posixpath.join(base, raw))
+    if not from_markdown and not name.startswith("site/"):
+        return False
+    if any(part.startswith(".") for part in PurePosixPath(name).parts):
         return False
     suffix = PurePosixPath(name).suffix.lower()
-    blob = _file_object(folder, revision, name) if suffix in MEDIA_EXTENSIONS else None
+    blob = _file_object(folder, revision, name) if suffix in extensions else None
     return bool(blob and _media_signature(suffix, _blob_header(folder, blob)))
 
 
@@ -199,12 +209,13 @@ def _substantive(text: str) -> bool:
     return bool(words) and " ".join(words) not in {"todo", "tbd", "placeholder", "coming soon", "fill in"}
 
 
-def _index_contents(text: str) -> tuple[bool, list[str]]:
+def _index_contents(text: str) -> tuple[bool, list[str], list[str]]:
     head = False
     fence = ""
     section = ""
     sections: dict[str, list[str]] = {name: [] for name in SECTIONS.values()}
     owners = {name.casefold(): name for name in sections}
+    images: list[str] = []
     for line in re.sub(r"<!--.*?-->", "", text, flags=re.S).splitlines():
         if marker := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
             if not fence or (marker[1][0] == fence[0] and len(marker[1]) >= len(fence)):
@@ -212,6 +223,9 @@ def _index_contents(text: str) -> tuple[bool, list[str]]:
             continue
         if fence or line.startswith(("    ", "\t")):
             continue
+        rendered = INLINE_CODE.sub("", line)
+        images.extend(match[1].strip("<>") for match in NOTE_IMAGE.finditer(rendered))
+        images.extend(match[1].strip() for match in NOTE_EMBED.finditer(rendered))
         if heading := re.match(r"^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$", line):
             label = " ".join(heading[2].split())
             head |= len(heading[1]) == 1 and label == "New Track Report"
@@ -220,7 +234,7 @@ def _index_contents(text: str) -> tuple[bool, list[str]]:
             continue
         if section:
             sections[section].append(line)
-    return head, [name for name, lines in sections.items() if not _substantive(" ".join(lines))]
+    return head, [name for name, lines in sections.items() if not _substantive(" ".join(lines))], images
 
 
 def _quality(folder: Path, revision: str, track: str) -> tuple[str, str]:
@@ -229,7 +243,7 @@ def _quality(folder: Path, revision: str, track: str) -> tuple[str, str]:
         missing = " and ".join(path for path, blob in ((REPORT, report), (INDEX, index)) if not blob)
         return "missing", f"commit {missing} so the New Track Report opens from Analysis"
     try:
-        title, missing = _index_contents(_committed_text(folder, index))
+        title, missing, images = _index_contents(_committed_text(folder, index))
         if not title or missing:
             needed = [*([] if title else ["a New Track Report H1"]), *missing]
             return "invalid", f"{INDEX} needs readable content for {', '.join(needed)}"
@@ -247,6 +261,9 @@ def _quality(folder: Path, revision: str, track: str) -> tuple[str, str]:
         return "invalid", f"{REPORT} needs readable content in these sections: {', '.join(missing)}"
     if not parser.inline_svg and not any(_valid_media(folder, revision, source) for source in parser.media):
         return "invalid", f"{REPORT} needs a real embedded image, video or diagram, or a relative asset committed under site/"
+    if not any(_valid_media(folder, revision, source, from_markdown=True) for source in images):
+        return "invalid", (f"{INDEX} needs a visible local image committed with the report, "
+                           "for example ![Baseline chart](../site/analysis/chart.svg)")
     return "ready", f"{REPORT} is ready in Analysis"
 
 

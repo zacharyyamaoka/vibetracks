@@ -73,9 +73,9 @@ def fixture(tmp_path, monkeypatch):
     return home, vt, folder, revision
 
 
-def index_for():
+def index_for(media="![Baseline chart](../site/analysis/hero.png)"):
     sections = "\n".join(f"## {title}\n\n{content}\n" for title, content in REVIEW.values())
-    return f"# New Track Report\n\n{sections}"
+    return f"# New Track Report\n\n{media}\n\n{sections}"
 
 
 def report_for(track="fresh", source="hero.png"):
@@ -194,6 +194,41 @@ def test_inline_diagram_is_real_report_media(fixture):
     media = '<svg viewBox="0 0 10 10" role="img" aria-label="Workflow"><path d="M0 0 L10 10"/></svg>'
     put(folder, onboarding.REPORT, report_for().replace("</body>", f"{media}</body>").replace("hero.png", "not-used.png"))
     commit(folder, "Inline diagram")
+    assert lint()[1]["onboarding"][0]["status"] == "ready"
+
+
+@pytest.mark.parametrize("media", [
+    "",
+    "![Missing chart](../site/analysis/missing.png)",
+    "![Remote chart](https://example.invalid/hero.png)",
+    "`![Inline example](../site/analysis/hero.png)`",
+    "```md\n![Fenced example](../site/analysis/hero.png)\n```",
+    "<!-- ![Hidden example](../site/analysis/hero.png) -->",
+])
+def test_rich_html_alone_does_not_pass_without_analysis_media(fixture, media):
+    _, _, folder, _ = fixture
+    write_ready(folder)
+    put(folder, onboarding.INDEX, index_for(media))
+    commit(folder, "Analysis note without a visible local chart")
+
+    code, result = lint()
+    assert code == 1
+    finding = result["onboarding"][0]
+    assert finding["status"] == "invalid"
+    assert onboarding.INDEX in finding["message"] and "image" in finding["message"]
+
+
+@pytest.mark.parametrize("media", [
+    '![Report chart](<charts/baseline chart.png> "Baseline")',
+    "![[charts/baseline chart.png|Baseline]]",
+    "![Report chart](/analysis/charts/baseline%20chart.png)",
+])
+def test_analysis_media_resolves_like_a_blackbox_note(fixture, media):
+    _, _, folder, _ = fixture
+    write_ready(folder)
+    put(folder, onboarding.INDEX, index_for(media))
+    put(folder, "analysis/charts/baseline chart.png", GOOD_PNG)
+    commit(folder, "Local chart alongside the Analysis note")
     assert lint()[1]["onboarding"][0]["status"] == "ready"
 
 
