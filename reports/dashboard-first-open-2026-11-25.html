@@ -26,11 +26,11 @@ summary{cursor:pointer;font-weight:600;margin-top:14px}
   <h1>Why dashboards take time on first open</h1>
   <p class="lead">Three real tracks shipped identical Blackbox viewers under separate URLs. In a browser prototype, sharing those URLs reduced the median first visit to another track from 252 to 173 ms.</p>
   <figure>
-    <video controls autoplay muted loop playsinline preload="metadata" poster="media/dashboard-first-open-2026-11-25/dashboard.png" aria-label="Switching between already-loaded dashboards in Vibe Tracks">
-      <source src="media/dashboard-first-open-2026-11-25/switching.mp4" type="video/mp4">
-      <img src="media/dashboard-first-open-2026-11-25/switching.gif" alt="Switching between already-loaded dashboards in Vibe Tracks">
+    <video controls autoplay muted loop playsinline preload="metadata" poster="media/dashboard-first-open-2026-11-25/first-open-result.png" aria-label="Four first dashboard opens with the bundled package in Vibe Tracks">
+      <source src="media/dashboard-first-open-2026-11-25/first-opens.mp4" type="video/mp4">
+      <img src="media/dashboard-first-open-2026-11-25/first-opens.gif" alt="Four first dashboard opens with the bundled package in Vibe Tracks">
     </video>
-    <figcaption>Vibe Tracks switching between dashboards with the shipped revisit cache. The architecture experiments below used scratch servers. <a href="media/dashboard-first-open-2026-11-25/switching.gif">Looping GIF</a></figcaption>
+    <figcaption>Actual browser recording of four first opens with the bundled package on an isolated Vibe Tracks server. <a href="media/dashboard-first-open-2026-11-25/first-opens.gif">Looping GIF</a></figcaption>
   </figure>
   <section class="card">
     <h2>How Preview works today</h2>
@@ -49,6 +49,9 @@ summary{cursor:pointer;font-weight:600;margin-top:14px}
       <tbody>
         <tr><td>Bundle the stock viewer · first open</td><td>417 ms</td><td>365 ms</td></tr>
         <tr><td>Requests in bundled first open</td><td>96</td><td>8</td></tr>
+        <tr><td>Current package candidate · first open</td><td>339 ms</td><td>272 ms</td></tr>
+        <tr><td>Requests in the package candidate</td><td>108</td><td>10</td></tr>
+        <tr><td>Package candidate with state computation</td><td>1,039 ms</td><td>714 ms</td></tr>
         <tr><td>Share viewer URLs · first visit to another track</td><td>252 ms</td><td>173 ms</td></tr>
         <tr><td>Resources transferred on that first visit</td><td>103</td><td>2</td></tr>
       </tbody>
@@ -57,11 +60,14 @@ summary{cursor:pointer;font-weight:600;margin-top:14px}
       <summary>Benchmark conditions</summary>
       <p>The bundle probe used 12 paired first opens in Vibe Tracks on four real cached dashboard builds. It checked dashboard visibility and eight Spec transitions. The shared-URL probe measured the browser directly, without Vibe Tracks routing or background ticks, from navigation entry to a ready stock dashboard. Each arm visited three real tracks in a fresh context in four alternating rounds. Later first visits in each context reused the shared renderer assets. All sampled dashboards rendered the track’s own title and sections. The two probes use different timing boundaries.</p>
       <p>The shared files were byte-identical across all three sampled tracks. Per-track folded state ranged from 57 to 431 kB. The first dashboard in a fresh browser still downloaded the viewer in both arms. <a href="media/dashboard-first-open-2026-11-25/bundle-timings.json">Bundle samples</a> · <a href="media/dashboard-first-open-2026-11-25/shared-timings.json">Shared URL samples</a></p>
+      <p>A follow-up built four real tracks with the current Blackbox package and compared its native viewer with the bundled candidate. The candidate won 11 of 12 pairs. The slowest sample was 648 ms for the bundle and 448 ms for the native viewer. Browser checks also covered an authored component override, Spec and Back, and service-worker scope. <a href="media/dashboard-first-open-2026-11-25/package-timings.json">Package candidate samples</a></p>
+      <p>The same package comparison ran another 12 alternating pairs with state computation replayed inside the HTTP process on copied spaces. The bundle won every pair. Median time from release to visible fell from 944 to 609 ms. This run models contention in Preview and uses isolated copies of the live inputs. <a href="media/dashboard-first-open-2026-11-25/replay-timings.json">Background-work samples</a></p>
     </details>
   </section>
   <section class="card">
     <h2>Architecture to test next</h2>
     <p>Bundle the stock viewer once per Blackbox build release and give its immutable assets versioned URLs. Each track still supplies its own state, navigation and evidence. Customized sites keep their own frame and import map. The bundle reduces first-use requests, and shared URLs let the next stock dashboard start with the viewer already cached.</p>
+    <p>Preview’s cache currently keys the site by the track commit. A viewer rollout needs to refresh those cached sites when the builder version changes, including tracks whose own commits have stayed put.</p>
     <p>A single mounted viewer could also keep the stock components initialized across track changes. It would load a new track’s state and reset track-specific navigation and component state on each selection. It is a larger change to the current independent-site contract, and these tests did not measure it.</p>
   </section>
 </main>
