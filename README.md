@@ -117,6 +117,8 @@ view per pick.
 
 The owner sidebar supports dragging tracks across sections and into parents. [See the sidebar walkthrough](reports/sidebar-reordering-2026-11-25.html).
 
+Package-backed Blackbox dashboards update together when a newer local Blackbox builder is available. [Site version parity](docs/peps/0028-a-box-opens-on-its-own-site.md#13-amendment-2026-11-25-every-blackbox-dashboard-uses-the-current-package) · [Copy for AI verification](reports/blackbox-site-versions-2026-11-25.html)
+
 ## Develop
 
 ```bash

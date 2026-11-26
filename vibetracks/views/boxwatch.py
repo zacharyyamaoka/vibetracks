@@ -289,6 +289,7 @@ class TreeView:
         self.body: bytes | None = None
         self.tree_stamp: tuple | None = None
         self.epochs: dict[str, int] = {}
+        self.builder_version: str | None = None
         #: the current view's tracks by id (``track``), with the view they index
         self._index: tuple[dict[str, Any], dict[str, dict[str, Any]]] | None = None
         #: a box this process wrote into: the next read computes (read-your-writes for act/boxfeedback)
@@ -354,13 +355,15 @@ class TreeView:
             refound, self._refound = self._refound, False
             stamp = _stamp(self.path)
             epochs = box_sites.epochs()
+            builder_version = box_sites.site_builder()["version"] if self.after is not None else None
+            builder_changed = self.builder_version != builder_version
             watch = self.watch if self.watch is not None and self.watch.alive else None
             moved = watch.take() if watch is not None else set()
             builds = {f for f in set(epochs) | set(self.epochs) if epochs.get(f) != self.epochs.get(f)}
             if (self.view is not None and watch is not None and stamp is not None and stamp == self.tree_stamp
-                    and not moved and not builds and not refound):
+                    and not moved and not builds and not refound and not builder_changed):
                 return self.view, self.body, False
-            trusted = (watch.trusted() - moved - builds) if watch is not None else set()
+            trusted = (watch.trusted() - moved - builds) if watch is not None and not builder_changed else set()
             try:
                 try:
                     tree = boxes.read(self.path)
@@ -383,6 +386,7 @@ class TreeView:
             self.view, self.body, self.tree_stamp = view, body, stamp
             if done:
                 self.epochs = epochs
+                self.builder_version = builder_version
         if done and self.after is not None:
             self.after(view)
         return view, body, changed
@@ -417,10 +421,18 @@ class TreeView:
         return found
 
     def _run(self) -> None:
+        from ..core import box_sites  # noqa: PLC0415
+
+        next_builder_check = time.monotonic() + box_sites.BUILDER_CHECK_S
         while not self.stop.is_set():
             # PEP 0032: the box watch's reports wake this thread as before; a look for new boxes is due every
             # ``discover_every`` (WHY here, not a loop of its own: one thread owns the tree's view and its writes)
-            wait = max(0.0, self.next_look - time.monotonic()) if self.discover else None
+            deadlines = []
+            if self.discover:
+                deadlines.append(self.next_look)
+            if self.after is not None:
+                deadlines.append(next_builder_check)
+            wait = max(0.0, min(deadlines) - time.monotonic()) if deadlines else None
             self.wake.wait(wait)
             self.wake.clear()
             if self.stop.is_set():
@@ -432,6 +444,10 @@ class TreeView:
                 except Exception:  # noqa: BLE001 - the next look tries again; a read answers the tree as it is
                     pass
             try:
+                # WHY on this thread: probing the installed CLI must stay off the HTTP asset path.
+                if self.after is not None and time.monotonic() >= next_builder_check:
+                    next_builder_check = time.monotonic() + box_sites.BUILDER_CHECK_S
+                    box_sites.site_builder(refresh=True)
                 self.refresh()
             except Exception:  # noqa: BLE001 - a read computes the same view and answers what is wrong
                 pass

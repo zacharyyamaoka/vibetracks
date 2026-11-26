@@ -164,6 +164,54 @@ class HeadTest(Root):
 
 
 class BuildTest(Root):
+    def test_private_handoff_rejection_still_builds_and_passes_the_package_gate(self) -> None:
+        box = make_package_box(self.root, "private_agent", "Private Agent")
+        selected = boxes.starter()
+        run = subprocess.run
+
+        def enforce_gate(argv, **kwargs):
+            if "--handoff-local" in argv:
+                return subprocess.CompletedProcess(argv, 1, "", "blackbox build: refusing to write a public build: "
+                                                   "1 private item (data/agent-handoff.md: private text)")
+            return run(argv, **kwargs)
+
+        with mock.patch.object(box_sites.subprocess, "run", side_effect=enforce_gate) as calls:
+            result = box_sites.build(box, self.cache, builder=selected)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(calls.call_count, 2)
+        self.assertEqual(result["handoff_context"], "repo-only")
+        site = box_sites.served_dir(box, self.cache)
+        handoff = (site / "data" / "agent-handoff.md").read_text(encoding="utf-8")
+        self.assertIn('Ensure the chat is named: "Private Agent"', handoff)
+        self.assertNotIn("at the dashboard snapshot", handoff)
+
+    def test_a_package_upgrade_rebuilds_the_same_commit_and_keeps_the_last_good_site(self) -> None:
+        box = make_package_box(self.root, "upgrade_agent", "Upgrade Agent")
+        sha = git(box, "rev-parse", "HEAD")
+        where = box_sites.box_dir(self.cache, box)
+        legacy = where / sha
+        legacy.mkdir(parents=True)
+        (legacy / "index.html").write_text("old site", encoding="utf-8")
+        (legacy / "blackbox-build.json").write_text(json.dumps({"ref": sha, "package": "blackbox-agent 0.1.12"}))
+
+        original = boxes.facts(box, self.cache)
+        self.assertEqual(original["site_build"]["phase"], "pending")
+        self.assertEqual(box_sites.served_dir(box, self.cache), legacy)
+        bad = {**boxes.starter(), "argv": ["/bin/sh", "-c", "exit 1", "blackbox"]}
+        self.assertFalse(box_sites.build(box, self.cache, builder=bad)["ok"])
+        self.assertEqual(box_sites.state(box, self.cache)["phase"], "failed")
+        self.assertEqual(box_sites.served_dir(box, self.cache), legacy)
+
+        self.assertTrue(box_sites.build(box, self.cache)["ok"])
+        updated = boxes.facts(box, self.cache)
+        self.assertEqual(updated["site_build"]["built"], sha)
+        self.assertEqual(updated["site_build"]["built_version"], boxes.starter()["version"])
+        self.assertNotEqual(updated["site_version"], original["site_version"], "the open frame reloads")
+        self.assertFalse(legacy.exists())
+        self.assertTrue(box_sites.build(box, self.cache, builder={**bad, "version": "0.1.12"})["ok"])
+        self.assertEqual(boxes.facts(box, self.cache)["site_version"], updated["site_version"])
+        self.assertEqual(git(box, "status", "--porcelain"), "")
+
     def test_a_build_writes_the_cache_only_and_is_the_stock_landing_of_head(self) -> None:
         box = make_package_box(self.root, "build_agent", "Build Agent")
         before, status = files_of(box), git(box, "status", "--porcelain")
@@ -228,7 +276,7 @@ class BuildTest(Root):
         self.assertIn("the fold refused this box", record["error"])
         where = box_sites.box_dir(self.cache, box)
         self.assertEqual([p.name for p in where.iterdir() if p.is_dir()], [], "no build, no .tmp-* left")
-        now = box_sites.state(box, self.cache)
+        now = box_sites.state(box, self.cache, target_version=bad["version"])
         self.assertEqual(now["phase"], "failed")
         self.assertIn("the fold refused this box", now["error"])
 
@@ -255,6 +303,8 @@ class FakeBuilds:
         where = box_sites.box_dir(cache, folder) / sha
         where.mkdir(parents=True, exist_ok=True)
         (where / "index.html").write_text("<!doctype html>built\n", encoding="utf-8")
+        (where / "blackbox-build.json").write_text(json.dumps({"ref": sha, "package": f"blackbox-agent {builder['version']}"}),
+                                                   encoding="utf-8")
         with self.lock:
             self.live -= 1
             self.done.append(Path(folder).name)
@@ -414,11 +464,56 @@ class BoxFileTest(unittest.TestCase):
 
         def stale(track_id):
             entry = real(track_id)
-            return {**entry, "site_build": {**entry["site_build"], "built": "0" * 40}} if entry else entry
+            return {**entry, "site_build": {**entry["site_build"], "cache_key": "0" * 40}} if entry else entry
 
         with mock.patch.object(tree, "track", stale):
             status, _, body = self.get("/box/fast_agent/data/state.json")
         self.assertEqual((status, body), (200, (self.built / "data" / "state.json").read_bytes()))
+
+
+class FleetUpgradeTest(Root):
+    def test_a_new_builder_rebuilds_every_package_site_while_the_server_is_running(self) -> None:
+        folders = [make_package_box(self.root, f"fleet{n}_agent", f"Fleet {n} Agent") for n in range(2)]
+        path = boxes.tree_path(self.root / "vthome")
+        tree = boxes.read(path)
+        refs = {}
+        for folder in folders:
+            tree, _ = boxes.apply(tree, "add", {"path": str(folder)})
+            sha = refs[folder.name] = git(folder, "rev-parse", "HEAD")
+            legacy = box_sites.box_dir(self.cache, folder) / sha
+            legacy.mkdir(parents=True)
+            (legacy / "index.html").write_text("old site", encoding="utf-8")
+            (legacy / "blackbox-build.json").write_text(json.dumps({"ref": sha, "package": "blackbox-agent 0.1.12"}))
+        boxes.write(path, tree)
+        latest = boxes.starter()
+        old = {**latest, "version": "0.1.12"}
+        with mock.patch.object(box_sites, "_BUILDER", old), mock.patch.object(box_sites, "BUILDER_CHECK_S", 0.2), \
+                mock.patch.object(boxes, "starter", return_value=old) as starter:
+            server = Server(self.root, {"edit": True})
+            try:
+                view = server.served.tree()
+                before = view.current()[0]["tracks"]
+                self.assertEqual([t["site_version"] for t in before], list(refs.values()))
+                starter.return_value = latest
+                # Read the background thread's snapshot directly: nothing visits either site or requests tree.json.
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    rows = view.view["tracks"]
+                    if all(t["site_build"]["built_version"] == latest["version"] for t in rows):
+                        break
+                    time.sleep(0.1)
+                for row in rows:
+                    with self.subTest(track=row["id"]):
+                        self.assertEqual(row["site_build"]["built"], refs[row["id"]])
+                        self.assertEqual(row["site_build"]["phase"], "built", row["site_build"])
+                        self.assertEqual(row["site_build"]["built_version"], latest["version"])
+                        self.assertNotEqual(row["site_version"], refs[row["id"]])
+                        status, _, body = server.request("GET", f"/box/{row['id']}/nav.json")
+                        self.assertEqual(status, 200)
+                        self.assertEqual(json.loads(body)["site"]["handoff"], "data/agent-handoff.md")
+            finally:
+                box_sites.wait(30)
+                server.close()
 
 
 class ServeTest(unittest.TestCase):

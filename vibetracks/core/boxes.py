@@ -318,12 +318,12 @@ def facts(folder: Path, sites: Path | None = None, trust: bool = False) -> dict[
     word = box_states.word(raw)
     blocked = status.get("blocked_on") if isinstance(status.get("blocked_on"), str) else None
     why = f"status.json says {raw}" + (f": blocked on {blocked}" if blocked else "") if raw else "no state in status.json"
-    # PEP 0028: a package box's version is the commit of the build being served (a failed first build has its own, so
+    # PEP 0028: a package box's version identifies the build being served (a failed first build has its own, so
     # the open frame moves from "building" to the README that says why); a files box's, its index's time
     build = box_sites.state(folder, sites)
     site_version: Any = None
     if build["kind"] == "package":
-        site_version = build.get("built") or (f"failed {build.get('head')}" if build.get("phase") == "failed" else None)
+        site_version = build.get("cache_key") or (f"failed {build.get('head')}" if build.get("phase") == "failed" else None)
     elif build["kind"] == "files":
         try:
             site_version = (folder / "site" / "index.html").stat().st_mtime_ns

@@ -5,7 +5,7 @@ How a box builds its site is read from the box itself, first match wins:
 
     package   a workflow under .github/workflows/ builds with the package (``uses: …/blackbox_agent/.github/workflows/
               site.yml@…``, or a ``blackbox build`` step): ``blackbox build --box <folder> --ref <HEAD> --out <cache>``,
-              served from the cache; a new commit is built again. Zach's boxes since blackbox-agent 0.1 (2026-11-24).
+              served from the cache; a new commit or a newer builder triggers a build.
     files     its ``site/index.html``, served as files: the pre-package layout, where a box committed its built site
               (the acceptance fixture's boxes).
     readme    neither: its README (PEP 0024 §5).
@@ -18,8 +18,9 @@ The cache, ``<vt home>/cache/box-sites/`` (this machine only, never synced; dele
 
     <name>-<hash of the folder>/      one folder per box folder
         <sha>/                        one finished build of that commit, exactly as ``blackbox build`` wrote it
-        .tmp-<sha>-<pid>-<n>/          a build in progress (renamed to <sha>/ when it succeeds)
-        build.json                    the last attempt: {sha, ok, error, at, seconds, builder, bytes}
+        <sha>+<version>/              a replacement build of the same commit, published without removing the live site
+        .tmp-<sha>-<pid>-<n>/          a build in progress (renamed into place when it succeeds)
+        build.json                    the last attempt: {sha, version, cache_key, ok, error, at, seconds, builder, bytes}
         .lock                         one builder per box folder across processes (Stable and Preview share vt home)
 
 Bounded: one finished build per box (the one before is removed when the next lands). In vt serve the tree is the bound
@@ -50,6 +51,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .. import oslock
+from . import filecache
 
 KINDS = ("package", "files", "readme")
 #: With no tree known (``prune`` without ``listed``): the box folders the cache keeps a build for, and their bytes in all;
@@ -79,7 +81,21 @@ STALE_TMP_S = 3600
 #: A workflow line that builds with the package: the reusable workflow, or the CLI's build step (README "Deploy").
 PACKAGE_BUILD = re.compile(r"blackbox_agent/\.github/workflows/site\.ya?ml@|\bblackbox\s+build\b")
 SHA = re.compile(r"^[0-9a-f]{40}$")
+CACHE_KEY = re.compile(r"[0-9a-f]{40}(?:\+[0-9]+(?:\.[0-9]+)+)?")
 WORKFLOW_MAX = 256 * 1024
+BUILDER_CHECK_S = 30.0
+_BUILDER: dict[str, Any] | None = None
+
+
+def site_builder(*, refresh: bool = False) -> dict[str, Any]:
+    """Select the newest locally available package. Recheck on the tree's background thread, not per asset."""
+
+    from . import boxes  # noqa: PLC0415 - boxes imports this module for its facts
+
+    global _BUILDER
+    if refresh or _BUILDER is None:
+        _BUILDER = boxes.starter()
+    return _BUILDER
 
 
 def root(vt_home: Path | None = None) -> Path:
@@ -223,10 +239,49 @@ def _builds(where: Path) -> list[Path]:
     """The finished builds in a box's cache folder, newest first."""
 
     try:
-        found = [p for p in where.iterdir() if p.is_dir() and SHA.match(p.name)]
+        found = []
+        with os.scandir(where) as entries:
+            for entry in entries:
+                if CACHE_KEY.fullmatch(entry.name) and entry.is_dir():
+                    try:
+                        found.append((entry.stat().st_mtime_ns, entry.name))
+                    except FileNotFoundError:
+                        continue
     except OSError:
         return []
-    return sorted(found, key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    return [where / name for _, name in sorted(found, reverse=True)]
+
+
+def build_ref(site: Path) -> str:
+    return site.name.partition("+")[0]
+
+
+def _manifest(site: Path) -> dict:
+    try:
+        data = filecache.parsed(site / "blackbox-build.json", json.loads)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _package_version(manifest: dict) -> str | None:
+    package = manifest.get("package")
+    if isinstance(package, str) and re.fullmatch(r"blackbox-agent \d+(?:\.\d+)+", package):
+        return package.split()[1]
+    return None
+
+
+def _revision(version: str | None) -> tuple[int, ...]:
+    return tuple(map(int, version.split("."))) if version else ()
+
+
+def _served(builds: list[Path], sha: str | None) -> Path | None:
+    # WHY prefer the higher version at the same ref: Stable and Preview share the cache, including older app builds
+    # which still write unsuffixed directories.
+    at_head = [site for site in builds if build_ref(site) == sha]
+    if len(at_head) > 1:
+        return max(at_head, key=lambda site: _revision(_package_version(_manifest(site))))
+    return at_head[0] if at_head else builds[0] if builds else None
 
 
 def _record(where: Path) -> dict[str, Any]:
@@ -237,15 +292,15 @@ def _record(where: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-#: (folder, sha) queued or building in this process: never queued twice.
-_PENDING: set[tuple[str, str]] = set()
+#: (folder, sha, builder version) queued or building in this process: never queued twice.
+_PENDING: set[tuple[str, str, str]] = set()
 #: Of those, the ones building now (the rest wait in ``_QUEUE``).
-_RUNNING: set[tuple[str, str]] = set()
-#: folder -> the commit whose build failed in this process: not tried again until HEAD moves (or the next vt serve).
+#: folder -> failed (commit, builder version) in this process: retried on a new commit or version.
+_RUNNING: set[tuple[str, str, str]] = set()
 #: WHY one per folder: vt serve runs for weeks, and a set of every commit tried would only grow.
-_FAILED: dict[str, str] = {}
+_FAILED: dict[str, tuple[str, str]] = {}
 #: The background builds waiting, in the order they were asked for (the tree's order).
-_QUEUE: list[tuple[Path, Path, str]] = []
+_QUEUE: list[tuple[Path, Path, str, dict[str, Any]]] = []
 #: cache -> the cache folder names of the boxes in vt serve's tree (``prebuild``): what ``prune`` keeps.
 _LISTED: dict[str, frozenset[str]] = {}
 #: folder -> a count that moves whenever this process's own build state of the box moves (queued, done, failed, dropped):
@@ -260,12 +315,9 @@ _WORKERS = 0
 _BACKGROUND = 0
 
 
-def state(folder: Path, cache: Path) -> dict[str, Any]:
-    """What the page needs to know of a box's site: its ``kind``; for ``package``, ``head`` (the commit to show),
-    ``built`` (the commit of the build being served, None before the first), and ``phase``: ``built`` (head is what is
-    served), ``building`` (queued or running in this process), ``pending`` (head is not built yet; an older build, if
-    any, is served meanwhile) or ``failed`` (the last build of head failed: ``error`` says why). Reads files only;
-    builds nothing."""
+def state(folder: Path, cache: Path, *, target_version: str | None = None) -> dict[str, Any]:
+    """The site's kind and, for package sites, its desired ref and package version, the build being served, and the
+    phase of the desired build (built, building, pending, or failed with an error). A stale build remains readable."""
 
     folder = Path(folder)
     how = kind(folder)
@@ -274,19 +326,26 @@ def state(folder: Path, cache: Path) -> dict[str, Any]:
     sha = head(folder)
     where = box_dir(cache, folder)
     builds = _builds(where)
-    served = next((p for p in builds if p.name == sha), builds[0] if builds else None)
-    out: dict[str, Any] = {"kind": how, "head": sha, "built": served.name if served else None, "error": None}
+    served = _served(builds, sha)
+    target_version = target_version or site_builder()["version"]
+    version = _package_version(_manifest(served)) if served else None
+    out: dict[str, Any] = {"kind": how, "head": sha, "built": build_ref(served) if served else None,
+                           "cache_key": served.name if served else None, "built_version": version,
+                           "target_version": target_version, "error": None}
     record = _record(where)
     with _LOCK:
-        busy = (str(folder), sha or "") in _PENDING
+        busy = (str(folder), sha or "", target_version) in _PENDING
+        failed = _FAILED.get(str(folder)) == (sha, target_version)
     if sha is None:
         out.update(phase="failed", error="it has no commit to build (blackbox build reads a commit, never the files)")
-    elif out["built"] == sha:
+    elif out["built"] == sha and _revision(version) >= _revision(target_version):
         out["phase"] = "built"
     elif busy:
         out["phase"] = "building"
-    elif record.get("sha") == sha and record.get("ok") is False:
+    elif record.get("sha") == sha and record.get("version") == target_version and record.get("ok") is False:
         out.update(phase="failed", error=str(record.get("error") or "the build failed"))
+    elif failed:
+        out.update(phase="failed", error="the build did not finish")
     else:
         out["phase"] = "pending"
     return out
@@ -303,17 +362,17 @@ def signature(folder: Path, cache: Path) -> tuple:
             stamps.append((info.st_size, info.st_mtime_ns))
         except OSError:
             stamps.append(None)
+    how = kind(folder)
+    target = site_builder()["version"] if how == "package" else None
     with _LOCK:
-        busy = any(f == str(folder) for f, _ in _PENDING)
-    return (kind(folder), head(folder), tuple(stamps), busy)
+        busy = tuple(sorted((sha, version) for f, sha, version in _PENDING if f == str(folder)))
+    return (how, head(folder), tuple(stamps), busy, target)
 
 
 def served_dir(folder: Path, cache: Path) -> Path | None:
     """The build to serve: HEAD's when it is built, else the newest earlier one (shown while HEAD builds)."""
 
-    builds = _builds(box_dir(cache, folder))
-    sha = head(folder)
-    return next((p for p in builds if p.name == sha), builds[0] if builds else None)
+    return _served(_builds(box_dir(cache, folder)), head(folder))
 
 
 #: The page a track opens on when the box's site has one (PEP 0028 §8), as a path in the site.
@@ -354,12 +413,24 @@ def _write_record(where: Path, record: dict[str, Any]) -> None:
     os.replace(tmp, where / "build.json")
 
 
+def _run_build(argv: list[str], tmp: Path) -> tuple[bool, str]:
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=BUILD_TIMEOUT_S, stdin=subprocess.DEVNULL,
+                              cwd=str(tmp.parent))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return False, f"blackbox build did not finish: {error}"
+    ok = done.returncode == 0 and (tmp / "index.html").is_file()
+    said = (done.stderr or done.stdout or "").strip()
+    if not ok and not said:
+        said = (f"blackbox build exited with status {done.returncode}" if done.returncode
+                else "blackbox build did not produce index.html")
+    return ok, said
+
+
 def build(folder: Path, cache: Path, sha: str | None = None, builder: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build one commit of a box into its cache folder (``blackbox build --box <folder> --ref <sha> --out <tmp>``, then
     a rename), record the attempt in build.json and prune. Synchronous; returns the record. ``builder`` is
     ``boxes.starter()``'s answer (the newest ``blackbox`` here: an installed one newer than the vendored copy)."""
-
-    from . import boxes  # noqa: PLC0415 - boxes imports this module for its facts
 
     folder = Path(folder)
     sha = sha or head(folder)
@@ -369,29 +440,48 @@ def build(folder: Path, cache: Path, sha: str | None = None, builder: dict[str, 
         record = {"sha": None, "ok": False, "error": "it has no commit to build", "at": time.time()}
         _write_record(where, record)
         return record
-    with _locked(where / ".lock"):
-        if (where / sha).is_dir():
-            return {**_record(where), "sha": sha, "ok": True}
-        run = builder or boxes.starter()
+    run = builder or site_builder()
+    version = run["version"]
+    with _locked(where / ".lock") as held:
+        if not held:
+            return {"sha": sha, "version": version, "ok": False, "error": "could not lock the box's site cache"}
+        served = _served(_builds(where), sha)
+        if served is not None and build_ref(served) == sha:
+            cached_version = _package_version(_manifest(served))
+            if _revision(cached_version) >= _revision(version):
+                return {**_record(where), "sha": sha, "ok": True, "version": cached_version,
+                        "cache_key": served.name, "error": None}
+            # WHY another directory: the last good site stays readable until the completed upgrade is published.
+            destination = where / f"{sha}+{version}"
+        else:
+            destination = where / sha
         tmp = where / f".tmp-{sha[:12]}-{os.getpid()}-{threading.get_ident()}"
         shutil.rmtree(tmp, ignore_errors=True)
         started = time.monotonic()
         argv = [*run["argv"], "build", "--box", str(folder), "--ref", sha, "--out", str(tmp)]
         # WHY this is safe here: vt serve is loopback-only. GitHub Pages builds keep the repo-only handoff.
-        if (boxes._version(run["version"]) or ()) >= (0, 1, 20):
-            argv.append("--handoff-local")
-        try:
-            done = subprocess.run(argv, capture_output=True, text=True, timeout=BUILD_TIMEOUT_S, stdin=subprocess.DEVNULL,
-                                  cwd=str(where))
-            ok, said = done.returncode == 0 and (tmp / "index.html").is_file(), (done.stderr or done.stdout or "").strip()
-        except (OSError, subprocess.TimeoutExpired) as error:
-            ok, said = False, f"blackbox build did not finish: {error}"
-        record = {"sha": sha, "ok": ok, "at": time.time(), "seconds": round(time.monotonic() - started, 2),
+        local_handoff = _revision(version) >= (0, 1, 20)
+        ok, said = _run_build([*argv, "--handoff-local"] if local_handoff else argv, tmp)
+        if (not ok and local_handoff and "refusing to write a public build" in said
+                and "data/agent-handoff.md:" in said):
+            # WHY retry with the stock handoff: the gate still checks the whole output and the agent gets the
+            # repo, exact chat name, and working instructions. It can read the checkout for the omitted excerpts.
+            local_handoff = False
+            ok, said = _run_build(argv, tmp)
+        if ok:
+            manifest = _manifest(tmp)
+            actual = _package_version(manifest)
+            if manifest.get("ref") != sha or actual != version:
+                ok, said = False, f"blackbox build returned {manifest.get('ref')} at package {actual}; expected {sha} at {version}"
+        record = {"sha": sha, "version": version, "ok": ok, "at": time.time(),
+                  "seconds": round(time.monotonic() - started, 2),
                   "builder": f"blackbox-agent {run['version']} ({run['where']})"}
         if ok:
             try:
                 record["bytes"] = size(tmp)
-                os.replace(tmp, where / sha)
+                os.replace(tmp, destination)
+                record["cache_key"] = destination.name
+                record["handoff_context"] = "committed" if local_handoff else "repo-only"
             except OSError as error:
                 ok, said = False, f"the build could not be put in place: {error}"
                 record["ok"] = False
@@ -401,7 +491,7 @@ def build(folder: Path, cache: Path, sha: str | None = None, builder: dict[str, 
         _write_record(where, record)
         if ok:
             for older in _builds(where):
-                if older.name != sha:
+                if older != destination:
                     shutil.rmtree(older, ignore_errors=True)
     with _LOCK:
         listed = _LISTED.get(str(Path(cache)))
@@ -451,7 +541,8 @@ def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES, listed: f
     def held(where: Path) -> int:
         record = _record(where)
         if isinstance(record.get("bytes"), int) and record.get("ok"):
-            return record["bytes"] if (where / str(record.get("sha"))).is_dir() else size(where)
+            key = record.get("cache_key") or record.get("sha")
+            return record["bytes"] if (where / str(key)).is_dir() else size(where)
         return size(where)
 
     ranked, total, drop = sorted(folders, key=when, reverse=True), 0, []
@@ -494,10 +585,11 @@ def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
 
     global _WORKERS
     folder = Path(folder)
-    now = state(folder, cache)
+    selected = site_builder()
+    now = state(folder, cache, target_version=selected["version"])
     if now.get("kind") != "package" or not now.get("head") or now.get("phase") == "built":
         return now
-    key = (str(folder), now["head"])
+    key = (str(folder), now["head"], selected["version"])
     # WHY asked before queueing, not only by the worker: a build the worker drops at the floor moves the box's state,
     # which reads the tree again, which would queue it again, at once, for as long as the disk stays full
     if not opened and key not in _PENDING and not _room(cache):
@@ -506,22 +598,22 @@ def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
         if key in _RUNNING:
             return {**now, "phase": "building"}
         queued = key in _PENDING
-        if not queued and _FAILED.get(key[0]) == key[1]:
+        if not queued and _FAILED.get(key[0]) == key[1:]:
             return now
         if opened:
             if queued:
-                _QUEUE[:] = [item for item in _QUEUE if (str(item[0]), item[2]) != key]
+                _QUEUE[:] = [item for item in _QUEUE if (str(item[0]), item[2], item[3]["version"]) != key]
             _PENDING.add(key)
             _RUNNING.add(key)
             _moved(key[0])
             # WHY a thread per opened box and not the front of the queue: every background worker may be inside a
             # build of its own (trajectory_tracking_agent takes ~20 s), and a click must not wait for one to finish
-            threading.Thread(target=_build_one, args=(folder, Path(cache), key[1]), name="vt-box-sites-open",
+            threading.Thread(target=_build_one, args=(folder, Path(cache), key[1], selected), name="vt-box-sites-open",
                              daemon=True).start()
         elif not queued:
             _PENDING.add(key)
             _moved(key[0])
-            _QUEUE.append((folder, Path(cache), key[1]))
+            _QUEUE.append((folder, Path(cache), key[1], selected))
             if _WORKERS < PREBUILD_AT_ONCE:
                 _WORKERS += 1
                 threading.Thread(target=_work, name="vt-box-sites", daemon=True).start()
@@ -563,20 +655,21 @@ def _room(cache: Path) -> bool:
         return True
 
 
-def _build_one(folder: Path, cache: Path, sha: str) -> None:
+def _build_one(folder: Path, cache: Path, sha: str, builder: dict[str, Any]) -> None:
+    key = (str(folder), sha, builder["version"])
     ok = False
     try:
-        ok = bool(build(folder, cache, sha).get("ok"))
+        ok = sha != head(folder) or bool(build(folder, cache, sha, builder).get("ok"))
     except Exception:  # noqa: BLE001 - a broken box must never stop the others' builds
         ok = False
     finally:
         with _WAKE:
-            _PENDING.discard((str(folder), sha))
-            _RUNNING.discard((str(folder), sha))
+            _PENDING.discard(key)
+            _RUNNING.discard(key)
             if ok:
                 _FAILED.pop(str(folder), None)
             else:
-                _FAILED[str(folder)] = sha
+                _FAILED[str(folder)] = key[1:]
             _moved(str(folder))
         _tell()
 
@@ -595,13 +688,13 @@ def _work() -> None:
                 if not _WAKE.wait(timeout=IDLE_S) and not _QUEUE:
                     _WORKERS -= 1       # idle: the thread ends; the next background build starts another
                     return
-            folder, cache, sha = _QUEUE.pop(0)
-            key = (str(folder), sha)
+            folder, cache, sha, builder = _QUEUE.pop(0)
+            key = (str(folder), sha, builder["version"])
             _RUNNING.add(key)
             _BACKGROUND += 1
         try:
             if _room(cache):
-                _build_one(folder, cache, sha)
+                _build_one(folder, cache, sha, builder)
             else:
                 # the disk is at the floor: not built and not failed, so the next pass asks again
                 with _WAKE:

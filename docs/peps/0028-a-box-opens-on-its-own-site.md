@@ -330,3 +330,21 @@ file (counted with strace on his robot_sdk_agent's dashboard), each of which wai
 - **Measured:** 177 → 51 syscalls per file (strace, the same 190 requests); a GIL-holding thread beside it, sequential
   files p50 18-42 ms → 13-21 ms. With a half-typed hand edit of the tree file, a box's files are now served from the
   last good tree (they were 404 until the edit parsed), as the sidebar already was.
+
+## 13. Amendment, 2026-11-25: every Blackbox dashboard uses the current package
+
+- **Version parity.** Local Vibe Tracks shall build every package-backed Blackbox site with the newest Blackbox
+  package available to the running channel (its bundled version or a newer installed `blackbox`). A dashboard on an
+  unchanged box commit shall receive shared features such as **Copy for AI** as soon as its rebuild finishes. Track
+  repositories do not need their own upgrade commits.
+- **Background refresh.** At launch and when the available package version advances, Vibe Tracks queues any stale
+  site across the tree. It serves the last successful site while the upgrade runs and if it fails. The tree reports
+  which package version is served, which is selected, and any build error. A build from an older package cannot replace
+  a newer successful build of the same box commit.
+- **Open dashboards update.** The site identity changes when the new output is published, even at the same box commit,
+  so a visible dashboard reloads in place. The idea board's claim revision still identifies the box commit.
+- **Copy for AI.** Use the shared builder's handoff. If the package's leak check rejects embedded context, retry
+  with the stock repo-only handoff and run the same check. It still includes the chat name, repo, and agent workflow.
+- **Acceptance.** Upgrade a running Vibe Tracks instance with multiple package-backed sites already cached and verify
+  they all refresh without a visit or a new box commit. In Preview, Copy for AI on Sim to Real Agent and Trajectory
+  Tracking Agent must paste the handoff for the selected track, including its exact chat name.

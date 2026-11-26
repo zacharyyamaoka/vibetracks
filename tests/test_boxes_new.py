@@ -176,7 +176,7 @@ class NewCliTest(Home):
         self.assertEqual(self.vt("new", "Same Agent").returncode, 0)
         made = self.home / "same_agent"
         oracle = self.root / "oracle" / "same_agent"
-        env = {**GIT_ENV, "HOME": str(self.home)}
+        env = {**GIT_ENV, "HOME": str(self.home), "TZ": "UTC"}  # Match vt() for dates in the scaffold.
         done = subprocess.run([sys.executable, "-I", "-B", "-c", f"import sys; sys.path.insert(0, {str(VENDOR.parent)!r}); "
                                "sys.argv[0] = 'blackbox'; from blackbox_agent.cli import main; sys.exit(main())",
                                "new", str(oracle), "--name", "Same Agent"], capture_output=True, text=True, env=env)

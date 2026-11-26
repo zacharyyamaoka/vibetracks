@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blackbox dashboards update together</title>
+<style>
+:root{color-scheme:dark;background:#121719;color:#eef2ef;font:16px/1.55 system-ui,sans-serif}
+body{margin:0 auto;padding:clamp(20px,5vw,68px);max-width:1080px}
+h1,h2,p{margin-top:0} h1{font-size:clamp(30px,6vw,54px);line-height:1.08;margin-bottom:.35em;letter-spacing:-.037em}
+h2{font-size:1.35rem;line-height:1.25;margin-bottom:.5em}
+a{color:#adede1} p,li{max-width:72ch} figure{margin:0 0 34px} figcaption{margin-top:9px;color:#b2c2c6}
+video,img{display:block;width:100%;height:auto;border-radius:12px;background:#222a2d}
+video{aspect-ratio:1500/860} summary{cursor:pointer;color:#bce7df;margin:.55rem 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px;margin:22px 0 32px}
+article{border:1px solid #3b484b;border-radius:12px;padding:16px}.value{display:block;color:#adede1;font-size:1.5rem;font-weight:650}
+article p{color:#c6d2d3;margin:4px 0 0}.muted{color:#b2c2c6}.table-wrap{overflow:auto}
+table{border-collapse:collapse;width:100%;text-align:left} th,td{padding:.65rem .8rem .65rem 0;border-bottom:1px solid #384447}
+code{color:#c1eee5} section{margin-top:32px}
+</style>
+</head>
+<body>
+<main>
+<h1>Blackbox dashboards update together</h1>
+<p>Sim to Real now has <strong>Copy for AI</strong> in the same toolbar position as Trajectory Tracking. Play the capture from Vibe Tracks Preview to see the copy confirmation and the pasted prompt.</p>
+<figure>
+  <video controls muted loop autoplay playsinline preload="metadata" aria-label="Copy for AI in the Sim to Real dashboard" poster="media/blackbox-site-versions-2026-11-25/copy-confirmed.webp">
+    <source src="media/blackbox-site-versions-2026-11-25/hero.mp4" type="video/mp4">
+    <img src="media/blackbox-site-versions-2026-11-25/hero.gif" alt="Sim to Real dashboard copy confirmation, followed by the pasted prompt">
+  </video>
+  <figcaption>Actual Preview interaction recorded in headless Chrome. The prompt is pasted into a test field.</figcaption>
+  <details><summary>Animated GIF</summary><img loading="lazy" src="media/blackbox-site-versions-2026-11-25/hero.gif" alt="Copy for AI followed by a paste into the test field"></details>
+</figure>
+<div class="grid">
+  <article><span class="value">55 dashboards</span><p>Every package-backed site in the local Preview tree was audited over HTTP.</p></article>
+  <article><span class="value">Blackbox 0.1.26</span><p>Shared builder recorded in each served build manifest.</p></article>
+  <article><span class="value">2 clipboard checks</span><p>Sim to Real and Trajectory Tracking both pasted the served handoff byte for byte.</p></article>
+</div>
+<section>
+<h2>Why the dashboards diverged</h2>
+<p>Vibe Tracks reused a cached build whenever the box commit matched. That kept Sim to Real on package 0.1.12 while Trajectory Tracking had 0.1.25. The cache now checks both the box revision and the builder version, refreshes stale dashboards in the background, and serves the last good build until a replacement is ready.</p>
+<p>SystemSketch also exposed a false positive in the package privacy check. The stock prompt contained wording already present in a private note. The check now recognizes the exact generated header while continuing to scan appended excerpts and private names.</p>
+</section>
+<section>
+<h2>What was verified in Preview</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Track</th><th>Before</th><th>After</th><th>Clipboard result</th></tr></thead>
+<tbody>
+<tr><td>Sim to Real Agent</td><td>0.1.12</td><td>0.1.26</td><td>Exact title, Codex and Claude Code instructions</td></tr>
+<tr><td>Trajectory Tracking Agent</td><td>0.1.25</td><td>0.1.26</td><td>Exact title, Codex and Claude Code instructions</td></tr>
+<tr><td>SystemSketch Agent</td><td>0.1.12</td><td>0.1.26</td><td>Current handoff passed the package privacy check</td></tr>
+</tbody></table></div>
+<p class="muted">Fleet checks read each live build manifest and its linked handoff. The regression tests separately forced a builder upgrade on unchanged commits and verified a failed upgrade left the previous site available.</p>
+<p><a href="media/blackbox-site-versions-2026-11-25/fleet.json">Fleet evidence</a> · <a href="media/blackbox-site-versions-2026-11-25/clipboard.jsonl">Clipboard checks</a> · <a href="../docs/peps/0028-a-box-opens-on-its-own-site.md">Version parity spec</a></p>
+</section>
+</main>
+</body>
+</html>

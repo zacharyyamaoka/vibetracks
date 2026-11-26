@@ -48,7 +48,7 @@ def queue(home: Path, folder: Path) -> tuple[str | None, dict]:
         rows = filecache.parsed(site / "data" / "state.json", _queue_rows)
     except (OSError, ValueError):
         return None, {}
-    return site.name, rows
+    return box_sites.build_ref(site), rows
 
 
 def _queue_rows(raw: bytes) -> dict:

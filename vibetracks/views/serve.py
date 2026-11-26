@@ -577,7 +577,7 @@ def _open_in(parent: Path, name: str, rel: list[str], keep: bool = False) -> tup
 
 def prebuild(view: dict[str, Any], sites: Path) -> None:
     """PEP 0028 §9: the tree bounds the box-site cache, and every package box in it whose HEAD is not built (not
-    building, not failed) joins the background build queue, the tree's open boxes before its archived ones. Reads only
+    building, or a failure already retried by this process) joins the build queue, open boxes before archived ones. Reads
     what ``view`` already says; never waits."""
 
     from ..core import box_sites  # noqa: PLC0415
@@ -586,7 +586,7 @@ def prebuild(view: dict[str, Any], sites: Path) -> None:
     box_sites.listed(sites, [Path(t["folder"]) for t in tracks])
     for track in tracks:
         build = track.get("site_build") or {}
-        if build.get("kind") == "package" and build.get("phase") == "pending":
+        if build.get("kind") == "package" and build.get("head") and build.get("phase") in ("pending", "failed"):
             box_sites.ensure(Path(track["folder"]), sites)
 
 
@@ -891,9 +891,9 @@ def make_handler(served: Served):
             opened = None
             if how == "package":
                 sites = box_sites.root(config.vt_home)
-                if build.get("phase") == "built" and build.get("built"):
+                if build.get("phase") == "built" and build.get("cache_key"):
                     # HEAD is what is built, as the view last saw it (a second at most): its build, at once
-                    opened = _open_in(box_sites.box_dir(sites, folder), build["built"], files, keep=True)
+                    opened = _open_in(box_sites.box_dir(sites, folder), build["cache_key"], files, keep=True)
                 if opened is None:
                     # PEP 0028: what blackbox build made of the box's HEAD, from Vibe Tracks' cache (never the box);
                     # the build starts here when HEAD is not built yet (§9: at once), and the older build is served
