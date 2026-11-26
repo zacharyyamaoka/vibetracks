@@ -115,7 +115,7 @@ that influenced it most. It fills Ideas with at least ten experiments, offers th
 the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**. The same review is
 available as HTML from the dashboard switcher. [Onboarding checklist](agent/claude/vibetrack/references/new-track.md) ·
 [Review source](reports/vibetrack-onboarding.html) ·
-[Local walkthrough](http://127.0.0.1:38205/972665e49099a8ef02234e4e91f63ab9f6a2db42/reports/vibetrack-onboarding.html)
+[Local walkthrough](http://127.0.0.1:38205/71fefb495f9724db0a5449b0dbb3501cfbcbfc28/reports/vibetrack-onboarding.html)
 
 `vt create` on its own makes the local scaffold. `vt check --onboarding` checks newly created local tracks for their
 committed New Track Report and a local visual in its Analysis entry. The check runs on demand. The default grace
