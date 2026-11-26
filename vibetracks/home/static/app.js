@@ -167,18 +167,43 @@
     if (area && area.key && VT.doc && area.key(ev, VT.route) === true) { ev.preventDefault(); VT.save(); VT.render(); }
   });
   let lastPath = (location.hash || '#/').split('?')[0];
+  function switchKeptBox(previous, next) {
+    if (!VT.doc || VT.editing || previous.name !== 'track' || next.name !== 'track' || previous.id === next.id ||
+        previous.page || next.page || Object.keys(previous.query).length || Object.keys(next.query).length ||
+        root.classList.contains('drawer') || document.documentElement.classList.contains('vt-resizing')) return false;
+    const main = root.lastElementChild;
+    if (!main?.matches('main.main')) return false;
+    const placeholder = main.querySelector(':scope > .boxmain');
+    const heading = main.querySelector(':scope > .topbar > b');
+    const track = VT.boxes?.track(next.id);
+    // WHY fall back for an unread track: marking it seen also changes its status dot, which the sidebar renders.
+    if (!heading || placeholder?.dataset.trackId !== previous.id || !track || VT.isUnread(track)) return false;
+    if (!VT.boxes.showKept(previous.id, next)) return false;
+    // WHY keep the shell mounted: the pane's geometry and tree structure are already right for the ready box.
+    // The native click keeps focus on the row that accepted it and the separate resize handle keeps its width.
+    for (const row of root.querySelectorAll('aside.side [data-testid="vt-side-track"]')) {
+      if (row.dataset.trackId === previous.id) row.classList.remove('sel');
+      else if (row.dataset.trackId === next.id) row.classList.add('sel');
+    }
+    heading.textContent = track.title;
+    placeholder.dataset.trackId = next.id;
+    lastSidebar = null;
+    return true;
+  }
   window.addEventListener('hashchange', () => {
     VT.redirectOld();   // an old link (core.js, VT.canonicalHash) becomes the page's own before anything reads it
     VT.checkKit(true);  // WHY on each route: the first view of a new page is what loads a lazy chunk (PEP 0023, Stage 0)
     const path = (location.hash || '#/').split('?')[0], samePage = path === lastPath;
     lastPath = path;
+    const previous = VT.route;
     VT.route = VT.parseRoute(); VT.pop = null; VT.drawer = false;
+    const area = VT.pages[VT.route.name];
+    const kept = !samePage && switchKeptBox(previous, VT.route);
     // WHY a query-only change keeps the scroll: the side peek's drill levels live in the query (vt-peek.js,
     // docs/peps/0005); opening or popping one is not a new page, and the page beside the peek must not jump.
-    if (!samePage) { VT._keepScroll = true; window.scrollTo(0, 0); }
-    const area = VT.pages[VT.route.name];
+    if (!samePage) { VT._keepScroll = !kept; window.scrollTo(0, 0); }
     if (area && area.enter) area.enter(VT.route);
-    VT.render();
+    if (!kept) VT.render();
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => VT.render());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

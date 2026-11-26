@@ -239,6 +239,20 @@ try {
 
   await row(page, files).click();
   await until(page, `/box/${files}/`, 'site of files_agent');
+  const layout = () => page.evaluate(() => {
+    const sidebar = document.querySelector('aside.side').getBoundingClientRect();
+    const main = document.querySelector('#vt-home > main').getBoundingClientRect();
+    const pane = document.querySelector('#vt-boxpane').getBoundingClientRect();
+    return { width: sidebar.width, main: main.left, pane: pane.left, stored: VT.S.sideW };
+  });
+  out.widthBeforeDrag = (await layout()).width;
+  const handle = await page.getByTestId('vt-side-resize').boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 110);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + 60, handle.y + 110, { steps: 4 });
+  await page.mouse.up();
+  out.widthAfterDrag = await layout();
+  await page.evaluate(() => { window.__vtKeptShell = [document.querySelector('aside.side'), document.querySelector('#vt-home > main')]; });
   const length = await page.evaluate(() => history.length);
   await press(targetRow);
   out.beforeClick = await inspect();
@@ -247,7 +261,25 @@ try {
   out.mouse.state = await inspect();
   out.mouse.tab = (await shown(page))?.url.hash;
   out.mouse.history = (await page.evaluate(() => history.length)) - length;
-  out.asked = asked;
+  out.mouse.shell = await page.evaluate(() => window.__vtKeptShell.map((node) => node.isConnected));
+  out.mouse.layout = await layout();
+  await page.evaluate(() => history.back());
+  out.back = await until(page, `/box/${files}/`, 'site of files_agent');
+  out.back.state = await inspect();
+  await page.evaluate(() => history.forward());
+  out.forward = await until(page, dashboard, 'ready');
+  out.forward.tab = (await shown(page))?.url.hash;
+  out.asked = [...asked];
+
+  const newTab = page.context().waitForEvent('page');
+  await row(page, files).click({ modifiers: ['Control'] });
+  const alternate = await newTab;
+  await alternate.waitForURL((url) => url.hash === '#/track/files_agent');
+  out.modifier = { original: address(page), alternate: address(alternate) };
+  await alternate.close();
+  await page.reload();
+  out.reload = await until(page, dashboard, 'ready');
+  out.reload.layout = await layout();
 } finally {
   await browser.close();
 }
@@ -385,7 +417,7 @@ class PressTest(Served):
     def test_a_ready_box_wakes_invisibly_and_canceled_presses_park_it(self) -> None:
         self.build()
         seen = run(WAKE, self.server, self.package)
-        for step in ("open", "files", "active", "superseded", "keyboard", "mouse"):
+        for step in ("open", "files", "active", "superseded", "keyboard", "mouse", "back", "forward", "reload"):
             self.assertTrue(seen[step]["ok"], seen[step])
         for step in ("press", "stillHeld"):
             state = seen[step]
@@ -410,6 +442,16 @@ class PressTest(Served):
         self.assertEqual(seen["mouse"]["state"]["loading"], [])
         self.assertEqual(seen["mouse"]["tab"], "#spec")
         self.assertEqual(seen["mouse"]["history"], 1)
+        self.assertEqual(seen["mouse"]["shell"], [True, True], "a ready switch keeps the sidebar and main mounted")
+        self.assertEqual(seen["back"]["state"]["target"], "parked", "a fast commit consumes its awake frame")
+        self.assertEqual(seen["forward"]["tab"], "#spec")
+        self.assertEqual(seen["modifier"], {"original": "#/track/served_agent", "alternate": "#/track/files_agent"})
+        resized = seen["widthAfterDrag"]
+        self.assertAlmostEqual(resized["width"], seen["widthBeforeDrag"] + 60, delta=1)
+        self.assertEqual(resized["stored"], resized["width"])
+        self.assertAlmostEqual(resized["main"], resized["pane"], delta=1)
+        self.assertEqual(seen["mouse"]["layout"], resized)
+        self.assertEqual(seen["reload"]["layout"], resized)
         self.assertEqual(seen["asked"], [], "waking a ready box must not reload it")
 
 

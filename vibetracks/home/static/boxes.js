@@ -1084,6 +1084,17 @@
   };
   /** The page of the open box's site the route names: its default page (site_default: the dashboard when it has one). */
   const wanted = (t, r) => VT.boxPage.pathOf(r && r.page, t.site_default);
+  X.showKept = (from, route) => {
+    if (pane.hidden || !current || current !== onScreen || current.box !== from || !current.ready || dragging()) return false;
+    const t = byId.get(route.id), f = frames.get(route.id);
+    if (!t || !f?.ready || f.onPage?.path !== wanted(t, route) || f.v !== String(t.site_version || '')) return false;
+    // The mounted shell skips sync(). Consume the press here so a later switch can park this frame normally.
+    waking = null;
+    current = f;
+    f.used = ++clock;
+    present();
+    return true;
+  };
   /** PEP 0028 §8.2: a box's frame starts loading on the press of a link that opens it (a sidebar row, a row on Home),
    *  not on the click that follows, so its site loads while the button is down. An already-ready frame needs only its
    *  renderer woken up when it is on the page the link names. The native click still decides whether it is shown. */
