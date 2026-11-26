@@ -17,6 +17,7 @@
   /** The route's word for the landing. WHY a word and not "index.html": it reads as what it is in the address bar, and a
    *  box's own top-level folder named like it is still reachable as "landing/" (a path ends in "/" or a file name). */
   const LANDING = 'landing';
+  const DEFAULT_REQUEST = '__vt_default';
 
   /** A path in a box's site as two are compared: no leading "/", no trailing "index.html" ("dashboard/index.html" and
    *  "dashboard/" are one page, so are "index.html" and ""). */
@@ -47,7 +48,7 @@
   }
 
   /** What the frame host reports, read: the box and the page of its site an href on the box's origin is
-   *  ({box, path, search, hash}; `v`, the page's own reload stamp, dropped), or null when it is no page of a box. */
+   *  ({box, path, search, hash}; internal reload and default selection stamps dropped), or null off the box's site. */
   function at(href) {
     const m = /^\/box\/([^/?#]+)\/([^?#]*)(\?[^#]*)?(#.*)?$/.exec(String(href || ''));
     if (!m) return null;
@@ -55,21 +56,28 @@
     try { box = decodeURIComponent(m[1]); path = decodeURIComponent(m[2]); } catch (e) { return null; }
     const params = new URLSearchParams((m[3] || '').slice(1));
     params.delete('v');
+    params.delete(DEFAULT_REQUEST);
     const search = params.toString();
     return { box, path: norm(path), search: search ? `?${search}` : '', hash: m[4] && m[4] !== '#' ? m[4] : '' };
   }
 
+  function defaultKeyOf(href) {
+    const key = new URLSearchParams(href.split('#')[0].split('?')[1]).get(DEFAULT_REQUEST);
+    return /^[0-9a-f]{40}(?:\+[0-9]+(?:\.[0-9]+)+)?$/.test(key) ? key : '';
+  }
+
   /** The href of a page of a box's site, on the box's origin: `path` from pathOf, `version` its reload stamp, `keep`
    *  the search and hash the frame was on (a live reload stays on the dashboard's open tab). */
-  function hrefOf(id, path, version, keep) {
+  function hrefOf(id, path, version, keep, implicit = false) {
     const params = new URLSearchParams(keep && keep.search ? keep.search.slice(1) : '');
     if (version) params.set('v', version);
+    if (implicit) params.set(DEFAULT_REQUEST, '1');
     const search = params.toString();
     const enc = String(path || '').split('/').map(encodeURIComponent).join('/');
     return `/box/${encodeURIComponent(id)}/${enc}${search ? `?${search}` : ''}${keep && keep.hash ? keep.hash : ''}`;
   }
 
-  const api = { LANDING, norm, pathOf, pageOf, hashOf, at, hrefOf };
+  const api = { LANDING, norm, pathOf, pageOf, hashOf, at, hrefOf, defaultKeyOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root && root.VT) root.VT.boxPage = api;
   else if (root) root.VTBoxPage = api;

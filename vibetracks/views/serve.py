@@ -115,7 +115,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterable, Mapping
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from ..core import attachments
 from ..safe_open import UnsafePath, open_no_symlinks
@@ -748,7 +748,7 @@ def make_handler(served: Served):
             if path in ("/rollup/review.json", "/rollup/feedback.json"):
                 return self._rollup(path[len("/rollup/"):-len(".json")], head)
             if path.startswith("/box/"):
-                return self._box(path[len("/box/"):], head)
+                return self._box(path[len("/box/"):], head, query)
             if path in ("/search", "/search/catalog"):
                 from ..core import search  # noqa: PLC0415 - PEP 0031: the search palette's read-only answers
                 return self._send(*search.route(served, config, path, query, self.headers), head)
@@ -885,7 +885,7 @@ def make_handler(served: Served):
                 served.tree().moved(str(folder))    # PEP 0028 §10: the next tree.json counts the new note
             return self._json(202, {"ok": True, **said})
 
-        def _box(self, rest: str, head: bool) -> None:
+        def _box(self, rest: str, head: bool, query: dict[str, list[str]]) -> None:
             if not served.owner():
                 return self._json(404, {"error": "a share bundle has no boxes"})
             from ..core import box_sites  # noqa: PLC0415
@@ -921,7 +921,17 @@ def make_handler(served: Served):
             opened = None
             if how == "package":
                 sites = box_sites.root(config.vt_home)
-                if build.get("phase") == "built" and build.get("cache_key"):
+                selection = query.get("__vt_default", [""])[0]
+                implicit = not rel and selection == "1"
+                if sub == box_sites.DASHBOARD and box_sites.CACHE_KEY.fullmatch(selection):
+                    # The redirect describes this exact built document. If it retired meanwhile, resolve again.
+                    base = box_sites.served_dir(folder, sites)
+                    if base is not None and base.name == selection:
+                        opened = _open_in(base.parent, base.name, files, keep=True)
+                    if opened is None:
+                        location = f"/box/{quote(track, safe='')}/?__vt_default=1"
+                        return self._send(307, b"", {"Location": location}, head)
+                elif not implicit and build.get("phase") == "built" and build.get("cache_key"):
                     # HEAD is what is built, as the view last saw it (a second at most): its build, at once
                     opened = _open_in(box_sites.box_dir(sites, folder), build["cache_key"], files, keep=True)
                 if opened is None:
@@ -937,6 +947,15 @@ def make_handler(served: Served):
                             return self._readme(track, folder, head, why=f"Its site did not build ({now.get('error')}), "
                                                                            "so this is its README.")
                         return self._building(track, folder, now, head)
+                    if implicit and box_sites.default_page_of(base):
+                        # WHY ask the built site: publication can beat the sidebar's next catalog read. Only a bare
+                        # track open asks for this lookup. A direct or explicitly selected landing still owns `/box/id/`.
+                        dashboard = _open_in(base.parent, base.name, ["dashboard", "index.html"], keep=True)
+                        if dashboard is not None:
+                            os.close(dashboard[0])
+                            stamp = urlencode({"__vt_default": base.name})
+                            location = f"/box/{quote(track, safe='')}/{box_sites.DASHBOARD}?{stamp}"
+                            return self._send(307, b"", {"Location": location}, head)
                     opened = _open_in(base.parent, base.name, files, keep=True)
             else:
                 built = how == "files"

@@ -26,8 +26,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from vibetracks.core import box_sites, boxes
+from vibetracks.views import serve
 
 from .test_box_sites import make_package_box
 from .test_boxes import GIT_ENV, git, make_box
@@ -124,6 +128,87 @@ class DefaultPageTest(Served):
             self.assertNotIn(b"vt-token", body, "the host page carries no token: it lives on the box's origin")
 
 
+class PublishedDefaultTest(unittest.TestCase):
+    root_url = "/box/served_agent/"
+    landing = b'<main id="authored-landing">Authored landing</main>'
+    overview = b'<main data-view="overview" id="published-overview">Stock Overview</main>'
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.folder = make_package_box(root, "served_agent", "Served Agent")
+        self.vt_home = root / "vt"
+        self.sites = box_sites.root(self.vt_home)
+        self.ref = box_sites.head(self.folder)
+        self.version = box_sites.site_builder()["version"]
+        self.key = f"{self.ref}+{self.version}"
+        self.box_dir = box_sites.box_dir(self.sites, self.folder)
+        self.entry = {"folder": str(self.folder), "site_default": "", "site_version": None,
+                      "site_build": {"kind": "package", "phase": "building", "cache_key": None}}
+        self.handler = serve.make_handler(SimpleNamespace(
+            config=SimpleNamespace(vt_home=self.vt_home), owner=lambda: True,
+            tree=lambda: SimpleNamespace(track=lambda track: self.entry if track == "served_agent" else None),
+        ))
+
+    def get(self, url: str):
+        parsed = urlsplit(url)
+        path = parsed.path.removeprefix("/box/")
+        handler = object.__new__(self.handler)
+        handler.path, handler.headers = url, {}
+        replies = []
+        handler._send = lambda status, body, headers, head=False: replies.append((status, headers, body))
+        handler._box(path, False, parse_qs(parsed.query))
+        return replies[0]
+
+    def publish(self, *, dashboard: bool = True, version: str | None = None, overview: bytes | None = None) -> str:
+        # The cache is already readable while the catalog snapshot sent to the browser remains in `building`.
+        version = version or self.version
+        key = f"{self.ref}+{version}"
+        stage = self.box_dir / ".staged"
+        stage.mkdir(parents=True)
+        (stage / "index.html").write_bytes(self.landing)
+        (stage / "blackbox-build.json").write_text(json.dumps({"package": f"blackbox-agent {version}"}), encoding="utf-8")
+        if dashboard:
+            (stage / "dashboard").mkdir()
+            (stage / "dashboard" / "index.html").write_bytes(overview if overview is not None else self.overview)
+        stage.rename(self.box_dir / key)
+        return key
+
+    def test_first_bare_open_resolves_a_published_dashboard_ahead_of_the_catalog(self) -> None:
+        self.publish()
+        self.assertEqual(self.get(self.root_url)[2], self.landing)
+        self.assertEqual(self.get(self.root_url + "index.html")[2], self.landing)
+        status, headers, _ = self.get(self.root_url + "?__vt_default=1")
+        canonical = self.root_url + "dashboard/?" + urlencode({"__vt_default": self.key})
+        self.assertEqual(status, 307)
+        self.assertEqual(headers["Location"], canonical)
+        self.assertEqual(self.get(canonical)[2], self.overview)
+
+    def test_selected_revision_cannot_resolve_to_other_overview_bytes(self) -> None:
+        declared = self.root_url + "?__vt_default=1"
+        older = self.publish(version="0.0.1", overview=b'<main id="old-overview">Old dashboard</main>')
+        first = self.get(declared)[1]["Location"]
+        self.entry["site_build"] = {"kind": "package", "phase": "built", "cache_key": older}
+        self.publish()
+        status, headers, _ = self.get(first)
+        self.assertEqual((status, headers["Location"]), (307, declared))
+        current = self.get(declared)[1]["Location"]
+        self.assertNotEqual(current, first)
+        self.assertEqual(self.get(current)[2], self.overview)
+
+    def test_unresolved_package_keeps_building_failed_and_legacy_fallbacks(self) -> None:
+        url = self.root_url + "?__vt_default=1"
+        with mock.patch.object(box_sites, "ensure", return_value={"phase": "building", "head": self.ref}):
+            self.assertIn(b'data-box-building="served_agent"', self.get(url)[2])
+        with mock.patch.object(box_sites, "ensure", return_value={"phase": "failed", "error": "fixture failure"}):
+            self.assertIn(b"fixture failure", self.get(url)[2])
+        self.publish(dashboard=False)
+        status, _, body = self.get(url)
+        self.assertEqual((status, body), (200, self.landing))
+        self.assertEqual(self.get(self.root_url + "dashboard/")[0], 404)
+
+
 # ------------------------------------------------------------------------------------------------ the address, in node
 
 ROUTES = r"""
@@ -181,6 +266,17 @@ class AddressTest(unittest.TestCase):
                           {"box": "served_agent", "path": "", "search": "", "hash": ""},
                           {"box": "served_agent", "path": "", "search": "", "hash": ""},
                           {"box": "a b", "path": "x y/", "search": "", "hash": ""}, None, None])
+
+    def test_only_the_internal_default_request_carries_the_selection(self) -> None:
+        key = "9" * 40 + "+0.1.27.4"
+        selection = f"/box/served_agent/dashboard/?{urlencode({'__vt_default': key, 'mode': 'full'})}#spec"
+        self.assertEqual(routes(["hrefOf", "served_agent", "", None, None, True],
+                                ["hrefOf", "served_agent", "", None, None], ["at", selection],
+                                ["defaultKeyOf", selection], ["defaultKeyOf", "/box/served_agent/?__vt_default=1"],
+                                ["defaultKeyOf", "/box/served_agent/dashboard/?v=" + key]),
+                         ["/box/served_agent/?__vt_default=1", "/box/served_agent/",
+                          {"box": "served_agent", "path": "dashboard/", "search": "?mode=full", "hash": "#spec"},
+                          key, "", ""])
 
 
 # ------------------------------------------------------------------------------------------------ in a browser

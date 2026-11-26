@@ -379,6 +379,10 @@ def served_dir(folder: Path, cache: Path) -> Path | None:
 DASHBOARD = "dashboard/"
 
 
+def default_page_of(site: Path | None) -> str:
+    return DASHBOARD if site is not None and (site / DASHBOARD / "index.html").is_file() else ""
+
+
 def default_page(folder: Path, cache: Path) -> str:
     """The page of the box's site its track opens on: ``dashboard/`` when the site being served has
     ``dashboard/index.html`` (a package box once built: the stock dashboard; a files box that commits one), else ``""``,
@@ -389,7 +393,7 @@ def default_page(folder: Path, cache: Path) -> str:
     folder = Path(folder)
     how = kind(folder)
     base = served_dir(folder, cache) if how == "package" else folder / "site" if how == "files" else None
-    return DASHBOARD if base is not None and (base / DASHBOARD / "index.html").is_file() else ""
+    return default_page_of(base)
 
 
 @contextmanager

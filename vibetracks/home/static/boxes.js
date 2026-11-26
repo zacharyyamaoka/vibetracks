@@ -1000,8 +1000,8 @@
   }
   /** A page of the box's site, framed by the frame host (box-frame.html) on the box's origin, which says where the box's
    *  page is as the reader moves in it (PEP 0028 §8). */
-  function siteOf(t, path, version, keep, generation) {
-    const src = VT.boxPage.hrefOf(t.id, path, version, keep);
+  function siteOf(t, path, version, keep, generation, implicit) {
+    const src = VT.boxPage.hrefOf(t.id, path, version, keep, implicit);
     const issued = generation ? `&generation=${generation}` : '';
     return `${boxOrigin()}/static/box-frame.html?src=${encodeURIComponent(src)}&parent=${encodeURIComponent(location.origin)}${issued}`;
   }
@@ -1019,10 +1019,13 @@
   /** WHY 17 s: the frame host's own bound (box-frame.html: the stock dashboard's longest wait before it says ready). A
    *  frame whose host never says it has drawn (vt serve restarting under it, an error page) is shown after it, as is. */
   const MOST_MS = 17000;
-  function go(f, t, path, version, keep) {
+  function go(f, t, path, { version, keep, implicit = false } = {}) {
     if (waking?.frame === f) waking = null;
     const gen = (f.gen = (f.gen || 0) + 1);
-    const url = siteOf(t, path, version, keep, gen);
+    const url = siteOf(t, path, version, keep, gen, implicit);
+    f.v = siteRevision(t);
+    f.implicit = implicit;
+    f.resolvingDefault = implicit;
     f.onPage = { box: t.id, path, search: keep ? keep.search : '', hash: keep ? keep.hash : '' };
     f.el.dataset.page = path;
     f.ready = false;
@@ -1088,19 +1091,27 @@
     // too. WHY explicit: the route alone shows a kept frame as it was left. (Written against go(t, …) before frames were
     // kept, this sent nothing: a search hit in a kept box opened the box on its old page.)
     const f = frames.get(id) || make(t);
-    go(f, t, wanted(t, { page }), null, frame ? { search: '', hash: frame } : null);
-    f.v = siteRevision(t);
+    const path = wanted(t, { page });
+    go(f, t, path, { keep: frame ? { search: '', hash: frame } : null, implicit: implicitDefault(t, page, path) });
     f.used = ++clock;
     present();
     evict();
     return true;
   };
   /** The page of the open box's site the route names: its default page (site_default: the dashboard when it has one). */
-  const wanted = (t, r) => VT.boxPage.pathOf(r && r.page, t.site_default);
+  const defaultPage = (t, f) => t.site_default ||
+    ((f ?? frames.get(t.id))?.resolvedDefault?.catalog === siteRevision(t) ? 'dashboard/' : '');
+  const wanted = (t, r) => VT.boxPage.pathOf(r && r.page, defaultPage(t));
+  const implicitDefault = (t, page, path) => !page && !path && t.site_build?.kind === 'package';
+  const sameRevision = (f, revision) => f.v === revision ||
+    (f.resolvedDefault?.catalog === revision && f.v === f.resolvedDefault.key);
+  const onWantedPage = (f, path, implicit) => f.onPage?.path === path && (path !== '' || f.implicit === implicit);
   X.keptSwitch = (from, route) => {
     if (pane.hidden || !current || current !== onScreen || current.box !== from || !current.ready || dragging()) return null;
     const t = byId.get(route.id), f = frames.get(route.id);
-    if (!t || !f?.ready || f.onPage?.path !== wanted(t, route) || f.v !== siteRevision(t)) return null;
+    if (!t || !f?.ready) return null;
+    const path = wanted(t, route);
+    if (!onWantedPage(f, path, implicitDefault(t, route.page, path)) || !sameRevision(f, siteRevision(t))) return null;
     return () => {
       // The mounted shell skips sync(). Consume the press here so a later switch can park this frame normally.
       waking = null;
@@ -1116,18 +1127,18 @@
     const t = byId.get(id);
     if (!t || !X.active()) return;
     const path = wanted(t, { page });
+    const implicit = implicitDefault(t, page, path);
     const held = frames.get(id);
     if (held) {
-      if (!pane.hidden && held !== current && held !== onScreen && held.ready && held.onPage?.path === path &&
-          held.v === siteRevision(t) && !link.hasAttribute('target') && !link.hasAttribute('download')) {
+      if (!pane.hidden && held !== current && held !== onScreen && held.ready && onWantedPage(held, path, implicit) &&
+          sameRevision(held, siteRevision(t)) && !link.hasAttribute('target') && !link.hasAttribute('download')) {
         waking = { frame: held, link, from: location.hash };
         present();
       }
       return;
     }
     const f = make(t);
-    go(f, t, path);
-    f.v = siteRevision(t);
+    go(f, t, path, { implicit });
     f.used = ++clock;
     present();
     evict();
@@ -1177,8 +1188,9 @@
       return;
     }
     const path = wanted(t, r);
+    const implicit = implicitDefault(t, r.page, path);
     const f = frames.get(t.id) || make(t);
-    if (!f.onPage || f.onPage.path !== path) { go(f, t, path); f.v = siteRevision(t); }
+    if (!onWantedPage(f, path, implicit)) go(f, t, path, { implicit });
     f.used = ++clock;
     if (current !== f || wakeEnded) { current = f; present(); }
     evict();
@@ -1201,21 +1213,19 @@
         continue;
       }
       const v = siteRevision(t);
-      if (v === f.v) continue;
+      if (sameRevision(f, v)) continue;
       // WHY a parked frame waits for a build: vt serve keeps 16 sites built (PEP 0028 §3), so a new box's build can remove
       // a kept box's; reloading it then would ask for that build again and remove the next one's, round the kept boxes
       if (f !== current && !v) continue;
-      f.v = v;
       const r = VT.route;
-      let path;
-      if (f === current && r && r.name === 'track' && r.id === f.box) path = wanted(t, r);
-      else {
-        // a parked frame on the page its track opened on follows that page (the landing while it built → the dashboard)
-        const old = before.get(f.box);
-        const at = f.onPage ? f.onPage.path : '';
-        path = old && VT.boxPage.pageOf(at, old.site_default) === '' ? wanted(t, null) : at;
-      }
-      go(f, t, path, v, f.onPage && f.onPage.path === path ? f.onPage : null);
+      const at = f.onPage?.path || '';
+      const old = before.get(f.box);
+      const onRoute = f === current && r?.name === 'track' && r.id === f.box;
+      const explicitLanding = at === '' && !f.implicit && old?.site_build?.kind === 'package';
+      const page = onRoute ? r.page : explicitLanding ? VT.boxPage.LANDING :
+        VT.boxPage.pageOf(at, old ? defaultPage(old, f) : '');
+      const path = wanted(t, { page });
+      go(f, t, path, { version: v, keep: at === path ? f.onPage : null, implicit: implicitDefault(t, page, path) });
     }
     present();
   }
@@ -1248,6 +1258,17 @@
     const here = VT.boxPage.at(m.href);
     // WHY the generation: the same WindowProxy lives across wrapper navigations, including late reports.
     if (!here || here.box !== f.box || m.generation !== String(f.gen)) return;
+    if (f.resolvingDefault) {
+      f.resolvingDefault = false;
+      const key = here.path === 'dashboard/' && VT.boxPage.defaultKeyOf(m.href);
+      if (key) {
+        // WHY this generation only: the server resolved the bare open before a catalog poll. Its canonical doc
+        // determines the bare hash and lets the first poll confirm the build without navigating a warm frame again.
+        f.resolvedDefault = { catalog: f.v, key };
+        f.v = key;
+        f.implicit = false;
+      }
+    }
     f.onPage = here;
     f.el.dataset.page = here.path;
     // §8.3: has its page drawn itself (a host that does not say is taken at its word: drawn)
@@ -1256,7 +1277,8 @@
     const r = VT.route, t = byId.get(here.box);
     if (f !== current || !t || !r || r.name !== 'track' || r.id !== here.box) return;
     const query = (location.hash.split('?')[1]) || '';
-    const hash = VT.boxPage.hashOf(here.box, VT.boxPage.pageOf(here.path, t.site_default), query);
+    const page = here.path === '' && r.page === VT.boxPage.LANDING ? r.page : VT.boxPage.pageOf(here.path, defaultPage(t, f));
+    const hash = VT.boxPage.hashOf(here.box, page, query);
     if (hash === location.hash) return;
     // WHY read the address too: a user can choose a new route before its queued hashchange updates VT.route.
     const requested = VT.parseRoute();
