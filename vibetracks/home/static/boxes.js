@@ -168,7 +168,7 @@
 
   const folded = (key) => !!((VT.S.boxFold || {})[key]);
   /** Every row of a section, depth-first, through trackRow (sidebar.js), and the tree object trackRow reads. */
-  function sectionRows(roots, L, r, ui, trackRow, key, cls = '', flat = false) {
+  function sectionRows(roots, L, r, ui, trackRow, group, label, cls = '', flat = false) {
     // flat (Group by None or State): every row at one indent, none folding, none under a parent
     const kidsOf = (t) => (flat ? [] : L.kids.get(t.id));
     const below = (t) => kidsOf(t).flatMap((k) => [k, ...below(k)]);
@@ -182,13 +182,16 @@
       if (open) kids.forEach((k) => walk(k, depth + 1));
     };
     roots.forEach((t) => walk(t, 0));
-    return `<div class="stree${cls ? ' ' + cls : ''}" role="tree" aria-label="${esc(key)}" data-box-section="${esc(key)}"${key === 'Tracks' ? ' data-testid="vt-side-tree"' : ''}>${h}</div>`;
+    return `<div class="stree${cls ? ' ' + cls : ''}" role="tree" aria-label="${esc(label)}" data-box-section="${esc(label)}" data-box-group="${esc(group)}"${group === 'tracks' ? ' data-testid="vt-side-tree"' : ''}>${h}</div>`;
   }
   function header(key, label, opts = {}) {
     const fold = folded(key);
     const tools = opts.view ? `<span class="boxtools"><span class="boxview" role="button" tabindex="0" data-act="boxviewmenu" data-pop aria-haspopup="menu" aria-label="View options" title="Group by, sort by, show; a new section">${ICON.view}</span></span>`
       : opts.remove ? `<span class="boxtools"><span class="boxsecx" role="button" tabindex="0" data-act="boxsectionremove" data-name="${esc(opts.remove)}" aria-label="${esc('Remove the section ' + opts.remove)}" title="Remove this section (its tracks go back to the tree)">${VT.ui.icon({ name: 'x' })}</span></span>` : '';
-    return `<div class="sgh boxsec" data-testid="${key === 'tracks' ? 'vt-side-tracks-header' : 'vt-side-section'}" data-key="${esc(key)}"><span class="boxsech" role="button" tabindex="0" data-act="boxfold" data-id="${esc(key)}" aria-expanded="${!fold}">${esc(label)}</span>${tools}</div>`;
+    // WHY show section disclosure at rest: people need to see which sections are open without moving the pointer.
+    const labelText = `<span class="boxseclabel" title="${esc(label)}">${esc(label)}</span>`;
+    const chevron = VT.ui.icon({ name: 'caret', cls: 'boxsecchevron' });
+    return `<div class="sgh boxsec" data-testid="${key === 'tracks' ? 'vt-side-tracks-header' : 'vt-side-section'}" data-key="${esc(key)}" data-box-heading="${esc(key)}"><button class="boxsech" type="button" data-act="boxfold" data-id="${esc(key)}" aria-expanded="${!fold}">${labelText}${chevron}</button>${tools}</div>`;
   }
   /** The sidebar's tracks in box mode (sidebar.js calls this in place of its tree of notes). */
   X.rows = (r, ui, trackRow) => {
@@ -204,7 +207,7 @@
         if (!rows.length) continue;
         const key = `state:${word}`;
         out += header(key, text);
-        if (!folded(key)) out += sectionRows(rows, L, r, ui, trackRow, `Tracks: ${text}`, '', true);
+        if (!folded(key)) out += sectionRows(rows, L, r, ui, trackRow, key, `Tracks: ${text}`, '', true);
       }
       return out;
     };
@@ -215,16 +218,17 @@
     // top in every grouping, and Group by State puts a header per state word under it (PEP 0027 §4).
     if (L.pinned.length) {
       h += header('pinned', 'Pinned', { view: true });
-      if (!folded('pinned')) h += sectionRows(L.pinned, L, r, ui, trackRow, 'Pinned', '', flat);
-      h += v.group === 'state' ? byState() : sectionRows(rest, L, r, ui, trackRow, 'Tracks', 'boxafterpins', flat);
+      if (!folded('pinned')) h += sectionRows(L.pinned, L, r, ui, trackRow, 'pinned', 'Pinned', '', flat);
+      h += v.group === 'state' ? byState() : '<div class="box-drop-inline" data-box-heading="tracks" aria-hidden="true"></div>'
+        + sectionRows(rest, L, r, ui, trackRow, 'tracks', 'Tracks', 'boxafterpins', flat);
     } else {
       h += header('tracks', 'Tracks', { view: true });
-      if (!folded('tracks')) h += v.group === 'state' ? byState() : sectionRows(rest, L, r, ui, trackRow, 'Tracks', '', flat);
+      if (!folded('tracks')) h += v.group === 'state' ? byState() : sectionRows(rest, L, r, ui, trackRow, 'tracks', 'Tracks', '', flat);
     }
     for (const name of view.sections) {
       const key = `section:${name}`;
       h += header(key, name, { remove: name });
-      if (!folded(key)) h += sectionRows(L.roots(key), L, r, ui, trackRow, name, '', flat);
+      if (!folded(key)) h += sectionRows(L.roots(key), L, r, ui, trackRow, key, name, '', flat);
     }
     // Headless Tree takes the rows once they are in the page (the render that called this inserts them first)
     Promise.resolve().then(mountTree);
@@ -643,7 +647,17 @@
       });
     },
     /** The end of a drag: one move, as `vt tree move` would make it. */
-    boxdrop(target) { if (target && target.ok) tree(target.body, true); return false; },
+    boxdrop(target) {
+      if (target && target.ok) tree(target.body, true).then((said) => {
+        // WHY: the first move in an automatic view is real work, then Manual shows the saved order.
+        if (said && !X.manual()) {
+          VT.S.boxView = Object.assign(X.prefs(), { group: 'parent', sort: 'manual' });
+          VT.save();
+          VT.render();
+        }
+      });
+      return false;
+    },
   });
   function step(id, by) {
     const sib = siblingsOf(id);
@@ -738,13 +752,23 @@
     import(/* @vite-ignore */ treeUrl()).then((m) => { HT = m; mountTree(); })
       .catch((e) => { console.warn('Vibe Tracks: Headless Tree did not load, so the rows do not drag:', e); });
   }
-  const canDrag = () => X.active() && X.manual() && !!(VT.B && VT.B.can('edit')) && !VT.editing;
+  const canDrag = (items) => X.active() && !!(VT.B && VT.B.can('edit')) && !VT.editing
+    && (!items || items.every((item) => !item.getId().startsWith('/')));
   const treeOf = () => (ht && ht.getElement() && ht.getElement().isConnected ? ht : null);
   /** A row is being dragged, by the pointer or the keyboard: Headless Tree's own drag state. */
   function dragging() { const d = ht && ht.getState().dnd; return !!(d && d.draggedItems && d.draggedItems.length); }
   const byKeys = () => dragging() && [1, 2].includes(ht.getState().assistiveDndState);   // Started, Dragging
   const rowId = (el) => el.dataset.node.slice('track:'.length);
   const ROW = '[role="treeitem"][data-node^="track:"]';
+  const HEADING = '[data-box-heading]';
+  const DROP = `${ROW}, ${HEADING}`;
+  // A slash cannot occur in a track ID. Headless Tree sees the section headings as parents of their displayed rows.
+  const nodeId = (el) => el.matches(HEADING) ? `/${el.dataset.boxHeading}` : rowId(el);
+  function nameOf(id) {
+    if (id.startsWith('/section:')) return id.slice(9);
+    if (id.startsWith('/state:')) return STATES.find(([state]) => state === id.slice(7))[1];
+    return id === '/pinned' ? 'Pinned' : id === '/tracks' ? 'Tracks' : X.nameOf(id);
+  }
   /** px per level and from a row's edge to its title, as sidebar.js's CSS draws them (--tree-ind, the lead slot). */
   function geometry(rows) {
     const ind = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tree-ind')) || 14;
@@ -752,40 +776,71 @@
     const lead = t ? t.getBoundingClientRect().left - r.getBoundingClientRect().left - (+r.dataset.depth || 0) * ind : 36;
     return { ind, lead };
   }
-  /** After every render: Headless Tree over the tree section's rows as drawn, in the manual tree only (PEP 0027 §4). */
-  function mountTree() {
-    const section = HT && canDrag() ? document.querySelector('[data-box-section="Tracks"]') : null;
-    if (!section) { if (ht) ht.registerElement(null); return; }
-    if (!ht) {
-      ht = VT.boxTree.create(HT, { children: (id) => kids.get(id) || [], name: (id) => X.nameOf(id), canDrag,
-        onMove: (body) => VT.actions.boxdrop({ ok: true, body }), onChange: paint });
+  /** Convert the displayed parent to an atomic move in the file. A computed state group only supplies a neighbour. */
+  function dropMove(body) {
+    const track = byId.get(body.id);
+    if (!track || !body.parent) return;
+    if (body.parent === '/pinned') {
+      body.pinned = true;
+      delete body.parent;
+    } else {
+      if (view.pinned.includes(body.id)) body.pinned = false;
+      if (body.parent.startsWith('/section:')) {
+        body.section = body.parent.slice(9);
+        delete body.parent;
+      } else {
+        const neighbour = byId.get(body.before || body.after);
+        if (body.parent.startsWith('/state:') && !neighbour) return;
+        body.parent = neighbour ? neighbour.parent : body.parent.startsWith('/') ? null : body.parent;
+        if (track.section) body.section = null;
+      }
     }
-    if (ht.getElement() === section && dragging()) return;   // the drag in flight keeps the rows it measures
+    VT.actions.boxdrop({ ok: true, body });
+  }
+  /** After every render, hand Headless Tree the rows in the order and groups drawn by the sidebar. */
+  function mountTree() {
+    const container = HT && canDrag() ? document.querySelector('[data-testid="vt-home-sidebar"] .side-list') : null;
+    if (!container) { if (ht) ht.registerElement(null); return; }
+    if (!ht) {
+      ht = VT.boxTree.create(HT, { children: (id) => kids.get(id) || [], name: nameOf, canDrag,
+        canDrop: (_items, target) => target.item.getId() !== VT.boxTree.ROOT, onMove: dropMove, onChange: paint });
+    }
+    if (ht.getElement() === container && dragging()) return;   // the drag in flight keeps the rows it measures
     if (byKeys()) ht.stopKeyboardDrag();                        // its rows left the page
+    const headings = [...container.querySelectorAll(HEADING)];
+    const groups = new Map([...container.querySelectorAll('[data-box-group]')].map((el) => [el.dataset.boxGroup, el]));
+    const flat = X.prefs().group !== 'parent';
     const L = layout(true);
     kids.clear();
-    kids.set(VT.boxTree.ROOT, L.roots(null).map((t) => t.id));
-    for (const t of L.list) kids.set(t.id, (L.kids.get(t.id) || []).map((k) => k.id));
-    const rows = [...section.querySelectorAll(ROW)];
+    kids.set(VT.boxTree.ROOT, headings.map(nodeId));
+    for (const t of L.list) kids.set(t.id, flat ? [] : L.kids.get(t.id).map((k) => k.id));
+    for (const heading of headings) {
+      const group = groups.get(heading.dataset.boxHeading);
+      kids.set(nodeId(heading), group ? [...group.querySelectorAll(ROW)].filter((el) => el.dataset.depth === '0').map(rowId) : []);
+    }
+    const rows = [...container.querySelectorAll(ROW)];
+    const nodes = [...container.querySelectorAll(DROP)];
     ht.setConfig((c) => Object.assign({}, c, { indent: geometry(rows).ind }));
-    ht.applySubStateUpdate('expandedItems', rows.filter((el) => el.getAttribute('aria-expanded') === 'true').map(rowId));
+    const expanded = rows.filter((el) => el.getAttribute('aria-expanded') === 'true').map(rowId);
+    ht.applySubStateUpdate('expandedItems', [...expanded, ...headings.filter((el) => groups.has(el.dataset.boxHeading)).map(nodeId)]);
     ht.rebuildTree();
     const items = ht.getItems();
     // WHY: a drop is measured on Headless Tree's rows; were they not the rows on screen, it would move the wrong track
-    if (items.length !== rows.length || items.some((it, i) => it.getId() !== rowId(rows[i]))) {
+    if (items.length !== nodes.length || items.some((it, i) => it.getId() !== nodeId(nodes[i]))) {
       ht.registerElement(null);
       rows.forEach((el) => { el.draggable = false; });
       console.warn('Vibe Tracks: the tree on screen is not the tree Headless Tree reads, so the rows do not drag');
       return;
     }
-    if (ht.getElement() !== section) {
+    if (ht.getElement() !== container) {
       ht.registerElement(null);
-      ht.registerElement(section);
-      section.addEventListener('keydown', keyDrag);
+      ht.registerElement(container);
+      container.addEventListener('keydown', keyDrag);
     }
     items.forEach((it, i) => {
-      const el = rows[i], meta = it.getItemMeta();
+      const el = nodes[i], meta = it.getItemMeta();
       if (it.getElement() !== el) { it.registerElement(null); it.registerElement(el); }
+      if (!el.matches(ROW)) return;
       el.draggable = true;
       el.setAttribute('aria-setsize', String(meta.setSize));
       el.setAttribute('aria-posinset', String(meta.posInSet + 1));
@@ -801,6 +856,10 @@
     bar.hidden = true;
     const tree = treeOf();
     const target = tree && dragging() && !refused ? tree.getDragTarget() : null;
+    if (target && !VT.boxTree.ordered(target) && target.item.getId().startsWith('/state:')) {
+      said.textContent = '';
+      return;
+    }
     said.textContent = target && byKeys() ? whereSaid(target) : '';
     if (!target) return;
     if (!VT.boxTree.ordered(target)) {
@@ -811,16 +870,17 @@
     const line = tree.getDragLineData();
     if (!line) return;
     const box = tree.getElement().getBoundingClientRect();
-    const lead = geometry([...tree.getElement().querySelectorAll(ROW)]).lead - 4;
-    bar.style.left = `${Math.round(box.left + line.left + lead)}px`;
+    const { ind, lead } = geometry([...tree.getElement().querySelectorAll(ROW)]);
+    const inset = lead - ind - 4;  // the synthetic section level has no visible indent
+    bar.style.left = `${Math.round(box.left + line.left + inset)}px`;
     bar.style.top = `${Math.round(box.top + line.top - 1)}px`;
-    bar.style.width = `${Math.max(40, Math.round(line.width - lead - 6))}px`;
+    bar.style.width = `${Math.max(40, Math.round(line.width - inset - 6))}px`;
     bar.hidden = false;
   }
   function whereSaid(target) {
-    const name = (it) => X.nameOf(it.getId());
+    const name = (it) => nameOf(it.getId());
     const moving = ht.getState().dnd.draggedItems.map(name).join(', ');
-    if (!VT.boxTree.ordered(target)) return `${moving}: onto ${name(target.item)}, as its sub-track. Enter drops, Escape cancels.`;
+    if (!VT.boxTree.ordered(target)) return `${moving}: onto ${name(target.item)}${target.item.getId().startsWith('/') ? '' : ', as its sub-track'}. Enter drops, Escape cancels.`;
     const under = target.item.getId() === VT.boxTree.ROOT ? 'at the top level' : `under ${name(target.item)}`;
     return `${moving}: ${under}, place ${target.insertionIndex + 1}. Enter drops, Escape cancels.`;
   }
@@ -829,30 +889,43 @@
   // listener per event on the document, as React would attach them
   const HANDLERS = { dragstart: 'onDragStart', dragenter: 'onDragEnter', dragover: 'onDragOver', dragleave: 'onDragLeave',
     drop: 'onDrop', dragend: 'onDragEnd' };
+  function dropPosition(ev, el) {
+    // A heading is only a destination, never a sibling. Its entire height receives tracks, even when collapsed.
+    const heading = el.matches(HEADING), box = el.getBoundingClientRect();
+    return { clientX: ev.clientX + (ht.getConfig().indent || 14),
+      clientY: heading ? box.top + box.height / 2 : ev.clientY, dataTransfer: ev.dataTransfer,
+      preventDefault: () => ev.preventDefault(), stopPropagation: () => ev.stopPropagation() };
+  }
   for (const [type, handler] of Object.entries(HANDLERS)) {
     document.addEventListener(type, (ev) => {
       const at = ev.target && ev.target.closest ? ev.target : null;
       const tree = treeOf();
-      const row = at && tree ? at.closest(ROW) : null;
+      const row = at && tree ? at.closest(DROP) : null;
       if (!row || !tree.getElement().contains(row)) {
-        // a box row outside Headless Tree's section (Pinned, a section, another view) has no drag of its own
+        // a link outside the editable Headless Tree model has no sidebar drag of its own
         if (type === 'dragstart' && at && X.active() && at.closest('[data-box-section]')) ev.preventDefault();
         if (type === 'dragend') endDrag();
         return;
       }
       if (type === 'dragstart') {
-        if (!canDrag() || (pressedOn && pressedOn.closest && pressedOn.closest('[data-act="rowmenu"], [data-act="treefold"], input'))) { ev.preventDefault(); return; }
+        if (!row.matches(ROW) || !canDrag() || (pressedOn && pressedOn.closest && pressedOn.closest('[data-act="rowmenu"], [data-act="treefold"], input'))) { ev.preventDefault(); return; }
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
         refused = false;
         document.documentElement.classList.add('vt-boxdragging');
       }
-      const props = tree.getItemInstance(rowId(row)).getProps();
+      const props = tree.getItemInstance(nodeId(row)).getProps();
+      // State headings present computed data. Drops still work on the rows, which are real tracks.
+      if (row.dataset.boxHeading?.startsWith('state:') && ['dragenter', 'dragover', 'drop'].includes(type)) {
+        refused = true;
+        paint();
+        return;
+      }
       if (type === 'dragenter' || type === 'dragover') {
         // WHY its dragover on a dragenter too: a browser sends dragover on a timer of its own (and may skip one while the
         // pointer moves), so the first event over a new row is its dragenter; the target follows the pointer from there
-        props.onDragOver(ev);
+        props.onDragOver(dropPosition(ev, row));
         refused = !ev.defaultPrevented;
-        if (type === 'dragenter') props.onDragEnter(ev);
+        if (type === 'dragenter') props.onDragEnter(dropPosition(ev, row));
         paint();
         return;
       }
@@ -864,7 +937,7 @@
         if (ev.clientX < box.left || ev.clientX >= box.right || ev.clientY < box.top || ev.clientY >= box.bottom) props.onDragLeave(ev);
         return;
       }
-      if (props[handler]) props[handler](ev);
+      if (props[handler]) props[handler](type === 'drop' ? dropPosition(ev, row) : ev);
       if (type === 'drop' || type === 'dragend') endDrag();
     });
   }
@@ -1034,7 +1107,7 @@
     const r = VT.route;
     const t = r && r.name === 'track' ? byId.get(r.id) : null;
     const main = document.querySelector('#vt-home > main.main');
-    // a box row is a link, and drags only where Headless Tree reads it (mountTree: the manual tree's section)
+    // a box row is a link, and drags only where Headless Tree reads it
     document.querySelectorAll('[data-box-section] a[role="treeitem"]').forEach((a) => { a.draggable = false; });
     mountTree();
     if (!t || !X.active() || !main) {

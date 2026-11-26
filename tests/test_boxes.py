@@ -250,6 +250,37 @@ class VerbsTest(Root):
         self.assertTrue(self.folders["c1_agent"].is_dir())
         self.assert_boxes_untouched()
 
+    def test_sidebar_move_positions_a_track_in_a_section_without_changing_its_parent(self) -> None:
+        self.run_op("section-add", name="Robots")
+        self.run_op("section-add", name="Personal")
+        self.run_op("section", id="c2_agent", name="Robots")
+        self.run_op("section", id="t1_agent", name="Personal")
+        self.run_op("pin", id="c2_agent")
+        boxes.act(self.vthome, {"op": "move", "id": "c2_agent", "pinned": False, "section": "Personal", "before": "t1_agent"})
+        tree = boxes.read(self.path)
+        self.assertEqual(tree["pinned"], [])
+        self.assertEqual([row["id"] for row in tree["tracks"] if row.get("section") == "Personal"], ["c2_agent", "t1_agent"])
+        self.assertIn(("c2_agent", "p_agent"), self.shape(tree))
+        before = self.path.read_bytes()
+        with self.assertRaisesRegex(boxes.TreeError, "no longer in the destination list"):
+            boxes.act(self.vthome, {"op": "move", "id": "c2_agent", "section": "Robots", "after": "t1_agent"})
+        self.assertEqual(self.path.read_bytes(), before)
+        boxes.act(self.vthome, {"op": "move", "id": "c2_agent", "parent": "t1_agent", "section": None})
+        self.assertIn(("c2_agent", "t1_agent"), self.shape())
+        self.assertFalse(any(row.get("section") for row in boxes.read(self.path)["tracks"] if row["id"] == "c2_agent"))
+        self.assert_boxes_untouched()
+
+    def test_sidebar_move_reorders_pins_without_changing_the_tracks(self) -> None:
+        self.run_op("section-add", name="Robots")
+        self.run_op("section", id="c2_agent", name="Robots")
+        self.run_op("pin", id="c1_agent")
+        original = boxes.read(self.path)["tracks"]
+        boxes.act(self.vthome, {"op": "move", "id": "c2_agent", "pinned": True, "before": "c1_agent"})
+        boxes.act(self.vthome, {"op": "move", "id": "c1_agent", "pinned": True, "before": "c2_agent"})
+        tree = boxes.read(self.path)
+        self.assertEqual(tree["pinned"], ["c1_agent", "c2_agent"])
+        self.assertEqual(tree["tracks"], original)
+
     def test_a_key_this_version_does_not_know_survives_every_verb(self) -> None:
         # WHY: the tree grows keys (a track's append-only status list, vibetracks_agent PEP 0002) with no migration
         tree = boxes.read(self.path)

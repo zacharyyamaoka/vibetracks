@@ -115,6 +115,8 @@ or computes a state word. Controls follow the bundle's capabilities, so an expor
 Stop, re-run, rename or Accept; they are absent, not greyed out. [`docs/VIEWS.md`](docs/VIEWS.md) is the view set, one
 view per pick.
 
+The owner sidebar supports dragging tracks across sections and into parents. [See the sidebar walkthrough](reports/sidebar-reordering-2026-11-25.html).
+
 ## Develop
 
 ```bash
@@ -135,7 +137,7 @@ Vibe Tracks is a standalone app: `vt serve` is the whole of it, page and API. On
 runs as Stable / Preview release channels (`stable-preview.json`, read by the stable-preview-switcher runtime);
 [`CLAUDE.md`](CLAUDE.md) says what each channel runs and why.
 
-[Dashboard switching benchmark and capture](reports/dashboard-revisits-2026-11-25.html)
+[Dashboard switching benchmark and capture](reports/dashboard-revisits-2026-11-25.html) · [First-open architecture and benchmarks](reports/dashboard-first-open-2026-11-25.html)
 
 ## Status
 
