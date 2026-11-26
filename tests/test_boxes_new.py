@@ -30,7 +30,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from vibetracks.core import boxes
+from vibetracks.core import box_sites, boxes
 
 from .test_boxes import GIT_ENV, git, make_box
 from .test_vt_serve import Server
@@ -363,10 +363,20 @@ class ActTreeNewTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.server = Server(self.root, {"edit": True, "rename": True})
-        self.addCleanup(self.server.close)
+        self.addCleanup(self.close_server)
         self.a = make_box(self.home, "a_agent", "A Agent")
         self.path = boxes.tree_path(self.server.config.vt_home)
         boxes.write(self.path, boxes.apply(boxes.read(self.path), "add", {"path": str(self.a)})[0])
+
+    def close_server(self) -> None:
+        self.server.close()
+        tree = self.server.served.tree_view
+        if tree is not None:
+            tree.thread.join(timeout=10)
+            self.assertFalse(tree.thread.is_alive(), "the fixture tree watcher is still queuing work")
+        # WHY the fixture owns this drain: a native build outlives its HTTP read and may still write our temp cache.
+        cache = box_sites.root(self.server.config.vt_home)
+        self.assertTrue(box_sites.wait(120, cache=cache), "the fixture's dashboard build is still writing")
 
     def test_create_makes_the_box_the_command_makes(self) -> None:
         status, body = self.server.act("tree", {"op": "new", "title": "Made Here", "parent": "a_agent"})

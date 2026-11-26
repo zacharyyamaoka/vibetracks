@@ -292,8 +292,8 @@ def _record(where: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-#: (folder, sha, builder version) queued or building in this process: never queued twice.
-_PENDING: set[tuple[str, str, str]] = set()
+#: Deduplicated (folder, sha, builder version) mapped to the queue entry or writer's output cache.
+_PENDING: dict[tuple[str, str, str], Path] = {}
 #: Of those, the ones building now (the rest wait in ``_QUEUE``).
 #: folder -> failed (commit, builder version) in this process: retried on a new commit or version.
 _RUNNING: set[tuple[str, str, str]] = set()
@@ -603,7 +603,7 @@ def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
         if opened:
             if queued:
                 _QUEUE[:] = [item for item in _QUEUE if (str(item[0]), item[2], item[3]["version"]) != key]
-            _PENDING.add(key)
+            _PENDING[key] = Path(cache)
             _RUNNING.add(key)
             _moved(key[0])
             # WHY a thread per opened box and not the front of the queue: every background worker may be inside a
@@ -611,7 +611,7 @@ def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
             threading.Thread(target=_build_one, args=(folder, Path(cache), key[1], selected), name="vt-box-sites-open",
                              daemon=True).start()
         elif not queued:
-            _PENDING.add(key)
+            _PENDING[key] = Path(cache)
             _moved(key[0])
             _QUEUE.append((folder, Path(cache), key[1], selected))
             if _WORKERS < PREBUILD_AT_ONCE:
@@ -664,7 +664,7 @@ def _build_one(folder: Path, cache: Path, sha: str, builder: dict[str, Any]) -> 
         ok = False
     finally:
         with _WAKE:
-            _PENDING.discard(key)
+            _PENDING.pop(key, None)
             _RUNNING.discard(key)
             if ok:
                 _FAILED.pop(str(folder), None)
@@ -698,7 +698,7 @@ def _work() -> None:
             else:
                 # the disk is at the floor: not built and not failed, so the next pass asks again
                 with _WAKE:
-                    _PENDING.discard(key)
+                    _PENDING.pop(key, None)
                     _RUNNING.discard(key)
                     _moved(key[0])
                 _tell()
@@ -740,13 +740,22 @@ def unlisten(listener: Callable[[], None]) -> None:
             _LISTENERS.remove(listener)
 
 
-def wait(timeout: float = 60.0) -> bool:
-    """Until nothing is queued or building (the tests'). True when idle."""
+def wait(timeout: float = 60.0, *, cache: Path | None = None) -> bool:
+    """Wait for queued and running builds (for tests), optionally for one fixture's output cache."""
 
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        with _LOCK:
-            if not _PENDING:
+    target = Path(cache) if cache is not None else None
+    changed = threading.Event()
+    listen(changed.set)
+    try:
+        end = time.monotonic() + timeout
+        while (remaining := end - time.monotonic()) > 0:
+            changed.clear()
+            with _LOCK:
+                busy = target in _PENDING.values() if target is not None else bool(_PENDING)
+            if not busy:
                 return True
-        time.sleep(0.05)
-    return False
+            if not changed.wait(remaining):
+                return False
+        return False
+    finally:
+        unlisten(changed.set)
