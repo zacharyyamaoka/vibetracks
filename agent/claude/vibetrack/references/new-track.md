@@ -63,8 +63,8 @@ comparison diagram, or measured plot helps when the work is at the planning stag
 or embed small visuals so the review works offline. Cite external sources without loading fonts, scripts or images
 from them. Keep large raw evidence out of Git.
 
-Put the same review in `analysis/new-track-report.md`, headed `# New Track Report`. Use the same four sections
-and include a repo-relative image via standard Markdown, for example
+Put the same review in `analysis/new-track-report.md`, headed `# New Track Report`. Use the four H2 headings
+**Success proposals**, **Prior art**, **Idea queue**, and **Sprint goals**. Include a repo-relative image, for example
 `![First sprint and its checkpoints](../site/analysis/first-sprint.svg)`. This is the locally rendered report
 under **Black box → Analysis**. Generate both forms together from the same content if that is easier to maintain.
 
