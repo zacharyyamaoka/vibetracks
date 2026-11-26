@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from vibetracks.core import boxes, check, onboarding, rules
+from vibetracks.core import boxes, check, onboarding, rules, schema
 
 
 CREATED = "2026-11-25T06:00:00Z"
@@ -203,7 +203,9 @@ def test_new_entry_records_creation_without_retroactive_registration(fixture):
     boxes.update(boxes.tree_path(vt), "add", {"path": str(imported)})
     created = boxes.make("Sibling", dest=str(home / "sibling"), vt_home=vt)
     gui = boxes.act(vt, {"op": "new", "title": "Copied", "dir": str(home / "copied"), "from": "fresh"})
-    rows = {entry["id"]: entry for entry in boxes.read(boxes.tree_path(vt))["tracks"]}
+    tree = boxes.read(boxes.tree_path(vt))
+    assert schema.validator("vt-tree-1").errors(tree) == []
+    rows = {entry["id"]: entry for entry in tree["tracks"]}
     assert not rows["imported"].get("onboarding")
     for entry in (created, gui):
         stamp = rows[entry["id"]]["onboarding"]
