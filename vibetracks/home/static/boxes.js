@@ -897,14 +897,10 @@
   wait.innerHTML = '<div class="boxwaitbar"></div><div class="boxwaitname"></div>';
   pane.appendChild(wait);
   document.body.appendChild(pane);
-  /** How many box frames are kept, the one shown included. WHY 8: the 7 parked ones together cost about what the Vibe
-   *  Tracks page itself does, so keeping them at most doubles the app's renderer memory. Measured 2026-11-25 (Chromium
-   *  of Playwright 1.63, site isolation on, a forced GC before each reading, PSS of every browser process from
-   *  /proc/<pid>/smaps_rollup, 12 of Zach's boxes opened one after another with every frame kept): each kept dashboard
-   *  adds 14 MB (the box renderer went 80 → 230 MB from 1 to 12 frames; the browser 307 → 464 MB), and the page's own
-   *  renderer is 98 MB, so 7 × 14 MB ≈ 98 MB. It also stays well under the 16 box sites vt serve keeps built (PEP 0028
-   *  §3), so a new box's build rarely removes a kept box's. */
-  const KEEP = 8;
+  // WHY 24 on desktop: at 8, cycling through the 18 visible tracks evicted every dashboard before its next visit.
+  // Each parked dashboard measured about 14 MB. Keep the smaller cache on devices that report 4 GB of RAM or less.
+  const deviceMemory = navigator.deviceMemory;
+  const KEEP = deviceMemory && deviceMemory <= 4 ? 8 : 24;
   X.KEEP = KEEP;
   /** box id -> { el: its iframe, box, onPage: the page of its site it shows, as its frame host last said ({box, path,
    *  search, hash}) or as last asked, v: the site_version it was loaded at, used: when it was last the route's, ready:
@@ -963,10 +959,12 @@
     if (current && (current.ready || current === onScreen)) onScreen = current;
     for (const f of frames.values()) {
       const on = f === onScreen;
-      f.el.dataset.frame = on ? 'shown' : f.ready ? 'parked' : 'loading';
-      const live = on && f === current;
-      f.el.inert = !live;
-      if (live) f.el.removeAttribute('aria-hidden'); else f.el.setAttribute('aria-hidden', 'true');
+      const state = on ? 'shown' : f.ready ? 'parked' : 'loading';
+      if (f.el.dataset.frame !== state) f.el.dataset.frame = state;
+      const inactive = f !== onScreen || f !== current;
+      if (f.el.inert !== inactive) f.el.inert = inactive;
+      if (!inactive) f.el.removeAttribute('aria-hidden');
+      else if (!f.el.hasAttribute('aria-hidden')) f.el.setAttribute('aria-hidden', 'true');
     }
     const waiting = !!current && current !== onScreen;
     wait.hidden = !waiting;
@@ -1093,6 +1091,23 @@
     for (const x of frames.values()) if (ev.source === x.el.contentWindow) { f = x; break; }
     if (!f) return;
     const m = ev.data;
+    if (m?.vt === 'box-work' && f === current && f === onScreen) {
+      const change = m.change || {};
+      const reply = (result, error) => ev.source.postMessage({ vt: 'box-work-result', id: m.id, result, error }, ev.origin);
+      const verbs = { claim: 'Claim', release: 'Release', done: 'Mark done' };
+      if (!Object.hasOwn(verbs, change.action) || typeof change.idea !== 'string' || change.idea.length > 128) {
+        reply(null, 'Invalid idea action'); return;
+      }
+      // WHY the owner confirms here: box pages can run their own scripts on a separate origin, and never receive
+      // the host token or the ability to perform a mutation silently. The target comes from the selected host frame.
+      if (!window.confirm(`${verbs[change.action]} ${change.idea} in ${X.nameOf(f.box)}?`)) {
+        reply(null, 'Canceled'); return;
+      }
+      VT.B.act('boxwork', { action: change.action, idea: change.idea, owner: change.owner, ref: change.ref, track: f.box })
+        .then((answer) => answer.ok ? reply(answer.body) : reply(null, answer.body?.error || `HTTP ${answer.status}`),
+              (error) => reply(null, error.message));
+      return;
+    }
     if (!m || m.vt !== 'box-frame' || typeof m.href !== 'string') return;
     const here = VT.boxPage.at(m.href);
     // WHY the box is the frame's, never the message's alone: a late word from a page the frame already left is not news

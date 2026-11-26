@@ -1831,10 +1831,12 @@ def cmd_new(args: argparse.Namespace, ctx: Ctx) -> int:
 
 
 def cmd_bind(args: argparse.Namespace, ctx: Ctx) -> int:
-    if args.clear and args.track:
-        raise VerbError("vt bind <track>, or vt bind --clear")
-    if not args.clear and not args.track:
-        raise VerbError("vt bind <track> (or --clear)")
+    from . import box_peers, boxes
+
+    if (args.clear and (args.track or args.box or args.peers)) or (args.track and args.box):
+        raise VerbError("use vt bind <track>, vt bind --box <folder>, or vt bind --clear")
+    if not (args.clear or args.track or args.box):
+        raise VerbError("vt bind <track>, vt bind --box <folder>, or vt bind --clear")
     if not args.sid and ctx.session is not None and ctx.session.child:
         # WHY (fix round C-13): a subagent's env names its parent's session; binding it would move the orchestrator
         raise VerbError(f"this shell is a subagent: its env names the parent session {ctx.session.sid}, so `vt bind` "
@@ -1844,12 +1846,33 @@ def cmd_bind(args: argparse.Namespace, ctx: Ctx) -> int:
         raise VerbError("no session to bind: this shell is not inside an agent session; pass --sid <agent>:<id>")
     if not SID.match(sid):
         raise VerbError(f"{sid!r} is not a session id (<agent>:<native id>)")
-    track = None
-    if args.track:
-        track = require_note(args.track, ctx.config).track
+    listed = {}
+    track = args.track
+    try:
+        if args.box or args.peers or (track and find_note(track, ctx.config) is None):
+            listed = box_peers.folders(boxes.read(boxes.tree_path(ctx.config.path.parent)))
+        if args.box:
+            track = box_peers.track_for(args.box, listed)
+            if track is None:
+                raise VerbError(f"no Vibe Tracks box lists the checkout at {args.box.resolve()}")
+        if track and track not in listed:
+            require_note(track, ctx.config)
+    except boxes.TreeError as exc:
+        raise VerbError(str(exc)) from exc
     by = "agent" if ctx.session is not None else "human"
     full, _ = say_event({"sid": sid, "type": "bind", "track": track, "by": by}, now=ctx.now)
-    _emit(full, args, f"bound {sid} to {track} (by {by})" if track else f"cleared the {by} bind of {sid}")
+    message = f"bound {sid} to {track} (by {by})" if track else f"cleared the {by} bind of {sid}"
+    if args.peers:
+        try:
+            peers = box_peers.active(ctx, listed, track, sid)
+        except (OSError, cfg.ConfigError) as exc:
+            print(f"vt bind: peer activity unavailable ({exc})", file=sys.stderr)
+        else:
+            full = {**full, "active_peers": peers}
+            message += "\n" + ("Active peers:\n" + "\n".join(
+                f"  {p['sid']}  {p['title'] or ''}  {p['branch'] or ''}".rstrip() for p in peers)
+                if peers else "No active peers observed.")
+    _emit(full, args, message)
     return 0
 
 
@@ -2010,6 +2033,8 @@ def parser_for(verb: str) -> argparse.ArgumentParser:
         p.add_argument("track", nargs="?")
         p.add_argument("--clear", action="store_true")
         p.add_argument("--sid", help="the session (<agent>:<id>); default: the one this shell is inside")
+        p.add_argument("--box", type=Path, help="find the registered track for this checkout or worktree")
+        p.add_argument("--peers", action="store_true", help="list observed active sessions on the same track")
     _common(p)
     return p
 

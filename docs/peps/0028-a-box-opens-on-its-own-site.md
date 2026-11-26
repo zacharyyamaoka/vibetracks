@@ -172,7 +172,10 @@ sites, a cheaper `tree.json`) is lane `vt/speed-prebuild`.
   the least recently opened going first. WHY 8: each kept dashboard frame measured 14 MB (PSS of every browser process,
   site isolation on, a forced GC before each reading, 12 of Zach's boxes kept one after another) and the page's own
   renderer 98 MB, so the 7 parked frames at most double the app's renderer memory; and 8 stays well under the 16 box
-  sites vt serve keeps built (§3), so a new box's build rarely removes a kept box's.
+  sites vt serve kept built at the time (§3). With §9 keeping builds for the whole tree, the desktop browser now
+  holds 24 frames. Browsers reporting up to 4 GB of memory hold eight. The eight-frame limit evicted every dashboard
+  in an 18-track loop. [The paired browser run](../../reports/dashboard-revisits-2026-11-25.html) measures revisits and
+  the increase in renderer memory.
 - **A kept frame follows its box** (S1.4): when `tree.json`'s `site_version` for a kept box moves to a new build, its
   frame reloads in place (`location.replace`, so no history entry), shown or parked, on the page and tab it was left
   on; a parked frame that was on the page its track opens on follows that page (the "building" landing → the dashboard).

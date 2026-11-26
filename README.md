@@ -104,6 +104,9 @@ vt stamps who ran it, and the record and the page say "by agent" where it was on
 has a CLI verb and a page control; a row of feedback is a Markdown note (PEP 0023) and a spec item a line in a plain CSV file, both
 a person can edit with no tool; a hand edit reaches the page within a tick, and a bad one is named, never lost.
 
+From an agent chat's box checkout or linked worktree, `vt bind --box . --peers --json` registers the current session
+and returns the observed active peers on that track. Use their native session messaging to introduce your intended lane.
+
 ## The page
 
 `vt serve` serves the owner bundle on loopback: Home, Review, Feedback (PEP 0016, 0018), and each track's Overview, Results, Spec, Activity,
@@ -131,6 +134,8 @@ golden spaces in `fixtures/spaces/` pass `vt check --strict`.
 Vibe Tracks is a standalone app: `vt serve` is the whole of it, page and API. On the maintainer's machine it also
 runs as Stable / Preview release channels (`stable-preview.json`, read by the stable-preview-switcher runtime);
 [`CLAUDE.md`](CLAUDE.md) says what each channel runs and why.
+
+[Dashboard switching benchmark and capture](reports/dashboard-revisits-2026-11-25.html)
 
 ## Status
 

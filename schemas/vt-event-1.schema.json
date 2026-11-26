@@ -59,6 +59,13 @@
       "pattern": "^[^@]*$",
       "description": "A label such as 'work', never an email."
     },
+    "archived": {
+      "type": "boolean",
+      "description": "Explicit archive lifecycle observation by the native adapter. Absence is not evidence."
+    },
+    "archive_observed_at": {
+      "$ref": "#/$defs/ts"
+    },
     "kind": {
       "type": "string"
     },
@@ -219,7 +226,9 @@
     "track": {
       "anyOf": [
         {
-          "$ref": "#/$defs/id"
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$",
+          "description": "A track id from a space or the local box tree."
         },
         {
           "type": "null"
@@ -229,6 +238,23 @@
   },
   "additionalProperties": false,
   "allOf": [
+    {
+      "if": {
+        "required": [
+          "archived"
+        ]
+      },
+      "then": {
+        "required": [
+          "archive_observed_at"
+        ],
+        "properties": {
+          "type": {
+            "const": "session.update"
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

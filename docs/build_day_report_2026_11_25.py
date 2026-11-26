@@ -112,6 +112,7 @@ ul {{ padding-left:20px; }} li {{ margin:3px 0; }} code {{ font-size:13px; }}
 <li><b>Folding</b> is now a required spec item (S2.9): hover the dot, the chevron folds sub-tracks, ← → too.</li>
 <li><b>Box discovery</b> (PEP 0032): a box made with <code>blackbox new</code> shows up by itself within ~30 s; a box you delete stays deleted.</li>
 <li><b>/vibetrack</b> (renamed from /vibetracks): “make a new /vibetrack for X” makes a filled-in track repo under the right parent; <code>vt create</code> = <code>vt new</code>.</li>
+<li><b>Measured, not landed:</b> blackbox-agent 0.1.18’s service worker made a reloaded switch slower here (median 763 → 1142 ms, three alternating rounds), so it stays on <code>vt/bb-0118</code>. The time goes to the dashboard’s module waterfall (395–665 ms even when every file is a 304) more than to parsing (72–435 ms). 0.1.19 turns the worker off and adds <code>modulepreload</code>; I re-vendor it when it is tagged.</li>
 <li><b>Fixes on the way:</b> Windows CI (vt serve no longer pins its launch folder), menus no longer open a submenu under a still pointer, a search hit opens an already-open box on the right page.</li>
 </ul>
 <div class="grid">{figs}</div>

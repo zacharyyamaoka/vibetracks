@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
-from ..activity.join import Bind, match, parse_rules
+from ..activity.join import Bind, SessionRules, match, parse_rules
 from . import feedback_notes, attachments, blackbox, filecache, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items, viewfiles
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 from .decisions import read_records
@@ -381,6 +381,8 @@ class Reader:
         self.lives: dict[str, dict] = {}            # host -> the newest live file seen for it
         self.problems: list[dict[str, str]] = []
         self._seen: dict[str, set[tuple[str, str]]] = {"vt-event/1": set(), "vt-record/1": set()}
+        #: Startup roster: keep every session's join metadata, with activity and ask acknowledgements for these sids.
+        self.session_filter: frozenset[str] | None = None
         #: an events/<host>/ folder in some space, or this host's pending.jsonl: agent events were ingested somewhere.
         #: WHY (contract F, fix round C-07): with none, agent time was not observed, so it reads null, never 0
         self.ingested = False
@@ -408,10 +410,13 @@ class Reader:
         key = (os.fspath(path), ("Reader.lines", expect, name, row.host))
         try:
             seal = filecache.stamp(path)
-            found, held = filecache.get(key, seal)
+            # WHY a filtered read is independent: the next full fold needs every line under the same file stamp.
+            found, held = filecache.get(key, seal) if self.session_filter is None else (False, None)
             if not found or cutoff < held[0]:
-                held = (cutoff, *self._steps(path, path.read_bytes().decode("utf-8"), expect, name, row.host, cutoff))
-                filecache.put(key, seal, held)
+                held = (cutoff, *self._steps(path, path.read_bytes().decode("utf-8"), expect, name, row.host, cutoff,
+                                             self.session_filter))
+                if self.session_filter is None:
+                    filecache.put(key, seal, held)
             elif cutoff - held[0] >= AGED_EVERY:
                 held = (cutoff, held[1], _aged(held[2], cutoff))
                 filecache.put(key, seal, held)
@@ -455,7 +460,8 @@ class Reader:
                 row.problems.append(step[1])     # an unknown major version: refused, said plainly
 
     @staticmethod
-    def _steps(path: Path, text: str, expect: str, name: str, host: str, cutoff: datetime) -> tuple[int, list[tuple]]:
+    def _steps(path: Path, text: str, expect: str, name: str, host: str, cutoff: datetime,
+               session_filter: frozenset[str] | None = None) -> tuple[int, list[tuple]]:
         """(torn, what each line does): ``(_LINE, line, beat, verdict)`` for a line that may count (``beat`` is its
         (time, ts it adds to the times or None) when it is a beat, ``verdict`` None or why it does not count), and
         ``(_OLD_BEAT, ts or None)``, ``(_BAD,)``, ``(_NEWER,)``, ``(_PROBLEM, text)``. Exactly the checks a pass made,
@@ -488,6 +494,19 @@ class Reader:
             if line.get("type") not in known:
                 steps.append((_NEWER,))
                 continue
+            if session_filter is not None:
+                if expect == "vt-event/1":
+                    # Parent and prev links may carry bindings from long before the current session was opened.
+                    sid = line.get("sid")
+                    if line["type"] not in ("session.start", "session.update", "bind") and (
+                        not isinstance(sid, str) or sid not in session_filter
+                    ):
+                        continue
+                else:
+                    target = line.get("of")
+                    sid = target.get("sid") if isinstance(target, dict) else None
+                    if line["type"] != "ack" or not isinstance(sid, str) or sid not in session_filter:
+                        continue
             beat = None
             if line.get("type") == "beat":
                 when = _parse_or_none(line.get("ts"))
@@ -566,6 +585,17 @@ class Reader:
             self.ingested = True
             row = self.input(self.ctx.home, host)
             self.events.extend(self.lines(local / "pending.jsonl", "vt-event/1", "vt-event-1", row))
+
+    def local_spool(self) -> None:
+        from .ingest import spool_dirs
+
+        if self.ctx.host is None:
+            return
+        row = self.input(self.ctx.home or "local", self.ctx.host)
+        # WHY read the spool too: a second agent can join before the next ingest drains the first agent's bind.
+        for folder in spool_dirs():
+            for path in sorted(folder.glob("*.jsonl")):
+                self.events.extend(self.lines(path, "vt-event/1", "vt-event-1", row))
 
 
 # ---------------------------------------------------------------- sessions, folded from events
@@ -1257,11 +1287,13 @@ class State:
         return out
 
     # -- joins
-    def join_sessions(self, sessions: dict[str, Session], shown: set[str]) -> int:
+    def join_sessions(self, sessions: dict[str, Session], shown: set[str], *,
+                      extra_rules: Iterable[SessionRules] = ()) -> int:
         """Joins every session (an old ``prev`` or parent still lends its bind or track), lists only ``shown`` ones and
         returns how many of those joined no track ("Other sessions": a count only)."""
 
         rule_set = [parse_rules(t.id, t.data.get("vibe-sessions"), t.depth) for t in self.tracks.values()]
+        rule_set.extend(extra_rules)
         known = set(self.tracks)
 
         def depth(session: Session) -> int:
@@ -2453,18 +2485,23 @@ class State:
         return min(dues) if dues else None
 
     # -- the pass
-    def compute(self) -> dict[str, Any]:
-        ctx = self.ctx
-        for space in ctx.spaces:
+    def activity_sessions(self, *, include_spool: bool = False) -> dict[str, Session]:
+        for space in self.ctx.spaces:
             self.reader.space(space)
         self.reader.local()
-        self.read_notes()
-        self.check_tree()
+        if include_spool:
+            self.reader.local_spool()
         sessions = fold_sessions(self.reader.events)
-        self.sessions = sessions
         for session in sessions.values():
             live = self.reader.lives.get(session.host)
             session.live = rules.liveness(session.sid, live, self.now) if live else None
+        return sessions
+
+    def compute(self) -> dict[str, Any]:
+        ctx = self.ctx
+        sessions = self.sessions = self.activity_sessions()
+        self.read_notes()
+        self.check_tree()
         other_sessions = self.join_sessions(sessions, {sid for sid, s in sessions.items() if self.in_window(s)})
         for track in self.tracks.values():
             self.fold_copies(track)

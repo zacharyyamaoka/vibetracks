@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vibe Tracks · Faster dashboard switching</title>
+<style>
+  :root { color-scheme:light; --paper:#f6f7fa; --ink:#191d26; --muted:#565e6e; --line:#dbe0e9; --accent:#2546b0; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.56 system-ui,sans-serif; }
+  main { width:min(1030px, calc(100% - 40px)); margin:48px auto 76px; }
+  h1 { margin:3px 0 8px; font-size:clamp(2.1rem, 6vw, 3.4rem); line-height:1.08; letter-spacing:-.045em; }
+  h2 { margin:0 0 .6rem; font-size:1.3rem; letter-spacing:-.02em; }
+  p { margin:.35rem 0 1rem; }
+  .date, figcaption, small { color:var(--muted); }
+  .lead { font-size:1.16rem; max-width:54ch; }
+  figure { margin:26px 0 32px; }
+  video, figure img { display:block; width:100%; aspect-ratio:14/9; object-fit:contain; background:white; border:1px solid var(--line); border-radius:12px; }
+  figcaption { margin:9px 0 0; font-size:.92rem; }
+  .card { background:white; border:1px solid var(--line); border-radius:12px; margin:18px 0; padding:clamp(14px, 3vw, 27px); }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; font-size:.94rem; }
+  th,td { padding:9px 6px; border-bottom:1px solid var(--line); text-align:right; vertical-align:top; }
+  th:first-child,td:first-child { text-align:left; }
+  th:not(:first-child),td:not(:first-child) { white-space:nowrap; }
+  th { font-weight:600; }
+  td:last-child { font-weight:650; color:var(--accent); }
+  .table-scroll { overflow:auto; }
+  details { margin-top:16px; }
+  summary { cursor:pointer; font-weight:600; }
+  a { color:var(--accent); text-underline-offset:.15em; }
+  code { font-size:.9em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="date">Vibe Tracks · November 25, 2026</div>
+    <h1>Faster dashboard switching</h1>
+    <p class="lead">Across 18 real tracks, the median revisit took 46.5 ms after release and made zero dashboard requests.</p>
+  </header>
+  <figure>
+    <video controls autoplay muted loop playsinline preload="metadata" poster="media/dashboard-revisits-2026-11-25/dashboard.png" aria-label="Headless Vibe Tracks browser switching among six real Blackbox dashboards">
+      <source src="media/dashboard-revisits-2026-11-25/switching.mp4" type="video/mp4">
+      <img src="media/dashboard-revisits-2026-11-25/switching.gif" alt="Headless Vibe Tracks browser switching among six real Blackbox dashboards">
+    </video>
+    <figcaption>Recorded in the actual Vibe Tracks application against a scratch copy of the real dashboard builds. The recording shows each track opening and then being revisited. <a href="media/dashboard-revisits-2026-11-25/switching.gif">Looping GIF</a></figcaption>
+  </figure>
+  <section class="card">
+    <h2>18-track browser benchmark</h2>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th scope="col">Measure</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+        <tbody>
+          <tr><td>Revisit after release, median</td><td>75.7 ms</td><td>46.5 ms</td></tr>
+          <tr><td>Revisit after release, p95</td><td>105.5 ms</td><td>47.8 ms</td></tr>
+          <tr><td>Revisit from pointer-down, median</td><td>162 ms</td><td>129 ms</td></tr>
+          <tr><td>Dashboard requests per revisit</td><td>96</td><td>0</td></tr>
+          <tr><td>First open from pointer-down, median</td><td>163 ms</td><td>163 ms</td></tr>
+          <tr><td>Dashboard requests per first open</td><td>96</td><td>96</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <details>
+      <summary>How these numbers were measured</summary>
+      <p>Paired Chromium runs against the same copied builds, with background ingestion disabled. Each pass opened 18 real sidebar tracks in the same order. The browser held each press for 80 ms and waited for the ready dashboard to paint. A second browser probe saw all 18 revisits reuse their frames and make zero dashboard requests.</p>
+      <p>The benchmark compared candidate <code>0c330b5</code> with <code>09d0ba3</code>. <a href="media/dashboard-revisits-2026-11-25/paired.json">Paired timings and memory samples</a></p>
+    </details>
+  </section>
+  <section class="card">
+    <h2>Live Preview</h2>
+    <p>All 18 revisits reused their frame and completed with zero dashboard requests. Median pointer-down to visible was 119 ms with an 80 ms synthetic press. First opens on the live server took 1.50 seconds at the median and 4.17 seconds at p95 during concurrent background work. <a href="media/dashboard-revisits-2026-11-25/preview.json">Live measurements</a></p>
+  </section>
+  <section class="card">
+    <h2>What was slowing it down</h2>
+    <p>One Vibe Tracks server per release channel serves all the dashboards. The browser held eight dashboard frames, so cycling through 18 tracks evicted each dashboard before its next visit. Reopening it fetched roughly 96 resources and reran the viewer.</p>
+    <p>The wider cache holds the last 24 dashboards in a desktop session and eight on browsers reporting 4 GB of memory or less. It preserves tabs and refreshes a parked dashboard when a new build lands. Renderer PSS after the 18-track first pass was 520 MiB before and 645 MiB after, a 125 MiB difference in this run.</p>
+    <p>A first visit still loads the Blackbox viewer. A separate test of the upstream module preloads moved a direct first render from 132 to 113 ms across three real dashboards. That experiment used scratch builds.</p>
+  </section>
+</main>
+</body>
+</html>
