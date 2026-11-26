@@ -177,26 +177,29 @@
     if (area && area.key && VT.doc && area.key(ev, VT.route) === true) { ev.preventDefault(); VT.save(); VT.render(); }
   });
   let lastPath = (location.hash || '#/').split('?')[0];
-  function switchKeptBox(previous, next) {
+  function keptBoxSwitch(previous, next) {
     if (!VT.doc || VT.editing || previous.name !== 'track' || next.name !== 'track' || previous.id === next.id ||
         previous.page || next.page || Object.keys(previous.query).length || Object.keys(next.query).length ||
-        root.classList.contains('drawer') || document.documentElement.classList.contains('vt-resizing')) return false;
+        root.classList.contains('drawer') || document.documentElement.classList.contains('vt-resizing')) return null;
     const main = root.lastElementChild;
-    if (!main?.matches('main.main')) return false;
+    if (!main?.matches('main.main')) return null;
     const placeholder = main.querySelector(':scope > .boxmain');
     const heading = main.querySelector(':scope > .topbar > b');
     const track = VT.boxes?.track(next.id);
     // WHY fall back for an unread track: marking it seen also changes its status dot, which the sidebar renders.
-    if (!heading || placeholder?.dataset.trackId !== previous.id || !track || VT.isUnread(track)) return false;
-    if (!VT.boxes.showKept(previous.id, next)) return false;
+    if (!heading || placeholder?.dataset.trackId !== previous.id || !track || VT.isUnread(track)) return null;
+    const show = VT.boxes.keptSwitch(previous.id, next);
+    if (!show) return null;
     // WHY keep the shell mounted: the pane's geometry and tree structure are already right for the ready box.
     // The native click keeps focus on the row that accepted it and the separate resize handle keeps its width.
-    selectSidebarTrack(next.id);
-    heading.textContent = track.title;
-    placeholder.dataset.trackId = next.id;
-    return true;
+    return () => {
+      show();
+      selectSidebarTrack(next.id);
+      heading.textContent = track.title;
+      placeholder.dataset.trackId = next.id;
+    };
   }
-  window.addEventListener('hashchange', () => {
+  function routeHash(preparedSwitch) {
     VT.redirectOld();   // an old link (core.js, VT.canonicalHash) becomes the page's own before anything reads it
     VT.checkKit(true);  // WHY on each route: the first view of a new page is what loads a lazy chunk (PEP 0023, Stage 0)
     const path = (location.hash || '#/').split('?')[0], samePage = path === lastPath;
@@ -204,7 +207,8 @@
     const previous = VT.route;
     VT.route = VT.parseRoute(); VT.pop = null; VT.drawer = false;
     const area = VT.pages[VT.route.name];
-    const kept = !samePage && switchKeptBox(previous, VT.route);
+    const kept = !samePage && (preparedSwitch || keptBoxSwitch(previous, VT.route));
+    if (kept) kept();
     // WHY a query-only change keeps the scroll: the side peek's drill levels live in the query (vt-peek.js,
     // docs/peps/0005); opening or popping one is not a new page, and the page beside the peek must not jump.
     if (!samePage) { VT._keepScroll = !kept; window.scrollTo(0, 0); }
@@ -214,6 +218,31 @@
       // A rename can postpone a full render. Its navigation has still consumed the press.
       VT.boxes?.parkWaking?.();
     }
+  }
+  const routedClicks = [];
+  window.addEventListener('click', (ev) => {
+    if (!ev.isTrusted || ev.defaultPrevented || ev.button !== 0 || ev.detail < 1 ||
+        ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.target?.closest?.('[data-act]')) return;
+    const link = ev.target?.closest?.('aside.side a[data-testid="vt-side-track"][href^="#/track/"]');
+    if (!link || !root.contains(link) || link.hasAttribute('target') || link.hasAttribute('download')) return;
+    const previous = VT.route;
+    if (previous.name !== 'track' || location.hash !== VT.boxPage.hashOf(previous.id)) return;
+    const next = VT.routeOf(link.hash);
+    const show = keptBoxSwitch(previous, next);
+    if (!show) return;
+    // WHY keep fragment navigation: it makes one history entry and still notifies the cards and peek listeners.
+    // The already-ready frame can become visible in this click, while the browser queues its hashchange task.
+    const oldURL = location.href;
+    location.hash = link.hash;
+    if (location.href === oldURL) return;
+    ev.preventDefault();
+    routedClicks.push({ oldURL, newURL: location.href });
+    routeHash(show);
+  });
+  window.addEventListener('hashchange', (ev) => {
+    const done = ev.isTrusted ? routedClicks.findIndex((r) => r.oldURL === ev.oldURL && r.newURL === ev.newURL) : -1;
+    if (done < 0) routeHash();
+    else routedClicks.splice(done, 1);
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => VT.render());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
