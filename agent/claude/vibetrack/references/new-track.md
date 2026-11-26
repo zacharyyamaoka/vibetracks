@@ -29,8 +29,9 @@ scaffold workers report back to the agent choosing the ruler. The lead selects t
    and continue straight through, unless Zach explicitly asks to review it first.
 2. Write the chosen objective, gates and linked spec in `OBJECTIVES.md`, with the runnable scorer under `ruler/`.
    Pin the inputs, verify a known-good measurement, and deliberately run missing or invalid inputs to make sure
-   they fail closed. Freeze ruler v1. Score a real baseline and record its provenance in `ledger.jsonl`. Use
-   “unmeasured” with the missing evidence and how to get it when a baseline is unavailable.
+   they fail closed. Freeze ruler v1. Score a real dev baseline and record its provenance in `ledger.jsonl`. The
+   Goals view uses dev rows to discover and judge solution diagnostics. Use “unmeasured” with the missing evidence
+   and how to get it when a baseline is unavailable. Record holdout results separately.
 3. Put **at least ten distinct ideas** in `ideas.md` using the box's queue format and stable idea IDs. For each,
    state the experiment, expected effect, criterion it serves, how to check it, and its main risk. Order the queue
    by expected progress, learning value, cost, and dependencies. Tie the experiments back to the sources or
