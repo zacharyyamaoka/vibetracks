@@ -65,12 +65,36 @@ async function templateFor(state, r) {
   return { t, url: got.url };
 }
 
+function waitForPage(page, signal) {
+  return new Promise((resolve) => {
+    if (signal.aborted) { resolve(false); return; }
+    const finish = (mounted) => {
+      observer.disconnect();
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', canceled);
+      resolve(mounted);
+    };
+    const canceled = () => finish(false);
+    const check = () => {
+      if (page.querySelector(':scope > :is(.bbp, .bb-empty[data-empty="bb-page"], .bb-error)')) finish(true);
+    };
+    // WHY observe the page that owns this route: a native fallback can be hidden until it reports ready, and an
+    // invisible iframe may receive no animation frames. BBPage publishes this DOM after its template imports finish.
+    const observer = new MutationObserver(check);
+    observer.observe(page, { childList: true });
+    const timeout = setTimeout(canceled, Math.ceil(400_000 / 60)); // the previous 400-frame wait at 60 Hz
+    signal.addEventListener('abort', canceled, { once: true });
+    check();
+  });
+}
+
 async function main() {
   const bar = document.querySelector('bb-site-nav');
   const view = document.querySelector('[data-view]') || document.body.appendChild(document.createElement('main'));
   const state = await json(STATE);
   if (bar) bar.state = state;
   let shown = null;
+  let pending = null;
   let wantNeeds = false;
 
   const scrollNeeds = () => {
@@ -86,9 +110,14 @@ async function main() {
     if (key === shown) { if (wantNeeds) scrollNeeds(); return; }
     const first = shown === null;
     shown = key;
+    pending?.abort();
+    pending = new AbortController();
+    const { signal } = pending;
     window.__dash.ready = false;
     window.__dash.page = r.page;
-    const { t, url } = await templateFor(state, r);
+    const loaded = await templateFor(state, r).catch((error) => { if (!signal.aborted) throw error; });
+    if (signal.aborted) return;
+    const { t, url } = loaded;
     document.title = `${r.page === 'solution' ? `${r.id} · ` : ''}${t.name} · ${state.box || 'Dashboard'}`;
     const el = document.createElement('bb-page');
     el.setAttribute('nofollow', '');
@@ -98,12 +127,25 @@ async function main() {
     el.state = state;
     view.replaceChildren(el);
     if (!first) window.scrollTo(0, 0);
-    for (let i = 0; i < 400 && !view.querySelector('section.bb-section'); i++) await new Promise((ok) => requestAnimationFrame(ok));
+    const mounted = await waitForPage(el, signal);
+    if (signal.aborted) return;
+    if (!mounted) throw new Error('The dashboard page did not mount its sections.');
+    // Keep BBPage's own error card. Report it as an error if no real section could render alongside it.
+    const firstError = el.querySelector('.bb-error');
+    if (firstError && !el.querySelector(':scope > .bbp > section.bb-section > :not(.bb-error, :has(> .bb-error))')) {
+      window.__dash.errors.push(firstError.textContent.trim());
+      return;
+    }
     // a Markdown tab (site/tabs/*.md, the Notes reader) opens its note after the section exists: ready waits for it, so
     // a headless check never reads "Opening the note…" (lane ES, robot_sdk_agent's Scoreboard tab); ≤ 10 s, then ready
-    for (let i = 0; i < 100 && view.querySelector('.dv-note-loading'); i++) await new Promise((ok) => setTimeout(ok, 100));
-    view.querySelectorAll('section.bb-section[data-section]').forEach((s) => { if (!s.id) s.id = s.dataset.section; });
-    if (wantNeeds) { await new Promise((ok) => setTimeout(ok, 150)); scrollNeeds(); }
+    for (let i = 0; i < 100 && !signal.aborted && el.querySelector('.dv-note-loading'); i++) await new Promise((ok) => setTimeout(ok, 100));
+    if (signal.aborted) return;
+    el.querySelectorAll('section.bb-section[data-section]').forEach((s) => { if (!s.id) s.id = s.dataset.section; });
+    if (wantNeeds) {
+      await new Promise((ok) => setTimeout(ok, 150));
+      if (signal.aborted) return;
+      scrollNeeds();
+    }
     window.__dash.ready = true;
   };
 
@@ -111,7 +153,7 @@ async function main() {
     const d = e.detail || {};
     e.preventDefault(); // every open is a route here: a hash change, so Back walks it
     if (d.kind === 'page' && d.id) location.hash = routeOf(pageId(d.id), d.query);
-    else if (d.kind === 'need') { wantNeeds = true; if (location.hash === '#overview' || !location.hash) show(); else location.hash = 'overview'; }
+    else if (d.kind === 'need') { wantNeeds = true; if (location.hash === '#overview' || !location.hash) show().catch(fail); else location.hash = 'overview'; }
     else if (d.kind === 'solution' && d.id) location.hash = `solution=${encodeURIComponent(d.id)}`;
   });
   window.addEventListener('hashchange', () => { show().catch(fail); });
