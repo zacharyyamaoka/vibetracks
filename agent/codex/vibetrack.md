@@ -14,10 +14,11 @@ or work a track.
     ~/vibetracks/agent/claude/vibetrack/references/new-track.md
 
 For a new track, get the request and relevant history, check the vault (including Sources), existing tracks and
-online primary sources. Use `vt create` to scaffold it. Share three measurable success proposals with hard gates,
-choose a ruler, and show five prior-art sources with specific lessons. Seed at least ten experiments and explain
-their order. Offer three first-sprint goals, choose one of at most a week, and start the work. Commit the media-rich
-New Track Report and its index so Zach can review the choices and revise them from Analysis.
+online primary sources. Use `vt create` to scaffold it. Before freezing the ruler, post three measurable success
+proposals with hard gates, five sources with specific lessons, and your choice in chat. Keep working unless Zach
+asked to review first. Seed and share at least ten experiments with the reason for their order. Offer three
+first-sprint goals, choose one of at most a week, and start the work. Commit the media-rich New Track Report and
+its index so Zach can review the choices and revise them from Analysis.
 
 For an existing track, follow the skill's `vt bind` flow and read its `AGENTS.md` and `OBJECTIVES.md` first. For a
 legacy note-form track use `vt brief <track>`.

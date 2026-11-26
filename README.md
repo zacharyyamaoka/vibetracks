@@ -109,17 +109,19 @@ and returns the observed active peers on that track. Use their native session me
 
 ## Start a new track with an agent
 
-`/vibetrack` uses the current request and relevant chat, then reads the vault, existing tracks and online primary
-sources. It shares three ways to define success with gates, chooses the working ruler, and explains the five sources
-that influenced it most. It fills Ideas with at least ten experiments, offers three measurable sprint goals and starts
-the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**. The same review is
-available as HTML from the dashboard switcher. [Onboarding checklist](agent/claude/vibetrack/references/new-track.md) ·
+The installed Vibe Track skill gives Codex and Claude Code the same onboarding checklist. It uses the current request
+and relevant chat, then reads the vault including imported Sources, existing tracks and online primary sources.
+Before freezing the ruler it shares three ways to define success with gates, the five most influential source lessons,
+and its working choice in chat. It keeps working, shares at least ten ordered experiments and three measurable sprint
+goals, and starts the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**.
+The same review is available as HTML from the dashboard switcher. [Onboarding checklist](agent/claude/vibetrack/references/new-track.md) ·
 [Review source](reports/vibetrack-onboarding.html) ·
 [Local walkthrough](http://127.0.0.1:38205/71fefb495f9724db0a5449b0dbb3501cfbcbfc28/reports/vibetrack-onboarding.html)
 
-`vt create` on its own makes the local scaffold. `vt check --onboarding` checks newly created local tracks for their
-committed New Track Report and a local visual in its Analysis entry. The check runs on demand. The default grace
-period is 24 hours. Set `report_after_hours` under `[onboarding]` in the local Vibe Tracks `config.toml` to change it.
+`vt create` on its own makes the local scaffold. Run `vt check` from that track's folder or use
+`vt check --onboarding` for all newly created local tracks. The linter looks for the committed New Track Report
+and a local visual in Analysis. A missing or invalid report fails the check after 24 hours by default. Set
+`report_after_hours` under `[onboarding]` in the local Vibe Tracks `config.toml` to change the grace period.
 
 ## The page
 

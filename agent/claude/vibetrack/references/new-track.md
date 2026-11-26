@@ -18,15 +18,17 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
   researching while other work proceeds.
 
 If you dispatch help before the ruler exists, give the worker Zach's exact request and its source, the track or
-proposal path, the relevant chat or vault pointers, one owned lane, and its expected evidence. Research and
-scaffold workers report back to the agent choosing the ruler. The lead selects the ruler and handles publication.
+proposal path, the relevant chat or vault pointers, one owned lane, and its expected evidence. Include the
+applicable limits and known decisions in the brief itself. Research workers return source links, concrete lessons
+and implications. The lead combines the research, selects the ruler and handles publication.
 
 ## Choose a ruler and a first sprint
 
 1. Share **three distinct ways to define success**. Each gets an objective, unit, direction, target, representative
    measurement stage and hard gates with thresholds and evidence. Keep Zach's stated constraints in every option.
-   Explain the trade-offs and what each could miss. Select one and say why. Use the choice as the working ruler
-   and continue straight through, unless Zach explicitly asks to review it first.
+   Explain the trade-offs and what each could miss. Post all three options, the five source lessons and the chosen
+   option in chat before freezing. Say why you chose it and proceed with the working ruler unless Zach explicitly
+   asks to review it first. WHY: Zach can redirect the work while onboarding is still underway.
 2. Write the chosen objective, gates and linked spec in `OBJECTIVES.md`, with the runnable scorer under `ruler/`.
    Pin the inputs, verify a known-good measurement, and deliberately run missing or invalid inputs to make sure
    they fail closed. Freeze ruler v1. Score a real dev baseline and record its provenance in `ledger.jsonl`. The
@@ -76,9 +78,9 @@ to `dashboards`, and `"new-track-report"` to `order`. Keep the current landing, 
 The report also has a direct URL under `/box/<track-id>/analysis/new-track-report.html`. Keep both forms in Git
 and use the new track's own evidence and decisions in each.
 
-In chat, share the three definitions of success with gates, the five lessons with source links, the ten ideas and
-queue strategy, and the three goals with your pick. Give the current measurement or “unmeasured,” the first
-experiment underway, and the report link. For feedback, record Zach's words in `feedback/`, update the report
+After the early success and prior-art update, share the ten ideas and queue strategy, the three goals with your
+pick, the current measurement or “unmeasured,” and the report link in chat. Start the first experiment immediately.
+Add the claim or run to the report and mention it in your next update. For feedback, record Zach's words in `feedback/`, update the report
 with the dated decision and apply the agreed change. Once a ruler is frozen, change it through the box's
 new-version process even if its baseline remains unmeasured. Earlier scores keep their meaning.
 

@@ -253,10 +253,38 @@ def test_new_entry_records_creation_without_retroactive_registration(fixture):
     assert git(folder, "status", "--porcelain") == ""
 
 
-def test_normal_check_does_not_scan_box_reports(fixture):
+def test_normal_check_enforces_onboarding_in_the_created_track(fixture, monkeypatch, capsys):
     _, _, folder, _ = fixture
-    _, report, _ = check.run([str(folder)])
-    assert "onboarding" not in report.as_dict()
+    monkeypatch.chdir(folder)
+
+    code, report, _ = check.run(["--now", "2026-11-26T05:59:59Z"])
+    assert code == 0 and report.onboarding[0]["status"] == "pending"
+    assert check.main([str(folder), "--now", DUE, "--json"]) == 1
+    overdue = json.loads(capsys.readouterr().out)
+    assert overdue["onboarding"][0]["status"] == "missing"
+    assert overdue["errors"] == 1 and overdue["problems"][0]["where"] == "fresh"
+
+    write_ready(folder)
+    commit(folder, "Report and Analysis index")
+    assert check.main(["--now", DUE]) == 0
+    printed = capsys.readouterr().out
+    assert "ready   fresh" in printed and "0 errors · 0 warnings" in printed
+
+
+def test_normal_check_of_other_paths_does_not_scan_box_reports(fixture, monkeypatch):
+    home, vt, folder, _ = fixture
+    imported, _ = make_fixture(home, "imported")
+    boxes.update(boxes.tree_path(vt), "add", {"path": str(imported)})
+    subfolder = folder / "ruler"
+    subfolder.mkdir()
+
+    def unexpected_git(*args):
+        pytest.fail(f"unrelated check scanned a box: {args}")
+
+    monkeypatch.setattr(onboarding, "_git", unexpected_git)
+    for args in ([str(imported)], [str(folder / "README.md")], [str(subfolder)], [str(folder), "--publishable"]):
+        _, report, _ = check.run([*args, "--now", DUE])
+        assert "onboarding" not in report.as_dict()
 
 
 def test_a_discovery_race_still_records_local_creation(fixture, monkeypatch):

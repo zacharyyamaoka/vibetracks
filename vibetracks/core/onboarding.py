@@ -278,17 +278,27 @@ def _deadline(vt_home: Path) -> timedelta:
     raise config.ConfigError("[onboarding] report_after_hours must be a finite non-negative number of hours")
 
 
-def inspect(vt_home: Path, now: datetime, folders: list[Path]) -> list[Finding]:
-    grace = _deadline(vt_home)
-    tree = boxes.read(boxes.tree_path(vt_home))
+def inspect(vt_home: Path, now: datetime, folders: list[Path], *, explicit: bool = True) -> list[Finding]:
+    # WHY: a regular file-contract check only takes on onboarding for an exact track folder in its scope.
+    if not explicit and not folders:
+        return []
+    try:
+        tree = boxes.read(boxes.tree_path(vt_home))
+    except (boxes.TreeError, UnicodeError):
+        if explicit:
+            raise
+        return []
     listed = {boxes.full_path(row["path"]).resolve(): row for row in tree["tracks"]
               if isinstance(row.get("path"), str) and isinstance(row.get("id"), str)}
-    if unlisted := next((folder for folder in folders if folder not in listed), None):
+    if explicit and (unlisted := next((folder for folder in folders if folder not in listed), None)):
         raise boxes.TreeError(f"{unlisted} is not a locally registered track")
+    selected = [(folder, row) for folder, row in listed.items()
+                if (not folders or folder in folders) and not row.get("archived") and "onboarding" in row]
+    if not explicit and not selected:
+        return []
+    grace = _deadline(vt_home)
     results = []
-    for folder, row in listed.items():
-        if (folders and folder not in folders) or row.get("archived") or "onboarding" not in row:
-            continue
+    for folder, row in selected:
         track = row["id"]
         stamp = row["onboarding"]
         try:

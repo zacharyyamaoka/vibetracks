@@ -45,10 +45,14 @@ li { margin:.43em 0; }
 </video>
 <figcaption><span>The stock Analysis report and its HTML workspace in a disposable local track.</span><a href="media/vibetrack-onboarding/hero.gif">GIF recording</a></figcaption>
 </figure>
+<h2>What context the agent gets</h2>
+<p>Codex and Claude Code open the same checklist with your request and relevant chat. The lead then searches the vault,
+including imports, checks existing tracks and finds original online sources. A research worker gets the exact request,
+its source, relevant pointers, the known limits and decisions, a lane and the evidence to return.</p>
 <h2>What an agent does</h2>
 <div class="flow">
   <section><b>Research</b><p>Read the request, relevant chat, local vault including imports, existing tracks and original online sources.</p></section>
-  <section><b>Define success</b><p>Share 3 measurable options with hard gates. Explain 5 sources and select the working ruler.</p></section>
+  <section><b>Define success</b><p>Post 3 measurable options with hard gates, 5 source lessons and the working choice in chat before freezing. Keep working.</p></section>
   <section><b>Plan and start</b><p>Queue at least 10 experiments. Offer 3 sprint goals, pick one within a week, and start its first experiment.</p></section>
   <section><b>Leave it reviewable</b><p>Commit the rationale and visuals in Analysis. Apply later feedback through the track’s ruler history.</p></section>
 </div>
@@ -61,7 +65,9 @@ li { margin:.43em 0; }
 <tr><td>Ready</td><td>The track’s commit contains both report formats and a local visual in the Analysis review.</td><td class="good">Shows the local report path</td></tr>
 </tbody>
 </table>
-<p><code>vt check --onboarding</code> checks the local registry. The 24-hour default is set with <code>[onboarding] report_after_hours</code> in the local Vibe Tracks configuration.</p>
+<p><code>vt check</code> from a new track’s folder checks that track. <code>vt check --onboarding</code> audits all
+locally created tracks. The grace period defaults to 24 hours. Change it with <code>[onboarding] report_after_hours</code>
+in the local Vibe Tracks configuration.</p>
 <h2>What informed the workflow</h2>
 <ul>
 <li>Keep one short agent entry point with the full operating instructions available when needed. <a href="https://agentskills.io/specification">Agent Skills specification</a></li>
