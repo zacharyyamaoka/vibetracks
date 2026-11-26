@@ -10,7 +10,6 @@
    Ported from trajectory_tracking_agent site/assets/viewer3d.js (the geom-per-object drawing, the ghost 1.35x wider,
    paths drawn over the arm, the working-side three-quarter fit) and proposals/_shared/arm3d.js (the chain figure,
    the magnified error whiskers, HTML labels pinned to 3-D points). STOCK PART: three.js 0.186.1 (vendor/three). */
-import * as THREE from './vendor/three/three.bundle.js';
 import { frameIndex, channelOf, timesOf } from './scene.js';
 import { adoptCss, onTheme, cssVar } from '../core/tokens.js';
 
@@ -30,9 +29,17 @@ bb-scene-3d .bbs-tag:empty { display: none; }
 bb-scene-3d .bbs-none { display: grid; place-items: center; height: 100%; color: var(--bb-muted); font-size: 13px; padding: 16px; text-align: center; }
 `;
 const GHOST = 1.35; // WHY wider: the target differs by millimetres, so a same-size ghost hides inside the solid arm
-const UNIT = new THREE.Vector3(1, 1, 1);
-const UP = new THREE.Vector3(0, 1, 0);
 const MAGS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+let THREE, UNIT, UP, loadingThree;
+
+function loadThree() {
+  // WHY wait for an actual replay: the component catalogue is loaded even on pages without a 3-D scene.
+  return loadingThree ||= import('./vendor/three/three.bundle.js').then((library) => {
+    UNIT = new library.Vector3(1, 1, 1);
+    UP = new library.Vector3(0, 1, 0);
+    THREE = library;
+  }).catch((error) => { loadingThree = null; throw error; });
+}
 
 export class BBScene3D extends HTMLElement {
   constructor() {
@@ -49,8 +56,49 @@ export class BBScene3D extends HTMLElement {
 
   connectedCallback() {
     adoptCss('bb-scene-3d', CSS);
-    if (!this.renderer && !this.failed) this.init();
     if (this.renderer && !this._raf) this.loop();
+    if (!this.renderer && this.record) return this.prepare();
+  }
+
+  prepare() {
+    if (!this.isConnected || this.failed) return;
+    if (!this.record?.scene?.geometry) {
+      this.innerHTML = '<div class="bbs-none">This run has no 3-D geometry.</div>';
+      return;
+    }
+    if (this._mount) return;
+    if (THREE) { this.start(); return; }
+    const mount = this._mount = {};
+    this.innerHTML = '<div class="bbs-none" role="status">Loading 3-D replay…</div>';
+    return loadThree().then(() => {
+      if (this._mount !== mount) return;
+      this._mount = null;
+      if (this.isConnected && this.record?.scene?.geometry) this.start();
+    }, () => {
+      if (this._mount !== mount) return;
+      this._mount = null;
+      if (this.isConnected && this.record?.scene?.geometry) {
+        this.unavailable('The 3-D replay could not load. The metrics and the timeline still work.');
+      }
+    });
+  }
+
+  start() {
+    this.init();
+    if (!this.renderer) return;
+    const seek = this._pendingSeek;
+    this._pendingSeek = undefined;
+    this.load(this.record, { screen: this.screen });
+    if (this.samples) this.drawHighlight();
+    if (this.samples || seek !== undefined) this.seek(seek === undefined ? this.t : seek);
+    if (!this._raf) this.loop();
+  }
+
+  unavailable(message) {
+    this.failed = true;
+    const body = Object.assign(document.createElement('div'), { className: 'bbs-none', textContent: message });
+    body.setAttribute('role', 'alert');
+    this.replaceChildren(body);
   }
 
   disconnectedCallback() {
@@ -61,8 +109,7 @@ export class BBScene3D extends HTMLElement {
     try {
       this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     } catch (e) {
-      this.failed = true;
-      this.innerHTML = '<div class="bbs-none">This browser has no WebGL, so the 3-D replay cannot draw. The metrics and the timeline still work.</div>';
+      this.unavailable('This browser has no WebGL, so the 3-D replay cannot draw. The metrics and the timeline still work.');
       return;
     }
     const r = this.renderer;
@@ -137,6 +184,7 @@ export class BBScene3D extends HTMLElement {
   }
 
   dispose() {
+    this._mount = null;
     this._ro?.disconnect();
     this._stopTheme?.();
     cancelAnimationFrame(this._raf); this._raf = 0;
@@ -164,7 +212,7 @@ export class BBScene3D extends HTMLElement {
   load(record, ctx = {}) {
     this.record = record;
     this.screen = ctx.screen || {};
-    if (!this.renderer) return;
+    if (!this.renderer) return this.prepare();
     const g = record?.scene?.geometry;
     for (const L of this.layers) for (const m of L.meshes) { this.world.remove(m); m.geometry.dispose(); m.material.dispose(); }
     this.layers = [];
@@ -329,7 +377,8 @@ export class BBScene3D extends HTMLElement {
 
   seek(t) {
     this.t = t;
-    if (!this.renderer || !this.record) return;
+    if (!this.renderer) { this._pendingSeek = t; return; }
+    if (!this.record) return;
     for (const L of this.layers) this.pose(L, t);
     const S = this.samples;
     let tint = null;
