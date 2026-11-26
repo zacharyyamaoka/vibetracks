@@ -994,9 +994,8 @@
     const src = VT.boxPage.hrefOf(t.id, path, version, keep);
     return `${boxOrigin()}/static/box-frame.html?src=${encodeURIComponent(src)}&parent=${encodeURIComponent(location.origin)}`;
   }
-  // WHY prefer the served revision: a builder upgrade can replace the artifact without changing the box's commit.
-  // Pending work still names the older artifact while the server serves it.
-  const siteRevision = (t) => String(t.site_build?.revision || t.site_version || '');
+  // WHY use site_version: the server keys it by the served artifact, even when an upgrade keeps the box commit.
+  const siteRevision = (t) => String(t.site_version || '');
   function make(t) {
     const el = document.createElement('iframe');
     el.title = 'The box\'s own site';

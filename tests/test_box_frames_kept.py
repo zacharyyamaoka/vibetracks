@@ -21,9 +21,11 @@ What must hold, in a browser (Playwright from storybook/node_modules, skipped wh
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import unittest
 
+from vibetracks.core import box_sites
 from vibetracks.core.boxes import tree_path
 
 from .test_box_dashboard_first import STORYBOOK, Served, add_to_tree, playwright_ready
@@ -167,6 +169,8 @@ process.stdout.write(JSON.stringify(out));
 """
 
 WAKE = COMMON + r"""
+import { renameSync } from 'node:fs';
+const [upgradeSource, upgradeDestination] = process.argv.slice(5);
 const browser = await chromium.launch();
 const out = {};
 try {
@@ -180,7 +184,30 @@ try {
   const dashboard = `/box/${target}/dashboard/`;
   await page.goto(`${base}/#/track/${target}`);
   out.open = await until(page, dashboard, 'ready');
-  await (await shown(page)).frame.evaluate(() => { location.hash = 'spec'; window.__vtKeptTab = 'spec'; });
+  await page.evaluate((id) => {
+    const host = document.querySelector(`#vt-boxpane > iframe[data-box="${id}"]`);
+    window.__upgradeHost = host;
+    const observe = (event) => {
+      if (event.source !== host.contentWindow || event.data?.vt !== 'box-frame' || !event.data.href?.endsWith('#spec')) return;
+      window.removeEventListener('message', observe);
+      window.__shownSpec = true;
+    };
+    window.addEventListener('message', observe);
+  }, target);
+  await (await shown(page)).frame.evaluate(() => { location.hash = 'spec'; });
+  await page.waitForFunction(() => window.__shownSpec);
+  const oldLength = await page.evaluate(() => history.length);
+  renameSync(upgradeSource, upgradeDestination);
+  out.upgrade = await until(page, dashboard, 'New builder', 10000);
+  if (!out.upgrade.ok) throw new Error(`The open dashboard did not adopt the published artifact: ${JSON.stringify(out.upgrade)}`);
+  const upgraded = await shown(page);
+  out.upgrade.version = upgraded?.url.searchParams.get('v');
+  out.upgrade.tab = upgraded?.url.hash;
+  out.upgrade.history = (await page.evaluate(() => history.length)) - oldLength;
+  out.upgrade.sameHost = await page.evaluate((id) => window.__upgradeHost ===
+    document.querySelector(`#vt-boxpane > iframe[data-box="${id}"]`), target);
+  await upgraded.frame.waitForFunction(() => !!window.__dash?.ready);
+  await upgraded.frame.evaluate(() => { window.__vtKeptTab = 'spec'; });
   await row(page, files).click();
   out.files = await until(page, `/box/${files}/`, 'site of files_agent');
   await row(page, active).click();
@@ -484,10 +511,27 @@ class PressTest(Served):
         self.assertEqual(seen["menu"]["asked"], 0, "a press on a row's own ··· menu loads nothing")
 
     def test_a_ready_box_wakes_invisibly_and_canceled_presses_park_it(self) -> None:
-        self.build()
-        seen = run(WAKE, self.server, self.package)
+        original = self.build()
+        initial_build = original["site_build"]
+        cache = box_sites.box_dir(box_sites.root(self.server.config.vt_home), self.package)
+        staged = cache / ".tmp-wake-upgrade"
+        upgraded = cache / f"{initial_build['built']}+999.0.0"
+        shutil.copytree(cache / initial_build["cache_key"], staged)
+        manifest = staged / "blackbox-build.json"
+        payload = json.loads(manifest.read_bytes())
+        payload["package"] = "blackbox-agent 999.0.0"
+        manifest.write_text(json.dumps(payload), encoding="utf-8")
+        index = staged / "dashboard" / "index.html"
+        html = index.read_text(encoding="utf-8")
+        index.write_text(html.replace("</body>", '<p id="wake-upgrade-marker">New builder</p></body>'), encoding="utf-8")
+        seen = run(WAKE, self.server, self.package, str(staged), str(upgraded))
         for step in ("open", "files", "active", "superseded", "keyboard", "mouse", "back", "forward", "reload"):
             self.assertTrue(seen[step]["ok"], seen[step])
+        self.assertEqual(seen["upgrade"], {"ok": True, "at": "/box/served_agent/dashboard/", "version": upgraded.name,
+                                           "tab": "#spec", "history": 0, "sameHost": True})
+        current = self.track("served_agent")
+        self.assertEqual(current["site_build"]["built"], initial_build["built"])
+        self.assertEqual(current["site_version"], upgraded.name)
         for step in ("press", "stillHeld"):
             state = seen[step]
             self.assertEqual(state["loading"], ["served_agent"], state)
