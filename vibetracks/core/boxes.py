@@ -49,7 +49,7 @@ FILE = "tree.json"
 REQUIRED = ("README.md", "OBJECTIVES.md", "AGENTS.md", "ledger.jsonl", "status.json")
 #: A track's id is its box folder's basename (the name the CLI takes, ``--parent kestrel_grasp_agent``).
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
-ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived", "status")
+ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived", "status", "onboarding")
 #: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``, ``new`` is ``vt new``, PEP 0026;
 #: ``pause`` / ``resume`` are ``vt pause`` / ``vt resume``, PEP 0027) and an ``act/tree`` op (PEP 0024 §4). In the tree,
 #: ``new`` is an ``add`` of the box it has just made.
@@ -1277,9 +1277,13 @@ def make(title: Any, parent: str | None = None, dest: str | None = None, source:
                                   stdin=subprocess.DEVNULL)
             if done.returncode != 0:
                 raise TreeError(f"blackbox new failed: {(done.stderr or done.stdout).strip()[-500:]}", 500)
-            if _git(folder, "rev-parse", "--verify", "-q", "HEAD").returncode != 0:
-                raise TreeError(f"blackbox new made no first commit in {folder}", 500)
             made_by = f"with blackbox new (blackbox-agent {run['version']}, {run['where']})"
+        first = _git(folder, "rev-parse", "--verify", "-q", "HEAD")
+        if first.returncode != 0:
+            maker = "the track copy" if src_folder is not None else "blackbox new"
+            raise TreeError(f"{maker} made no first commit in {folder}", 500)
+        onboarding = {"created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                      "initial_ref": first.stdout.strip()}
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         if existed:
@@ -1298,6 +1302,8 @@ def make(title: Any, parent: str | None = None, dest: str | None = None, source:
         after, said = apply(before, "new", {"path": str(folder), "parent": parent})
         if src_track is not None and not said.get("already") and parent == _by_id(before).get(src_track, {}).get("parent"):
             after, _ = apply(after, "move", {"id": said["id"], "parent": parent, "after": src_track})
+        # WHY stamp the creation operation, even if discovery just listed the folder: Git dates can't distinguish imports.
+        _by_id(after)[said["id"]]["onboarding"] = onboarding
         if after != before:
             if setup:
                 done_setup = _ensure_machine()

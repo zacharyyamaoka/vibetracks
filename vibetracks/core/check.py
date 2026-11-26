@@ -156,6 +156,7 @@ class Report:
     newer: int = 0
     torn: int = 0
     summaries: list[dict] = field(default_factory=list)
+    onboarding: list[dict] | None = None
 
     def add(self, level: str, where: str, what: str) -> None:
         self.problems.append(Problem(level, where, what))
@@ -168,9 +169,12 @@ class Report:
         return self.count("error") == 0
 
     def as_dict(self) -> dict[str, Any]:
-        return {"ok": self.ok, "errors": self.count("error"), "warnings": self.count("warning"), "files": self.files,
+        data = {"ok": self.ok, "errors": self.count("error"), "warnings": self.count("warning"), "files": self.files,
                 "lines": self.lines, "newer": self.newer, "torn": self.torn,
                 "problems": [p.as_dict() for p in self.problems], "summaries": self.summaries}
+        if self.onboarding is not None:
+            data["onboarding"] = self.onboarding
+        return data
 
 
 # ---------------------------------------------------------------- helpers
@@ -1360,8 +1364,11 @@ def build_parser() -> argparse.ArgumentParser:
                         "points, gate verdicts, needs groups and newest t")
     parser.add_argument("--sync", action="store_true", help="also check folder-sync's rules: peers_dir, the single "
                         "writer, day files, path lengths")
-    parser.add_argument("--publishable", action="store_true", help="fail on private paths, names, emails or machine "
-                        "ids in the tree and in git log --all -p")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--publishable", action="store_true", help="fail on private paths, names, emails or machine "
+                      "ids in the tree and in git log --all -p")
+    mode.add_argument("--onboarding", action="store_true", help="check the New Track Report for locally created "
+                      "tracks after their grace period (default 24 hours). With paths, check those track folders")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     parser.add_argument("--now", help="evaluate time rules at this RFC 3339 time (default: now)")
     return parser
@@ -1370,9 +1377,23 @@ def build_parser() -> argparse.ArgumentParser:
 def run(argv: list[str] | None = None) -> tuple[int, Report, argparse.Namespace]:
     args = build_parser().parse_args(argv)
     now = rules.parse_ts(args.now) if args.now else dt.datetime.now(dt.timezone.utc)
+    report = Report()
+    if args.onboarding:
+        from . import boxes, config, onboarding  # noqa: PLC0415
+
+        report.onboarding = []
+        try:
+            findings = onboarding.inspect(_config_dir(), now, [Path(path).expanduser().resolve() for path in args.paths])
+        except (boxes.TreeError, config.ConfigError, OSError) as error:
+            report.add("error", "onboarding", str(error))
+            return 1, report, args
+        for finding in findings:
+            report.onboarding.append(finding.as_dict())
+            if finding.status in ("missing", "invalid"):
+                report.add("error", finding.track, finding.message)
+        return (0 if report.ok else 1), report, args
     raw = args.paths or ["."]
     paths, display = [], {}
-    report = Report()
     for given in raw:
         path = Path(os.path.expanduser(given))
         if not path.exists():
@@ -1401,6 +1422,14 @@ def main(argv: list[str] | None = None) -> int:
         return code
     for problem in report.problems:
         print(f"{problem.level:<7} {problem.where}: {problem.what}")
+    if report.onboarding is not None:
+        for finding in report.onboarding:
+            if finding["status"] == "pending":
+                print(f"pending {finding['track']}: New Track Report due {finding['due_at']}")
+            elif finding["status"] == "ready":
+                print(f"ready   {finding['track']}: {finding['href']}")
+        print(f"vt check: {len(report.onboarding)} track(s) checked for a New Track Report · {report.count('error')} errors")
+        return code
     for summary in report.summaries:
         print(_format_summary(summary))
     newer = f" · {report.newer} line{'s' if report.newer != 1 else ''} newer than this vt (skipped)" if report.newer else ""

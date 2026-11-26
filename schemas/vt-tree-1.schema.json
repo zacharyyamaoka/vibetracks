@@ -67,6 +67,16 @@
           },
           "archived": {
             "type": "boolean"
+          },
+          "onboarding": {
+            "description": "The local creation record written by vt new. Existing or imported tracks have no record.",
+            "type": "object",
+            "required": ["created_at", "initial_ref"],
+            "additionalProperties": false,
+            "properties": {
+              "created_at": {"type": "string", "format": "date-time"},
+              "initial_ref": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"}
+            }
           }
         }
       }
