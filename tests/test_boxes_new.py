@@ -164,6 +164,21 @@ class NewCliTest(Home):
         for listed in (self.p, self.c):
             self.assertEqual(git(listed, "status", "--porcelain"), "", "no other box is written")
 
+    def test_new_writes_no_vibetracks_toml_and_the_box_is_found_without_one(self) -> None:
+        # Zach, 2026-11-24 (fb-9e79b154): "None of the agents should have a vibetracks.toml". The tree is Vibe Tracks'
+        # own file (PEP 0024); a box's title, state and site come from its own files, so discovery needs nothing in it.
+        self.assertEqual([p.relative_to(VENDOR).as_posix() for p in VENDOR.rglob("*") if "vibetracks" in p.name.lower()],
+                         [], "the vendored starter carries a Vibe Tracks file")
+        out = self.vt("new", "Toml Free Agent")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        box = self.home / "toml_free_agent"
+        self.assertEqual([f for f in files_of(box) if "vibetracks" in Path(f).name.lower()], [],
+                         "vt new wrote a Vibe Tracks file into the box")
+        found = boxes.discover(boxes.empty(), [str(self.home / "*")], self.home / ".vibetracks")
+        self.assertIn(("toml_free_agent", "Toml Free Agent"), [(Path(f["folder"]).name, f["title"]) for f in found],
+                      "discovery does not find a box with no vibetracks.toml")
+        self.assertEqual(boxes.facts(box)["title"], "Toml Free Agent")
+
     def test_create_is_new(self) -> None:
         # Zach, 2026-11-25: "the agent should have access to the vt cli where it can go like vt create NEW_TRACK_NAME"
         out = self.vt("create", "Reach Agent", "--parent", "p_agent")
