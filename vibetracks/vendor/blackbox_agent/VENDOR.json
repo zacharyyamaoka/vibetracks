@@ -1,13 +1,13 @@
 {
  "package": "blackbox-agent",
- "version": "0.1.27.4",
+ "version": "0.1.27.11",
  "repo": "Private Blackbox package snapshot derived from the public release",
  "released_as": null,
  "tag": null,
- "commit": "6dfac3fedccbe7b8d0fcc0b80de0e15d2277a248",
- "lab_commit": "17becbc9fb7c2ac5f84fa407c8db0be83e7c2f3f",
- "commit_date": "2026-11-26T08:23:39-07:00",
- "subject": "Snapshot private Blackbox 0.1.27.4 with lazy Three",
+ "commit": "1c1b818db4af7e048ca242696671c86e0729258f",
+ "lab_commit": "6aeb9ba4ad85aa766a069150b738f333ab2295e1",
+ "commit_date": "2026-11-26T19:31:25+00:00",
+ "subject": "Snapshot private Blackbox 0.1.27.11 with the exact Study kernel",
  "copied": {
   "package": "src/blackbox_agent/ (every file: the CLI, scaffold/, fold/, dashboard/, template/, skill/)",
   "license": "LICENSE"
@@ -16,7 +16,7 @@
  "license": "MIT (LICENSE); the dashboard's own vendored parts keep theirs (dashboard/viewer/vendor/*/)",
  "files": {
   "LICENSE": "87c7eca1ff5503ce244267a34f00f015e25724b55a87d63faecfd6256831a758",
-  "__init__.py": "993ed4066edf4a417787063718aaf4bf8954725ca63bfebad899927cd3ed56fd",
+  "__init__.py": "17108e1c33c987b7d7c7e3b6a6d0f7cdbbc7e71494bcd13034c3691025a88f6f",
   "__main__.py": "1fc094d005d578cbdcaff17c8844304ca3703d70bc668bdbcb6dc268ff5ed44d",
   "box.py": "157743c0ec4b47b67d499d9f0efea511ee14eaf266e04d832da56f9f45f27e23",
   "cli.py": "6a9146cd53a21379f6f26d7cb1259922c82cf4063cc54a1167cc330c5e8ae9ee",
@@ -597,7 +597,7 @@
   "fold/folds/triggers.py": "cd5dc71c12155f1b8b226d9bf46ebcdf1ca1d696461369c830af58d9a462ea45",
   "fold/lib/ablation_formats.py": "1b6c0d299394e34832165ceaf6a1b40081cb578986db81b8533fa48055f10afc",
   "fold/lib/ablation_page.py": "d158ff9d809111cdccb99dd736af8c9afdcc0cbf7b958e01183944f7e681d4a1",
-  "fold/lib/ablation_views.py": "a9d4cd90eb20ac6636a1ce7d54ac3c54f7e9e146a18c92e437029c91e945e455",
+  "fold/lib/ablation_views.py": "f0b0cc333a47ce522c15a127f8df857c9bd9b5d10cc9c67514ea63ada2e51d56",
   "fold/lib/goals_bets_format.py": "bc0dc1440ce4bf0a84d32d8d57bd799bbafeb74c0585cf302817bd1898a4a9f7",
   "fold/lib/goals_core.py": "05f79f2bf49efd73a73ad0682c0f3e474f923abe08cd3c52ffa22c65731fa7e6",
   "fold/lib/goals_vt_format.py": "148526ab998023e0b4030ce0ed9d502a0bbb5deb4914858d6f5cdff5ebbf9736",

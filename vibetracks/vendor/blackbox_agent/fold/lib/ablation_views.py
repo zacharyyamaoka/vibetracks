@@ -89,6 +89,16 @@ def _lstsq(X: list[list[float]], y: list[float], ridge: float = 1e-9) -> list[fl
     return _solve(A, [sum(r[i] * t for r, t in zip(X, y, strict=True)) for i in range(k)])
 
 
+def _binary_mask(row: list[float]) -> int | None:
+    mask = 0
+    for column, value in enumerate(row):
+        if value == 1.0:
+            mask |= 1 << column
+        elif value != 0.0:
+            return None
+    return mask
+
+
 class Surrogate:
     def __init__(self, points: dict[frozenset, float], order: list[str]):
         self.order = order
@@ -113,13 +123,30 @@ class Surrogate:
     def _fit(X, y, ell, ridge):
         beta = _lstsq([[1.0] + x for x in X], y)
         residual = [t - (beta[0] + sum(b * v for b, v in zip(beta[1:], x, strict=True))) for x, t in zip(X, y, strict=True)]
-        K = [[math.exp(-sum(abs(a - b) for a, b in zip(xi, xj, strict=True)) / ell) + (ridge if i == j else 0.0)
-              for j, xj in enumerate(X)] for i, xi in enumerate(X)]
-        return {"beta": beta, "alpha": _solve(K, residual), "X": X, "ell": ell}
+        masks = [_binary_mask(row) for row in X]
+        binary = None
+        if all(mask is not None for mask in masks) and ell > 0 and math.isfinite(ell):
+            # WHY each Study input is a kept/removed flag: its integer Hamming distance is exact. Reuse the same
+            # exponential for that distance without changing the matrix order, solver or prediction sum.
+            weights = tuple(math.exp(-float(distance) / ell) for distance in range(len(X[0]) + 1))
+            K = [[weights[(left ^ right).bit_count()] + (ridge if i == j else 0.0)
+                  for j, right in enumerate(masks)] for i, left in enumerate(masks)]
+            binary = (masks, weights)
+        else:
+            K = [[math.exp(-sum(abs(a - b) for a, b in zip(xi, xj, strict=True)) / ell) + (ridge if i == j else 0.0)
+                  for j, xj in enumerate(X)] for i, xi in enumerate(X)]
+        model = {"beta": beta, "alpha": _solve(K, residual), "X": X, "ell": ell}
+        if binary is not None:
+            model["binary_kernel"] = binary
+        return model
 
     @staticmethod
     def _predict(model, x):
         mean = model["beta"][0] + sum(b * v for b, v in zip(model["beta"][1:], x, strict=True))
+        binary = model.get("binary_kernel")
+        if binary is not None and (mask := _binary_mask(x)) is not None:
+            masks, weights = binary
+            return mean + sum(a * weights[(mask ^ row).bit_count()] for a, row in zip(model["alpha"], masks, strict=True))
         return mean + sum(a * math.exp(-sum(abs(p - q) for p, q in zip(x, xi, strict=True)) / model["ell"])
                           for a, xi in zip(model["alpha"], model["X"], strict=True))
 
