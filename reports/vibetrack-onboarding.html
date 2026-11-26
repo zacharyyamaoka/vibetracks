@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe Tracks onboarding review</title>
+<style>
+:root { color-scheme:dark; --bg:#151416; --panel:#1d1c20; --edge:#36343d; --ink:#f2edf3; --muted:#b1a9b8; --accent:#d4b4ff; --good:#a6dfb4; --warn:#f5cf91; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui,sans-serif; }
+main { width:min(1080px, calc(100% - 40px)); margin:0 auto; padding:58px 0 70px; }
+header p, figcaption, small { color:var(--muted); }
+h1 { margin:0; font-size:clamp(36px, 7vw, 60px); line-height:1.06; letter-spacing:-.04em; }
+h2 { margin:40px 0 14px; font-size:25px; line-height:1.2; }
+a { color:var(--accent); text-underline-offset:.19em; }
+p { max-width:76ch; }
+figure { margin:24px 0; }
+video, .fallback img { display:block; width:100%; border:1px solid var(--edge); border-radius:12px; background:var(--panel); }
+figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 24px; margin-top:10px; }
+.flow { display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--edge); border:1px solid var(--edge); border-radius:9px; overflow:hidden; }
+.flow section { padding:18px; background:var(--panel); }
+.flow b { display:block; color:var(--accent); margin-bottom:6px; }
+.flow p { margin:0; }
+table { border-collapse:collapse; width:100%; text-align:left; }
+td, th { padding:11px 12px; border-bottom:1px solid var(--edge); text-align:left; vertical-align:top; }
+th { color:var(--muted); font-size:.86em; }
+.good { color:var(--good); }
+.warn { color:var(--warn); }
+code { background:#28252e; padding:.12em .31em; border-radius:4px; }
+ul { padding-left:22px; }
+li { margin:.43em 0; }
+@media (max-width:680px) { main { padding-top:29px; } .flow { grid-template-columns:repeat(2,1fr); } td, th { padding:8px 6px; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>New Track Report</h1>
+<p>Vibe Tracks onboarding review · November 26, 2026</p>
+</header>
+<figure>
+<video controls muted autoplay loop playsinline preload="metadata" poster="media/vibetrack-onboarding/analysis.png" aria-label="Opening the New Track Report from Black box Analysis and the dashboard switcher">
+  <source src="media/vibetrack-onboarding/hero.mp4" type="video/mp4">
+  <a class="fallback" href="media/vibetrack-onboarding/hero.gif"><img src="media/vibetrack-onboarding/hero.gif" alt="Recording of the Analysis and report workspace"></a>
+</video>
+<figcaption><span>The stock Analysis report and its HTML workspace in a disposable local track.</span><a href="media/vibetrack-onboarding/hero.gif">GIF recording</a></figcaption>
+</figure>
+<h2>What an agent does</h2>
+<div class="flow">
+  <section><b>Research</b><p>Read the request, relevant chat, local vault including imports, existing tracks and original online sources.</p></section>
+  <section><b>Define success</b><p>Share 3 measurable options with hard gates. Explain 5 sources and select the working ruler.</p></section>
+  <section><b>Plan and start</b><p>Queue at least 10 experiments. Offer 3 sprint goals, pick one within a week, and start its first experiment.</p></section>
+  <section><b>Leave it reviewable</b><p>Commit the rationale and visuals in Analysis. Apply later feedback through the track’s ruler history.</p></section>
+</div>
+<h2>What the linter checks</h2>
+<table>
+<thead><tr><th>State</th><th>When it appears</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Pending</td><td>A newly created track is within its grace period and the report is incomplete.</td><td class="warn">Shows the due time</td></tr>
+<tr><td>Missing or invalid</td><td>The grace period has passed and the committed report is missing, incomplete, or belongs to a different track.</td><td class="warn">Fails with the reason</td></tr>
+<tr><td>Ready</td><td>Both the Analysis review and HTML report are present in the track’s commit.</td><td class="good">Shows the local report path</td></tr>
+</tbody>
+</table>
+<p><code>vt check --onboarding</code> checks the local registry. The 24-hour default is set with <code>[onboarding] report_after_hours</code> in the local Vibe Tracks configuration.</p>
+<h2>What informed the workflow</h2>
+<ul>
+<li>Keep one short agent entry point with the full operating instructions available when needed. <a href="https://agentskills.io/specification">Agent Skills specification</a></li>
+<li>Make specification, planning, and implementable tasks durable before experiments start. <a href="https://github.com/github/spec-kit">GitHub Spec Kit</a></li>
+<li>State what is measured and over which stage or window, then use it to make operating decisions. <a href="https://sre.google/workbook/implementing-slos/">Google SRE Workbook</a></li>
+<li>Use a repository starter for repeatable structure and supply track-specific substance during setup. <a href="https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-repository-from-a-template">GitHub repository templates</a></li>
+<li>Keep the alternatives, choice and trade-offs so a later decision is intelligible. <a href="https://adr.github.io/">Architecture Decision Records</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -22,10 +22,11 @@ Read the [new-track checklist](references/new-track.md) for the repo files, revi
    objective and gate proposals and the five most influential sources with their lessons. Choose a proposal,
    set up its ruler and baseline, and continue without waiting for approval.
 4. **Plan and start.** Seed Ideas with at least ten prioritized experiments and their rationale. Share three
-   measurable sprint goals, pick one for a few hours to a couple of days (one week at most), and start the first idea.
+   measurable sprint goals and pick one for a few hours to a couple of days (one week at most).
 5. **Leave a review Zach can revisit.** Commit the media-rich **New Track Report** in Black box → Analysis and
-   all the working track files. Check `blackbox check`, `vt check --onboarding`, and the actual dashboard. Publish
-   privately, link the vault hub note, and share the proposals, sources, ideas, goals, and report in chat.
+   all the working track files. Check `blackbox check`, `vt check --onboarding`, and the actual dashboard. Share
+   the proposals, sources, ideas, goals, and report in chat and start the first idea. Publish privately and link
+   the vault hub note.
 
 Many tracks at once: make every folder and tree entry first (`vt create` is quick), so the sidebar shows them all at
 once, then fill them in in parallel, one builder per related group, each owning only its own boxes.
