@@ -212,8 +212,12 @@ class NewCliTest(Home):
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         said = json.loads(out.stdout)
         self.assertEqual((said["id"], said["path"]), ("far_box", "~/boxes/far_box"))
-        self.assertTrue((self.home / "boxes" / "far_box" / "OBJECTIVES.md").is_file())
-        self.assertEqual(self.entry("far_box"), {"id": "far_box", "path": "~/boxes/far_box"})
+        folder = self.home / "boxes" / "far_box"
+        self.assertTrue((folder / "OBJECTIVES.md").is_file())
+        entry = self.entry("far_box")
+        stamp = entry.pop("onboarding")
+        self.assertEqual(stamp["initial_ref"], git(folder, "rev-parse", "HEAD"))
+        self.assertEqual(entry, {"id": "far_box", "path": "~/boxes/far_box"})
 
     def test_a_refusal_makes_nothing_and_leaves_the_tree(self) -> None:
         before = self.tree_file.read_bytes()
