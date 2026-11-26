@@ -50,3 +50,7 @@ solution, score it, keep the losers), and its OBJECTIVES.md is the whole outside
 (OBJECTIVES.md, `specs/`, `ruler/`) except as a new ruler version through a PEP. A track that is still a note in a
 space (PEP 0011, the older form) is worked through `vt brief <track>`, `vt claim` and `vt remember`; every `vt` verb is
 yours too (PEP 0011 §16).
+
+For a recently created box, use `vt check --onboarding --json .` to see if its first review still needs work.
+If the track reports pending, missing, or invalid and your assignment includes onboarding, finish the missing
+parts of the new-track checklist in the existing box. Use its current decisions, ruler, ideas and scores as evidence.
