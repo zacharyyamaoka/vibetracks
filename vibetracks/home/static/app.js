@@ -24,6 +24,12 @@
     return (area && area.title && VT.doc) ? area.title(r) : 'Tracks';
   }
 
+  function selectSidebarTrack(id) {
+    for (const row of root.querySelectorAll('aside.side a[data-testid="vt-side-track"]')) {
+      row.classList.toggle('sel', row.dataset.trackId === id);
+    }
+  }
+
   VT.render = function render() {
     // WHY hold back while renaming: the whole page is re-rendered from the document (every 10 s, on any click), and
     // that would replace the input under the cursor (rename.js). The edit's own end renders.
@@ -38,7 +44,10 @@
     root.dataset.route = r.name;
     root.dataset.audience = VT.B && VT.B.bundle && VT.B.bundle.audience ? VT.B.bundle.audience.kind : '';
     const area = VT.pages[r.name] || VT.pages.home;
-    const sidebar = VT.pages.sidebar ? VT.pages.sidebar.render(r) : '';
+    // WHY keep track selection outside the markup comparison: a mounted switch changes the selected row in place.
+    // A later site-only update should keep that same scroller and its focused row. Other row changes still redraw it.
+    const sidebarRoute = r.name === 'track' ? { ...r, id: null } : r;
+    const sidebar = VT.pages.sidebar ? VT.pages.sidebar.render(sidebarRoute) : '';
     // WHY: the page is re-rendered whole every 10 s; a <details data-keep="key"> the reader opened stays open
     const kept = VT.keptOpen(root), held = VT.keptFocus(root);
     const rest = `<div class="scrim" data-act="drawer"></div><main class="main" data-area="${VT.esc(r.name)}">`
@@ -62,6 +71,7 @@
       const fresh = root.querySelector('aside.side .side-list');
       if (fresh && listTop) fresh.scrollTop = listTop;
     }
+    selectSidebarTrack(r.name === 'track' ? r.id : null);
     VT.reopen(root, kept);
     VT.refocus(root, held);   // a field being typed in keeps focus, value and caret across the 10 s re-render (core.js)
     if (!VT._keepScroll) window.scrollTo(0, y);
@@ -181,13 +191,9 @@
     if (!VT.boxes.showKept(previous.id, next)) return false;
     // WHY keep the shell mounted: the pane's geometry and tree structure are already right for the ready box.
     // The native click keeps focus on the row that accepted it and the separate resize handle keeps its width.
-    for (const row of root.querySelectorAll('aside.side [data-testid="vt-side-track"]')) {
-      if (row.dataset.trackId === previous.id) row.classList.remove('sel');
-      else if (row.dataset.trackId === next.id) row.classList.add('sel');
-    }
+    selectSidebarTrack(next.id);
     heading.textContent = track.title;
     placeholder.dataset.trackId = next.id;
-    lastSidebar = null;
     return true;
   }
   window.addEventListener('hashchange', () => {
@@ -203,7 +209,11 @@
     // docs/peps/0005); opening or popping one is not a new page, and the page beside the peek must not jump.
     if (!samePage) { VT._keepScroll = !kept; window.scrollTo(0, 0); }
     if (area && area.enter) area.enter(VT.route);
-    if (!kept) VT.render();
+    if (!kept) {
+      VT.render();
+      // A rename can postpone a full render. Its navigation has still consumed the press.
+      VT.boxes?.parkWaking?.();
+    }
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => VT.render());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

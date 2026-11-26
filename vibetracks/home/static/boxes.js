@@ -976,7 +976,7 @@
   const KEEP = deviceMemory && deviceMemory <= 4 ? 8 : 24;
   X.KEEP = KEEP;
   /** box id -> { el: its iframe, box, onPage: the page of its site it shows, as its frame host last said ({box, path,
-   *  search, hash}) or as last asked, v: the site_version it was loaded at, used: when it was last the route's, ready:
+   *  search, hash}) or as last asked, v: the served revision it was loaded at, used: when it was last the route's, ready:
    *  its page has drawn itself (its frame host says so, PEP 0028 §8.3) }. */
   const frames = new Map();
   let current = null;   // the frame the route names
@@ -994,12 +994,15 @@
     const src = VT.boxPage.hrefOf(t.id, path, version, keep);
     return `${boxOrigin()}/static/box-frame.html?src=${encodeURIComponent(src)}&parent=${encodeURIComponent(location.origin)}`;
   }
+  // WHY prefer the served revision: a builder upgrade can replace the artifact without changing the box's commit.
+  // Pending work still names the older artifact while the server serves it.
+  const siteRevision = (t) => String(t.site_build?.revision || t.site_version || '');
   function make(t) {
     const el = document.createElement('iframe');
     el.title = 'The box\'s own site';
     el.setAttribute('referrerpolicy', 'no-referrer');
     el.dataset.box = t.id;
-    const f = { el, box: t.id, onPage: null, v: String(t.site_version || ''), used: 0, ready: false };
+    const f = { el, box: t.id, onPage: null, v: siteRevision(t), used: 0, ready: false };
     frames.set(t.id, f);
     return f;
   }
@@ -1076,7 +1079,7 @@
     // kept, this sent nothing: a search hit in a kept box opened the box on its old page.)
     const f = frames.get(id) || make(t);
     go(f, t, wanted(t, { page }), null, frame ? { search: '', hash: frame } : null);
-    f.v = String(t.site_version || '');
+    f.v = siteRevision(t);
     f.used = ++clock;
     present();
     evict();
@@ -1087,7 +1090,7 @@
   X.showKept = (from, route) => {
     if (pane.hidden || !current || current !== onScreen || current.box !== from || !current.ready || dragging()) return false;
     const t = byId.get(route.id), f = frames.get(route.id);
-    if (!t || !f?.ready || f.onPage?.path !== wanted(t, route) || f.v !== String(t.site_version || '')) return false;
+    if (!t || !f?.ready || f.onPage?.path !== wanted(t, route) || f.v !== siteRevision(t)) return false;
     // The mounted shell skips sync(). Consume the press here so a later switch can park this frame normally.
     waking = null;
     current = f;
@@ -1105,7 +1108,7 @@
     const held = frames.get(id);
     if (held) {
       if (!pane.hidden && held !== current && held !== onScreen && held.ready && held.onPage?.path === path &&
-          held.v === String(t.site_version || '') && !link.hasAttribute('target') && !link.hasAttribute('download')) {
+          held.v === siteRevision(t) && !link.hasAttribute('target') && !link.hasAttribute('download')) {
         waking = { frame: held, link, from: location.hash };
         present();
       }
@@ -1113,7 +1116,7 @@
     }
     const f = make(t);
     go(f, t, path);
-    f.v = String(t.site_version || '');
+    f.v = siteRevision(t);
     f.used = ++clock;
     present();
     evict();
@@ -1123,6 +1126,7 @@
     waking = null;
     present();
   }
+  X.parkWaking = parkWaking;
   // WHY mousedown, not pointerdown: the same press for a mouse or a trackpad. Headless Tree owns drag and drop.
   document.addEventListener('mousedown', (ev) => {
     parkWaking();
@@ -1163,7 +1167,7 @@
     }
     const path = wanted(t, r);
     const f = frames.get(t.id) || make(t);
-    if (!f.onPage || f.onPage.path !== path) { go(f, t, path); f.v = String(t.site_version || ''); }
+    if (!f.onPage || f.onPage.path !== path) { go(f, t, path); f.v = siteRevision(t); }
     f.used = ++clock;
     if (current !== f || wakeEnded) { current = f; present(); }
     evict();
@@ -1185,7 +1189,7 @@
         if (f !== current) { f.el.remove(); frames.delete(f.box); }
         continue;
       }
-      const v = String(t.site_version || '');
+      const v = siteRevision(t);
       if (v === f.v) continue;
       // WHY a parked frame waits for a build: vt serve keeps 16 sites built (PEP 0028 §3), so a new box's build can remove
       // a kept box's; reloading it then would ask for that build again and remove the next one's, round the kept boxes
