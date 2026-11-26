@@ -22,6 +22,9 @@ export function ensureKitCss() {
   document.head.appendChild(link);
 }
 
+/** data-ui's resizable side panels ({makeResizable}, data-ui CONTRACT §11): drag, double-click to reset, remembered. */
+export const loadResize = () => load('resize.js');
+
 /** <data-kpi> and <data-sparkline> (views/kpi.js defines both). */
 export async function loadKpi() {
   ensureKitCss();
@@ -29,11 +32,27 @@ export async function loadKpi() {
   await customElements.whenDefined('data-kpi');
 }
 
+/** One of data-ui's own view modules (`views/<name>.js`), for a host view that extends a stock one (bb-goals.plan.js
+    extends the timeline: the same URL data-ui loads it from, so one module instance). */
+export async function loadKitView(name) {
+  ensureKitCss();
+  return load(`views/${name}.js`);
+}
+
 /** <data-views> and <data-facets> (the core; views load themselves lazily beside it). */
 export async function loadViews() {
   ensureKitCss();
   const core = await load('data-ui.js');
   await customElements.whenDefined('data-views');
+  return core;
+}
+
+/** <data-dashboard> (data-ui PEP 0004: a .base with `layout:`, each panel a stock <data-views>), drawn by a host with
+    load(base, datasets). Goals round 3's full-page goal (CONTRACT §27). */
+export async function loadDashboard() {
+  const core = await loadViews();
+  await load('dashboard.js');
+  await customElements.whenDefined('data-dashboard');
   return core;
 }
 

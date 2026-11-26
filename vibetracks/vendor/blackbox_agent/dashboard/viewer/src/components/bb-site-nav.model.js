@@ -23,7 +23,7 @@ export const SCHEMA = 'bb-site-nav/1';
 export const LAYOUTS = ['switcher', 'two-rows'];
 /** The fold order of the viewer's tabs (lane NAV's nav.json, measured at 1280 / 1024 / 390): 1 folds last. */
 export const BOX_PRIORITY = { overview: 1, spec: 2, feedback: 2, iterations: 2, ablation: 3, analysis: 3, ideas: 3,
-  agents: 4, activity: 4, audits: 4, references: 4, notes: 4, goals: 3 };
+  agents: 4, activity: 4, audits: 4, references: 4, notes: 4, goals: 3, triggers: 4 };
 export const OWN_TAB_PRIORITY = 4;
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 // a path inside the site, relative to nav.json: no scheme, no leading /, no .. (nav.json sits at the site's root)
@@ -42,6 +42,7 @@ export function validate(doc) {
     if (!str(site.name)) out.push('site.name: the box\'s name');
     if (site.landing !== undefined && !(str(site.landing) && REL.test(site.landing))) out.push(`site.landing: ${JSON.stringify(site.landing)} is not a relative path inside the site`);
     if (site.repo !== undefined && !/^https?:\/\/\S+$/.test(String(site.repo))) out.push(`site.repo: ${JSON.stringify(site.repo)} is not an http(s) URL`);
+    if (site.handoff !== undefined && site.handoff !== 'data/agent-handoff.md') out.push('site.handoff: expected data/agent-handoff.md');
   }
   if (doc.layout !== undefined && !LAYOUTS.includes(doc.layout)) out.push(`layout: ${JSON.stringify(doc.layout)} is ${LAYOUTS.map((l) => `"${l}"`).join(' or ')}`);
   const groups = Array.isArray(doc.groups) ? doc.groups : [];
@@ -127,7 +128,8 @@ export function makeModel(doc, navUrl, { own = [], pages = pagesFor(null) } = {}
     return dash;
   });
   const home = dashboards.find((d) => d.id === doc.site.home) || dashboards[0];
-  return { site: { name: doc.site.name, landing: at(doc.site.landing || 'index.html'), repo: doc.site.repo || null, home: home.id },
+  return { site: { name: doc.site.name, landing: at(doc.site.landing || 'index.html'), repo: doc.site.repo || null,
+    handoff: doc.site.handoff ? at(doc.site.handoff) : null, home: home.id },
     layout: doc.layout || LAYOUTS[0], groups: doc.groups, dashboards, overflow: { label: 'More', ...(doc.overflow || {}) } };
 }
 

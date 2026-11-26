@@ -8,7 +8,7 @@
 Stdlib only, read-only on the box: every file through `git show <ref>:<path>` and `git log <ref>`, never the working
 tree (WHY: a peer's in-flight files are never read, and the same ref folds to the same bytes). What it reads is the
 box's metrics out and provenance only (README, OBJECTIVES.md, status.json, ledger.jsonl, solutions/*/meta.json and
-the ruler's scorecards, ideas.md, feedback/, audits/, agents/, activity.jsonl, git log), never a solution's code
+the ruler's scorecards, ideas.md, needs.jsonl, feedback/, audits/, agents/, activity.jsonl, git log), never a solution's code
 (Zach, 2026-11-24: "the blackbox viz is not related to the solution, only to the metrics out"). Every path read is
 listed in state["source"]["read"], and a test holds that list to that rule.
 
@@ -242,7 +242,31 @@ def ideas_rows(text: str) -> list[dict]:
     return rows
 
 
-def needs_from(ideas: list[dict], status: dict) -> list[dict]:
+def needs_module():
+    """folds/_bb_needs.py: the needs.jsonl format (CONTRACT §23), shared with folds/receipt.py and `blackbox check`."""
+    if "_bb_needs" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("_bb_needs", HERE / "folds" / "_bb_needs.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["_bb_needs"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["_bb_needs"]
+
+
+def names_module():
+    """folds/_bb_names.py: a solution's dotted name, summary, description and prediction (CONTRACT §24), shared with
+    `blackbox check` and tools/suggest_names.py."""
+    if "_bb_names" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("_bb_names", HERE / "folds" / "_bb_names.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["_bb_names"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["_bb_names"]
+
+
+def needs_from(ideas: list[dict], status: dict, need_text: str | None = None, clock: str | None = None) -> list[dict]:
+    """What only Zach can answer: status.json's blocked_on and ideas.md's open Suggestions for Zach, then (CONTRACT §23)
+    the open questions of the box's needs.jsonl, each with its default, when it lands, its kind and its Receipt step.
+    WHY the old rows keep their exact keys when there is no needs.jsonl: every box without one folds byte for byte."""
     out = []
     if status.get("blocked_on"):
         out.append({"ask": status["blocked_on"], "text": status["blocked_on"], "source": "status.json blocked_on",
@@ -252,6 +276,18 @@ def needs_from(ideas: list[dict], status: dict) -> list[dict]:
             title = i["title"]
             kind = "ruler" if title.lower().startswith("ruler") else ("test" if "test" in title.lower() else "decision")
             out.append({"ask": title, "text": i["text"], "source": f"ideas.md:{i['line']}", "section": i["section"], "kind": kind})
+    if need_text is None:
+        return out
+    nm = needs_module()
+    for row in out:  # an ideas.md ask or blocked_on has no default: it is his call
+        row.update({"state": "blocking" if row["kind"] == "blocked" else "no_default", "step": "call", "default": None, "lands": None})
+    now = nm.ts(clock)
+    track = (status.get("links") or {}).get("track")
+    for need in nm.parse_needs(need_text)[0]:
+        state = nm.need_state(need, now)
+        step = nm.step_of(need, state)
+        if step in ("call", "ahead"):
+            out.append(nm.need_row(need, state, step, track))
     return out
 
 
@@ -717,6 +753,11 @@ def fold_standard(t: Tree) -> tuple[dict, dict]:
     ids = sorted({p.split("/")[1] for p in t.files if re.match(r"^solutions/[^/]+/meta\.json$", p)}, key=natural)
     metas = {sid: t.json(f"solutions/{sid}/meta.json") or {} for sid in ids}
     adds = added_in(t)
+    # CONTRACT §24: only a box whose solutions use the naming keys gains the row fields (every other box folds byte
+    # for byte as before); where each prediction sits against its first result is read from git history
+    nm = names_module()
+    named = nm.uses_names(metas)
+    times = nm.timings(t.git, t.sha, metas) if named else {}
     gen: dict[str, int] = {}
 
     def generation(sid: str, seen=()) -> int:
@@ -745,6 +786,8 @@ def fold_standard(t: Tree) -> tuple[dict, dict]:
                "holdout": finite((hold.get(sid) or {}).get("objective")), "commit": commit, "best_holder": None}
         if tiebreaks(d):  # only a box whose rows name tie-breaks gains the field (every other state folds as before)
             out["tiebreaks"] = tiebreaks(d)
+        if named:
+            out.update(nm.row_fields(m, times.get(sid)))
         return gate_columns(out, obj_doc["gates"])
 
     scored = [sid for sid in ids if sid in dev]
@@ -765,7 +808,8 @@ def fold_standard(t: Tree) -> tuple[dict, dict]:
             res = gate_results(t, r, obj_doc["gates"], runs, split)
             if res is not None:
                 r["gate_results"] = res
-    unscored = [{"id": s, "parent": metas[s].get("parent"), "change": metas[s].get("change"), "created": metas[s].get("created")}
+    unscored = [{"id": s, "parent": metas[s].get("parent"), "change": metas[s].get("change"), "created": metas[s].get("created"),
+                 **(nm.row_fields(metas[s], times.get(s)) if named else {})}
                 for s in ids if s not in dev]
 
     # ideas.md now, and its open "I'll try" count at every committed version up to the ref
@@ -820,7 +864,7 @@ def fold_standard(t: Tree) -> tuple[dict, dict]:
         "iterations": its,
         "ablations": ablations,
         "unscored": unscored,
-        "needs": needs_from(ideas, status),
+        "needs": needs_from(ideas, status, t.text("needs.jsonl"), t.date()),
         "ideas": ideas,
         "gates": gates_slice(t, obj_doc, its, None),
         "feedback": front_matter_rows(t, "feedback"),

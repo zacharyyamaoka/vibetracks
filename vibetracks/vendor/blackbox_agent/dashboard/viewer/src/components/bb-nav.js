@@ -12,6 +12,7 @@ import { customTabs, ADD_TAB } from '../core/tabs.js';
 import { APPEARANCES, currentAppearance, setAppearance, restoreAppearance, storedAppearance } from '../core/appearance.js';
 import { GITHUB, GEAR } from '../core/icons.js';
 import { onTheme } from '../core/tokens.js';
+import { needsYou } from '../core/needs.js';
 import schema from './bb-nav.schema.js';
 
 const repoUrl = (about) => (about && typeof about.url === 'string' && /^https?:\/\//.test(about.url) ? about.url : null);
@@ -100,6 +101,12 @@ bb-nav .bbn-pop li code { margin-right: 6px; }
           : { text: String(A), title: `${A} shalls active; no test run folded, so none is known to pass` };
     }
     if (Array.isArray(d.feedback)) c.feedback = { text: String(d.feedback.length), title: 'feedback files' };
+    // CONTRACT §22: open triggers (not done, not obsolete) of all; absent slice = no count (never a guessed 0)
+    if (d.triggers && Array.isArray(d.triggers.rows)) {
+      const open = d.triggers.rows.filter((r) => r.status !== 'done' && r.status !== 'obsolete').length;
+      c.triggers = { text: open ? `${open}/${d.triggers.rows.length}` : String(d.triggers.rows.length),
+        title: `${open} open of ${d.triggers.rows.length} triggers (triggers.jsonl)` };
+    }
     if (Array.isArray(d.iterations)) c.iterations = { text: String(d.iterations.length),
       title: `${d.iterations.length} iterations${d.unscored?.length ? `, ${d.unscored.length} waiting for a score` : ''}` };
     if (Array.isArray(d.ablations)) c.ablation = { text: String(d.ablations.length), title: `${d.ablations.length} ablation runs (study variants, not search steps)` };
@@ -148,9 +155,9 @@ bb-nav .bbn-pop li code { margin-right: 6px; }
     // WHY pagesFor: a tab that draws nothing for this box (Goals with no goals/) is not listed (CONTRACT §20)
     const tabs = pagesFor(d).map((p) => tab(p, PAGE_LABELS[p], counts[p])).join('')
       + (own.length ? '<span class="bbn-sep" aria-hidden="true"></span>' : '') + own.map((t) => tab(t.slug, t.label, null, ' own')).join('');
-    const needs = Array.isArray(d.needs) ? d.needs.length : null;
+    const needs = needsYou(d);
     const pill = s.needs_pill && needs !== null
-      ? `<a class="bbn-pill${needs ? ' on' : ''}" href="${esc(fill(pattern, { page: 'overview' }))}#needs" data-page="needs" title="${needs ? 'open asks only Zach can answer' : 'nothing is waiting on Zach'}">Needs you <b>${needs}</b></a>` : '';
+      ? `<a class="bbn-pill${needs ? ' on' : ''}" href="${esc(fill(pattern, { page: 'overview' }))}#needs" data-page="needs" title="${needs ? 'what cannot go ahead without Zach: blocking, no default, or nothing undoes it' : 'nothing is waiting on Zach'}">Needs you <b>${needs}</b></a>` : '';
     const links = this.blocks.filter((b) => b.type === 'link' && b.settings.label && b.settings.url)
       .map((b) => linkHtml(b.settings)).join('');
     const brand = s.brand ? `<div class="bbn-brand" title="${esc(d.box)}">${esc(d.box || '')}${d.ref ? `<small class="bb-mono">@ ${esc(d.ref)}</small>` : ''}</div>` : '';

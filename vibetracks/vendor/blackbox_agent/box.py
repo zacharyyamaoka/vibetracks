@@ -4,16 +4,19 @@ The format's lints (a named thing is a link, a relative link lands, the required
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
 import re
 import subprocess
+import sys
 import tempfile
 from datetime import date
 from pathlib import Path
 
 from blackbox_agent import sources
 from blackbox_agent.lint import lint
-from blackbox_agent.site import PAGES_LINE, PKG, STRAY_LANDING, TEMPLATE, BoxError, build, fill, git, identity, need
+from blackbox_agent.site import FOLD, PAGES_LINE, PKG, STRAY_LANDING, TEMPLATE, BoxError, build, fill, git, identity, need
 
 SCAFFOLD = PKG / "scaffold"
 # scaffold file -> its path in the box (WHY renamed: a packaged dot-file can be dropped by a build backend, and a nested
@@ -131,6 +134,13 @@ def check(box: Path, ref: str = "HEAD") -> tuple[list[str], list[str]]:
             no_proposer.append(meta.split("/")[1])
     if no_proposer:
         notes.append(f"{len(no_proposer)} solution(s) record no proposer (agent + model): {', '.join(no_proposer[:8])}")
+    problems += format_problems(tracked, text)
+    name_problems, name_notes = names_findings(box, sha, tracked, text)
+    problems += name_problems
+    notes += name_notes
+    need_problems, need_notes = needs_findings(tracked, text)
+    problems += need_problems
+    notes += need_notes
     if "site/index.html" in tracked:  # the pre-package layout: the box's copy of the landing, which no longer wins
         problems.append(STRAY_LANDING)
     if "tools/bb/VENDOR.json" in tracked:
@@ -188,6 +198,170 @@ def check(box: Path, ref: str = "HEAD") -> tuple[list[str], list[str]]:
             problems.append(f"{len(leaks)} home path(s) in the built site (a box's page may be public): "
                             + "; ".join(leaks[:5]))
     return problems, notes
+
+
+def _fold_modules():
+    """The fold's own format modules (fold/folds/_bb_*.py) and its front-matter reader: the rules check holds a box to are
+    the ones the fold reads it by (one rule, one meaning). WHY by path: the fold is a folder of scripts, not a package."""
+    folds = FOLD.parent / "folds"
+    saved = list(sys.path)
+    try:
+        sys.path[:0] = [str(folds), str(FOLD.parent)]
+        mods = [importlib.import_module(n) for n in ("_bb_actions", "_bb_trigger", "_bb_feedback", "fold_state")]
+    finally:
+        sys.path[:] = saved
+    return mods
+
+
+def format_problems(tracked: set[str], text) -> list[str]:
+    """CONTRACT §22: every line of triggers.jsonl a bb-trigger/1 row (and a done trigger carrying the evidence its
+    acceptance names), every actions/<id>.md a box action that redefines no stock one, and every feedback note's §22.4
+    keys (tags, status, obsolete_why, entered_by, spec) as defined. Each problem reads "[lint] where: what; fix: fix"."""
+    has_triggers = "triggers.jsonl" in tracked
+    action_notes = sorted(p for p in tracked if re.fullmatch(r"actions/[^/]+\.md", p) and not p.endswith("/README.md"))
+    feedback = sorted(p for p in tracked if re.fullmatch(r"feedback/.+\.md", p) and not p.endswith("/README.md"))
+    if not (has_triggers or action_notes or feedback):
+        return []
+    actions, trigger, fb, fold_state = _fold_modules()
+    found: list[dict] = []
+    own = []
+
+    def front(path: str) -> tuple[dict, str]:
+        body = text(path) or ""
+        m = re.match(r"^---\n(.*?)\n---\n", body, re.S)
+        return (fold_state.simple_yaml(m.group(1)) if m else {}), (body[m.end():] if m else body)
+
+    for path in action_notes:
+        a, why = actions.box_action(path, *front(path))
+        found += why
+        if a:
+            own.append(a)
+    if has_triggers:
+        found += trigger.parse(text("triggers.jsonl") or "", actions.catalog(own))[1]
+    for path in feedback:
+        found += fb.problems(path, front(path)[0])
+    return [f"[{p['lint']}] {p['where']}: {p['what']}; fix: {p['fix']}" for p in found]
+
+
+def names_module():
+    """The fold's folds/_bb_names.py: iteration names and predictions (viewer CONTRACT §24), the rules the fold reads by."""
+    saved = list(sys.path)
+    try:
+        sys.path[:0] = [str(FOLD.parent / "folds")]
+        return importlib.import_module("_bb_names")
+    finally:
+        sys.path[:] = saved
+
+
+def names_findings(box: Path, sha: str, tracked: set[str], text) -> tuple[list[str], list[str]]:
+    """CONTRACT §24: every solution's `name` a dotted FAMILY.VARIANT... id that never contradicts its `parent`, its
+    `summary` at most 150 characters, and its `expect` committed before its first scored ledger row (read from git
+    history: "expect written after the result"). A box that names nothing gets one note, never a problem."""
+    metas = {}
+    for meta in sorted(p for p in tracked if re.fullmatch(r"solutions/[^/]+/meta\.json", p)):
+        try:
+            metas[meta.split("/")[1]] = json.loads(text(meta) or "{}")
+        except json.JSONDecodeError:
+            continue  # already a problem above
+    nm = names_module()
+    found, notes = nm.box_problems(lambda *a: git(box, *a), sha, metas)
+    return [f"[{p['lint']}] {p['where']}: {p['what']}; fix: {p['fix']}" for p in found], notes
+
+
+def needs_module():
+    """The fold's folds/_bb_needs.py: the Receipt's format (viewer CONTRACT §23), the rules the fold reads a box by."""
+    saved = list(sys.path)
+    try:
+        sys.path[:0] = [str(FOLD.parent / "folds")]
+        return importlib.import_module("_bb_needs")
+    finally:
+        sys.path[:] = saved
+
+
+def needs_findings(tracked: set[str], text) -> tuple[list[str], list[str]]:
+    """CONTRACT §23: every needs.jsonl line a vt-need/1 question (a gate, ruler or still-stop question with no default; a
+    default with when it lands), every actions.jsonl row with `undo` a decision with its detail, every review a
+    person's. A question of a kind with a stock default filed without one is a note, not a problem: he may keep one
+    waiting on purpose (agent_activity_agent keeps his requested tracks waiting for him)."""
+    if "needs.jsonl" not in tracked and "actions.jsonl" not in tracked:
+        return [], []
+    nm = needs_module()
+    needs, found = nm.parse_needs(text("needs.jsonl"))
+    found += nm.parse_actions(text("actions.jsonl"))[2]
+    problems = [f"[{p['lint']}] {p['where']}: {p['what']}; fix: {p['fix']}" for p in found]
+    bare = [n for n in needs if n.get("default") is None and (nm.KINDS.get(n.get("kind")) or {}).get("default")
+            and not n.get("closed") and not n.get("answered") and not n.get("answer")]
+    notes = []
+    if bare:
+        def stock(k):
+            d = nm.KINDS[k]["default"]
+            return f"{k}: {d['text']} after {d['after_h']} h"
+        notes.append(f"{len(bare)} question(s) of a kind with a stock default were filed without one: "
+                     + ", ".join(f"{n['id']} ({stock(n['kind'])})" for n in bare[:8])
+                     + ("" if len(bare) <= 8 else f" and {len(bare) - 8} more")
+                     + "; each waits on you until it gets one (viewer CONTRACT §23)")
+    return problems, notes
+
+
+def answer(box: Path, need_id: str, option: str, by: str | None = None, now: str | None = None) -> dict:
+    """Append his answer to a question: the question's latest needs.jsonl line, with t, answered and answer {option, by}.
+    The line the Receipt's Copy button shows for a box with no Vibe Tracks track. Refuses an unknown id or option."""
+    nm = needs_module()
+    path = Path(box).expanduser().resolve() / "needs.jsonl"
+    if not path.exists():
+        raise BoxError(f"{path} does not exist: the box has no questions")
+    needs = {n["id"]: n for n in nm.parse_needs(path.read_text())[0]}
+    if need_id not in needs:
+        raise BoxError(f"no question {need_id!r} in {path} (ids: {', '.join(needs) or 'none'})")
+    need = {k: v for k, v in needs[need_id].items() if k != "_line"}
+    options = [o["id"] for o in need.get("options") or []]
+    if options and option not in options:
+        raise BoxError(f"{need_id!r} has no option {option!r} (options: {', '.join(options)})")
+    t = now or _now()
+    row = {**need, "t": t, "answered": t, "answer": {"option": option, "by": {"human": by or _who(box)}}}
+    _append(path, row)
+    return row
+
+
+def review(box: Path, verdict: str, ids: list[str], by: str | None = None, now: str | None = None) -> dict:
+    """Append his review of decided lines to actions.jsonl: {t, kind: review, verdict, of, by: {human}}. Refuses an id
+    that is not a decided line (an actions.jsonl row with `undo`, or a question that went ahead on its default)."""
+    nm = needs_module()
+    root = Path(box).expanduser().resolve()
+    if verdict not in nm.VERDICTS:
+        raise BoxError(f"verdict must be one of {', '.join(nm.VERDICTS)}")
+    acts = root / "actions.jsonl"
+    known = {r["id"] for r in nm.parse_actions(acts.read_text() if acts.exists() else "")[0]}
+    needs_path = root / "needs.jsonl"
+    now_t = nm.ts(_now())
+    known |= {n["id"] for n in nm.parse_needs(needs_path.read_text() if needs_path.exists() else "")[0]
+              if nm.need_state(n, now_t) == "defaulted"}
+    unknown = [i for i in ids if i not in known]
+    if unknown:
+        raise BoxError(f"not a decided line: {', '.join(unknown)} (the Receipt's Decided for you lists their ids)")
+    row = {"t": now or _now(), "kind": "review", "verdict": verdict, "of": list(ids), "by": {"human": by or _who(box)},
+           "detail": f"{verdict} {len(ids)} decision(s)"}
+    _append(acts, row)
+    return row
+
+
+def _now() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _who(box: Path) -> str:
+    out = subprocess.run(["git", "-C", str(box), "config", "user.name"], capture_output=True, text=True)
+    return out.stdout.strip() or os.environ.get("USER") or "unknown"
+
+
+def _append(path: Path, row: dict) -> None:
+    """One whole line at the end (the files are append-only; peers append too)."""
+    text = path.read_text() if path.exists() else ""
+    with path.open("a") as f:
+        if text and not text.endswith("\n"):
+            f.write("\n")
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def _nav_problems(site: Path) -> list[str]:
