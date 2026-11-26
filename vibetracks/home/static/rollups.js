@@ -92,7 +92,7 @@
       id: t.id, kind: 'box', title: t.title, parent: t.tree.parent || null, href: `#/track/${encodeURIComponent(t.id)}`,
       phase: PHASE(word), state: { value: STATE_WORD(word), note: (b.state || {}).why || '' },
       below: below ? { value: below, note: `${plural(roll.below, 'sub-track')}: ${Object.entries(roll.counts).map(([w, n]) => `${n} ${w}`).join(', ')}` } : null,
-      agents: { value: roll.agents, note: roll.below ? `${b.agents_working || 0} of its own, ${roll.agents} across it and its sub-tracks` : `${roll.agents} working (agents/*.md)` },
+      agents: { value: roll.agents, note: roll.below ? `${b.agents_working || 0} of its own, ${roll.agents} across it and its sub-tracks` : `${roll.agents} working` },
       waits: b.waits || 0, objective: k ? k.name : null,
       value: k && k.value != null ? { value: k.value, text: `${num(k.value)}${k.unit ? ' ' + k.unit : ''}${k.target != null ? ` · target ${num(k.target)}` : ''}` } : null,
       updated: when(b.updated),

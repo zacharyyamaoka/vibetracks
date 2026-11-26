@@ -4,9 +4,11 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import threading
 import time
+from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -165,47 +167,176 @@ def snapshot(home: Path, folder: Path, track: str, observation: dict) -> dict:
             "freshness": {"head": head, "built": built, "dashboard": dashboard, "activity": activity, "issues": issues}}
 
 
+class ObservationProcess:
+    """One persistent reader per server, on stdin and stdout like the box watcher."""
+
+    def __init__(self, home: Path):
+        self.home = home
+        self.process: subprocess.Popen[str] | None = None
+        self.closed = False
+        self.broken = False
+        self.lock = threading.Lock()
+
+    def _start(self) -> subprocess.Popen[str]:
+        # WHY a child: a cold event-history scan held the HTTP process's GIL throughout real first dashboard opens.
+        # WHY this cwd: running the installed module must not pin the user's or a fixture's working directory.
+        return subprocess.Popen([sys.executable, "-u", "-m", __name__, str(self.home)], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8",
+                                cwd=Path(__file__).resolve().parents[2])
+
+    def refresh(self, preview: bool, publish) -> None:
+        with self.lock:
+            if self.closed:
+                return
+            process = self.process
+            if process is not None and (self.broken or process.poll() is not None):
+                self._retire(process)
+                if self.process is not None:
+                    raise OSError("The previous activity reader is still stopping")
+            if self.process is None:
+                process = self.process = self._start()
+
+        error = None
+        try:
+            process.stdin.write(json.dumps({"preview": preview}) + "\n")
+            process.stdin.flush()
+            for _ in range(2 if preview else 1):
+                line = process.stdout.readline()
+                if not line:
+                    raise OSError("The activity reader exited before reporting")
+                message = json.loads(line)
+                if "error" in message:
+                    error = message["error"]
+                    break
+                publish(message["results"], message["folders"])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            with self.lock:
+                if self.process is process:
+                    self._retire(process)
+            raise OSError(f"The activity reader could not refresh: {exc}") from exc
+        if error is not None:
+            raise ValueError(error)
+
+    def _retire(self, process: subprocess.Popen[str]) -> None:
+        """Forget a reader only after it is reaped. The caller holds the lifecycle lock."""
+
+        self.broken = not self._stop(process)
+        if not self.broken:
+            self.process = None
+
+    @staticmethod
+    def _stop(process: subprocess.Popen[str]) -> bool:
+        # Closing stdout while a reader waits on the pipe would block. Stop the child first.
+        if process.poll() is None:
+            with suppress(OSError):
+                process.terminate()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                # The same bounded shutdown used by the file watchers. A still-exiting reader stays on record.
+                with suppress(OSError):
+                    process.kill()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    return False
+        with suppress(OSError):
+            process.stdin.close()
+        with suppress(OSError):
+            process.stdout.close()
+        return True
+
+    def close(self) -> None:
+        with self.lock:
+            self.closed = True
+            if self.process is not None:
+                self._retire(self.process)
+
+
+def _observe(home: Path) -> None:
+    """Read only configuration, tree and activity inputs, retaining the parsed-file cache between refreshes."""
+
+    for line in sys.stdin:
+        try:
+            request = json.loads(line)
+            cfg = config.read_config(home / "config.toml")
+            ctx = records.Ctx(cfg, config.this_host(), None, _now())
+            listed = box_peers.folders(boxes.read(boxes.tree_path(home)))
+            folders = {track: str(folder) for track, folder in listed.items()}
+            if request["preview"]:
+                preview = box_peers.observations(ctx, listed, live_first=True)
+                print(json.dumps({"results": preview, "folders": folders}), flush=True)
+                ctx.now = _now()
+            results = box_peers.observations(ctx, listed)
+            print(json.dumps({"results": results, "folders": folders}), flush=True)
+        except (OSError, ValueError, config.ConfigError) as exc:
+            print(json.dumps({"error": str(exc)}), flush=True)
+
+
 class Observations:
     """Keep the adapter's observation timestamp while the local activity fold refreshes in the background."""
 
     def __init__(self, home: Path):
-        self.home = home
+        self.worker = ObservationProcess(home)
         self.lock = threading.Lock()
         self.results = {}
+        self.working: dict[str, tuple[str, datetime, int]] = {}
         self.finished = -float("inf")
         self.running = False
+        self.closed = False
 
     def get(self, track: str) -> dict:
         with self.lock:
-            saved = self.results.get(track, {})
-            # WHY asynchronous: reading weeks of native session events can take seconds on a cold process. PEP 0011's
-            # local ingestion runs every ten seconds, so another concurrent fold cannot usually provide newer evidence.
-            if not self.running and time.monotonic() - self.finished >= 10:
-                self.running = True
-                threading.Thread(target=self._refresh, daemon=True).start()
-            return saved
+            self._schedule()
+            return self.results.get(track, {})
+
+    def working_counts(self) -> dict[str, tuple[str, int]]:
+        """Confirmed session counts, by track and observed checkout, with absence reserved for the published fallback."""
+
+        with self.lock:
+            self._schedule()
+            saved = self.working
+        now = _now()
+        return {track: (folder, count) for track, (folder, until, count) in saved.items() if now <= until}
+
+    def _schedule(self) -> None:
+        # PEP 0011's local ingestion runs every ten seconds. A concurrent fold cannot usually provide newer evidence.
+        if not self.closed and not self.running and time.monotonic() - self.finished >= 10:
+            self.running = True
+            threading.Thread(target=self._refresh, name="vt-serve-activity", daemon=True).start()
+
+    def _publish(self, results: dict, folders: dict[str, str]) -> None:
+        working = {}
+        for track, observation in results.items():
+            if observation["status"] != "current" or not observation.get("fresh_until"):
+                continue
+            # WHY an unavailable roster does not erase an author's published agent count. A confirmed roster,
+            # including one with zero working sessions, replaces it so the same agents are not counted twice.
+            agents = [agent for agent in observation["agents"] if agent["status"] != "unknown"]
+            if agents:
+                count = len({agent["sid"] for agent in agents if agent["status"] == "working"})
+                working[track] = (folders[track], rules.parse_ts(observation["fresh_until"]), count)
+        with self.lock:
+            self.results = results
+            self.working = working
 
     def _refresh(self) -> None:
-        found = None
         try:
-            cfg = config.read_config(self.home / "config.toml")
-            ctx = records.Ctx(cfg, config.this_host(), None, _now())
-            listed = box_peers.folders(boxes.read(boxes.tree_path(self.home)))
-            if not self.results:
-                preview = box_peers.observations(ctx, listed, live_first=True)
-                with self.lock:
-                    self.results = preview
-                ctx.now = _now()
-            found = box_peers.observations(ctx, listed)
-        except (OSError, ValueError, config.ConfigError) as exc:
+            self.worker.refresh(not self.results, self._publish)
+        except (OSError, ValueError) as exc:
             with self.lock:
-                found = {track: {**saved, "status": "stale", "error": str(exc)} for track, saved in self.results.items()}
+                self.results = {track: {**saved, "status": "stale", "error": str(exc)}
+                                for track, saved in self.results.items()}
+                self.working = {}
         finally:
             with self.lock:
-                if found is not None:
-                    self.results = found
                 self.finished = time.monotonic()
                 self.running = False
+
+    def close(self) -> None:
+        with self.lock:
+            self.closed = True
+        self.worker.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -243,3 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"{info['idea']} · {info['status'].replace('_', ' ')} · {info['owner_name']}")
     return 0
+
+
+if __name__ == "__main__":
+    _observe(Path(sys.argv[1]))

@@ -100,6 +100,7 @@ page is the runtime's Stable server's, which forwards here, so its loopback orig
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import json
 import os
@@ -249,8 +250,11 @@ class Server(ThreadingHTTPServer):
         if self.notes_watcher is not None:
             self.notes_watcher.close()
         served = getattr(self, "served", None)
-        if served is not None and served.tree_view is not None:
-            served.tree_view.close()
+        if served is not None:
+            if served.observations is not None:
+                served.observations.close()
+            if served.tree_view is not None:
+                served.tree_view.close()
         try:
             super().server_close()
         finally:
@@ -310,6 +314,7 @@ class Served:
         #: PEP 0028 §10: /tree.json's view, kept between reads (boxwatch.TreeView), made at the first owner read
         self.tree_view: Any = None
         self._tree_lock = threading.Lock()
+        self.observations: Any = None
 
     def tree(self) -> Any:
         """The tree view /tree.json answers with (PEP 0028 §10: a child process looks at the boxes; each new view queues
@@ -601,9 +606,35 @@ def prebuild_at_start(config: ServeConfig, served: "Served") -> None:
 
 def make_handler(served: Served):
     config = served.config
-    from ..core import box_work
+    from ..core import box_work, rollups
 
-    observations = box_work.Observations(config.vt_home)
+    observations = served.observations = box_work.Observations(config.vt_home)
+    live_tree = None
+
+    def tree_response(view: dict[str, Any], body: bytes) -> tuple[str, bytes]:
+        nonlocal live_tree
+        counts = observations.working_counts()
+        changes = {}
+        for track in view["tracks"]:
+            known = counts.get(track["id"])
+            if known is not None and known[0] == track["folder"] and known[1] != track["agents_working"]:
+                changes[track["id"]] = known[1]
+        if not changes:
+            return view["version"], body
+        stamp = (view["version"], changes)
+        kept = live_tree
+        if kept is not None and kept[0] == stamp:
+            return kept[1], kept[2]
+        # WHY only at the tree route: changing a count must reach both Home and the sidebar. Dashboard assets use
+        # the base view and never start an activity refresh, and a new observation timestamp alone doesn't redraw.
+        tracks = [dict(track, agents_working=changes.get(track["id"], track["agents_working"])) for track in view["tracks"]]
+        updated = {**view, "tracks": rollups.roll_up(tracks)}
+        del updated["version"]
+        version = hashlib.sha256(json.dumps(updated, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+        updated["version"] = version
+        payload = json.dumps(updated, ensure_ascii=False).encode("utf-8")
+        live_tree = (stamp, version, payload)
+        return version, payload
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "vt-serve/1"
@@ -814,7 +845,8 @@ def make_handler(served: Served):
             # PEP 0028 §10: the kept view when nothing moved (one stat of the tree file); a new view also queues the
             # background builds of every box that joined the tree or has a new HEAD (§9)
             view, body, _changed = served.tree().current()
-            etag = f'"{view["version"]}"'
+            version, body = tree_response(view, body)
+            etag = f'"{version}"'
             headers = {"Content-Type": "application/json; charset=utf-8", "ETag": etag, "Cache-Control": "no-cache"}
             if (self.headers.get("If-None-Match") or "") == etag:
                 return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
@@ -826,8 +858,6 @@ def make_handler(served: Served):
 
             if not served.owner():
                 return self._json(404, {"error": "a share bundle has no boxes"})
-            from ..core import rollups  # noqa: PLC0415
-
             view = served.tree().current()[0]
             answer = rollups.review(view) if what == "review" else rollups.feedback(view)
             etag = f'"{answer["version"]}"'

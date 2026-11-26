@@ -16,8 +16,15 @@ working on it now. Vibe Tracks serves both from the same track while they update
 - The Agents tab reads the last successful activity observation. Session states come from adapter events and live
   snapshots. An expired observation shows unknown activity. The tracker reports the latest dashboard commit,
   the served revision, and claims whose owners have no confirmed active session.
+- Home and the sidebar count working sessions from that same roster before summing the tree. Tracks with no
+  confirmed, current roster still use their published agent notes. A count change reaches the page on its next
+  tree poll, and dashboard assets keep using the base tree.
 - The local API is `GET /box/<track>/data/live-work.json` (`bb-live-work/1`). Static exports continue to use the
   committed ideas and proposer history.
 
 The first roster can be partial while Vibe Tracks joins the longer session history. The source supplies its own
 timestamp and coverage. The observing request's clock never claims that the adapter has seen a newer session.
+
+The owner server requests those observations from one persistent child process. Its parsed-event cache stays warm
+across refreshes, and the HTTP process can send dashboard assets while the child scans history. Closing the server
+stops the child. A failed refresh leaves the last roster marked stale, and the next poll can start a replacement.

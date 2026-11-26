@@ -15,15 +15,24 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from shutil import copy2
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
-from vibetracks.core import boxes, parity
+from vibetracks.core import box_work, boxes, parity, rules
 
 from .test_boxes import files_outside, git, make_box, vt
-from .test_vt_serve import Server
+from .test_box_peers import adapter, event, live, start, write_lines
+from .test_vt_serve import Server, TickMachine, wait_for
 
 REPO = Path(__file__).resolve().parents[1]
 STATIC = REPO / "vibetracks" / "home" / "static"
@@ -295,6 +304,128 @@ class ServeRollupsTest(unittest.TestCase):
                                                        "counts": {"blocked": 1}})
         self.assertEqual(view["feedback_open"], 1)
 
+    def test_tree_projects_fresh_live_agents_and_keeps_legacy_counts_as_fallback(self) -> None:
+        now = rules.parse_ts("2026-11-25T21:00:00Z")
+        monotonic = 0
+        refreshing = threading.Event()
+        allow_refresh = threading.Event()
+        self.addCleanup(allow_refresh.set)
+        agents_in_box = [
+            {"sid": "codex:one", "status": "working"},
+            {"sid": "codex:one", "status": "working"},
+            {"sid": "claude-code:two", "status": "idle"},
+            {"sid": "claude-code:unobserved", "status": "unknown"},
+        ]
+
+        def observe(_preview, publish):
+            refreshing.set()
+            allow_refresh.wait(5)
+            publish({"b_agent": {"status": "current", "fresh_until": "2026-11-25T21:01:00Z",
+                                 "agents": list(agents_in_box)}}, {"b_agent": str(self.b)})
+
+        def tree(etag=""):
+            return self.server.request("GET", "/tree.json", headers={"If-None-Match": etag})
+
+        def counts(body):
+            return [(row["agents_working"], row["rollup"]["agents"]) for row in json.loads(body)["tracks"]]
+
+        def changed(etag, expected):
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                status, headers, body = tree(etag)
+                if status == 200 and counts(body) == expected:
+                    return headers["etag"]
+                time.sleep(0.02)
+            self.fail(f"never saw {expected} after {etag}")
+
+        with (
+            patch.object(box_work, "_now", side_effect=lambda: now),
+            patch.object(box_work, "time", SimpleNamespace(monotonic=lambda: monotonic)),
+            patch.object(self.server.served.observations.worker, "refresh", side_effect=observe) as observe_calls,
+        ):
+            self.assertEqual(self.server.request("GET", "/box/a_agent/")[0], 200)
+            observe_calls.assert_not_called()
+            status, headers, body = tree()
+            self.assertEqual(status, 200)
+            self.assertTrue(refreshing.wait(2), "the tree requests observations in the background")
+            self.assertEqual(counts(body), [(0, 2), (2, 2)], "the tree answers while the fold is pending")
+            self.assertEqual(tree(headers["etag"])[0], 304)
+
+            allow_refresh.set()
+            working = changed(headers["etag"], [(0, 1), (1, 1)])
+            self.assertEqual(tree(working)[0], 304)
+            agents_in_box[:] = [{"sid": "codex:one", "status": "idle"}]
+            monotonic = 11
+            idle = changed(working, [(0, 0), (0, 0)])
+            self.assertEqual(tree(idle)[0], 304)
+
+            now += timedelta(minutes=2)
+            expired = changed(idle, [(0, 2), (2, 2)])
+            self.assertEqual(expired, headers["etag"])
+            self.assertEqual(tree(expired)[0], 304)
+
+    def test_rollups_reuse_a_child_and_recover_when_it_exits(self) -> None:
+        machine = TickMachine(self.root / "process-fixture")
+        local = self.server.config.vt_home
+        copy2(machine.vt_home / "config.toml", local / "config.toml")
+        observation = self.server.served.observations
+        worker = observation.worker
+        sid = "codex:work-fixture"
+        now = datetime.now(timezone.utc)
+        began = event(sid, "turn.start", when=now - timedelta(seconds=2), turn="fixture")
+        started = start(sid, self.b, when=now - timedelta(seconds=3))
+        pending = local / "pending.jsonl"
+        write_lines(pending, started, began)
+        live(local / "live.json", now, adapter("codex", sid))
+
+        def refresh(expected):
+            with observation.lock:
+                observation.finished = -float("inf")
+            self.server.request("GET", "/tree.json")
+            self.assertTrue(wait_for(lambda: not observation.running, 8, step=0.02), "activity reader did not finish")
+            status, _, raw = self.server.request("GET", "/tree.json")
+            self.assertEqual(status, 200)
+            self.assertEqual([track["rollup"]["agents"] for track in json.loads(raw)["tracks"]], [expected, expected])
+
+        with patch.dict(os.environ, {**machine.env, "VT_HOME": str(local), "VT_SPOOL": str(self.server.spool)}):
+            self.assertEqual(self.server.request("GET", "/box/a_agent/")[0], 200)
+            self.assertIsNone(worker.process, "an asset must not start the activity reader")
+            with patch.object(observation, "_publish", wraps=observation._publish) as publish:
+                refresh(1)
+            self.assertEqual([call.args[0]["b_agent"].get("history_pending", False)
+                              for call in publish.call_args_list], [True, False])
+            first = worker.process
+            self.assertNotEqual(first.pid, os.getpid())
+            # An actual second request reuses the Python process and its parsed-file cache.
+            ended = event(sid, "turn.end", when=now - timedelta(seconds=1), turn="fixture", outcome="done")
+            write_lines(pending, started, began, ended)
+            refresh(0)
+            self.assertIs(worker.process, first)
+
+            # A config read failure exposes stale activity and falls back to the two published notes.
+            config_path = local / "config.toml"
+            previous = config_path.read_text(encoding="utf-8")
+            config_path.write_text("invalid = [", encoding="utf-8")
+            refresh(2)
+            status, _, raw = self.server.request("GET", "/box/b_agent/data/live-work.json")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw)["freshness"]["activity"], "stale")
+            config_path.write_text(previous, encoding="utf-8")
+            refresh(0)
+            self.assertIs(worker.process, first)
+
+            first.terminate()
+            first.wait(timeout=5)
+            write_lines(pending, started, began)
+            refresh(1)
+            recovered = worker.process
+            self.assertNotEqual(recovered.pid, first.pid)
+            self.assertIsNone(recovered.poll())
+            observation.close()
+            self.assertIsNotNone(recovered.poll())
+            self.server.request("GET", "/tree.json")
+            self.assertIsNone(worker.process, "a closed server cannot restart the reader")
+
     def test_review_and_feedback_json(self) -> None:
         status, headers, body = self.server.request("GET", "/rollup/review.json")
         self.assertEqual(status, 200, body)
@@ -340,6 +471,33 @@ class ServeRollupsTest(unittest.TestCase):
         self.addCleanup(server.close)
         for route in ("/rollup/review.json", "/rollup/feedback.json"):
             self.assertEqual(server.request("GET", route)[0], 404)
+
+
+class ObservationTransportTest(unittest.TestCase):
+    def test_cleanup_timeout_keeps_the_handle_and_the_original_refresh_error(self) -> None:
+        process = Mock(spec=subprocess.Popen)
+        process.stdin = Mock()
+        process.stdout = Mock()
+        process.stdout.readline.return_value = ""
+        process.poll.return_value = None
+        process.wait.side_effect = subprocess.TimeoutExpired("activity fixture", 2)
+        worker = box_work.ObservationProcess(Path("unused"))
+        worker.process = process
+
+        with self.assertRaisesRegex(OSError, "exited before reporting"):
+            worker.refresh(False, Mock())
+        process.terminate.assert_called_once_with()
+        process.kill.assert_called_once_with()
+        self.assertIs(worker.process, process)
+
+        # A second close can reap the child after the OS reports exit. A timed-out close itself remains safe.
+        worker.close()
+        self.assertIs(worker.process, process)
+        process.poll.return_value = 0
+        worker.close()
+        self.assertIsNone(worker.process)
+        process.stdin.close.assert_called_once_with()
+        process.stdout.close.assert_called_once_with()
 
 
 class ParityTest(unittest.TestCase):
