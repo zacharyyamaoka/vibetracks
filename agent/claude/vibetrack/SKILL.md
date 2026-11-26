@@ -1,6 +1,6 @@
 ---
 name: vibetrack
-description: Make a new Vibe Tracks track (a black-box agent repo) for something Zach wants to track, or work an existing one. "Make a new /vibetrack for X", "a new track for X", "make a black box agent for X" all mean - a new repo from the blackbox_agent template (`vt create`), listed in his local Vibe Tracks under the right parent, with its objective, gates, spec, references, ruler and baseline filled in. Also use on /vibetrack <track>, "brief me on the track", or when a track is named to work on.
+description: Make a new Vibe Tracks track (a black-box agent repo) for something Zach wants to track, or work an existing one. "Make a new /vibetrack for X", "a new track for X", "make a black box agent for X" all mean - a new repo from the blackbox_agent template (`vt create`), listed in his local Vibe Tracks under the right parent, with researched success proposals, an objective and gates, a ruler and baseline, an idea queue, a first sprint and a New Track Report. Also use on /vibetrack <track>, "brief me on the track", or when a track is named to work on.
 ---
 
 # /vibetrack
@@ -12,27 +12,21 @@ vibetrack or track for X."* Agents may create, rename, move and remove tracks wi
 
 ## Make a new track for X
 
-Full checklist, with what "filled in" means for each file: [references/new-track.md](references/new-track.md). Read it
-before step 3. In short:
+Read the [new-track checklist](references/new-track.md) for the repo files, review report and verification.
 
-1. **Find what X is, in his words, vault first.** Grep `~/zach_brain` (including `Sources/`) for X, its hub note
-   `AGENT - <X>.md` if one exists, the boxes that already cover it (`vt tree list`, `ls ~/*_agent`) and any proposal
-   for it (`~/blackbox_agent/proposals-boxes/proposals.json`). A box that already covers X gets extended, not
-   duplicated: say so and stop.
-2. **Pick the parent** from `vt tree list`: robot and BAM work under `bam_robotics_agent`, a pick-loop piece under
-   `pick_and_place_pipeline_agent`, a tool for Zach's own apps at the top level, and so on. Name the choice and why in
-   one line; he can drag it elsewhere.
-3. **Create it:** `vt create "<X> Agent" --parent <id> --dir ~/<x>_agent` (`vt create` is `vt new`, PEP 0026). That
-   runs `blackbox new`, makes the git repo with one first commit and lists it in the tree, live in the sidebar.
-4. **Fill in the template** (the checklist): README, OBJECTIVES.md (objective, direction, target, gates, the spec
-   table), one `specs/` note per item with Zach's words verbatim and their source, AGENTS.md, REFERENCES.md (prior art,
-   stock parts first), ideas.md, a runnable ruler, frozen as v1, and **one baseline row** from real data (fail closed:
-   "unmeasured" when the data is not there, never an invented number), status.json.
-5. **Check it:** `blackbox check` exits 0; `curl -s http://127.0.0.1:4396/tree.json` shows the track with its
-   `site_build` reaching `built`, so the sidebar opens its dashboard.
-6. **Publish privately and link it:** `gh repo create zacharyyamaoka/<x>_agent --private --source ~/<x>_agent --push`
-   (never public without his word), and a vault hub note `~/zach_brain/AGENT - <X>.md` (shape: `AGENT - SPPM.md`).
-7. **Hand over** the track's place in the tree, its objective and baseline, and its repo, the way his CLAUDE.md says.
+1. **Find what X is in his words.** Use the current request and relevant chat. Read the vault, including imported
+   Sources, and look for an existing box or proposal. Reuse a box that already covers the work.
+2. **Create the local track** under the closest existing parent from `vt tree list` with
+   `vt create "<X> Agent" --parent <id> --dir ~/<x>_agent`. The command scaffolds and lists it. The agent fills it in.
+3. **Research and set success.** Follow the local pass with a search of online primary sources. Share three
+   objective and gate proposals and the five most influential sources with their lessons. Choose a proposal,
+   set up its ruler and baseline, and continue without waiting for approval.
+4. **Plan and start.** Seed Ideas with at least ten prioritized experiments and their rationale. Share three
+   measurable sprint goals and pick one for a few hours to a couple of days (one week at most).
+5. **Leave a review Zach can revisit.** Commit the media-rich **New Track Report** in Black box → Analysis and
+   all the working track files. Check `blackbox check`, `vt check --onboarding`, and the actual dashboard. Share
+   the proposals, sources, ideas, goals, and report in chat and start the first idea. Publish privately and link
+   the vault hub note.
 
 Many tracks at once: make every folder and tree entry first (`vt create` is quick), so the sidebar shows them all at
 once, then fill them in in parallel, one builder per related group, each owning only its own boxes.

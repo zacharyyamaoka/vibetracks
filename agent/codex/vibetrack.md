@@ -3,17 +3,16 @@ description: Make a new Vibe Tracks track (a black-box agent repo) for X, or wor
 argument-hint: [new track for X | track id]
 ---
 
-A track is a black-box agent repo on this machine; Vibe Tracks (`vt`) owns the tree of tracks. Zach, 2026-11-25:
-"make a new vibetrack or track for X" means a new repo from the blackbox_agent template, listed in his local Vibe
-Tracks under the right parent, with its objective, gates, spec, references, ruler and baseline filled in.
-
-Follow the Claude skill, which is the same protocol:
+Use the canonical Vibe Tracks skill and checklist before you create or work a track.
 
     ~/vibetracks/agent/claude/vibetrack/SKILL.md
     ~/vibetracks/agent/claude/vibetrack/references/new-track.md
 
-In short: find X in his words (vault first), pick the parent from `vt tree list`, run
-`vt create "<X> Agent" --parent <id> --dir ~/<x>_agent`, fill in the template per the checklist, check with
-`blackbox check`, publish to a private GitHub repo, write the vault hub note `AGENT - <X>.md`, and hand over.
+For a new track, get the request and relevant history, check the vault (including Sources), existing tracks and
+online primary sources. Use `vt create` to scaffold it. Share three measurable success proposals with hard gates,
+choose a ruler, and show five prior-art sources with specific lessons. Seed at least ten experiments and explain
+their order. Offer three first-sprint goals, choose one of at most a week, and start the work. Commit the media-rich
+New Track Report and its index so Zach can review the choices and revise them from Analysis.
 
-To work an existing track: read its box's `AGENTS.md` and `OBJECTIVES.md` first (a note-form track: `vt brief $ARGUMENTS`).
+For an existing track, follow the skill's `vt bind` flow and read its `AGENTS.md` and `OBJECTIVES.md` first. For a
+legacy note-form track use `vt brief $ARGUMENTS`.

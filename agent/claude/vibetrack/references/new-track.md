@@ -1,52 +1,101 @@
-# A new track, filled in: the checklist
+# Set up a new track
 
-What every new track (black-box agent repo) holds before it is handed over. The format itself is blackbox_agent's
-(`~/blackbox_agent/README.md`; `blackbox new / check / build / serve`). Good boxes to copy the shape from:
-`~/sppm_agent`, `~/trajectory_tracking_agent`, `~/vibetracks_agent`.
+A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its skill for the file formats. Read the
+[onboarding scenarios](onboarding-scenarios.md) when changing this workflow.
 
-## Before creating it
+## Research before defining success
 
-- **His words first.** Grep the vault (`~/zach_brain`, including `Sources/Apple Notes`, `Sources/Notion Import`,
-  `Sources/Voice Notes`, `Sources/Daily Notes`, `Sources/Chats`) for X. Every spec item quotes him exactly, with the
-  note and line it came from. If he gave a one-line brief only ("waypoint trajectory gen Agent - Bam ruckig is part of
-  our leading solution"), the brief is the spec's first item, and his earlier notes fill in the rest.
-- **No duplicates.** `vt tree list` and `ls ~/*_agent`; a proposal in `~/blackbox_agent/proposals-boxes/proposals.json`
-  (with its page under `~/blackbox_agent/reports/box-proposals/`) is the starting point when one exists.
-- **Names.** Title "<X> Agent", folder and id `<x>_agent` (snake case), repo `zacharyyamaoka/<x>_agent`.
+- Search `~/zach_brain` including `Sources/` imports, the current chat, the relevant `AGENT - <X>.md` or project
+  note, and existing track folders. Read the matching sources. In the spec, preserve Zach's exact words and the
+  source for each requirement. For a one-line request, use that line and mark any additional assumptions.
+- Check `vt tree list`, the local box folders, and `~/blackbox_agent/proposals-boxes/proposals.json`. If a track already
+  covers the work, bind to it and continue there. Use any existing proposal as evidence.
+- Search online for original papers, maintainers' repositories, official documentation and benchmarks relevant to
+  this specific track. Verify the sources and compare the stock parts the track could actually reuse. Record the
+  searches and sources in `REFERENCES.md` with local paths or original URLs, what each taught you, how it changes
+  the track, and any important limits. Select the five most influential items for the report and handoff. Include
+  findings from both research passes where relevant. If a source cannot be verified, show what is missing and keep
+  researching while other work proceeds.
 
-## The files
+If you dispatch help before the ruler exists, give the worker Zach's exact request and its source, the track or
+proposal path, the relevant chat or vault pointers, one owned lane, and its expected evidence. Research and
+scaffold workers report back to the agent choosing the ruler. The lead selects the ruler and handles publication.
 
-| File | Holds |
+## Choose a ruler and a first sprint
+
+1. Share **three distinct ways to define success**. Each gets an objective, unit, direction, target, representative
+   measurement stage and hard gates with thresholds and evidence. Keep Zach's stated constraints in every option.
+   Explain the trade-offs and what each could miss. Select one and say why. Use the choice as the working ruler
+   and continue straight through, unless Zach explicitly asks to review it first.
+2. Write the chosen objective, gates and linked spec in `OBJECTIVES.md`, with the runnable scorer under `ruler/`.
+   Pin the inputs, verify a known-good measurement, and deliberately run missing or invalid inputs to make sure
+   they fail closed. Freeze ruler v1. Score a real baseline and record its provenance in `ledger.jsonl`. Use
+   “unmeasured” with the missing evidence and how to get it when a baseline is unavailable.
+3. Put **at least ten distinct ideas** in `ideas.md` using the box's queue format and stable idea IDs. For each,
+   state the experiment, expected effect, criterion it serves, how to check it, and its main risk. Order the queue
+   by expected progress, learning value, cost, and dependencies. Tie the experiments back to the sources or
+   observations that motivated them. Share the ideas and the rationale for doing the first ones first.
+4. Propose **three first-sprint goals**. For each, give the outcome, exact done conditions, estimated effort, and due
+   date. Pick the highest-leverage goal that fits the evidence and resources, usually a couple of hours to two days,
+   at most a week. Give it a goal file under `goals/` using the blackbox format (`vibe-goal`, `vibe-done-when`,
+   `vibe-target`, `tier`, `set`). Link the ideas that serve it using the stock Goal, By, and Expect fields.
+5. Commit the initial review and ruler, share the plan, then start the first experiment. Update the report with
+   the run, claim or check that shows what started. When delegating execution, point each worker to
+   the track checkout, its `AGENTS.md`, `OBJECTIVES.md`, `REFERENCES.md`, active goal, assigned idea and Analysis
+   report. Include their owned files, relevant user constraints, and how to prove the result. Agent handoffs must
+   still work when the original chat is unavailable.
+
+## Commit the report and Analysis entry
+
+Put the complete review in `site/analysis/new-track-report.html`. Use `New Track Report` for the page title and
+H1. Add `<meta name="vt-new-track-report" content="<track-id>">` to identify the tree entry that owns the report.
+Use HTML `<section id="…">` elements with the IDs below. Anchor each claim to the relevant box file, data, citation or evidence.
+
+| Section ID | What Zach can review |
 |---|---|
-| `README.md` | What the box is in one screen: the number it moves, where it is measured, how to run it, its files |
-| `OBJECTIVES.md` | The outside view, frozen as ruler v1: the black box (in, out, a solution), the stage, **the objective** (one number, direction, target), tie-breaks, **gates** (missing, null or NaN fails), diagnostics, the **spec table** (shall / should items, each linking its note), out of scope, open tensions with the default taken, ruler versions |
-| `specs/<id>-<slug>.md` | One per spec item: his words verbatim and their source, what it means, why, how it is checked (the test names) |
-| `AGENTS.md` | How an agent works the box: start order, the never-edit-the-ruler rule, one change per solution, keep the losers |
-| `REFERENCES.md` | Prior art and stock parts (libraries, papers, his earlier projects) the box builds on, each with a link |
-| `ideas.md` | The queue: each idea with the spec items it should move and what it might break |
-| `ruler/` | The scorer: runs a solution on the stage and appends one row to `ledger.jsonl`; pin every source it reads by sha or tag |
-| `ledger.jsonl` | Every scored solution, including the **baseline row** from today's real state |
-| `status.json` | The AI Team status card (objective, counter number, state, todo), as the starter writes it |
-| `feedback/` | His feedback notes for this box, words exact |
+| `success-proposals` | All three objective and gate sets, their trade-offs, the selected ruler and reason, and its baseline or what's needed to measure one |
+| `prior-art` | Five sources with direct links, a lesson and a consequence for the work from each, plus the vault and online search scope |
+| `idea-queue` | At least ten ordered, testable ideas linked to the actual queue, with the strategy behind the order |
+| `sprint-goals` | The three goals with dates and evidence, the selected goal with its reason, and the first experiment underway |
 
-## Rules that hold for every box
+Make the evidence visual. Use a real screenshot or short capture when a runnable surface exists. A goal timeline,
+comparison diagram, or measured plot helps when the work is at the planning stage. Serve the media with the report
+or embed small visuals so the review works offline. Cite external sources without loading fonts, scripts or images
+from them. Keep large raw evidence out of Git.
 
-- **Never invent a number.** Missing data reads "unmeasured" and the gate fails closed. Say what would measure it.
-- **Defaults he already set** (accepted 2026-11-25 for the proposal wave, and the standing rules behind them):
-  private repo and no public page unless he says so; nothing that spends money, touches hardware, downloads more
-  than about 1 GB, releases a package or sends a message to anyone; customer drafts stay drafts.
-- **Robotics boxes** assemble the robot_* packages (`~/robot_sdk/skill/SKILL.md`) and never rewrite them.
-- **Heavy compute** goes to the cloud (`~/bam_ws/tools/cloud/dispatch.sh`) or runs small locally, within the agent
-  memory cap.
-- Write only inside the new box, its hub note (new vault note: write it directly; an existing one only through
-  `~/zach_brain/Settings/Scripts/obsidian-edit.py`) and the tree via `vt`. Never edit another box or Vibe Tracks' code
-  from this flow.
+Put the same review in `analysis/new-track-report.md`, headed `# New Track Report`. Use the four H2 headings
+**Success proposals**, **Prior art**, **Idea queue**, and **Sprint goals**. Include a repo-relative image, for example
+`![First sprint and its checkpoints](../site/analysis/first-sprint.svg)`. This is the locally rendered report
+under **Black box → Analysis**. Generate both forms together from the same content if that is easier to maintain.
 
-## Done when
+For the standalone HTML, add a workspace to `site/nav.json` using the same shape as other authored views.
+Start from the stock nav template if none is committed. Append
+`{"id":"new-track-report","label":"New Track Report","group":"box","href":"analysis/new-track-report.html"}`
+to `dashboards`, and `"new-track-report"` to `order`. Keep the current landing, home, groups, and other views.
+The report also has a direct URL under `/box/<track-id>/analysis/new-track-report.html`. Keep both forms in Git
+and use the new track's own evidence and decisions in each.
 
-- `blackbox check` exits 0 in the box.
-- The track is in `vt tree list` under the parent you chose, and `http://127.0.0.1:4396/tree.json` shows its
-  `site_build` as `built` (the sidebar opens its dashboard).
-- The private GitHub repo has the commits; the hub note links the repo, the objective and the baseline.
-- The handoff names: where it sits in the tree (and why), the objective and its baseline value or "unmeasured", what
-  is blocked and on what.
+In chat, share the three definitions of success with gates, the five lessons with source links, the ten ideas and
+queue strategy, and the three goals with your pick. Give the current measurement or “unmeasured,” the first
+experiment underway, and the report link. For feedback, record Zach's words in `feedback/`, update the report
+with the dated decision and apply the agreed change. Once a ruler is frozen, change it through the box's
+new-version process even if its baseline remains unmeasured. Earlier scores keep their meaning.
+
+## Tracked files and checks
+
+| File | Contents |
+|---|---|
+| `README.md`, `AGENTS.md` | The track's purpose, dashboard, verification commands and the worker's operating agreement |
+| `OBJECTIVES.md`, `specs/`, `ruler/`, `ledger.jsonl` | Selected spec and scorer plus the original measurement or known evidence gap |
+| `REFERENCES.md`, `ideas.md`, `goals/` | The researched references, real idea queue and active goal that drive work |
+| `status.json`, `feedback/` | Current status and later human decisions |
+| `analysis/new-track-report.md`, `site/analysis/new-track-report.html` | The Analysis entry and rich review of how the initial choices were made |
+
+From the track folder, run `blackbox check` and `vt check --onboarding --json .`. Require that track’s status
+to be `ready` before calling onboarding complete. Check the new row in `vt tree list` and that its `site_build`
+reaches `built` in Preview's `tree.json`. Open Analysis and exercise the report from the actual track, including
+local media. Commit the track, use the private GitHub workflow and link it from the vault hub note. The local report
+and first experiment can proceed while remote access is unavailable.
+
+Use the standing permissions for this work. Robotics tracks assemble the stock `robot_*` packages using
+`~/robot_sdk/skill/SKILL.md`. Keep work inside the new box, its hub note and the tree operations in `vt`.

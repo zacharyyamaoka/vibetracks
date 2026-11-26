@@ -155,11 +155,17 @@ class NewCliTest(Home):
         self.assertEqual((box / "README.md").read_text(encoding="utf-8").splitlines()[0], "# Grasping Agent")
         self.assertEqual([f for f in STARTER if f not in files_of(box)], [])
         self.assertEqual(boxes.missing(box), [], "it is a box vt add would take")
-        self.assertEqual(self.entry("grasping_agent"), {"id": "grasping_agent", "path": "~/grasping_agent",
-                                                         "parent": "p_agent"})
+        entry = self.entry("grasping_agent")
+        stamp = entry.pop("onboarding")
+        self.assertEqual(stamp["initial_ref"], git(box, "rev-parse", "HEAD"))
+        self.assertEqual(entry, {"id": "grasping_agent", "path": "~/grasping_agent", "parent": "p_agent"})
         self.assertEqual([t["id"] for t in self.tree()["tracks"]], ["p_agent", "c_agent", "grasping_agent"],
                          "the last child of its parent")
         self.assertIn("grasping_agent", out.stdout)
+        lint = self.vt("check", "--onboarding", "--now", "2100-01-01T00:00:00Z", "--json", str(box))
+        self.assertEqual(lint.returncode, 1, lint.stdout + lint.stderr)
+        results = json.loads(lint.stdout)["onboarding"]
+        self.assertEqual([(row["track"], row["status"]) for row in results], [("grasping_agent", "missing")])
         self.assertEqual(calls(self.gh), [], "nothing leaves the machine without --publish")
         for listed in (self.p, self.c):
             self.assertEqual(git(listed, "status", "--porcelain"), "", "no other box is written")
@@ -206,8 +212,12 @@ class NewCliTest(Home):
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         said = json.loads(out.stdout)
         self.assertEqual((said["id"], said["path"]), ("far_box", "~/boxes/far_box"))
-        self.assertTrue((self.home / "boxes" / "far_box" / "OBJECTIVES.md").is_file())
-        self.assertEqual(self.entry("far_box"), {"id": "far_box", "path": "~/boxes/far_box"})
+        folder = self.home / "boxes" / "far_box"
+        self.assertTrue((folder / "OBJECTIVES.md").is_file())
+        entry = self.entry("far_box")
+        stamp = entry.pop("onboarding")
+        self.assertEqual(stamp["initial_ref"], git(folder, "rev-parse", "HEAD"))
+        self.assertEqual(entry, {"id": "far_box", "path": "~/boxes/far_box"})
 
     def test_a_refusal_makes_nothing_and_leaves_the_tree(self) -> None:
         before = self.tree_file.read_bytes()
