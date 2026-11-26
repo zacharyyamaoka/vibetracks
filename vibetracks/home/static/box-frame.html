@@ -40,6 +40,14 @@
   var inner = document.createElement('iframe');
   inner.title = "The box's own site";
   inner.setAttribute('referrerpolicy', 'no-referrer');
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (event.source === inner.contentWindow && event.origin === location.origin && data && data.vt === 'box-work') {
+      parent.postMessage(data, to);
+    } else if (event.source === parent && event.origin === to && data && data.vt === 'box-work-result') {
+      inner.contentWindow.postMessage(data, location.origin);
+    }
+  });
   // set before it joins the page, so its first page replaces the frame's blank one: no history entry of its own
   inner.src = src;
   // PEP 0028 §8.3: whether the box's page has drawn itself, so the page can keep the last box on screen until then

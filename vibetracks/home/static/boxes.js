@@ -1091,6 +1091,23 @@
     for (const x of frames.values()) if (ev.source === x.el.contentWindow) { f = x; break; }
     if (!f) return;
     const m = ev.data;
+    if (m?.vt === 'box-work' && f === current && f === onScreen) {
+      const change = m.change || {};
+      const reply = (result, error) => ev.source.postMessage({ vt: 'box-work-result', id: m.id, result, error }, ev.origin);
+      const verbs = { claim: 'Claim', release: 'Release', done: 'Mark done' };
+      if (!Object.hasOwn(verbs, change.action) || typeof change.idea !== 'string' || change.idea.length > 128) {
+        reply(null, 'Invalid idea action'); return;
+      }
+      // WHY the owner confirms here: box pages can run their own scripts on a separate origin, and never receive
+      // the host token or the ability to perform a mutation silently. The target comes from the selected host frame.
+      if (!window.confirm(`${verbs[change.action]} ${change.idea} in ${X.nameOf(f.box)}?`)) {
+        reply(null, 'Canceled'); return;
+      }
+      VT.B.act('boxwork', { action: change.action, idea: change.idea, owner: change.owner, ref: change.ref, track: f.box })
+        .then((answer) => answer.ok ? reply(answer.body) : reply(null, answer.body?.error || `HTTP ${answer.status}`),
+              (error) => reply(null, error.message));
+      return;
+    }
     if (!m || m.vt !== 'box-frame' || typeof m.href !== 'string') return;
     const here = VT.boxPage.at(m.href);
     // WHY the box is the frame's, never the message's alone: a late word from a page the frame already left is not news

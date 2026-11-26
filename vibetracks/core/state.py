@@ -381,6 +381,8 @@ class Reader:
         self.lives: dict[str, dict] = {}            # host -> the newest live file seen for it
         self.problems: list[dict[str, str]] = []
         self._seen: dict[str, set[tuple[str, str]]] = {"vt-event/1": set(), "vt-record/1": set()}
+        #: Startup roster: keep every session's join metadata, with activity and ask acknowledgements for these sids.
+        self.session_filter: frozenset[str] | None = None
         #: an events/<host>/ folder in some space, or this host's pending.jsonl: agent events were ingested somewhere.
         #: WHY (contract F, fix round C-07): with none, agent time was not observed, so it reads null, never 0
         self.ingested = False
@@ -408,10 +410,13 @@ class Reader:
         key = (os.fspath(path), ("Reader.lines", expect, name, row.host))
         try:
             seal = filecache.stamp(path)
-            found, held = filecache.get(key, seal)
+            # WHY a filtered read is independent: the next full fold needs every line under the same file stamp.
+            found, held = filecache.get(key, seal) if self.session_filter is None else (False, None)
             if not found or cutoff < held[0]:
-                held = (cutoff, *self._steps(path, path.read_bytes().decode("utf-8"), expect, name, row.host, cutoff))
-                filecache.put(key, seal, held)
+                held = (cutoff, *self._steps(path, path.read_bytes().decode("utf-8"), expect, name, row.host, cutoff,
+                                             self.session_filter))
+                if self.session_filter is None:
+                    filecache.put(key, seal, held)
             elif cutoff - held[0] >= AGED_EVERY:
                 held = (cutoff, held[1], _aged(held[2], cutoff))
                 filecache.put(key, seal, held)
@@ -455,7 +460,8 @@ class Reader:
                 row.problems.append(step[1])     # an unknown major version: refused, said plainly
 
     @staticmethod
-    def _steps(path: Path, text: str, expect: str, name: str, host: str, cutoff: datetime) -> tuple[int, list[tuple]]:
+    def _steps(path: Path, text: str, expect: str, name: str, host: str, cutoff: datetime,
+               session_filter: frozenset[str] | None = None) -> tuple[int, list[tuple]]:
         """(torn, what each line does): ``(_LINE, line, beat, verdict)`` for a line that may count (``beat`` is its
         (time, ts it adds to the times or None) when it is a beat, ``verdict`` None or why it does not count), and
         ``(_OLD_BEAT, ts or None)``, ``(_BAD,)``, ``(_NEWER,)``, ``(_PROBLEM, text)``. Exactly the checks a pass made,
@@ -488,6 +494,19 @@ class Reader:
             if line.get("type") not in known:
                 steps.append((_NEWER,))
                 continue
+            if session_filter is not None:
+                if expect == "vt-event/1":
+                    # Parent and prev links may carry bindings from long before the current session was opened.
+                    sid = line.get("sid")
+                    if line["type"] not in ("session.start", "session.update", "bind") and (
+                        not isinstance(sid, str) or sid not in session_filter
+                    ):
+                        continue
+                else:
+                    target = line.get("of")
+                    sid = target.get("sid") if isinstance(target, dict) else None
+                    if line["type"] != "ack" or not isinstance(sid, str) or sid not in session_filter:
+                        continue
             beat = None
             if line.get("type") == "beat":
                 when = _parse_or_none(line.get("ts"))

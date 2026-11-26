@@ -46,13 +46,15 @@ def cmd_poll(args: argparse.Namespace) -> int:
     since = parse_ts(args.since) if args.since else None
     if args.since and since is None:
         raise SystemExit(f"--since {args.since!r} is not an RFC 3339 time with an offset")
-    result = Poller(homes, state, host, _now(args.now), since=since, proc_root=args.proc_root,
-                    save=not args.dry_run).run()
-    out = sys.stdout
-    for event in result.events:
-        out.write(json.dumps(event, ensure_ascii=False) + "\n")
-    out.write(json.dumps(result.status, ensure_ascii=False) + "\n")
-    out.flush()
+    def publish(result):
+        out = sys.stdout
+        for event in result.events:
+            out.write(json.dumps(event, ensure_ascii=False) + "\n")
+        out.write(json.dumps(result.status, ensure_ascii=False) + "\n")
+        out.flush()
+
+    Poller(homes, state, host, _now(args.now), since=since, proc_root=args.proc_root,
+           save=not args.dry_run, observe_archives=True).run(publish)
     return 0
 
 

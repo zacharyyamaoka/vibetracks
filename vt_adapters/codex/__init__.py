@@ -19,8 +19,8 @@ speaks the file contracts and nothing else (PEP 0010, "Layers"), so it could liv
   ``response_item`` lines the model wrote are activity. A forked thread repeats its source's ``session_meta`` as a
   second line: only the first is the thread's own.
 - ``session_index.jsonl``: ``{id, thread_name, updated_at}``, the titles.
-- ``*.jsonl.zst`` (compressed rollouts) are skipped and reported in ``problem``: reading them needs zstd, which the
-  stdlib doesn't have.
+- ``state_*.sqlite``: recent native archive flags and their thread metadata, read-only. This also covers compressed
+  rollouts. Their activity remains unavailable to the stdlib transcript reader and is reported in ``problem``.
 
 **What it never emits** to ``vt ingest`` (PEP 0011 §2.3 "Metadata only"): prompts, assistant text, reasoning, tool input or output,
 commands, error message text, account or user ids. A canary test plants strings in every one of those fields. ``said``
@@ -28,7 +28,8 @@ prints a person's words to the process that asked, as Claude's does, and sends t
 
 **Liveness.** Codex's logs say nothing about whether a process is running, and Codex records no approval requests in
 them. So without hooks the status line says ``sees_all: false`` with empty ``open`` and ``unsure`` lists: every Codex
-session reads null (unknown), never false or idle, and no asks are emitted. WHY not guess from the rollout's mtime: a
+session's process liveness reads null (unknown), and no asks are emitted. Native archive and restore observations are
+recorded independently of process liveness. WHY not guess from the rollout's mtime: a
 session idle for an hour is still open, and a crashed one stops writing too; a guess would flip between the two.
 With the opt-in hooks (N6b), the SessionStart hook records the Codex process's pid by walking the real parent chain,
 and poll lists a session as ``open`` only while that pid is alive with the start time it recorded.

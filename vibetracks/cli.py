@@ -233,6 +233,7 @@ CORE_VERBS = {
     "feedback": ("vibetracks.core.records", "feedback_main"),
     # PEP 0025: one feedback note in a box's own feedback/, the Feedback page's Add feedback; the one write into a box
     "box-feedback": ("vibetracks.core.rollups", "main"),
+    "box-work": ("vibetracks.core.box_work", "main"),
     # PEP 0019: a candidate of the track's search, declared; vt state numbers it and computes its verdict
     "iteration": ("vibetracks.core.records", "iteration_main"),
     # PEP 0023: a property's type in the vault's .obsidian/types.json, the same write as the note panel's act/property

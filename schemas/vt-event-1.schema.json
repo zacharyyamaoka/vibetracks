@@ -59,6 +59,13 @@
       "pattern": "^[^@]*$",
       "description": "A label such as 'work', never an email."
     },
+    "archived": {
+      "type": "boolean",
+      "description": "Explicit archive lifecycle observation by the native adapter. Absence is not evidence."
+    },
+    "archive_observed_at": {
+      "$ref": "#/$defs/ts"
+    },
     "kind": {
       "type": "string"
     },
@@ -231,6 +238,23 @@
   },
   "additionalProperties": false,
   "allOf": [
+    {
+      "if": {
+        "required": [
+          "archived"
+        ]
+      },
+      "then": {
+        "required": [
+          "archive_observed_at"
+        ],
+        "properties": {
+          "type": {
+            "const": "session.update"
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

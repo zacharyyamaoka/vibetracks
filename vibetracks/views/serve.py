@@ -136,6 +136,7 @@ ATTACH = "attach"
 TREE = "tree"
 #: PEP 0025: the one write into a box, a feedback note in its own feedback/ (``Handler._box_feedback``): the file itself.
 BOX_FEEDBACK = "boxfeedback"
+BOX_WORK = "boxwork"
 #: The capabilities this page knows (vt-bundle-1); one the bundle omits is false: its controls are absent.
 CAPABILITIES = ("rerun", "stop", "rename", "answer", "edit", "open_links", "processes")
 #: The tick's passes (contract A3). WHY "sync": sync is built in, like Obsidian Sync, so it runs while the page is open
@@ -600,6 +601,9 @@ def prebuild_at_start(config: ServeConfig, served: "Served") -> None:
 
 def make_handler(served: Served):
     config = served.config
+    from ..core import box_work
+
+    observations = box_work.Observations(config.vt_home)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "vt-serve/1"
@@ -869,6 +873,15 @@ def make_handler(served: Served):
             if any(p.startswith(".") or "/" in p or "\\" in p or "\x00" in p for p in parts if p):
                 return self._json(404, {"error": "no such file"})
             rel = [p for p in parts if p]
+            if rel == ["data", "live-work.json"]:
+                from ..core.boxes import TreeError
+
+                served.arriving(read=True)
+                try:
+                    work = box_work.snapshot(config.vt_home, folder, track, observations.get(track))
+                except TreeError as exc:
+                    return self._json(exc.status, {"error": str(exc)})
+                return self._json(200, work)
             build = entry.get("site_build") or {}
             how = build.get("kind") or box_sites.kind(folder)
             if not rel or sub.endswith("/"):
@@ -913,6 +926,27 @@ def make_handler(served: Served):
             if (self.headers.get("If-None-Match") or "") == etag:
                 return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
             return self._send(200, body, headers, head)
+
+        def _box_work(self, payload: dict) -> None:
+            from ..core.boxes import TreeError
+
+            if not served.owner() or not served.capabilities().get("edit"):
+                return self._json(403, {"error": "This bundle cannot change idea ownership"})
+            track = payload.get("track")
+            if not isinstance(track, str):
+                return self._json(400, {"error": "Name the track"})
+            entry = served.tree().track(track)
+            if entry is None:
+                return self._json(404, {"error": "The track is no longer in the local tree"})
+            try:
+                said = box_work.change(config.vt_home, Path(entry["folder"]), track, payload.get("action"),
+                                       payload.get("idea"), owner=payload.get("owner"), rev=payload.get("ref"),
+                                       observation=observations.get(track))
+            except TreeError as exc:
+                return self._json(exc.status, {"error": str(exc)})
+            except OSError as exc:
+                return self._json(503, {"error": f"Could not save idea ownership: {exc}"})
+            return self._json(200, said)
 
         def _readme(self, track: str, folder: Path, head: bool, why: str | None = None) -> None:
             """A box with no built site: its README, rendered by the page's own vendored marked + DOMPurify (PEP 0006),
@@ -1084,9 +1118,9 @@ def make_handler(served: Served):
             if release_channels.is_sps_path(path):
                 return self._sps()
             match = re.fullmatch(r"/act/([a-z]+)", path)
-            if match is None or match.group(1) not in (*act.VERBS, SIGNIN, ATTACH, TREE, BOX_FEEDBACK):
+            if match is None or match.group(1) not in (*act.VERBS, SIGNIN, ATTACH, TREE, BOX_FEEDBACK, BOX_WORK):
                 return self._json(404, {"error": f"no write at {path!r}: the writes are POST /act/<"
-                                                 f"{'|'.join((*act.VERBS, SIGNIN, ATTACH, TREE, BOX_FEEDBACK))}>"}, close=True)
+                                                 f"{'|'.join((*act.VERBS, SIGNIN, ATTACH, TREE, BOX_FEEDBACK, BOX_WORK))}>"}, close=True)
             verb = match.group(1)
             origin = self.headers.get("Origin")
             if origin not in served.origins():
@@ -1107,6 +1141,8 @@ def make_handler(served: Served):
                 return self._tree_write(payload)
             if verb == BOX_FEEDBACK:
                 return self._box_feedback(payload)
+            if verb == BOX_WORK:
+                return self._box_work(payload)
             cap = act.capability_for(verb, payload)
             if not served.capabilities().get(cap):
                 return self._json(403, {"error": f"this bundle grants no {cap!r}: act/{verb} is not available here"})

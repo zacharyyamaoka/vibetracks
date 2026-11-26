@@ -54,6 +54,10 @@ VIEW_FILES = {"feedback": "views/feedback.base"}
 #: and Obsidian itself writes. Both halves are ``core/properties.py``'s ``set_type``. ``tests/test_parity.py`` holds the three together.
 PROPERTY_TYPE = {"route": "property", "cli": "property-type", "file": ".obsidian/types.json"}
 
+# Box Ideas uses stock controls inside the box frame, delegated to the owner page and the same claim transaction as CLI.
+BOX_WORK = {"route": "boxwork", "cli": "box-work", "file": "<vt home>/box-work/<track>/claims.json",
+            "actions": ("claim", "release", "done"), "control": "data-idea-work-action"}
+
 #: A view preference writes no data, so it has no verb and no route, and it is listed so that is a decision and not an oversight. The
 #: note panel's Source mode / Live Preview toggle (PEP 0023) is one: it changes how this viewer draws a note, nothing in the vault, nothing
 #: another person or an agent sees. It is kept in this browser's localStorage under the key named here (feedback.js).
