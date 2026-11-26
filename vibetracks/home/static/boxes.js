@@ -981,6 +981,7 @@
   const frames = new Map();
   let current = null;   // the frame the route names
   let onScreen = null;  // the frame on screen: the route's once it has drawn itself, the last one until then
+  let waking = null;    // one ready frame held in the pane for an ordinary link press
   let clock = 0;
   /** The other loopback name: another origin than this page's, the same vt serve ('' off loopback: this origin). */
   function boxOrigin() {
@@ -1006,6 +1007,7 @@
    *  frame whose host never says it has drawn (vt serve restarting under it, an error page) is shown after it, as is. */
   const MOST_MS = 17000;
   function go(f, t, path, version, keep) {
+    if (waking?.frame === f) waking = null;
     const url = siteOf(t, path, version, keep);
     f.onPage = { box: t.id, path, search: keep ? keep.search : '', hash: keep ? keep.hash : '' };
     f.el.dataset.page = path;
@@ -1024,7 +1026,9 @@
    *  saying which box is opening. A frame moving within its own box (a link, Back, a live reload) stays on screen. Every
    *  other frame is out of sight and reached by nothing (a click, a Tab, a screen reader): parked out of the pane, where
    *  the browser does not render it, once its page has drawn; in the pane but invisible while it draws (a press's
-   *  frame, the one clicked, a parked one's live reload), so it is ready when it is shown. WHY not parked then: the
+   *  frame, the one clicked, a parked one's live reload), so it is ready when it is shown. A ready frame is also
+   *  brought into the pane invisibly during its link's press so the renderer can resume before the native click.
+   *  WHY leave those frames in the viewport: the
    *  browser runs no animation frame in a frame out of the viewport, and the stock dashboard waits on them before it
    *  draws (measured: parked, it never got ready). */
   function present() {
@@ -1032,7 +1036,8 @@
     if (current && (current.ready || current === onScreen)) onScreen = current;
     for (const f of frames.values()) {
       const on = f === onScreen;
-      const state = on ? 'shown' : f.ready ? 'parked' : 'loading';
+      const parked = f.ready && waking?.frame !== f;
+      const state = on ? 'shown' : parked ? 'parked' : 'loading';
       if (f.el.dataset.frame !== state) f.el.dataset.frame = state;
       const inactive = f !== onScreen || f !== current;
       if (f.el.inert !== inactive) f.el.inert = inactive;
@@ -1054,6 +1059,7 @@
     const old = [...frames.values()].filter((f) => f !== current && f !== onScreen).sort((a, b) => a.used - b.used);
     while (frames.size > KEEP && old.length) {
       const f = old.shift();
+      if (waking?.frame === f) waking = null;
       f.el.remove();
       frames.delete(f.box);
     }
@@ -1079,41 +1085,68 @@
   /** The page of the open box's site the route names: its default page (site_default: the dashboard when it has one). */
   const wanted = (t, r) => VT.boxPage.pathOf(r && r.page, t.site_default);
   /** PEP 0028 §8.2: a box's frame starts loading on the press of a link that opens it (a sidebar row, a row on Home),
-   *  not on the click that follows, so its site loads while the button is down. A box already kept is left as it is
-   *  (the click shows it, or moves it to the page the link names). A press that turns into a drag or goes nowhere
-   *  leaves a frame loaded unseen, which is kept like any other, within KEEP. */
-  function prepare(id, page) {
+   *  not on the click that follows, so its site loads while the button is down. An already-ready frame needs only its
+   *  renderer woken up when it is on the page the link names. The native click still decides whether it is shown. */
+  function prepare(id, page, link) {
     const t = byId.get(id);
-    if (!t || !X.active() || frames.has(id)) return;
+    if (!t || !X.active()) return;
+    const path = wanted(t, { page });
+    const held = frames.get(id);
+    if (held) {
+      if (!pane.hidden && held !== current && held !== onScreen && held.ready && held.onPage?.path === path &&
+          held.v === String(t.site_version || '') && !link.hasAttribute('target') && !link.hasAttribute('download')) {
+        waking = { frame: held, link, from: location.hash };
+        present();
+      }
+      return;
+    }
     const f = make(t);
-    go(f, t, wanted(t, { page }));
+    go(f, t, path);
     f.v = String(t.site_version || '');
     f.used = ++clock;
     present();
     evict();
   }
-  // WHY mousedown, not pointerdown: the same press for a mouse or a trackpad, sent in the same input task; and no
-  // pointerdown handler may come back here (the hand-rolled drag it drove is gone for Headless Tree's, PEP 0030,
-  // tests/test_stock_tree.py)
+  function parkWaking() {
+    if (!waking) return;
+    waking = null;
+    present();
+  }
+  // WHY mousedown, not pointerdown: the same press for a mouse or a trackpad. Headless Tree owns drag and drop.
   document.addEventListener('mousedown', (ev) => {
+    parkWaking();
     if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || !ev.target || !ev.target.closest) return;
     const a = ev.target.closest('a[href^="#/track/"]');
     // a row's own controls (its ··· menu, its fold) open no page
     if (!a || ev.target.closest('[data-act]') !== a.closest('[data-act]')) return;
     const r = VT.routeOf(a.getAttribute('href'));
-    if (r && r.name === 'track' && X.has(r.id)) prepare(r.id, r.page);
+    if (r && r.name === 'track' && X.has(r.id)) prepare(r.id, r.page, a);
   }, true);
+  document.addEventListener('mouseup', () => {
+    const released = waking;
+    if (!released) return;
+    // Let the browser run the release's click and its native fragment update before treating it as canceled.
+    requestAnimationFrame(() => { if (waking === released && location.hash !== released.link.hash) parkWaking(); });
+  }, true);
+  document.addEventListener('pointerout', (ev) => {
+    if (waking?.link.contains(ev.target) && !waking.link.contains(ev.relatedTarget)) parkWaking();
+  }, true);
+  document.addEventListener('pointercancel', parkWaking, true);
+  document.addEventListener('dragstart', parkWaking, true);
+  window.addEventListener('blur', parkWaking);
   function sync() {
     const r = VT.route;
     const t = r && r.name === 'track' ? byId.get(r.id) : null;
     const main = document.querySelector('#vt-home > main.main');
+    const wakeEnded = waking && (waking.from !== location.hash || !waking.link.isConnected);
+    if (wakeEnded) waking = null;
     // a box row is a link, and drags only where Headless Tree reads it
     document.querySelectorAll('[data-box-section] a[role="treeitem"]').forEach((a) => { a.draggable = false; });
     mountTree();
     if (!t || !X.active() || !main) {
       // every kept frame parks with the pane (display: none renders nothing), and none is the route's; a box opened
       // from here next starts on the pane's own colours, never on the page of a box left before
-      if (current || onScreen) { current = null; onScreen = null; present(); }
+      if (current || onScreen || wakeEnded) { current = null; onScreen = null; present(); }
       pane.hidden = true;
       return;
     }
@@ -1121,7 +1154,7 @@
     const f = frames.get(t.id) || make(t);
     if (!f.onPage || f.onPage.path !== path) { go(f, t, path); f.v = String(t.site_version || ''); }
     f.used = ++clock;
-    if (current !== f) { current = f; present(); }
+    if (current !== f || wakeEnded) { current = f; present(); }
     evict();
     const m = main.getBoundingClientRect();
     const bar = main.querySelector('.topbar');
@@ -1136,7 +1169,11 @@
     const before = new Map((was ? was.tracks : []).map((t) => [t.id, t]));
     for (const f of [...frames.values()]) {
       const t = byId.get(f.box);
-      if (!t) { if (f !== current) { f.el.remove(); frames.delete(f.box); } continue; }
+      if (!t) {
+        if (waking?.frame === f) waking = null;
+        if (f !== current) { f.el.remove(); frames.delete(f.box); }
+        continue;
+      }
       const v = String(t.site_version || '');
       if (v === f.v) continue;
       // WHY a parked frame waits for a build: vt serve keeps 16 sites built (PEP 0028 §3), so a new box's build can remove

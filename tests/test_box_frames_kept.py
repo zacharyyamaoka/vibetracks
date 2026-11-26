@@ -164,6 +164,96 @@ try {
 process.stdout.write(JSON.stringify(out));
 """
 
+WAKE = COMMON + r"""
+const browser = await chromium.launch();
+const out = {};
+try {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const asked = [];
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/box/') || path === '/static/box-frame.html') asked.push(path);
+  });
+  const target = 'served_agent', files = 'files_agent', active = 'dashfiles_agent';
+  const dashboard = `/box/${target}/dashboard/`;
+  await page.goto(`${base}/#/track/${target}`);
+  out.open = await until(page, dashboard, 'ready');
+  await (await shown(page)).frame.evaluate(() => { location.hash = 'spec'; window.__vtKeptTab = 'spec'; });
+  await row(page, files).click();
+  out.files = await until(page, `/box/${files}/`, 'site of files_agent');
+  await row(page, active).click();
+  out.active = await until(page, `/box/${active}/dashboard/`, 'dashboard of dashfiles_agent');
+
+  const inspect = () => page.evaluate((id) => {
+    const frames = [...document.querySelectorAll('#vt-boxpane > iframe')];
+    const wanted = frames.find((frame) => frame.dataset.box === id);
+    const visible = frames.find((frame) => frame.dataset.frame === 'shown');
+    const rect = visible?.getBoundingClientRect();
+    return { loading: frames.filter((frame) => frame.dataset.frame === 'loading').map((frame) => frame.dataset.box),
+      target: wanted?.dataset.frame, hidden: getComputedStyle(wanted).visibility === 'hidden', inert: wanted.inert,
+      aria: wanted.getAttribute('aria-hidden'), shown: visible?.dataset.box,
+      hit: document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.dataset.box,
+      address: decodeURIComponent(location.hash) };
+  }, target);
+  const moveTo = async (link) => {
+    const rect = await link.boundingBox();
+    await page.mouse.move(rect.x + 90, rect.y + rect.height / 2);
+  };
+  const press = async (link) => { await moveTo(link); await page.mouse.down(); };
+  const home = page.locator('[data-testid="vt-side-home"]');
+  const targetRow = row(page, target);
+  asked.length = 0;
+  await press(targetRow);
+  out.press = await inspect();
+  const screenshot = await page.locator('#vt-boxpane').screenshot();
+  out.stillHeld = await inspect();
+  await moveTo(home);
+  await page.mouse.up();
+  out.canceled = await inspect();
+  out.samePixels = screenshot.equals(await page.locator('#vt-boxpane').screenshot());
+
+  await targetRow.evaluate((link) => link.addEventListener('click', (event) => event.preventDefault(), { once: true }));
+  await press(targetRow);
+  await page.mouse.up();
+  await page.waitForFunction((id) => document.querySelector(`#vt-boxpane > iframe[data-box="${id}"]`).dataset.frame === 'parked', target);
+  out.prevented = await inspect();
+
+  await press(targetRow);
+  await page.evaluate((id) => { location.hash = `#/track/${id}`; }, files);
+  out.superseded = await until(page, `/box/${files}/`, 'site of files_agent');
+  out.superseded.state = await inspect();
+  await moveTo(home);
+  await page.mouse.up();
+
+  await press(row(page, files));
+  out.samePage = await inspect();
+  await page.mouse.up();
+
+  await targetRow.focus();
+  await targetRow.press('Enter');
+  out.keyboard = await until(page, dashboard, 'ready');
+  const shownTab = await shown(page);
+  out.keyboard.tab = shownTab?.url.hash;
+  out.keyboard.retained = await shownTab?.frame.evaluate(() => window.__vtKeptTab);
+  out.keyboard.address = address(page);
+
+  await row(page, files).click();
+  await until(page, `/box/${files}/`, 'site of files_agent');
+  const length = await page.evaluate(() => history.length);
+  await press(targetRow);
+  out.beforeClick = await inspect();
+  await page.mouse.up();
+  out.mouse = await until(page, dashboard, 'ready');
+  out.mouse.state = await inspect();
+  out.mouse.tab = (await shown(page))?.url.hash;
+  out.mouse.history = (await page.evaluate(() => history.length)) - length;
+  out.asked = asked;
+} finally {
+  await browser.close();
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
 HOLD = COMMON + r"""
 const browser = await chromium.launch();
 const out = {};
@@ -291,6 +381,36 @@ class PressTest(Served):
         self.assertEqual(seen["clicked"]["address"], "#/track/files_agent")
         self.assertTrue(seen["menu"]["found"], "the row's ··· button was found")
         self.assertEqual(seen["menu"]["asked"], 0, "a press on a row's own ··· menu loads nothing")
+
+    def test_a_ready_box_wakes_invisibly_and_canceled_presses_park_it(self) -> None:
+        self.build()
+        seen = run(WAKE, self.server, self.package)
+        for step in ("open", "files", "active", "superseded", "keyboard", "mouse"):
+            self.assertTrue(seen[step]["ok"], seen[step])
+        for step in ("press", "stillHeld"):
+            state = seen[step]
+            self.assertEqual(state["loading"], ["served_agent"], state)
+            self.assertTrue(state["hidden"] and state["inert"], state)
+            self.assertEqual(state["aria"], "true")
+            self.assertEqual((state["shown"], state["hit"], state["address"]), (
+                "dashfiles_agent", "dashfiles_agent", "#/track/dashfiles_agent"))
+        for state in (seen["canceled"], seen["prevented"], seen["superseded"]["state"], seen["samePage"]):
+            self.assertEqual(state["loading"], [], state)
+            self.assertEqual(state["target"], "parked", state)
+        self.assertEqual(seen["canceled"]["address"], "#/track/dashfiles_agent")
+        self.assertEqual(seen["prevented"]["address"], "#/track/dashfiles_agent")
+        self.assertEqual(seen["superseded"]["state"]["address"], "#/track/files_agent")
+        self.assertEqual(seen["samePage"]["address"], "#/track/files_agent")
+        self.assertTrue(seen["samePixels"], "waking or canceling must leave the visible pane pixel-stable")
+        self.assertEqual(seen["keyboard"]["address"], "#/track/served_agent")
+        self.assertEqual((seen["keyboard"]["tab"], seen["keyboard"]["retained"]), ("#spec", "spec"))
+        self.assertEqual(seen["beforeClick"]["loading"], ["served_agent"])
+        self.assertEqual(seen["beforeClick"]["shown"], "files_agent")
+        self.assertEqual(seen["mouse"]["state"]["shown"], "served_agent")
+        self.assertEqual(seen["mouse"]["state"]["loading"], [])
+        self.assertEqual(seen["mouse"]["tab"], "#spec")
+        self.assertEqual(seen["mouse"]["history"], 1)
+        self.assertEqual(seen["asked"], [], "waking a ready box must not reload it")
 
 
 @unittest.skipUnless(playwright_ready(), "no Playwright with a browser in storybook/node_modules")
