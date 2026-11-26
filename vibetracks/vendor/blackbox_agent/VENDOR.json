@@ -1,13 +1,13 @@
 {
  "package": "blackbox-agent",
- "version": "0.1.26",
+ "version": "0.1.27",
  "repo": "github.com/zacharyyamaoka/blackbox_agent (the release repo; the lab keeps a checkout at ~/blackbox_agent/outputs/public)",
  "released_as": "uvx --from git+https://github.com/zacharyyamaoka/blackbox_agent@v0 blackbox",
- "tag": "v0.1.26",
- "commit": "77926f22d5ae7a4c9127a89d9e335c285e1cac86",
- "lab_commit": "4f28eeb",
- "commit_date": "2026-11-25T21:53:41-07:00",
- "subject": "blackbox-agent 0.1.26",
+ "tag": "v0.1.27",
+ "commit": "a9d63026819b035e98f3d8063630227d731615fd",
+ "lab_commit": "463959c",
+ "commit_date": "2026-11-25T22:27:26-07:00",
+ "subject": "blackbox-agent 0.1.27",
  "copied": {
   "package": "src/blackbox_agent/ (every file: the CLI, scaffold/, fold/, dashboard/, template/, skill/)",
   "license": "LICENSE"
@@ -16,7 +16,7 @@
  "license": "MIT (LICENSE); the dashboard's own vendored parts keep theirs (dashboard/viewer/vendor/*/)",
  "files": {
   "LICENSE": "87c7eca1ff5503ce244267a34f00f015e25724b55a87d63faecfd6256831a758",
-  "__init__.py": "f27bd718955b063dfd6a4955a34007f294026c5e7dc7036d8290e2f6c256daba",
+  "__init__.py": "0f293fdc37262158ad10ec95e088963546904e5b434efaec4ba738dec3ef413e",
   "__main__.py": "1fc094d005d578cbdcaff17c8844304ca3703d70bc668bdbcb6dc268ff5ed44d",
   "box.py": "157743c0ec4b47b67d499d9f0efea511ee14eaf266e04d832da56f9f45f27e23",
   "cli.py": "6a9146cd53a21379f6f26d7cb1259922c82cf4063cc54a1167cc330c5e8ae9ee",
