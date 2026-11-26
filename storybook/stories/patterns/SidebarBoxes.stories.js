@@ -56,6 +56,7 @@ function render(args, ctx) {
     BOX.tree.tracks[0].section = 'BAM';
     BOX.tree.tracks[3].section = 'Personal';
     BOX.tree.tracks[5].section = 'Personal';
+    if (args.sections === 'all') BOX.tree.tracks[4].section = 'Personal';
   }
   BOX.moves = [];
   const root = live(() => VT.ui.sidebar({ doc: set.doc, route: { name: 'home' }, width: 288, folded: VT.S.tree, menu: VT.pop === 'rowmenu' && VT.rowMenu ? VT.rowMenu.key : null })
@@ -186,6 +187,46 @@ export const ByState = {
     const heads = [...canvasElement.querySelectorAll('[data-key^="state:"] .boxsech')].map((h) => h.textContent);
     await expect(heads).toEqual(['Blocked', 'Working', 'Idle', 'Done']);
     await expect(shownIds(canvasElement)).toEqual(['petrel_agent', 'dunlin_agent', 'plover_agent', 'heron_agent', 'kestrel_agent', 'avocet_agent']);
+  },
+};
+/** Every track in a named section, none pinned (Zach's tree since Nov 25, BAM and Personal): no empty Tracks header above
+ *  the first section; the view button sits on that section's header instead; a track still drags back out to the tree. */
+export const AllInSections = {
+  name: 'Sections · every track in one: no empty Tracks header, the view button on the first section',
+  args: { sections: 'all' },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement;
+    await until(() => (rowOf(root, 'heron_agent') && rowOf(root, 'heron_agent').draggable) || null, 'Headless Tree on the rows');
+    await expect(root.querySelector('[data-testid="vt-side-tracks-header"]')).toBeNull();
+    const heads = [...root.querySelectorAll('.boxsec')];
+    await expect(heads.map((h) => h.querySelector('.boxsech').textContent)).toEqual(['BAM', 'Personal']);
+    await expect(root.querySelectorAll('[data-act="boxviewmenu"]').length).toBe(1);
+    await expect(heads[0].querySelector('[data-act="boxviewmenu"]')).not.toBeNull();
+    await expect(heads[0].querySelector('[data-act="boxsectionremove"]')).not.toBeNull();
+    // measured: nothing drawn between the top of the list and BAM's header but the zero-height drop line
+    const list = root.querySelector('[data-testid="vt-home-sidebar"] .side-list');
+    const drop = root.querySelector('.box-drop-inline[data-box-heading="tracks"]');
+    await expect(drop).not.toBeNull();
+    await expect(drop.getBoundingClientRect().height).toBe(0);
+    await expect(heads[0].getBoundingClientRect().top - list.getBoundingClientRect().top).toBeLessThanOrEqual(1);
+    await userEvent.click(heads[0].querySelector('[data-act="boxviewmenu"]'));
+    await until(() => root.querySelector('[data-testid="vt-box-viewmenu"]'), 'the view menu from BAM\'s header');
+    await userEvent.keyboard('{Escape}');
+    // the drop line opens while a row drags, and a drop on it puts the track back in the tree, out of its section
+    const from = rowOf(root, 'kestrel_agent'), dt = new DataTransfer();
+    const fire = (el, type, x, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: x, clientY: y }));
+    const a = from.getBoundingClientRect();
+    fire(from, 'dragstart', a.left + 60, a.top + a.height / 2);
+    // read again: the view menu's open and close re-rendered the sidebar, so the line found above has left the page
+    const drop2 = root.querySelector('.box-drop-inline[data-box-heading="tracks"]');
+    const b = drop2.getBoundingClientRect();
+    await expect(b.height).toBeGreaterThanOrEqual(8);
+    fire(drop2, 'dragenter', b.left + 60, b.top + b.height / 2);
+    fire(drop2, 'dragover', b.left + 60, b.top + b.height / 2);
+    fire(drop2, 'drop', b.left + 60, b.top + b.height / 2);
+    fire(from, 'dragend', b.left + 60, b.top + b.height / 2);
+    await until(() => BOX.moves.length || null, 'the move');
+    await expect(BOX.moves.at(-1)).toMatchObject({ op: 'move', id: 'kestrel_agent', parent: null, section: null });
   },
 };
 /** Show › Done off hides the done tracks; Reset to defaults puts Parent, Manual and done back. */

@@ -3,7 +3,7 @@
     python3 -I docs/build_sidebar_sections_report.py /home/bam/vibetracks/reports/media/sidebar-sections-2026-11-25
 
 Reads the captures, text trees and measurements in that folder (made by the session that built branch
-vt/sidebar-clarity) and writes <folder>.html beside it, every image and the video inlined. WHY in reports/media/:
+vt/sidebar-clarity and its follow-up vt/tracks-header) and writes <folder>.html beside it, every image and the video inlined. WHY in reports/media/:
 the page inlines its captures, and Zach's rule puts such pages in the gitignored media folder.
 """
 import base64, html, json, sys
@@ -129,14 +129,14 @@ video{{width:100%;max-width:760px;border-radius:8px;border:1px solid var(--line)
 @media (max-width:860px){{.grid3,.grid5{{grid-template-columns:1fr}}}}
 </style></head><body><main>
 <h1>Vibe Tracks: BAM / Personal sections, and a clearer nested sidebar</h1>
-<p class=small>Nov 25 2026 · for Zach's two asks in the Nov 25 daily note · branch <code>vt/sidebar-clarity</code> (not merged: the dispatcher lands it after the other Vibe Tracks lanes)</p>
+<p class=small>Nov 25 2026 · for Zach's two asks in the Nov 25 daily note · on <code>main</code>: the variants @ <code>2f0db64</code>, the Tracks-header follow-up @ <code>cf45c4c</code></p>
 <p class=verdict>Your real tree now has the two sections, BAM and Personal, organized pilot path first (proposal 2). The depth
-variants are on <code>vt/sidebar-clarity</code>, behind a bottom-right switch. My pick is faint lines plus your branch.</p>
+variants are on main, live in Preview (<code>http://127.0.0.1:4396/</code>) behind a bottom-right switch. My pick, faint lines plus your branch, is its default.</p>
 <ul>
 <li><b>Sections:</b> three different organizations below, each a screenshot from a throwaway copy of the app plus a plain-text tree in your format. Undo the applied one, run this yourself:
 <code>cp /home/bam/.vibetracks/tree.before-sections-2026-11-25.json /home/bam/.vibetracks/tree.json</code> (any tree change made since is lost too).</li>
 <li><b>Your question:</b> do Notion and Linear draw the eye lines? <b>No.</b> Neither does; both use indent alone. VS Code, Obsidian and GitHub draw them. VS Code also darkens the line of the branch you're in, and that's the idea I recommend.</li>
-<li><b>Found on the way:</b> when every track sits in a section, an empty <i>Tracks</i> header is still drawn above BAM. It carries the view button, so it can't simply go (follow-up below).</li>
+<li><b>Found on the way, now fixed:</b> with every track in a section, an empty <i>Tracks</i> header sat above BAM. It's gone; BAM's header now carries the view button (section 3 below).</li>
 </ul>
 """)
 if hero:
@@ -208,13 +208,24 @@ parts.append(f"""<h3>Measured, every variant (headless Chromium, dark, 1400 × 1
 <li>Lines on hover are calmer at rest, but they hide the structure exactly when you glance at the sidebar without touching it.</li>
 </ul>""")
 
+# ---------------------------------------------------------------- follow-up
+parts.append(f"""<h2>3 · Follow-up: no empty Tracks header</h2>
+<p>With every track in a named section and nothing pinned (your tree now), the sidebar drew a <i>Tracks</i> header with
+nothing under it, above BAM. It held the view button, so it couldn't simply go. Now the first section's header carries the
+view button beside its ×, and a zero-height drop line keeps the tree's place: drag a track onto it and it leaves its
+section, as under Pinned. Landed on main @ <code>cf45c4c</code>.</p>
+<figure>{img("tracks-header-before-after.webp", "before and after: the empty Tracks header gone, BAM carries the view button", "shot")}
+<figcaption>Your real tree, pointer in the sidebar so the header tools show. Left: main before (an empty <i>Tracks ⌄</i> with the view button). Right: after (BAM first, view button and × on its header). Measured in headless Chromium: BAM moves up 38 px, exactly one view button, all 56 rows still drag, no page errors.</figcaption></figure>
+""")
+
 # ---------------------------------------------------------------- decision surface
 parts.append("""<h2>Where it stands</h2>
 <h3>Done and checked</h3><ul>
 <li>Three organizations, each rendered in a throwaway app (screenshots above) and written as a text tree. Each one accounts for all 49 tracks.</li>
 <li>Proposal 2 applied to <code>~/.vibetracks/tree.json</code> with <code>vt tree section-add / move / section</code>: parents, order and sections match the proposal exactly; Robot Brain's pause is kept.</li>
-<li><b>Gate, pytest: 2089 passed, 5 skipped, 1 failed</b> (<code>test_roadmap_api_r4 Y01</code>, red on main too). The first full run hit <i>No space left on device</i> in 91 tests: the machine's root disk was full (132 MB free of 915 GB, not from this work). Those 91 were rerun with their temp dir on <code>/dev/shm</code>: 90 passed, plus Y01. <b>Storybook: the four sidebar story files pass</b> (Sidebar 13, SidebarBoxes 10, SidebarTree 12, TrackParent 9: 44 of 44). The full suite could not run: free memory sat at 5.3-5.9 %, under fleet-throttle's 6 % line, and its guard stopped every larger vitest run (exit 143). Storybook loads the page's files by name, and the two new files are not among them, so this change cannot alter a story.</li>
-<li>Five depth variants plus the remembered switch on <code>vt/sidebar-clarity</code>: two new files (<code>sidebar-clarity.css</code>, <code>sidebar-clarity.js</code>) and two lines in <code>index.html</code>. They don't touch any other lane's files.</li>
+<li><b>Gate, pytest: 2089 passed, 5 skipped, 1 failed</b> (<code>test_roadmap_api_r4 Y01</code>, red on main too). The first full run hit <i>No space left on device</i> in 91 tests: the machine's root disk was full (132 MB free of 915 GB, not from this work). Those 91 were rerun with their temp dir on <code>/dev/shm</code>: 90 passed, plus Y01. <b>Storybook, full suite on main plus this follow-up: 63 of 63 story files pass, 524 tests</b> (one process per file, because the whole suite in one process trips the machine's 6 % free-memory guard)</li>
+<li>The Tracks-header follow-up (<code>cf45c4c</code>): a story written red first (<i>Sidebar over boxes › AllInSections</i>, which also drags a track back out to the tree), green after; the eight pytest files that read the sidebar code pass (84 tests).</li>
+<li>Five depth variants plus the remembered switch, merged to main @ <code>2f0db64</code>: two new files (<code>sidebar-clarity.css</code>, <code>sidebar-clarity.js</code>) and two lines in <code>index.html</code>. They don't touch any other lane's files.</li>
 </ul>
 <h3>Decided for you (each one undoable)</h3><ul>
 <li>Applied proposal 2. Undo, run yourself: <code>cp /home/bam/.vibetracks/tree.before-sections-2026-11-25.json /home/bam/.vibetracks/tree.json</code>. Or drag rows, or use ··· › Move to section.</li>
@@ -222,12 +233,11 @@ parts.append("""<h2>Where it stands</h2>
 <li>The switch's default is the recommended variant. The pick lives in the page's own preferences (like the sidebar width), so it writes nothing and needs no verb. Once you pick, the pick moves into <code>home.css</code> and the switch goes.</li>
 </ul>
 <h3>Left</h3><ul>
-<li>The dispatcher merges <code>vt/sidebar-clarity</code> after the speed and search lanes. Until then the variants are only in the lane's own server (the Run button in the chat).</li>
-<li>Follow-up: the empty <i>Tracks</i> header when every track is in a section. Move the view button onto the first section header when the tree list is empty. That change is in <code>boxes.js</code>, which the speed-frames lane is editing now, so it waits.</li>
+<li>Pick a variant with the switch whenever you're in Preview; the pick then moves into <code>home.css</code> and the switch goes. Stable (4394) shows none of this until the next promote.</li>
 </ul>
 <h3>Deliberately not done</h3><ul>
 <li>No sticky parent rows (VS Code's sticky scroll) and no dimmer text at depth: both change more than depth, and the second fights truthful rendering of titles.</li>
-<li>Nothing on ports 4394-4397, and nothing merged.</li>
+<li>Nothing started on ports 4394-4397, and no promote: Stable stays on its pinned release.</li>
 </ul>
 """)
 parts.append("</main></body></html>")

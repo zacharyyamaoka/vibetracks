@@ -186,8 +186,10 @@
   }
   function header(key, label, opts = {}) {
     const fold = folded(key);
-    const tools = opts.view ? `<span class="boxtools"><span class="boxview" role="button" tabindex="0" data-act="boxviewmenu" data-pop aria-haspopup="menu" aria-label="View options" title="Group by, sort by, show; a new section">${ICON.view}</span></span>`
-      : opts.remove ? `<span class="boxtools"><span class="boxsecx" role="button" tabindex="0" data-act="boxsectionremove" data-name="${esc(opts.remove)}" aria-label="${esc('Remove the section ' + opts.remove)}" title="Remove this section (its tracks go back to the tree)">${VT.ui.icon({ name: 'x' })}</span></span>` : '';
+    // a section's header carries both when it heads the list (every track in a named section, nothing pinned)
+    const viewTool = opts.view ? `<span class="boxview" role="button" tabindex="0" data-act="boxviewmenu" data-pop aria-haspopup="menu" aria-label="View options" title="Group by, sort by, show; a new section">${ICON.view}</span>` : '';
+    const removeTool = opts.remove ? `<span class="boxsecx" role="button" tabindex="0" data-act="boxsectionremove" data-name="${esc(opts.remove)}" aria-label="${esc('Remove the section ' + opts.remove)}" title="Remove this section (its tracks go back to the tree)">${VT.ui.icon({ name: 'x' })}</span>` : '';
+    const tools = viewTool || removeTool ? `<span class="boxtools">${viewTool}${removeTool}</span>` : '';
     // WHY show section disclosure at rest: people need to see which sections are open without moving the pointer.
     const labelText = `<span class="boxseclabel" title="${esc(label)}">${esc(label)}</span>`;
     const chevron = VT.ui.icon({ name: 'caret', cls: 'boxsecchevron' });
@@ -214,20 +216,28 @@
     // WHY no second header under Pinned: the pinned rows head the one list of tracks, the rest right below them past a
     // faint line that takes no height, so every top-level row of the list sits at Claude's pitch from the next (S2.2
     // measures it from a pinned row to the row after it). The list's header is Pinned while anything is pinned, else
-    // Tracks; either carries the view button. Named sections, below the list, have their own headers. Pinned stays on
+    // Tracks, else (every track in a named section) the first section's; that one carries the view button. Named sections, below the list, have their own headers. Pinned stays on
     // top in every grouping, and Group by State puts a header per state word under it (PEP 0027 §4).
     if (L.pinned.length) {
       h += header('pinned', 'Pinned', { view: true });
       if (!folded('pinned')) h += sectionRows(L.pinned, L, r, ui, trackRow, 'pinned', 'Pinned', '', flat);
       h += v.group === 'state' ? byState() : '<div class="box-drop-inline" data-box-heading="tracks" aria-hidden="true"></div>'
         + sectionRows(rest, L, r, ui, trackRow, 'tracks', 'Tracks', 'boxafterpins', flat);
+    } else if (!rest.length && view.sections.length) {
+      // WHY no Tracks header when every track is in a named section (Zach's tree since Nov 25, BAM and Personal): an
+      // empty header above the first section reads as a list that failed to load. The zero-height drop line keeps its
+      // place, as under Pinned (a track dragged onto it goes back to the tree), and the view button moves to the first
+      // section's header.
+      h += v.group === 'state' ? '' : '<div class="box-drop-inline" data-box-heading="tracks" aria-hidden="true"></div>'
+        + sectionRows(rest, L, r, ui, trackRow, 'tracks', 'Tracks', '', flat);
     } else {
       h += header('tracks', 'Tracks', { view: true });
       if (!folded('tracks')) h += v.group === 'state' ? byState() : sectionRows(rest, L, r, ui, trackRow, 'tracks', 'Tracks', '', flat);
     }
-    for (const name of view.sections) {
+    const sectionsHead = !L.pinned.length && !rest.length;
+    for (const [i, name] of view.sections.entries()) {
       const key = `section:${name}`;
-      h += header(key, name, { remove: name });
+      h += header(key, name, { remove: name, view: sectionsHead && i === 0 });
       if (!folded(key)) h += sectionRows(L.roots(key), L, r, ui, trackRow, key, name, '', flat);
     }
     // Headless Tree takes the rows once they are in the page (the render that called this inserts them first)
