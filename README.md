@@ -107,6 +107,19 @@ a person can edit with no tool; a hand edit reaches the page within a tick, and 
 From an agent chat's box checkout or linked worktree, `vt bind --box . --peers --json` registers the current session
 and returns the observed active peers on that track. Use their native session messaging to introduce your intended lane.
 
+## Start a new track with an agent
+
+`/vibetrack` uses the current request and relevant chat, then reads the vault, existing tracks and online primary
+sources. It shares three ways to define success with gates, chooses the working ruler, and explains the five sources
+that influenced it most. It fills Ideas with at least ten experiments, offers three measurable sprint goals and starts
+the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**. The same review is
+available as HTML from the dashboard switcher. [Onboarding checklist](agent/claude/vibetrack/references/new-track.md) ·
+[Reviewed example](reports/vibetrack-onboarding.html)
+
+`vt create` on its own makes the local scaffold. `vt check --onboarding` checks newly created local tracks for their
+committed New Track Report. The default grace period is 24 hours. Set `report_after_hours` under `[onboarding]` in
+the local Vibe Tracks `config.toml` to change it.
+
 ## The page
 
 `vt serve` serves the owner bundle on loopback: Home, Review, Feedback (PEP 0016, 0018), and each track's Overview, Results, Spec, Activity,

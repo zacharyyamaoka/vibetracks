@@ -1,0 +1,14 @@
+# New-track onboarding scenarios
+
+The input is Zach's track request plus the available chat, vault, existing boxes, and external sources. The output is a working local track, a reviewable definition of success, and a first experiment already underway. Maximize credible progress that Zach can review and redirect.
+
+| Input | Expected behavior |
+|---|---|
+| “Make a new track for offline dashboard switching.” | Search the vault and current boxes, then external primary sources. Share three genuinely different success proposals with objective, unit, direction, target, measurement stage, and hard gates. Pick one with reasons, save it as the working ruler, then move forward. |
+| Local notes mention an existing library. Its upstream docs confirm two useful features and rule out a third. | Cite both sources in `REFERENCES.md` and record what to adopt and what the library cannot cover. The report and chat explain the five most relevant sources and their concrete implications. |
+| External research is unavailable or a fifth relevant source cannot be verified. | Record the searches, sources actually verified, and missing evidence. Keep working with available evidence. Do not count conjecture as a source or claim onboarding is finished while required research is outstanding. |
+| The user provides a hard gate and the baseline sample is missing. | Preserve the user-supplied gate in all proposals. Record the baseline as unmeasured with its measurement method. Missing or invalid gate evidence fails the ruler. |
+| Several experiments could advance the selected ruler. | Put at least ten distinct hypotheses into Ideas with a test, affected objective or gate, and a risk. Show the queue and the reason for its order. Propose three different first goals with acceptance evidence and duration, write the selected one into Goals, link it to the first Ideas, and start work. The selected sprint fits within seven days, normally hours to two days. |
+| Zach revisits tomorrow and chooses a different proposal. | Open the prior New Track Report from Analysis, preserve its decision history and scored ledger, record the feedback, and update the working decision. Once scoring has started, version the changed ruler through the box's ruler process. |
+| The request names a box that already exists or calls `vt create` directly. | Bind to an existing box and continue its work without reseeding it. Raw creation creates a scaffold, marks the onboarding due time, and leaves the report pending until a current committed report and its Analysis index exist. |
+| A fork inherits a report for the source box or a local file has yet to be committed. | The linter rejects the copied or unpublished report as completion for the new box. Age is measured from registration by creation, including when created without using the skill. |
