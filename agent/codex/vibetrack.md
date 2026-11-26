@@ -3,7 +3,12 @@ description: Make a new Vibe Tracks track (a black-box agent repo) for X, or wor
 argument-hint: [new track for X | track id]
 ---
 
-Use the canonical Vibe Tracks skill and checklist before you create or work a track.
+## Track request
+
+$ARGUMENTS
+
+Use the request above, the relevant chat, and the canonical Vibe Tracks skill and checklist before you create
+or work a track.
 
     ~/vibetracks/agent/claude/vibetrack/SKILL.md
     ~/vibetracks/agent/claude/vibetrack/references/new-track.md
@@ -15,4 +20,4 @@ their order. Offer three first-sprint goals, choose one of at most a week, and s
 New Track Report and its index so Zach can review the choices and revise them from Analysis.
 
 For an existing track, follow the skill's `vt bind` flow and read its `AGENTS.md` and `OBJECTIVES.md` first. For a
-legacy note-form track use `vt brief $ARGUMENTS`.
+legacy note-form track use `vt brief <track>`.
