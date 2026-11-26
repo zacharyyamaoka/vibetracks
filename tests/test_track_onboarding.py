@@ -92,18 +92,12 @@ def write_ready(folder):
     put(folder, "site/analysis/hero.png", GOOD_PNG)
 
 
-def test_default_grace_ends_exactly_at_24_hours(fixture, monkeypatch):
-    real_git = onboarding._git
-
-    def should_not_run(*_):
-        pytest.fail("an in-grace track should require no Git processes")
-
-    with monkeypatch.context() as temporary:
-        temporary.setattr(onboarding, "_git", should_not_run)
-        code, early = lint(time="2026-11-26T05:59:59Z")
-    assert onboarding._git is real_git
+def test_default_grace_ends_exactly_at_24_hours(fixture):
+    code, early = lint(time="2026-11-26T05:59:59Z")
     assert code == 0 and early["onboarding"][0]["status"] == "pending"
     assert early["onboarding"][0]["due_at"] == "2026-11-26T06:00:00+00:00"
+    assert onboarding.INDEX in early["onboarding"][0]["message"]
+    assert early["problems"] == []
     code, due = lint()
     assert code == 1 and due["onboarding"][0]["status"] == "missing"
     assert onboarding.INDEX in due["problems"][0]["what"] and onboarding.REPORT in due["problems"][0]["what"]
@@ -132,6 +126,8 @@ def test_scoped_check_reads_committed_canonical_files_and_reports_both_formats(f
     code, staged = lint()
     assert code == 1 and staged["onboarding"][0]["status"] == "missing"
     commit(folder, "Report and Analysis index")
+    code, immediate = lint(time="2026-11-25T06:01:00Z")
+    assert code == 0 and immediate["onboarding"][0]["status"] == "ready"
     ready = check.main(["--onboarding", "--now", DUE, "--json", str(folder)])
     decoded = json.loads(capsys.readouterr().out)
     assert ready == 0 and decoded["onboarding"][0]["status"] == "ready"
@@ -173,6 +169,10 @@ def test_overdue_rejects_wrong_or_fake_reports(fixture, case):
     commit(folder, case)
     code, result = lint()
     assert code == 1 and result["onboarding"][0]["status"] == "invalid"
+    if case == "fake image":
+        code, early = lint(time="2026-11-25T06:01:00Z")
+        assert code == 0 and early["onboarding"][0]["status"] == "pending"
+        assert early["onboarding"][0]["message"] == result["onboarding"][0]["message"]
 
 
 def test_replaced_track_does_not_accept_different_git_history(fixture):
@@ -182,8 +182,10 @@ def test_replaced_track_does_not_accept_different_git_history(fixture):
     boxes.write(boxes.tree_path(vt), tree)
     write_ready(folder)
     commit(folder, "Report")
-    result = lint()[1]["onboarding"][0]
-    assert result["status"] == "invalid" and "current Git history" in result["message"]
+    for time in ("2026-11-25T06:01:00Z", DUE):
+        code, response = lint(time=time)
+        result = response["onboarding"][0]
+        assert code == 1 and result["status"] == "invalid" and "current Git history" in result["message"]
 
 
 def test_inline_diagram_is_real_report_media(fixture):

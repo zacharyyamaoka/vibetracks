@@ -22,6 +22,7 @@ MARKER = "vt-new-track-report"
 DEFAULT_HOURS = 24
 GIT_REF = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 MEDIA_EXTENSIONS = frozenset((".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".webm", ".mp4", ".mov"))
+# HTML uses <section id="…"> for these four sections. The Analysis note uses the corresponding Markdown headings.
 SECTIONS = {"success-proposals": "Success proposals", "prior-art": "Prior art", "idea-queue": "Idea queue",
             "sprint-goals": "Sprint goals"}
 SHAPES = {"path": ("d",), "rect": ("width", "height"), "circle": ("r",), "ellipse": ("rx", "ry"),
@@ -281,9 +282,6 @@ def inspect(vt_home: Path, now: datetime, folders: list[Path]) -> list[Finding]:
         except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
             results.append(Finding(track, folder, "invalid", "the local onboarding creation record is invalid"))
             continue
-        if now < due:
-            results.append(Finding(track, folder, "pending", "New Track Report is in its grace period", due))
-            continue
         try:
             root = _git(folder, "rev-parse", "--show-toplevel")
             head = _git(folder, "rev-parse", "--verify", "HEAD^{commit}")
@@ -293,6 +291,8 @@ def inspect(vt_home: Path, now: datetime, folders: list[Path]) -> list[Finding]:
                 status, message = "invalid", "the registered creation commit is not in this track's current Git history"
             else:
                 status, message = _quality(folder, revision, track)
+                if status != "ready" and now < due:
+                    status = "pending"
         except (OSError, subprocess.TimeoutExpired, UnicodeError):
             status, message = "invalid", "could not read the track's committed report"
         results.append(Finding(track, folder, status, message, due))
