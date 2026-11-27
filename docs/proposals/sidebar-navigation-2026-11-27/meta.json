@@ -1,0 +1,183 @@
+{
+ "round": {
+  "title": "Getting around 71 agents",
+  "kicker": "Vibe Tracks · sidebar navigation · /babble 5",
+  "brief": "You have 71 track agents and reach most of them through search. Here are five ways to get around, each run through the same four moves on your real tree. All five include the reveal-on-open being built now. The open question is whether the sidebar should also focus on the current track by itself.",
+  "invariants": [
+   "Your real tree: 71 tracks captured from Stable on Nov 27, with today's sidebar rows, sizes and status dots.",
+   "Every proposal includes the reveal being built now: opening a track unfolds its parents and scrolls its row into view.",
+   "Clicking a title opens it, the chevron folds it, and the status dot sits at the right end, as in Claude's sidebar.",
+   "Ctrl+K search stays as it is.",
+   "The same four moves from Home in each: open Backlash Identification, hop to Grasp, return, then jump to RobotDx."
+  ],
+  "boundary": "These are standalone mocks of the sidebar and a track page in Vibe Tracks' look, over your real track list. Every control under Try it live works. None of it is wired into Vibe Tracks. Recent's history is simulated, and the page bodies are placeholders.",
+  "axes": [
+   {"name": "Where you move", "values": ["the sidebar tree, folding by itself (V1)", "the sidebar, by typing (V2)", "the sidebar, one branch at a time (V3)", "a shelf above the tree (V4)", "the page header (V5)"]},
+   {"name": "What decides what shows", "values": ["the track you arrive at (V1)", "your query (V2)", "your zoom (V3)", "your history and what is working (V4)", "the open track's path (V5)"]},
+   {"name": "Organized by", "values": ["the tree (V1, V2, V3, V5)", "recency and activity (V4)"]}
+  ],
+  "requirements": [
+   {"id": "fr1", "name": "Any agent is a move or two away", "weight": 30,
+    "why": "You reach for search because the tree is too tall to scan. The win is fewer trips to Ctrl+K, and fewer scroll hunts.",
+    "passCondition": "Across the four moves, every target, near or far, takes at most two moves, with no scrolling to hunt for it.",
+    "anchors": {"1": "Still a scroll hunt or a search every time.", "3": "Neighbours or repeats are quick, but first or far trips still need search.", "5": "Any agent, near or far, is one or two moves away, the same way every time."}},
+   {"id": "fr2", "name": "You always see where you are", "weight": 25,
+    "why": "Your words: “focuses on the active agent in the viewer”. After you land, the agent's place among its parents and siblings should be readable at a glance.",
+    "passCondition": "After each open, the agent shows with its parent chain and its siblings without another action.",
+    "anchors": {"1": "The open agent can be off screen, with no path shown.", "3": "The row is visible, but its path or its neighbours take an action to see.", "5": "The full path and its neighbours are visible at a glance after every open."}},
+   {"id": "fr3", "name": "Calm as the tree grows", "weight": 20,
+    "why": "71 agents today, more every week. The sidebar should not get longer or noisier with every new agent, and it should not rearrange itself unasked.",
+    "passCondition": "The rows on screen stay bounded as agents are added, and nothing changes layout that you did not cause.",
+    "anchors": {"1": "Every row always shows, or the layout shifts on its own.", "3": "Bounded only with upkeep (manual folds or pins), or it refolds on its own when you arrive.", "5": "Bounded by design, and nothing moves unless you acted."}},
+   {"id": "fr4", "name": "Nothing to relearn", "weight": 15,
+    "why": "Zach, Oct 9: “I don't want to relearn a new sidebar”. A convention from Obsidian, Claude, VS Code or Finder costs nothing to learn.",
+    "passCondition": "The idea copies an app you already use daily and keeps title-opens and chevron-folds.",
+    "anchors": {"1": "A new interaction to learn.", "3": "Familiar pieces in a new combination.", "5": "It works exactly as in a reference app you use every day."}},
+   {"id": "fr5", "name": "Built from today's parts", "weight": 10,
+    "why": "Use stock parts first: Headless Tree, the folds kept per viewer (VT.S), search.js's index and the reveal now being built.",
+    "passCondition": "It builds on existing pieces rather than a new subsystem.",
+    "anchors": {"1": "A new subsystem or data store.", "3": "One new module on top of existing pieces.", "5": "A small pass over pieces that already exist."}}
+  ],
+  "hardGates": [
+   {"id": "g1", "name": "Tracks stay one tree", "why": "Oct 25: one concept, a track, with child tracks. There is no second hierarchy and no grouping by account or repo."},
+   {"id": "g2", "name": "View-only", "why": "It changes only this viewer's view (folds, zoom, filter, recents) and writes no track file, unlike a drag reorder, which is a verb."},
+   {"id": "g3", "name": "Nothing moves under the pointer", "why": "Calm UI: a click must never make the row under it jump."}
+  ],
+  "defaultId": "v1",
+  "defaultWhy": "Auto-focus leads at 83/100. After every open from search, it shows the agent with its parents and neighbours one click away and folds the rest. To the reveal already being built, it adds only a fold-others pass and one toggle.",
+  "decisionHinge": "Whether folding on arrival feels calm. If the sidebar refolding after each search reads as churn (Auto-focus's FR3 drops from 3 to 2), Auto-focus falls to 79 against Path bar's 78, and they become co-leaders. The two work on different surfaces (the sidebar and the page header), so splicing both is likely stronger than either alone.",
+  "checks": ["Exactly five structural directions", "Same 71-track tree, the same four moves and the same frame", "Hero walkthroughs rendered from the same code as the live prototype", "verify-live.cjs: 28 of 28 real-click checks pass", "FRs fixed before scoring; weights sum to 100", "Hard gates are judged apart from the scores"]
+ },
+ "variants": {
+  "v1": {
+   "liveCaption": "Ctrl+K and open any agent: the other branches fold. Click rows freely, because a sidebar click never refolds. ◎ turns it on and off, and ⇊ collapses all.",
+   "fields": {
+    "bestWhen": "You mostly work inside one branch at a time and arrive there from search, a link or a notification.",
+    "losesWhen": "You keep several branches open on purpose: arriving from search folds them away.",
+    "decisions": [
+     {"label": "Trigger", "value": "Folds others only when you arrive from search, a link or history. A click inside the sidebar never refolds."},
+     {"label": "Control", "value": "A ◎ toggle in the Tracks header, the same place as Obsidian's auto-reveal button, plus ⇊ Collapse all."},
+     {"label": "What stays open", "value": "The agent's parents, their siblings and the agent's own sub-tracks."}
+    ],
+    "keepParts": ["◎ toggle in the Tracks header", "fold others on arrival only", "⇊ collapse all"],
+    "proof": ["verify-live.cjs: arriving from search folds 71 rows to 38; clicking Grasp keeps its row at y 380 → 380; ◎ toggles.", "Hero steps 2–5 rendered from proto.js, the state machine the live prototype runs."],
+    "scores": {
+     "fr1": {"score": 4, "evidence": "Five moves in the journey: one search, then 1, 1 and 2 clicks. RobotDx also needed a short scroll and an unfold. Far agents still go through search, as today.", "confidence": "medium"},
+     "fr2": {"score": 5, "evidence": "After each arrival, the branch shows parents, siblings and the agent, and the row is in view (measured).", "confidence": "high"},
+     "fr3": {"score": 3, "evidence": "71 rows fall to 38 on arrival, but that is still one row per top-level agent, and it refolds branches you opened yourself whenever you arrive from search.", "confidence": "medium"},
+     "fr4": {"score": 4, "evidence": "Obsidian's auto-reveal button and VS Code's Collapse others. Folding on arrival is a new combination of the two.", "confidence": "high"},
+     "fr5": {"score": 5, "evidence": "The folds already live per viewer in VT.S, and the reveal being built does the unfold and scroll. This adds one pass and one toggle.", "confidence": "high"}
+    },
+    "gateResults": {
+     "g1": {"pass": true, "evidence": "The same tree, folded."},
+     "g2": {"pass": true, "evidence": "Folds are this viewer's view state only."},
+     "g3": {"pass": true, "evidence": "A sidebar click never refolds; Grasp measured at y 380 before and after its click."}
+    }
+   }
+  },
+  "v2": {
+   "liveCaption": "Press / and type. Enter opens the first match, and Esc brings back the whole tree, revealed where you are.",
+   "fields": {
+    "bestWhen": "You know an agent's name and want to see where it sits while you choose among similar names (Backlash Compensation vs Identification).",
+    "losesWhen": "The next agent is right next to the one you are on: even then, you type.",
+    "decisions": [
+     {"label": "Where search lives", "value": "In the sidebar as a filter box (/), not a modal. Ctrl+K stays for pages and text."},
+     {"label": "What stays", "value": "Matches and every parent of each match, dimmed, so each result reads as a path."},
+     {"label": "Leaving", "value": "Esc clears the filter, and the full tree returns, revealed at the open agent."}
+    ],
+    "keepParts": ["/ filter box in the sidebar", "matches keep their dimmed parents", "Esc restores and reveals"],
+    "proof": ["verify-live.cjs: “grasp” narrows to 3 rows; Enter opens it; Esc returns 71 rows with Grasp in view.", "Hero steps rendered from proto.js."],
+    "scores": {
+     "fr1": {"score": 4, "evidence": "Every target in one typed move (four moves in the journey), deterministic. Neighbours cost typing too, the same cost as Ctrl+K today.", "confidence": "medium"},
+     "fr2": {"score": 4, "evidence": "Results show their parent chain in place; siblings are hidden while filtering, then come back on Esc.", "confidence": "medium"},
+     "fr3": {"score": 3, "evidence": "The filtered view is bounded by its matches, but the unfiltered tree is still all 71 rows.", "confidence": "medium"},
+     "fr4": {"score": 4, "evidence": "VS Code's explorer filter and Obsidian's file-explorer filter plugins. Obsidian's explorer has no filter built in.", "confidence": "medium"},
+     "fr5": {"score": 4, "evidence": "Reuses the tree and search.js's track index, plus a filter box and one keep-set pass in the render.", "confidence": "high"}
+    },
+    "gateResults": {
+     "g1": {"pass": true, "evidence": "The same tree, narrowed."},
+     "g2": {"pass": true, "evidence": "The query is view state only."},
+     "g3": {"pass": true, "evidence": "Rows change as you type into the box, not under a click."}
+    }
+   }
+  },
+  "v3": {
+   "liveCaption": "Hover a row with sub-tracks and click ⤢. ‹ goes up and All shows everything. Ctrl+K works too.",
+   "fields": {
+    "bestWhen": "You spend a session inside one agent's branch, such as a day of pick-and-place work.",
+    "losesWhen": "You hop across branches all day: each hop is a zoom out and back in.",
+    "decisions": [
+     {"label": "Entry", "value": "⤢ on hover of any row with sub-tracks (Workflowy's zoom), held until you leave."},
+     {"label": "Context", "value": "A header names the branch and its parent; ‹ goes up one level, All shows everything."},
+     {"label": "Search outside", "value": "Opening an agent outside the zoom moves the zoom to its top-level agent instead of hiding it."}
+    ],
+    "keepParts": ["⤢ zoom on hover", "zoom header with ‹ up", "zoom follows search"],
+    "proof": ["verify-live.cjs: ⤢ zooms to 9 rows; ‹ goes to BAM Robotics; searching Like Keras moves the zoom to Robot SDK Agent with the row in view.", "Hero steps rendered from proto.js."],
+    "scores": {
+     "fr1": {"score": 3, "evidence": "Everything inside the zoom is one click (9 to 21 rows fit), but getting in takes hover plus click and getting out takes ‹ or search: six moves in the journey.", "confidence": "medium"},
+     "fr2": {"score": 4, "evidence": "The header names the branch and its parent, but rows outside the branch are gone, so where it sits among all 71 is a level up.", "confidence": "medium"},
+     "fr3": {"score": 5, "evidence": "The rows on screen are bounded by the branch, not the total: zoomed into Pick and Place shows 9 rows at 71 agents or at 150.", "confidence": "medium"},
+     "fr4": {"score": 3, "evidence": "Workflowy's and Logseq's zoom. Neither Obsidian's explorer nor Claude's sidebar has it, so ⤢ is a new verb.", "confidence": "medium"},
+     "fr5": {"score": 4, "evidence": "A root override in the tree render plus one header. Headless Tree takes any root item.", "confidence": "medium"}
+    },
+    "gateResults": {
+     "g1": {"pass": true, "evidence": "The same tree, seen from one node."},
+     "g2": {"pass": true, "evidence": "The zoom is view state only."},
+     "g3": {"pass": true, "evidence": "Zoom changes happen on ⤢ and ‹ only, never under a row click."}
+    }
+   }
+  },
+  "v4": {
+   "liveCaption": "Open a few agents with Ctrl+K and watch Recent. Click Recent rows, and expand “9 more working”.",
+   "fields": {
+    "bestWhen": "You come back to the same handful of agents all day.",
+    "losesWhen": "The next agent is a first visit or a neighbour: that trip is still a search, and the tree is out of view.",
+    "decisions": [
+     {"label": "Shelf", "value": "Recent (the last 5 you opened) and Working now (needs-you first, 4 shown), above the tree."},
+     {"label": "Tree", "value": "Starts folded to top-level agents; the reveal opens just the branch you are in."},
+     {"label": "Stability", "value": "Opening from Recent keeps its order, so no row jumps under a click."}
+    ],
+    "keepParts": ["Recent shelf", "Working now shelf", "tree folded to top level"],
+    "proof": ["verify-live.cjs: the opened agent leads Recent; a Recent click keeps its order and place.", "Recent history is simulated (five agents from last week's work)."],
+    "scores": {
+     "fr1": {"score": 3, "evidence": "Returning is one click, but three of the four journey moves were Ctrl+K: Grasp and RobotDx were not on the shelf.", "confidence": "medium"},
+     "fr2": {"score": 2, "evidence": "The shelf rows carry no path, and the sidebar stays on the shelf, so the opened agent's tree row was out of view after every open (measured).", "confidence": "high"},
+     "fr3": {"score": 4, "evidence": "The shelf is a fixed 5 + 4 rows, and the tree shows 23 top-level rows until you unfold it.", "confidence": "medium"},
+     "fr4": {"score": 5, "evidence": "Claude's sidebar's own recents and Linear's My issues.", "confidence": "high"},
+     "fr5": {"score": 3, "evidence": "Needs a new open-history per viewer. Working now already comes from state.json.", "confidence": "medium"}
+    },
+    "gateResults": {
+     "g1": {"pass": true, "evidence": "The shelf rows are shortcuts to tracks in the tree, not a second hierarchy."},
+     "g2": {"pass": true, "evidence": "History is this viewer's view state."},
+     "g3": {"pass": true, "evidence": "Opening from Recent keeps its order; measured: same order, same y."}
+    }
+   }
+  },
+  "v5": {
+   "liveCaption": "Open an agent (Ctrl+K), then use each ▾ in the header. ‹ › or Alt+←/→ walk your history.",
+   "fields": {
+    "bestWhen": "You move up and sideways from the agent you are on, and want its whole path in view whatever the sidebar shows.",
+    "losesWhen": "The target sits in another branch: three clicks of menus, or a search.",
+    "decisions": [
+     {"label": "Where", "value": "The track page header is its whole path (BAM › … › Backlash Identification), not just ⌂ and the title."},
+     {"label": "Sideways", "value": "Each crumb's ▾ lists that level's siblings, and the last one lists the sub-tracks (Finder's path bar, VS Code's breadcrumbs)."},
+     {"label": "History", "value": "‹ › and Alt+←/→ walk the agents you visited."}
+    ],
+    "keepParts": ["full path in the page header", "▾ sibling menu per crumb", "‹ › history"],
+    "proof": ["verify-live.cjs: ▾ beside Trajectory Tracking lists its 6 siblings; Grasp opens; Alt+← returns; the sidebar follows.", "Hero steps rendered from proto.js."],
+    "scores": {
+     "fr1": {"score": 3, "evidence": "Siblings and parents are two clicks from the page and a return is one (Back), but a cousin like RobotDx took three: seven moves in the journey.", "confidence": "medium"},
+     "fr2": {"score": 5, "evidence": "The full path is always on the page, whatever the sidebar's scroll, and the sidebar reveals the row as well.", "confidence": "high"},
+     "fr3": {"score": 3, "evidence": "Adds nothing to the sidebar, and each menu shows one level, but the sidebar is still today's 71 rows.", "confidence": "medium"},
+     "fr4": {"score": 5, "evidence": "VS Code's breadcrumbs, the macOS Finder path bar and the browser's back and forward.", "confidence": "high"},
+     "fr5": {"score": 4, "evidence": "The header already shows ⌂ and the title, and the chain comes from tree parents. Adds one menu component.", "confidence": "high"}
+    },
+    "gateResults": {
+     "g1": {"pass": true, "evidence": "The path is the tree's own parent chain."},
+     "g2": {"pass": true, "evidence": "No writes; history is view state."},
+     "g3": {"pass": true, "evidence": "Menus open below their crumb; nothing shifts."}
+    }
+   }
+  }
+ }
+}
