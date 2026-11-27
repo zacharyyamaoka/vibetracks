@@ -144,8 +144,11 @@ GOAL_TEXT = ("---\nvibe-goal: Establish a baseline\nvibe-done-when:\n  - gate:al
              "vibe-target: 2026-11-27T06:00:00Z\ntier: must\nset: 2026-11-26T06:00:00Z\n---\n")
 
 
-def write_linked_report(vt, folder, *, version):
+def write_linked_report(vt, folder, *, version, source_links=()):
     def link_entries(entries):
+        for index, link in enumerate(source_links):
+            items = entries["prior-art"]
+            items[index] = items[index].replace("</li>", f" {link}</li>")
         items = entries["idea-queue"]
         for index, item in enumerate(items, 1):
             items[index - 1] = item.replace("<li ", f'<li data-vt-ref="I-{index:03}" ')
@@ -242,7 +245,7 @@ def test_new_report_requires_a_parseable_sprint_within_seven_days(fixture, old, 
 
 def test_new_report_sprint_criteria_must_resolve_in_the_track(fixture):
     _, vt, folder, _ = fixture
-    write_linked_report(vt, folder, version=boxes.ONBOARDING_REPORT_VERSION)
+    write_linked_report(vt, folder, version=5)
     ideas = "\n".join(f"- [ ] {title} ^I-{index:03}" for index, title in enumerate(ENTRIES["idea-queue"][1], 1))
     put(folder, "ideas.md", f"## I'll try\n\n{ideas}\n")
     put(folder, "OBJECTIVES.md", "# Offline switching — ruler v1, frozen 2026-11-25\n\n"
@@ -266,6 +269,50 @@ def test_new_report_sprint_criteria_must_resolve_in_the_track(fixture):
     put(folder, "specs/switching.md", "---\nid: O1.1\n---\n# Offline switching\n")
     commit(folder, "Record the selected requirement")
     assert lint()[1]["onboarding"][0]["status"] == "ready"
+
+
+def test_new_report_requires_traceable_prior_art(fixture):
+    _, vt, folder, _ = fixture
+    ideas = "\n".join(f"- [ ] {title} ^I-{index:03}" for index, title in enumerate(ENTRIES["idea-queue"][1], 1))
+    put(folder, "ideas.md", f"## I'll try\n\n{ideas}\n")
+    put(folder, GOAL_FILE, GOAL_TEXT)
+    write_linked_report(vt, folder, version=5)
+    commit(folder, "Complete the old report without citations")
+    assert lint()[1]["onboarding"][0]["status"] == "ready"
+
+    def check_links(links, problem):
+        write_linked_report(vt, folder, version=boxes.ONBOARDING_REPORT_VERSION, source_links=links)
+        commit(folder, "Update prior art citations")
+        early_code, early = lint(time="2026-11-26T05:59:59Z")
+        code, overdue = lint()
+        assert early_code == 0 and early["onboarding"][0]["status"] == "pending"
+        assert code == 1 and overdue["onboarding"][0]["status"] == "invalid"
+        assert problem in overdue["onboarding"][0]["message"]
+
+    links = [f'<a href="https://example.invalid/reference/{index}">Original source</a>' for index in range(4)]
+    check_links(links, "source link in every entry")
+    check_links([*links, '<a href="https://example.invalid/reference/0#appendix">Same source</a>'],
+                "five distinct sources")
+    check_links([*links, '<a hidden href="https://example.invalid/reference/4">Hidden source</a>'],
+                "source link in every entry")
+    check_links([*links, '<a href="https://example.invalid/reference/4"><span hidden>Source</span></a>'],
+                "source link in every entry")
+    check_links([*links, '<a href="https://example.invalid:bad/reference/4">Malformed link</a>'],
+                "source link in every entry")
+    local_links = [*links, '<a href="sources/local%20source.html">Local reference</a>']
+    check_links(local_links, "source link in every entry")
+    put(folder, "site/analysis/sources/local source.html", "<p>Authorized excerpt from a vault source.</p>\n")
+    assert lint()[0] == 1
+    commit(folder, "Commit the local research source")
+    code, complete = lint()
+    assert code == 0 and complete["onboarding"][0]["status"] == "ready"
+    check_links([*links, '<a href="sources%2Flocal%20source.html">Escaped directory separator</a>'],
+                "source link in every entry")
+    check_links([*links, '<a href="../../site/analysis/sources/local%20source.html">Outside the track route</a>'],
+                "source link in every entry")
+    put(folder, "site/dashboard/source.html", "<p>This file would be dropped at build time.</p>\n")
+    check_links([*links, '<a href="../dashboard/source.html">Replaced by the stock viewer</a>'],
+                "source link in every entry")
 
 
 @pytest.mark.parametrize(("section", "case", "message"), [

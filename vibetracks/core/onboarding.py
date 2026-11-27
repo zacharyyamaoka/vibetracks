@@ -73,6 +73,7 @@ class _ReportItem:
     chosen: bool
     ref: str
     content: list[str] = field(default_factory=list)
+    links: list[str] = field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -86,6 +87,7 @@ class _ReportElement:
     hidden: bool = False
     item: _ReportItem | None = None
     heading: list[str] | None = None
+    anchor: tuple[str, list[str]] | None = None
 
 
 class _Report(HTMLParser):
@@ -125,7 +127,11 @@ class _Report(HTMLParser):
             item = _ReportItem(CHOSEN_ATTRIBUTE in values, values.get(REF_ATTRIBUTE) or "")
             self._items[section].append(item)
         heading = [] if tag == "h1" and not hidden else parent.heading
-        self._elements.append(_ReportElement(tag, section, hidden, item, heading))
+        anchor = parent.anchor
+        if tag == "a":
+            href = values.get("href")
+            anchor = (href, []) if not hidden and section == "prior-art" and item is not None and href else None
+        self._elements.append(_ReportElement(tag, section, hidden, item, heading, anchor))
 
     def handle_endtag(self, tag):
         for index in range(len(self._elements) - 1, 0, -1):
@@ -133,6 +139,10 @@ class _Report(HTMLParser):
             if element.tag == tag:
                 if tag == "h1" and not element.hidden and element.heading is not None:
                     self.headings.append(" ".join("".join(element.heading).split()))
+                if tag == "a" and element.anchor is not None and element.item is not None:
+                    href, label = element.anchor
+                    if "".join(label).strip():
+                        element.item.links.append(href)
                 del self._elements[index:]
                 break
 
@@ -144,6 +154,8 @@ class _Report(HTMLParser):
             element.item.content.append(data)
         if element.heading is not None:
             element.heading.append(data)
+        if element.anchor is not None:
+            element.anchor[1].append(data)
         if element.section is not None and not any(parent.tag in HEADINGS for parent in self._elements):
             self.sections[element.section].append(data)
 
@@ -327,6 +339,51 @@ def _goal_criteria_problem(folder: Path, revision: str, goal: str, goal_id: str)
     return f"{goal}: {problem or 'the selected sprint does not resolve in Goals'}"
 
 
+def _source_reference(folder: Path, revision: str, href: str, base: str, prefix: str) -> str | None:
+    try:
+        if not href.strip() or href.lstrip().startswith(("#", "?")):
+            return None
+        ref = urlsplit(urljoin(base, href))
+        if (ref.scheme in ("http", "https") and ref.hostname and ref.username is None
+                and (ref.port is None or ref.port > 0) and not any(char.isspace() for char in ref.netloc)):
+            return ref._replace(netloc=ref.netloc.lower(), path=ref.path or "/", fragment="").geturl()
+    except ValueError:
+        return None
+    if ref.scheme or ref.netloc or not ref.path.startswith(prefix):
+        return None
+    # The box handler decodes one segment at a time, so an escaped slash cannot stand in for a directory.
+    parts = [unquote(part) for part in ref.path.removeprefix(prefix).split("/") if part]
+    if any(part.startswith(".") or "/" in part or "\\" in part or "\x00" in part for part in parts):
+        return None
+    if ref.path.endswith("/"):
+        parts.append("index.html")
+    name = posixpath.join("site", *parts)
+    # The package replaces the authored dashboard directory with the stock viewer during build.
+    if name == REPORT or name.startswith("site/dashboard/") or not _file_object(folder, revision, name):
+        return None
+    return name
+
+
+def _prior_art_problem(folder: Path, revision: str, report: _Report) -> str | None:
+    # WHY: Zach needs to be able to follow each lesson back to its evidence. Keep lint local so offline reports work.
+    track = report.markers[0]
+    try:
+        base = urljoin(report_href(track), report.base_href or "")
+    except ValueError:
+        return "#prior-art could not resolve source links because the report's base URL is invalid"
+    prefix = f"/box/{track}/"
+    all_sources = set()
+    for item in report.visible_items("prior-art"):
+        sources = {source for href in item.links
+                   if (source := _source_reference(folder, revision, href, base, prefix))}
+        if not sources:
+            return "#prior-art needs a direct HTTP(S) or committed local source link in every entry"
+        all_sources.update(sources)
+    if len(all_sources) < ITEM_RULES["prior-art"][1]:
+        return "#prior-art needs links to at least five distinct sources"
+    return None
+
+
 def _working_plan_problem(folder: Path, revision: str, report: _Report, version: int) -> str | None:
     # WHY: the report explains the picks. Agents actually work from Ideas and Goals at the same committed revision.
     idea_blob = _file_object(folder, revision, "ideas.md")
@@ -413,6 +470,8 @@ def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str
         return "invalid", f"{REPORT}: " + "; ".join(problems)
     if version >= 3 and (problem := _working_plan_problem(folder, revision, parser, version)):
         return "invalid", problem
+    if version >= 6 and (problem := _prior_art_problem(folder, revision, parser)):
+        return "invalid", f"{REPORT}: {problem}"
     return "ready", f"{REPORT} is ready in Analysis"
 
 

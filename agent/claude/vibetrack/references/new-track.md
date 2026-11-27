@@ -112,6 +112,11 @@ In the HTML, put `data-vt-item="proposal"`, `data-vt-item="source"`, `data-vt-it
 to exactly one proposal and one goal. For example, a selected proposal could use
 `<article data-vt-item="proposal" data-vt-chosen>…</article>`. Include the real content inside the element.
 The linter reads the displayed entries from these attributes. Do not add a second list of entries just for lint.
+Put a visible source link inside each prior-art entry. New registrations need links to at least five distinct
+sources. Link to the original HTTP(S) page, or to a relative source file committed under `site/` that the report
+can open offline. For private vault sources, cite the original location in `REFERENCES.md` and link to an
+authorized excerpt with its provenance from the report. The linter checks link structure and committed local
+files without going online. Verify external targets and the lessons yourself before committing.
 Put the same stable ID on each report idea with `data-vt-ref="I-001"` and on its checkbox in `ideas.md` with
 `^I-001`. On the selected sprint, put `data-vt-ref="goals/G1-<name>.md"` with its actual goal file path.
 The linter follows both into the committed working plan. It uses the same goal note format as the dashboard.
