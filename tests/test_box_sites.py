@@ -178,7 +178,13 @@ class BuildTest(Root):
         with mock.patch.object(box_sites.subprocess, "run", side_effect=enforce_gate) as calls:
             result = box_sites.build(box, self.cache, builder=selected)
         self.assertTrue(result["ok"], result)
-        self.assertEqual(calls.call_count, 2)
+        # WHY the fallback retries the publisher once. Early Overview may query Git before the first build.
+        build_command = [*selected["argv"], "build"]
+        attempts = [call.args[0] for call in calls.call_args_list if call.args[0][:len(build_command)] == build_command]
+        self.assertEqual(len(attempts), 2)
+        self.assertIn("--handoff-local", attempts[0])
+        self.assertNotIn("--handoff-local", attempts[1])
+        self.assertNotIn("--early-overview", attempts[1])
         self.assertEqual(result["handoff_context"], "repo-only")
         site = box_sites.served_dir(box, self.cache)
         handoff = (site / "data" / "agent-handoff.md").read_text(encoding="utf-8")
