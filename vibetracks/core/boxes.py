@@ -1,11 +1,11 @@
 """Boxes are the tracks (PEP 0024): Vibe Tracks' own tree file over the black-box agent repos on this machine.
 
     <vt home>/tree.json    vt-tree/1: which box sits under which, in what order, which are pinned, the named sections and
-                           which box is in one, which are archived, and a box's label in the sidebar. This machine only.
+                           which box is in one, which are archived, and a box's search aliases. This machine only.
 
     vt add <folder | git url> [--parent <track>] [--dir <folder>] [--json]
     vt new "<title>" [--parent <track>] [--dir <folder>] [--from <track>] [--publish [--public]] [--json]   (PEP 0026)
-    vt tree list [--json] | move | pin | unpin | rename | archive | unarchive | section-add | section-remove | section
+    vt tree list [--json] | move | pin | unpin | aliases | archive | unarchive | section-add | section-remove | section
             | remove                                                            (``vt tree <verb> --help`` says what each takes)
     vt tree discover [--add] [--json]       (PEP 0032: the boxes on this machine the tree does not list; --add lists them)
     vt pause <track> [--why "<text>"] | vt resume <track> [--why "<text>"]     (PEP 0027: the track's ``status`` list)
@@ -49,7 +49,7 @@ FILE = "tree.json"
 REQUIRED = ("README.md", "OBJECTIVES.md", "AGENTS.md", "ledger.jsonl", "status.json")
 #: A track's id is its box folder's basename (the name the CLI takes, ``--parent kestrel_grasp_agent``).
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
-ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived", "status", "onboarding")
+ENTRY_KEYS = ("id", "path", "parent", "label", "aliases", "section", "archived", "status", "onboarding")
 ONBOARDING_REPORT_VERSION = 7
 #: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``, ``new`` is ``vt new``, PEP 0026;
 #: ``pause`` / ``resume`` are ``vt pause`` / ``vt resume``, PEP 0027) and an ``act/tree`` op (PEP 0024 §4). In the tree,
@@ -59,10 +59,10 @@ OPS = ("add", "new", "move", "pin", "unpin", "rename", "archive", "unarchive", "
 #: The ops that are a verb of ``vt`` itself rather than of ``vt tree`` (PEP 0027: ``vt pause``, the name his ask used).
 TOP_VERBS = ("add", "new", "pause", "resume")
 #: The CLI verbs that write the tree (``core/parity.py`` TREE_WRITES names one per op).
-CLI_VERBS = TOP_VERBS + tuple(f"tree {op}" for op in OPS if op not in TOP_VERBS)
+CLI_VERBS = TOP_VERBS + tuple(f"tree {op}" for op in OPS if op not in TOP_VERBS) + ("tree aliases",)
 #: act/tree's body keys (``title``, ``from``, ``publish`` and ``public`` are ``new``'s: PEP 0026; ``why`` is a pause's,
 #: PEP 0027). WHY no ``by``: a pause's record is signed by vt (vt serve stamps the page's), never the caller.
-ACT_KEYS = ("op", "id", "parent", "before", "after", "index", "label", "name", "source", "path", "dir", "title", "from",
+ACT_KEYS = ("op", "id", "parent", "before", "after", "index", "label", "aliases", "name", "source", "path", "dir", "title", "from",
             "publish", "public", "why", "section", "pinned")
 #: A track's ``status`` record (vibetracks_agent PEP 0002): ``paused`` or ``active``; the latest wins, none is active.
 STATUS_WORDS = ("paused", "active")
@@ -502,6 +502,14 @@ def _one_line(value: Any, what: str, limit: int) -> str:
     return value
 
 
+def _aliases(values: list[Any]) -> list[str]:
+    aliases = {}
+    for value in values:
+        if isinstance(value, str) and (name := value.strip()) and "\n" not in name and "\r" not in name:
+            aliases.setdefault(name.casefold(), name)
+    return list(aliases.values())
+
+
 def _block_end(tree: dict[str, Any], track: str) -> int:
     """The list index just past ``track``'s entry and every entry of its subtree that follows it."""
 
@@ -705,11 +713,19 @@ def apply(tree: dict[str, Any], op: str, args: dict[str, Any]) -> tuple[dict[str
         tree["pinned"] = [p for p in tree["pinned"] if p != track]
         return tree, {"id": track, "said": f"unpinned {track}"}
     if op == "rename":
+        if "aliases" in args:
+            values = args["aliases"]
+            if not isinstance(values, list) or "label" in args:
+                raise TreeError("send a list of aliases")
+            aliases = _aliases([_one_line(value, "an alias", LABEL_MAX) for value in values])
+            _set(entry, "aliases", aliases or None)
+            _set(entry, "label", None)
+            return tree, {"id": track, "said": f"Saved aliases for {track}"}
         label = args.get("label")
         label = "" if label is None else _one_line(label, "a label", LABEL_MAX)
         _set(entry, "label", label if label.strip() else None)
-        return tree, {"id": track, "said": f"{track} reads {label!r} in the sidebar" if label.strip()
-                      else f"{track} reads its README's title again"}
+        return tree, {"id": track, "said": f"Saved {label!r} as a search alias for {track}" if label.strip()
+                      else f"Cleared the legacy alias for {track}"}
     if op in ("archive", "unarchive"):
         _set(entry, "archived", op == "archive")
         return tree, {"id": track, "said": f"{op}d {track}"}
@@ -885,12 +901,14 @@ def view(tree: dict[str, Any], sites: Path | None = None, trusted: set[str] | No
         if section is not None and section not in sections:
             problems.append(f"{raw['id']}'s section {section!r} is not one of the sections")
             section = None
-        label = raw.get("label") if isinstance(raw.get("label"), str) and raw.get("label").strip() else None
+        saved = raw.get("aliases")
+        # WHY carry the old label forward as an alias: old search terms still work when every view uses the README title.
+        aliases = _aliases([*(saved if isinstance(saved, list) else []), raw.get("label")])
         paused, bad = latest_status(raw)
         if bad:
             problems.append(bad)
         out_tracks.append({"id": raw["id"], "path": raw["path"], "folder": str(folder), "parent": parent_of[raw["id"]],
-                           "label": label, "section": section, "archived": raw.get("archived") is True,
+                           "aliases": aliases, "section": section, "archived": raw.get("archived") is True,
                            "pinned": raw["id"] in pinned, **facts(folder, sites, trust=str(folder) in trusted),
                            "paused": paused, "created": created(folder, trust=str(folder) in trusted),
                            "repo_url": repo_url(folder, trust=str(folder) in trusted)})
@@ -1493,9 +1511,12 @@ def tree_parser() -> argparse.ArgumentParser:
                        ("archive", "hide a track (its box is untouched)"), ("unarchive", "show it again"),
                        ("remove", "take a track out of Vibe Tracks; its folder and repo are never touched")):
         verbs.add_parser(verb, help=what).add_argument("id")
-    rename = verbs.add_parser("rename", help="the sidebar's label for it ('' goes back to its README's title)")
+    rename = verbs.add_parser("rename", help="set the legacy search alias ('' clears it)")
     rename.add_argument("id")
     rename.add_argument("label")
+    aliases = verbs.add_parser("aliases", help="replace a track's search aliases (omit names to clear)")
+    aliases.add_argument("id")
+    aliases.add_argument("aliases", nargs="*")
     for verb, what in (("section-add", "make a named section"), ("section-remove", "remove a section (its tracks stay)")):
         verbs.add_parser(verb, help=what).add_argument("name")
     section = verbs.add_parser("section", help="show a track in a named section ('' takes it out)")
@@ -1525,7 +1546,7 @@ def _listing(tree_view: dict[str, Any]) -> str:
         for t in kids.get(parent, []):
             marks = [m for m, on in (("pinned", t["pinned"]), (f"in {t['section']}", t["section"]),
                                      ("archived", t["archived"]), ("paused", t.get("paused"))) if on]
-            name = t["label"] or t["title"]
+            name = t["title"]
             lines.append(f"{'  ' * depth}{t['id']}  {name}  [{t['state']['word']}]{'  (' + ', '.join(marks) + ')' if marks else ''}"
                          f"{'  !' + t['problem'] if t['problem'] else ''}")
             walk(t["id"], depth + 1)
@@ -1577,11 +1598,14 @@ def tree_main(argv: list[str] | None = None) -> int:
             body = {"name": args.name}
         elif args.verb == "rename":
             body = {"id": args.id, "label": args.label}
+        elif args.verb == "aliases":
+            body = {"id": args.id, "aliases": args.aliases}
         elif args.verb == "section":
             body = {"id": args.id, "name": args.name}
         else:
             body = {"id": args.id}
-        said = update(path, args.verb, {k: v for k, v in body.items() if v is not None or k == "parent"})
+        op = "rename" if args.verb == "aliases" else args.verb
+        said = update(path, op, {k: v for k, v in body.items() if v is not None or k == "parent"})
     except TreeError as error:
         print(f"vt tree {args.verb}: {error}", file=sys.stderr)
         return 2

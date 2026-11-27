@@ -26,7 +26,6 @@ import subprocess
 import unittest
 
 from vibetracks.core import box_sites
-from vibetracks.core.boxes import tree_path
 
 from .test_box_dashboard_first import STORYBOOK, Served, add_to_tree, playwright_ready
 from .test_boxes import GIT_ENV, make_box
@@ -316,8 +315,8 @@ process.stdout.write(JSON.stringify(out));
 """
 
 LIVE_SIDEBAR = COMMON + r"""
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
-const [file, treePath] = process.argv.slice(5);
+import { renameSync, writeFileSync } from 'node:fs';
+const [file, readme] = process.argv.slice(5);
 const target = 'files_agent', other = 'dashfiles_agent';
 const browser = await chromium.launch();
 const out = {};
@@ -354,10 +353,8 @@ try {
       selected: link.classList.contains('sel'), focused: document.activeElement === link };
   });
 
-  const tree = JSON.parse(readFileSync(treePath, 'utf8'));
   const renamed = 'Files Agent With A New Name';
-  tree.tracks.find((entry) => entry.id === target).label = renamed;
-  replace(treePath, JSON.stringify(tree));
+  replace(readme, `# ${renamed}\n`);
   await row(page, target).getByText(renamed, { exact: true }).waitFor({ timeout: 7000 });
   out.changed = await row(page, target).evaluate((link) => {
     const scroller = link.closest('.side-list');
@@ -486,7 +483,7 @@ class KeptFrameTest(Served):
         extra = [make_box(self.root, f"extra_{number:02d}_agent", f"Extra {number:02d} Agent") for number in range(12)]
         add_to_tree(self.server, *extra)
         seen = run(LIVE_SIDEBAR, self.server, self.package, str(self.files / "site" / "index.html"),
-                   str(tree_path(self.server.config.vt_home)))
+                   str(self.files / "README.md"))
         for step in ("first", "cold", "other", "warm", "live"):
             self.assertTrue(seen[step]["ok"], f"{step}: {seen[step]}")
         self.assertTrue(seen["before"]["mounted"], "the revisit must exercise the kept shell")

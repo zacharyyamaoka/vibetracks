@@ -1,5 +1,5 @@
 // boxes.js over sidebar.js (PEP 0024, PEP 0027): the sidebar when Vibe Tracks' own tree file lists boxes, with Claude's
-// ··· menu (Open in › | Pin P, Mark as unread U, Rename R, Fork F | Move up/down, Move to section › | Pause Z, Archive A,
+// ··· menu (Open in › | Pin P, Mark as unread U, Edit aliases, Fork F | Move up/down, Move to section › | Pause Z, Archive A,
 // Delete D), a paused row's look, Claude's view menu (Group by, Sort by, Show | New section | Reset, View all), and the
 // drag, Headless Tree's (PEP 0030: vendor/headless-tree, served here at /vendor as vt serve serves it).
 // GET tree.json is answered here from a small tree of six boxes, and act/tree's pause / resume from the same object, so
@@ -92,8 +92,7 @@ export const RowMenu = {
   name: '··· menu · Claude\'s items, order, letters and separators',
   play: async ({ canvasElement }) => {
     await openRowMenu(canvasElement, 'kestrel_agent');
-    const rename = window.VT.canRename() ? ['Rename R'] : [];
-    await expect(menuItems(canvasElement, 'vt-side-rowmenu')).toEqual(['Open in', '|', 'Pin P', 'Mark as unread U', ...rename, 'Fork F', '|',
+    await expect(menuItems(canvasElement, 'vt-side-rowmenu')).toEqual(['Open in', '|', 'Pin P', 'Mark as unread U', 'Edit aliases', 'Fork F', '|',
       'Move up', 'Move down', 'Move to section', '|', 'Pause Z', 'Archive A', 'Delete D']);
     await expect(canvasElement.querySelector('[data-testid="vt-side-rowmenu"] .mi.danger .ml').textContent).toBe('Delete');
     await expect(canvasElement.querySelectorAll('[data-testid="vt-side-rowmenu"] svg').length).toBe(0);

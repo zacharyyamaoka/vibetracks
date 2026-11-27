@@ -186,7 +186,7 @@ def review(view: dict[str, Any]) -> dict[str, Any]:
         mine = needs_of(Path(t["folder"]))
         mine.sort(key=lambda n: n.get("kind") != "blocked")
         for n in mine:
-            needs.append({**n, "track": t["id"], "track_title": t.get("label") or t.get("title") or t["id"]})
+            needs.append({**n, "track": t["id"], "track_title": t.get("title") or t["id"]})
     out = {"schema": "vt-rollup-review/1", "needs": needs}
     out["version"] = _version(out)
     return out
@@ -291,7 +291,7 @@ def feedback(view: dict[str, Any]) -> dict[str, Any]:
     rows = []
     for t in _shown(view):
         for row in notes_of(Path(t["folder"])):
-            rows.append({**row, "id": f"{t['id']}/{row['path']}", "track": t.get("label") or t.get("title") or t["id"],
+            rows.append({**row, "id": f"{t['id']}/{row['path']}", "track": t.get("title") or t["id"],
                          "track_id": t["id"]})
     out = {"schema": "vt-rollup-feedback/1", "rows": rows}
     out["version"] = _version(out)

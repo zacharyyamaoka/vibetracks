@@ -49,15 +49,15 @@ travels by its own git remote).
     {"id": "heron_belt_agent", "path": "~/heron_belt_agent"},
     {"id": "petrel_planner_agent", "path": "~/petrel_planner_agent", "parent": "heron_belt_agent"},
     {"id": "siskin_motion_agent", "path": "/data/siskin_motion_agent", "parent": "heron_belt_agent",
-     "section": "Robots", "label": "Siskin", "archived": true}
+     "section": "Robots", "aliases": ["Siskin"], "archived": true}
   ]
 }
 ```
 
 - **`tracks`**, in order: one entry per box. `id` is the box folder's basename (a second folder with the same name gets
   `-2`), the name every verb takes. `path` is the folder (`~/…` when under HOME). `parent` is another entry's id; siblings
-  sit in the order their entries do. `label` is the sidebar's name for it (a rename); the box's own title stays its
-  README's first heading. `section` names an entry of `sections`; `archived: true` hides it. A key left out is its default.
+  sit in the order their entries do. The track's name comes from its README's first heading. `aliases` is a list of
+  additional names for search. Earlier `label` values are read as aliases. `section` names an entry of `sections`; `archived: true` hides it. A key left out is its default.
 - **Open to new keys:** a reader ignores an entry key it does not know, and every verb keeps it as written, so a later
   key needs no migration. The next one planned is a track's append-only `status` list for Pause/Resume
   (`vibetracks_agent` PEP 0002: `{at, status: paused | active, by}`, latest wins, empty is active), which the Agent
@@ -90,7 +90,8 @@ One function, `core.boxes.apply(tree, op, …)`, behind both halves (parity, PEP
 |---|---|---|
 | `vt tree move <track> [--parent <track> \| --top] [--before <t> \| --after <t> \| --index N]` | `{op: move, id, parent, before?, after?, index?}` | a drag in the sidebar; ··· Move up / Move down |
 | `vt tree pin <track>` / `unpin` | `{op: pin \| unpin, id}` | ··· Pin / Unpin (P) |
-| `vt tree rename <track> <label>` (`""` clears it) | `{op: rename, id, label}` | ··· Rename (R), double-click |
+| `vt tree aliases <track> [<alias> …]` (omit aliases to clear) | `{op: rename, id, aliases}` | ··· Edit aliases |
+| `vt tree rename <track> <label>` (`""` clears it) | `{op: rename, id, label}` | Legacy single-alias form |
 | `vt tree archive <track>` / `unarchive` | `{op: archive \| unarchive, id}` | ··· Archive (A) |
 | `vt tree section-add <name>` / `section-remove <name>` | `{op: section-add \| section-remove, name}` | view menu New section |
 | `vt tree section <track> <name>` (`""` takes it out) | `{op: section, id, name}` | ··· Move to section › |

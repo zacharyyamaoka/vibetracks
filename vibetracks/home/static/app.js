@@ -35,6 +35,7 @@
     // that would replace the input under the cursor (rename.js). The edit's own end renders.
     const focused = document.activeElement;
     if (VT.editing && focused && focused.dataset && focused.dataset.testid === 'vt-rename') return;
+    if (VT.pop === 'boxaliases' && focused?.dataset.testid === 'vt-box-aliases') return;
     const y = window.scrollY;
     // WHY the reader's place is kept (core.js VT.readerPlace): a part above them that the new markup made taller or
     // shorter would otherwise move what they are reading (Zach, 2026-10-29, fb-b64dda95)
@@ -168,7 +169,11 @@
   });
   document.addEventListener('keydown', (ev) => {
     if (ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable]')) {
-      if (ev.key === 'Escape') ev.target.blur();
+      if (ev.key === 'Escape' && VT.pop === 'boxaliases') {
+        VT.pop = null;
+        ev.preventDefault();
+        VT.render();
+      } else if (ev.key === 'Escape') ev.target.blur();
       return;
     }
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;

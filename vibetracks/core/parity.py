@@ -111,7 +111,8 @@ TREE_WRITES = (
     ("move", "tree move", "boxdrop"),
     ("pin", "tree pin", "boxpin"),
     ("unpin", "tree unpin", "boxunpin"),
-    ("rename", "tree rename", "boxrename"),
+    ("rename", "tree rename", "boxaliassave"),
+    ("rename", "tree aliases", "boxaliassave"),
     ("archive", "tree archive", "boxarchive"),
     ("unarchive", "tree unarchive", "boxunarchive"),
     ("section-add", "tree section-add", "boxsectionadd"),
@@ -131,7 +132,7 @@ TREE_WRITES = (
 #: The ``data-act`` names in boxes.js that are no write of their own: menus and fields opening, folds, and the extra controls of a write
 #: above (Move up / Move down are ``move``). A new one must be listed here or in TREE_WRITES.
 TREE_PAGE_ONLY = frozenset(("""
-    boxmenu boxsub boxfold boxviewmenu boxnaming boxdeleteask boxmoveup boxmovedown boxcancel
+    boxmenu boxsub boxfold boxviewmenu boxnaming boxdeleteask boxmoveup boxmovedown boxcancel boxaliases
     boxmarkunread boxmarkread boxfork boxviewsub boxviewpick boxviewshow boxviewreset boxviewall
 """).split())
 

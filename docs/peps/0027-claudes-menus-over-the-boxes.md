@@ -52,7 +52,7 @@ Claude's items in Claude's order, Claude's letters, Claude's separators, no icon
 | 1 | **Open in ›** | | Browser tab (the box's own site, on the other loopback name, PEP 0024 §5); VS Code / Cursor (`vscode://file/<folder>`, `cursor://file/<folder>`, listed only when vt serve finds the editor on this machine); GitHub (only when the box's `origin` remote is on github.com) |
 | 2 | **Pin / Unpin** | P | `vt tree pin` / `unpin` |
 | | **Mark as unread / Mark as read** | U | this viewer's "new since you looked" (Claude's blue dot): unread until the track is opened or marked read |
-| | **Rename** | R | `vt tree rename` (the sidebar's label only) |
+| | **Edit aliases** | | `vt tree aliases` (search names, one per line) |
 | | **Fork** | F | New track's own dialog (PEP 0026) with this box as its source: `vt new "<name>" --from <id> [--parent <its parent>]`, its Create the same `act/tree new` (one path, the CLI's) |
 | 3 | **Move up / Move down** | | `vt tree move --before` / `--after` (Move up absent on the first sibling, Move down on the last; both only in the manual tree, Group by Parent + Sort by Manual, where the order is the one shown) |
 | | **Move to section ›** | | `vt tree section` |
@@ -101,7 +101,7 @@ shows it, and checked in the submenu.
   a paused track under Paused). Pinned stays on top and the named sections below in every grouping.
 - **Sort by Manual** is the tree file's order; **Last updated** newest first (`status.json`'s `updated_t`, the box's
   own word for its last activity); **Created** newest first (the first row of the box's `ledger.jsonl`, else its first
-  commit); **Name** A to Z (the sidebar's label, else the README's title). In the Parent grouping a sort orders siblings.
+  commit); **Name** A to Z (the repository README title). In the Parent grouping a sort orders siblings.
 - **New section** asks for a name and adds an empty section (`vt tree section-add`, as before). **Reset to defaults**
   puts the four picks back. **View all** opens Home, the table of every track.
 - The picks are this viewer's (`VT.S.boxView`, `vt-home-ui-v1` in localStorage): they survive a reload and a vt serve

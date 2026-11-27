@@ -131,9 +131,11 @@ class TreeReadTest(Root):
     def test_a_tree_edit_and_a_filed_note_are_on_the_very_next_read(self) -> None:
         self.settled()
         tree = json.loads(self.path.read_text(encoding="utf-8"))
-        tree["tracks"][1]["label"] = "Bee"
+        tree["tracks"][1]["aliases"] = ["Bee"]
         self.path.write_text(json.dumps(tree, indent=2) + "\n", encoding="utf-8")
-        self.assertEqual([t["label"] for t in self.read()[2]["tracks"]], [None, "Bee"])
+        tracks = self.read()[2]["tracks"]
+        self.assertEqual([t["aliases"] for t in tracks], [[], ["Bee"]])
+        self.assertEqual(tracks[1]["title"], "B Agent")
         before = self.read()[2]["feedback_open"]
         status, _ = self.server.act("boxfeedback", {"track": "a_agent", "observed": "The wrist slips"})
         self.assertEqual(status, 202)

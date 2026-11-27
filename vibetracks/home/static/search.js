@@ -107,7 +107,7 @@
     const out = [];
     const list_ = boxes();
     list_.forEach((t, i) => {
-      out.push({ id: `t:${t.id}`, kind: 'track', h: t.label || t.title || t.id, f: t.id, t: t.id, order: i });
+      out.push({ id: `t:${t.id}`, kind: 'track', h: trackTitle(t.id), f: t.id, a: (t.aliases || []).join(' '), t: t.id, order: i });
       if (hasDash(t)) DASH_TABS.forEach(([key, label]) => out.push({ id: `p:${t.id}:${key}`, kind: 'tab', h: label, f: '', t: t.id, tab: key }));
     });
     APP_PAGES.forEach(([hash, label]) => out.push({ id: `a:${hash}`, kind: 'app', h: label, f: '', t: '', hash }));
@@ -119,11 +119,11 @@
     return out;
   }
   function ensureIndex() {
-    const key = `${catalog ? catalog.version : '-'}|${boxes().map((t) => `${t.id}:${t.label || t.title}:${hasDash(t) ? 1 : 0}`).join(',')}`;
+    const key = JSON.stringify([catalog?.version, boxes().map((t) => [t.id, t.title, t.aliases, hasDash(t)])]);
     if (index && key === indexKey) return index;
     if (!window.MiniSearch) return null;
     const all = docs();
-    const ms = new window.MiniSearch({ fields: ['h', 'f'], storeFields: ['kind', 'h', 'f', 't', 'l', 'w', 'tab', 'hash', 'order'], idField: 'id' });
+    const ms = new window.MiniSearch({ fields: ['h', 'f', 'a'], storeFields: ['kind', 'h', 'f', 't', 'l', 'w', 'tab', 'hash', 'order'], idField: 'id' });
     ms.addAll(all);
     index = ms;
     indexKey = key;
@@ -326,7 +326,7 @@
         if (recent.length) h += '<div class="pl-group"><span class="gt">Recent tracks</span></div>';
         for (const { b } of recent) {
           const r = { kind: 'track', track: b.id };
-          h += row(r, add(r), `<span class="pl-title">${esc(b.label || b.title || b.id)}</span>`, 'box', '');
+          h += row(r, add(r), `<span class="pl-title">${esc(trackTitle(b.id))}</span>`, 'box', '');
         }
       }
       return h;
@@ -335,7 +335,9 @@
       h += '<div class="pl-group"><span class="gt">Tracks</span></div>';
       for (const m of quick.tracks) {
         const r = { kind: 'track', track: m.t };
-        h += row(r, add(r), `<span class="pl-title">${marked(m.h, titleMarks(m.h, q))}</span>`, 'box', m.t === here ? 'Open' : '');
+        const alias = (VT.boxes.get(m.t)?.aliases || []).find((name) => titleMarks(name, q).length);
+        const detail = alias ? `<span class="pl-snip">Alias · ${marked(alias, titleMarks(alias, q))}</span>` : '';
+        h += row(r, add(r), `<span class="pl-title">${marked(m.h, titleMarks(m.h, q))}</span>${detail}`, 'box', m.t === here ? 'Open' : '');
       }
     }
     // WHY the open track's sections and places before every other track's (Zach: "Priority should be given to the open

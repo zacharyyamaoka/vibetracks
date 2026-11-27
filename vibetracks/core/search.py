@@ -545,7 +545,7 @@ class Search:
 
 def tracks_of(tree: dict[str, Any]) -> list[dict[str, Any]]:
     """The tree file's boxes (core/boxes.read) as the corpus takes them, in the tree's order: id, folder, title. The
-    title is the label, else the README's first heading, else the id (the sidebar's own words)."""
+    title is the README's first heading or the id (the sidebar's own words)."""
 
     from . import boxes  # noqa: PLC0415
 
@@ -555,8 +555,7 @@ def tracks_of(tree: dict[str, Any]) -> list[dict[str, Any]]:
         if not isinstance(track, str) or not isinstance(path, str) or not path:
             continue
         folder = boxes.full_path(path)
-        label = raw.get("label") if isinstance(raw.get("label"), str) and raw.get("label").strip() else None
-        out.append({"id": track, "folder": folder, "title": label or boxes._title(folder) or track,
+        out.append({"id": track, "folder": folder, "title": boxes._title(folder) or track,
                     "archived": raw.get("archived") is True})
     return out
 

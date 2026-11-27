@@ -83,7 +83,7 @@
 
   X.active = () => !!(view && view.tracks.length);
   X.has = (id) => X.active() && byId.has(id);
-  X.nameOf = (id) => { const t = byId.get(id); return t ? (t.label || t.title) : id; };
+  X.nameOf = (id) => byId.get(id)?.title || id;
   /** PEP 0025: the sidebar Feedback row's count, vt serve's sum of every listed box's open feedback notes (null: no tree). */
   X.feedbackOpen = () => (view && typeof view.feedback_open === 'number' ? view.feedback_open : null);
   /** PEP 0031: a box's row of GET tree.json as last read (its title, folder, site_default), null when none; the tree's boxes in its order. */
@@ -115,7 +115,7 @@
   function sorter(sort) {
     const at = new Map((view ? view.tracks : []).map((t, i) => [t.id, i]));
     const time = (v) => { const n = v ? Date.parse(v) : NaN; return Number.isFinite(n) ? n : -Infinity; };
-    const name = (t) => (t.label || t.title || t.id);
+    const name = (t) => X.nameOf(t.id);
     const by = {
       manual: () => 0,
       updated: (a, b) => time(b.updated) - time(a.updated),
@@ -129,7 +129,7 @@
   /** A box as a track object for sidebar.js's trackRow and VT.treeOf: its own title and state (the box's files, read by
    *  vt serve), its parent the nearest one shown. Live sessions are not observed for a box: no count, never a 0. */
   function asTrack(t, parent) {
-    return { id: t.id, title: t.label || t.title, box: t, state: t.state, tree: { parent }, children: [],
+    return { id: t.id, title: X.nameOf(t.id), box: t, state: t.state, tree: { parent }, children: [],
       last_action: t.updated ? { ts: t.updated } : null, summary: { sessions: { total_7d: null } }, sessions_live: null,
       rollup: null, needs_you: { open: t.waits || 0 } };
   }
@@ -264,10 +264,6 @@
     if (!quiet && answer.body && answer.body.said) VT.toast(answer.body.said);
     return answer.body;
   }
-  X.rename = async (id, label) => {
-    const said = await tree({ op: 'rename', id, label }, true);
-    return said ? null : null;
-  };
 
   // ------------------------------------------------------------------ the row menu (sidebar.js asks for a box's)
   const svg = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -311,7 +307,7 @@
     let mine = '';
     if (can) mine += pinned ? citem('Unpin', 'boxunpin', { extra: at, key: 'P' }) : citem('Pin', 'boxpin', { extra: at, key: 'P' });
     mine += unread ? citem('Mark as read', 'boxmarkread', { extra: at, key: 'U' }) : citem('Mark as unread', 'boxmarkunread', { extra: at, key: 'U' });
-    if (can && VT.canRename()) mine += citem('Rename', 'boxrename', { extra: at, key: 'R' });
+    if (can) mine += citem('Edit aliases', 'boxaliases', { extra: at });
     if (can) mine += citem('Fork', 'boxfork', { extra: at, key: 'F' });
     let place = '';
     if (can) {
@@ -463,6 +459,13 @@
 
   X.overlay = (pop) => {
     if (pop === 'boxview' && view) return viewMenu();
+    if (pop === 'boxaliases' && aliasEdit) {
+      return `<div class="dialog-scrim"><div class="dialog" data-pop role="dialog" aria-modal="true" aria-labelledby="vt-box-alias-title">
+        <div class="dh"><b id="vt-box-alias-title">Edit aliases</b></div>
+        <p class="dsub">${esc(X.nameOf(aliasEdit.id))} · Track name from README.md</p>
+        <label class="fl">Search aliases · one per line<textarea rows="4" data-testid="vt-box-aliases" spellcheck="false">${esc(aliasEdit.text)}</textarea></label>
+        <div class="dfoot"><button class="btn" data-act="pop" data-id="boxaliases">Cancel</button><button class="btn primary" data-act="boxaliassave"${aliasEdit.saving ? ' disabled' : ''}>Save aliases</button></div></div></div>`;
+    }
     if (pop === 'boxdelete' && X.deleting && byId.has(X.deleting)) {
       const t = byId.get(X.deleting);
       return `<div class="dialog-scrim"><div class="dialog" data-pop role="dialog" aria-modal="true" data-testid="vt-box-delete" aria-label="${esc('Delete ' + X.nameOf(t.id))}">
@@ -563,11 +566,35 @@
   X.reveal = reveal;
 
   // ------------------------------------------------------------------ the actions (app.js calls VT.actions[data-act])
+  let aliasEdit = null;
+  document.addEventListener('input', (ev) => {
+    if (VT.pop === 'boxaliases' && ev.target.dataset.testid === 'vt-box-aliases') aliasEdit.text = ev.target.value;
+  });
   const idOf = (el) => el.dataset.id || (VT.rowMenu && VT.rowMenu.id);
   Object.assign(VT.actions, {
     boxpin(el) { VT.pop = null; tree({ op: 'pin', id: idOf(el) }, true); },
     boxunpin(el) { VT.pop = null; tree({ op: 'unpin', id: idOf(el) }, true); },
-    boxrename(el) { const id = idOf(el); VT.pop = null; X.sub = null; VT.startRename('track', id, 'side'); return false; },
+    boxaliases(el) {
+      const t = byId.get(idOf(el));
+      if (!t) return;
+      aliasEdit = { id: t.id, text: (t.aliases || []).join('\n'), saving: false };
+      X.sub = null;
+      VT.pop = 'boxaliases';
+      VT.render();
+      document.querySelector('[data-testid="vt-box-aliases"]')?.focus();
+      return false;
+    },
+    boxaliassave() {
+      if (!aliasEdit || aliasEdit.saving) return false;
+      const edit = aliasEdit;
+      edit.saving = true;
+      tree({ op: 'rename', id: edit.id, aliases: edit.text.split(/\r?\n/) }).then((answer) => {
+        if (edit !== aliasEdit || VT.pop !== 'boxaliases') return;
+        edit.saving = false;
+        if (answer) VT.pop = null;
+        VT.render();
+      });
+    },
     boxarchive(el) { VT.pop = null; tree({ op: 'archive', id: idOf(el) }); },
     /** Pause / Resume (PEP 0027 §3): vt serve signs the record (the person, via page); the page sends no `by`. */
     boxpause(el) { VT.pop = null; X.sub = null; tree({ op: 'pause', id: idOf(el) }, true); },

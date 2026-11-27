@@ -225,7 +225,7 @@
       return `<div class="srow tnode nrow sel editing" data-testid="vt-side-track" data-track-id="${esc(t.id)}" data-dot="${dot}"${tree_}>${leadSlot(nkids ? { inert: true, open } : null)}${VT.rnInput()}${tail(leadHtml, '')}</div>`;
     }
     const sel = r.name === 'track' && r.id === t.id;
-    const title = boxRoll ? `${boxTitle(t, boxRoll)} · double-click to rename`
+    const title = boxRoll ? boxTitle(t, boxRoll)
       : (nkids ? `${VT.WORD[(roll || {}).word] || VT.WORD[t.state.word]} across ${VT.treeWhy(t, tree)} · own state ${VT.dotTitle(t)}` : VT.dotTitle(t))
       + (n ? ` · ${n} live session${n === 1 ? '' : 's'}${folded ? ' in this subtree' : ''}` : unknown ? ` · ${liveWhy}` : '') + ' · double-click to rename';
     const count = boxRoll ? (n ? `<span class="n" data-agents="${n}" title="${n} agent${n === 1 ? '' : 's'} working${boxRoll.below ? ' across this track and its sub-tracks' : ''}">${n}</span>` : '')
@@ -236,7 +236,7 @@
     // hover says who paused it
     const paused = t.box && t.box.paused && VT.boxes && VT.boxes.pausedLead ? t.box.paused : null;
     // WHY the full title on the text itself (truthful rendering): the row ellipsizes a long title, the text keeps it
-    return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}" data-rename="track:${encodeURIComponent(t.id)}:side"${tree_}${paused ? ' data-paused="1"' : ''} title="${esc(paused ? `${VT.boxes.pausedWhy(paused)} · ${title}` : title)}">`
+    return `<a class="srow tnode nrow${sel ? ' sel' : ''}${own ? '' : ' muted'}${ui.menu === 'track:' + t.id ? ' menu-open' : ''}" data-testid="vt-side-track" href="#/track/${encodeURIComponent(t.id)}" data-track-id="${esc(t.id)}" data-dot="${dot}"${t.box ? '' : ` data-rename="track:${encodeURIComponent(t.id)}:side"`}${tree_}${paused ? ' data-paused="1"' : ''} title="${esc(paused ? `${VT.boxes.pausedWhy(paused)} · ${title}` : title)}">`
       + `${leadSlot(fold)}<span class="t${paused ? ' paused' : ''}" title="${esc(t.title)}">${esc(t.title)}</span>`
       + `<span class="meta">${age}${count}</span>${tail(paused ? VT.boxes.pausedLead(paused) : leadHtml, more('track', t.id, t.title))}</a>`;
   }

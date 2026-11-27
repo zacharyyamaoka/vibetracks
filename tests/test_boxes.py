@@ -228,6 +228,25 @@ class VerbsTest(Root):
             boxes.apply(boxes.read(self.path), "rename", {"id": "c1_agent", "label": "two\nlines"})
         self.assert_boxes_untouched()
 
+    def test_aliases_keep_the_readme_title_and_replace_a_legacy_label(self) -> None:
+        def track():
+            return next(t for t in boxes.view(boxes.read(self.path))["tracks"] if t["id"] == "c1_agent")
+
+        self.run_op("rename", id="c1_agent", label="Earlier Name")
+        self.assertEqual(track()["title"], "C1 Agent")
+        self.assertEqual(track()["aliases"], ["Earlier Name"])
+
+        self.run_op("rename", id="c1_agent", aliases=[" New Search Name ", "", "new search name", "Café"])
+        self.assertEqual(track()["title"], "C1 Agent")
+        self.assertEqual(track()["aliases"], ["New Search Name", "Café"])
+        with self.assertRaises(boxes.TreeError):
+            self.run_op("rename", id="c1_agent", aliases=["two\nlines"])
+        self.assertEqual(track()["aliases"], ["New Search Name", "Café"])
+
+        self.run_op("rename", id="c1_agent", aliases=[])
+        self.assertEqual(track()["aliases"], [])
+        self.assert_boxes_untouched()
+
     def test_archive_sections_and_remove(self) -> None:
         self.run_op("archive", id="t2_agent")
         self.assertTrue(next(t for t in boxes.read(self.path)["tracks"] if t["id"] == "t2_agent")["archived"])
