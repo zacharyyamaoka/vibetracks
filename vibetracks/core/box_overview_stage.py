@@ -52,7 +52,8 @@ def _vendor(root: Path) -> tuple[dict, str] | None:
 
 
 def runtime() -> tuple[dict, str] | None:
-    if os.environ.get("VT_EXPERIMENT_EARLY_OVERVIEW") == "1":
+    # WHY: the exact bundled publisher supports early stock Overview. Keep the ordinary full build available for comparison.
+    if os.environ.get("VT_EXPERIMENT_EARLY_OVERVIEW", "1") == "1":
         return _vendor(VENDOR)
     return None
 

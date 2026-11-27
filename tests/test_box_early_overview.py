@@ -1,4 +1,4 @@
-"""In-process coverage of the opt-in early Overview on the actual cache and HTTP handler."""
+"""In-process coverage of the early Overview on the actual cache and HTTP handler."""
 
 from hashlib import sha256
 import json
@@ -19,6 +19,19 @@ from . import test_box_dashboard_first, test_box_sites
 from .test_boxes import git
 
 
+class EarlyOverviewFlagTest(unittest.TestCase):
+    def test_default_runtime_and_explicit_opt_out(self):
+        flag = "VT_EXPERIMENT_EARLY_OVERVIEW"
+        with mock.patch.dict(os.environ):
+            os.environ.pop(flag, None)
+            exact = stage.runtime()
+            self.assertIsNotNone(exact)
+            os.environ[flag] = "1"
+            self.assertEqual(stage.runtime(), exact)
+            os.environ[flag] = "0"
+            self.assertIsNone(stage.runtime())
+
+
 class EarlyOverviewTest(unittest.TestCase):
     prefix = "/box/early_agent/"
     other = "/box/other_agent/"
@@ -34,9 +47,9 @@ class EarlyOverviewTest(unittest.TestCase):
         self.cache = box_sites.root(self.home)
         self.where = box_sites.box_dir(self.cache, self.folder)
         self.ref = box_sites.head(self.folder)
-        self.switch = mock.patch.dict(os.environ, {"VT_EXPERIMENT_EARLY_OVERVIEW": "1"})
-        self.switch.start()
-        self.addCleanup(self.switch.stop)
+        environment = mock.patch.dict(os.environ)
+        environment.start().pop("VT_EXPERIMENT_EARLY_OVERVIEW", None)
+        self.addCleanup(environment.stop)
         self.manifest, self.digest = stage.runtime()
         self.version = self.manifest["version"]
         self.builder = {"version": self.version, "where": f"vendored @ {self.manifest['commit'][:7]}", "argv": ["blackbox"]}
