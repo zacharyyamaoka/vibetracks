@@ -268,7 +268,8 @@ class TreeView:
     builds (PEP 0028 §9)."""
 
     def __init__(self, vt_home: Path, after: Callable[[dict[str, Any]], None] | None = None,
-                 watch: bool = True, discover: str | None = None, discover_every: float | None = None) -> None:
+                 watch: bool = True, discover: str | None = None, discover_every: float | None = None,
+                 ready: Callable[[tuple[tuple[str, str, str], ...]], None] | None = None) -> None:
         from ..core import box_sites, boxes  # noqa: PLC0415
 
         if discover not in (None, "list", "add"):
@@ -277,6 +278,7 @@ class TreeView:
         self.path = boxes.tree_path(vt_home)
         self.sites = box_sites.root(vt_home)
         self.after = after
+        self.ready = ready
         #: PEP 0032: None (never look), "list" (draw what is found), "add" (list it in the tree)
         self.discover = discover
         self.discover_every = boxes.DISCOVER_EVERY_S if discover_every is None else discover_every
@@ -387,6 +389,11 @@ class TreeView:
             if done:
                 self.epochs = epochs
                 self.builder_version = builder_version
+            if changed and self.ready is not None:
+                # WHY publish with the cached bytes: an older concurrent refresh cannot advertise a superseded token.
+                overviews = tuple(sorted((row["id"], row["site_build"]["head"], row["site_overview"])
+                                         for row in view["tracks"] if row.get("site_overview")))
+                self.ready(overviews)
         if done and self.after is not None:
             self.after(view)
         return view, body, changed

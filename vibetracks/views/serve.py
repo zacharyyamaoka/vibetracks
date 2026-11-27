@@ -313,6 +313,7 @@ class Served:
         self._bundle: tuple[Any, dict[str, Any]] | None = None
         #: PEP 0028 §10: /tree.json's view, kept between reads (boxwatch.TreeView), made at the first owner read
         self.tree_view: Any = None
+        self.tree_ready_hints = os.environ.get("VT_EXPERIMENT_TREE_READY_HINT", "1") == "1"
         self._tree_lock = threading.Lock()
         self.observations: Any = None
 
@@ -329,8 +330,9 @@ class Served:
                 # PEP 0032: the owner bundle's launch looks for boxes the tree does not list; the one that ticks lists
                 # them (WHY only it: a lane's --no-tick writes nothing of Zach's, so it only draws them as found)
                 discover = ("add" if self.ticker is not None else "list") if self.owner_bundle else None
+                options = {"ready": self.hub.tree_ready} if self.tree_ready_hints and self.hub is not None and self.owner() else {}
                 self.tree_view = TreeView(self.config.vt_home, after=lambda view: prebuild(view, sites),
-                                          discover=discover).start()
+                                          discover=discover, **options).start()
             return self.tree_view
 
     def reader(self) -> bool:
@@ -817,12 +819,21 @@ def make_handler(served: Served):
             served.arriving(before=before)  # an open stream is a page: the tick computes for it (PEP 0017 §7)
             try:
                 seen = hub.version
+                tree = 0 if served.tree_ready_hints and served.owner() else None
                 self._frame("hello", hub.event())
                 while not hub.closed:
-                    if hub.wait(seen, live.HEARTBEAT_S):
-                        event = hub.event(seen)
-                        seen = event["version"]
-                        self._frame("state", event)
+                    waiting = hub.wait(seen, live.HEARTBEAT_S) if tree is None else hub.wait(seen, live.HEARTBEAT_S, tree=tree)
+                    if waiting:
+                        if hub.version != seen:
+                            event = hub.event(seen)
+                            seen = event["version"]
+                            self._frame("state", event)
+                        if tree is not None:
+                            ready = hub.tree_event()
+                            if ready["serial"] != tree:
+                                tree = ready["serial"]
+                                if ready["ready"] and served.owner():
+                                    self._frame("tree-ready", ready)
                     elif not hub.closed:
                         self.wfile.write(b": still here\n\n")
                         self.wfile.flush()

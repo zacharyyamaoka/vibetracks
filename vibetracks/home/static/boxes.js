@@ -38,11 +38,13 @@
   let view = null;              // GET tree.json as it was last read
   let byId = new Map();
   let reading = null;           // the read in flight, if any
+  let pulledForward = false;
+  let hintRead = null;
 
   // ------------------------------------------------------------------ the tree file, as vt serve reads it
-  function poll() {
+  function poll(accept) {
     if (document.hidden) return Promise.resolve();
-    if (!reading) reading = read().finally(() => { reading = null; });
+    if (!reading) reading = read(accept).finally(() => { reading = null; });
     return reading;
   }
   /** A read that starts after this moment (a write's own result, never the read already in flight before it). */
@@ -50,16 +52,18 @@
     if (reading) await reading;
     return poll();
   }
-  async function read() {
+  async function read(accept) {
     // WHY a time limit: one read that never answers (a stalled keep-alive, vt serve restarting mid-reply) would hold
     // `reading` for good, and the sidebar would stop seeing new boxes (S4.4: on screen within a few seconds)
     const ctl = window.AbortController ? new AbortController() : null;
     const limit = ctl ? setTimeout(() => ctl.abort(), 4000) : null;
     try {
       const r = await fetch('tree.json', { cache: 'no-cache', headers: { Accept: 'application/json' }, signal: ctl ? ctl.signal : undefined });
+      if (accept && !accept()) return;
       if (r.status === 404) { if (view) { view = null; byId = new Map(); VT.render(); } return; }
       if (!r.ok) return;
       const next = await r.json();
+      if (accept && !accept()) return;
       if (view && next.version === view.version) return;
       // WHY not while a row is dragged: the rows under the pointer are what Headless Tree measures the drop against, and
       // a new sidebar would take the dragged row out of the page; the next read, after the drop, takes it
@@ -75,7 +79,7 @@
       if (limit) clearTimeout(limit);
     }
   }
-  X.refresh = poll;
+  X.refresh = () => poll();
 
   X.active = () => !!(view && view.tracks.length);
   X.has = (id) => X.active() && byId.has(id);
@@ -1110,6 +1114,31 @@
   const sameRevision = (f, revision) => f.v === revision ||
     (f.resolvedDefault?.catalog === revision && f.v === f.resolvedDefault.key);
   const onWantedPage = (f, path, implicit) => f.onPage?.path === path && (path !== '' || f.implicit === implicit);
+  X.treeReady = ({ ready }) => {
+    const frame = current;
+    if (!frame || hintRead || pulledForward) return;
+    const build = byId.get(frame.box)?.site_build;
+    const hint = ready.find(item => item?.id === frame.box && item.head === build?.head && /^[a-f0-9]{40}$/.test(item.token));
+    if (!hint) return;
+    const generation = frame.gen, address = location.hash;
+    const key = `${generation}/${hint.head}/${hint.token}`;
+    const pending = () => {
+      const actual = VT.parseRoute(), applied = VT.route, track = byId.get(frame.box);
+      return !document.hidden && !dragging() && current === frame && frame.gen === generation && location.hash === address &&
+        actual?.name === 'track' && actual.id === frame.box && !actual.page &&
+        applied?.name === 'track' && applied.id === frame.box && !applied.page &&
+        frame.implicit && !frame.v && track?.site_build?.kind === 'package' && track.site_build.head === hint.head &&
+        !siteRevision(track) && track.site_build.phase !== 'failed';
+    };
+    if (!pending() || frame.readyHint === key) return;
+    hintRead = Promise.resolve(reading).then(() => {
+      // WHY wait for the in-flight read: it may have requested the catalog before this generation was ready.
+      if (!pending() || pulledForward) return;
+      frame.readyHint = key;
+      pulledForward = true;
+      return poll(pending);
+    }).finally(() => { hintRead = null; });
+  };
   X.keptSwitch = (from, route) => {
     if (pane.hidden || !current || current !== onScreen || current.box !== from || !current.ready || dragging()) return null;
     const t = byId.get(route.id), f = frames.get(route.id);
@@ -1325,6 +1354,10 @@
   });
 
   poll();
-  setInterval(poll, POLL_MS);
+  setInterval(() => {
+    // WHY consume the next slot: the hint advances an ordinary conditional read without adding a poll.
+    if (pulledForward) pulledForward = false;
+    else poll();
+  }, POLL_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 })();

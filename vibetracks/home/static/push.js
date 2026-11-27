@@ -29,7 +29,7 @@
   P.live = () => P.state === 'live';
 
   const meta = (name) => { const el = document.querySelector(`meta[name="${name}"]`); return el ? el.getAttribute('content') : null; };
-  let tries = 0, timer = null, ctrl = null, quiet = null;
+  let tries = 0, timer = null, ctrl = null, quiet = null, treeSerial = 0;
 
   function set(state, why) {
     const was = P.state;
@@ -44,7 +44,15 @@
   function frame(name, data) {
     P.lastAt = Date.now();
     hush();
+    if (name === 'tree-ready') {
+      if (Number.isSafeInteger(data?.serial) && data.serial > treeSerial && Array.isArray(data.ready)) {
+        treeSerial = data.serial;
+        VT.boxes?.treeReady?.(data);
+      }
+      return;
+    }
     if (name !== 'hello' && name !== 'state') return;
+    if (name === 'hello') treeSerial = 0;
     if (data && typeof data.version === 'number') P.version = data.version;
     if (name === 'state') P.events += 1;
     tries = 0;

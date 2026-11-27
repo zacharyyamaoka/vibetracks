@@ -336,7 +336,13 @@ class Hub:
         self.changed: list[str] = []
         self.clients = 0
         self.closed = False
-        self._cond = threading.Condition()
+        lock = threading.Lock()
+        self._cond = threading.Condition(lock)
+        # WHY a separate notification: tree readiness must not wake the bundle scanner or change bundle versions.
+        self._updates = threading.Condition(lock)
+        self._tree_serial = 0
+        self._tree_ready: tuple[tuple[str, str, str], ...] = ()
+        self._tree_at: float | None = None
         self._check_lock = threading.Lock()
         self._seen = self._look()
         self.thread = threading.Thread(target=self._run, name="vt-serve-push", daemon=True)
@@ -375,6 +381,7 @@ class Hub:
             self.changed = changed
             self.at = _now()
             self._cond.notify_all()
+            self._updates.notify_all()
         return True
 
     def _run(self) -> None:
@@ -398,9 +405,27 @@ class Hub:
             changed = self.changed if seen is None or seen == self.version - 1 else None
             return {"version": self.version, "at": self.at, "changed": changed}
 
-    def wait(self, seen: int, timeout: float) -> bool:
+    def tree_ready(self, ready: tuple[tuple[str, str, str], ...]) -> None:
+        with self._updates:
+            if self.closed or ready == self._tree_ready:
+                return
+            self._tree_ready = ready
+            self._tree_serial += 1
+            self._tree_at = time.time_ns() / 1_000_000
+            self._updates.notify_all()
+
+    def tree_event(self) -> dict[str, Any]:
+        with self._updates:
+            return {"serial": self._tree_serial, "at": self._tree_at,
+                    "ready": [{"id": track, "head": head, "token": token} for track, head, token in self._tree_ready]}
+
+    def wait(self, seen: int, timeout: float, *, tree: int | None = None) -> bool:
         """Wait until the version is past ``seen`` (True) or ``timeout`` passes or the hub closes (False)."""
 
+        if tree is not None:
+            with self._updates:
+                self._updates.wait_for(lambda: self.closed or self.version != seen or self._tree_serial != tree, timeout)
+                return not self.closed and (self.version != seen or self._tree_serial != tree)
         with self._cond:
             if self.version == seen and not self.closed:
                 self._cond.wait(timeout)
@@ -418,6 +443,7 @@ class Hub:
         with self._cond:
             self.closed = True
             self._cond.notify_all()
+            self._updates.notify_all()
 
     def health(self) -> dict[str, Any]:
         with self._cond:
