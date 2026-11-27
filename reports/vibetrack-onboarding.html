@@ -36,14 +36,14 @@ li { margin:.43em 0; }
 <main>
 <header>
 <h1>New Track Report</h1>
-<p>Vibe Tracks onboarding review · November 26, 2026</p>
+<p>Vibe Tracks onboarding review · updated November 27, 2026</p>
 </header>
 <figure>
-<video controls muted autoplay loop playsinline preload="metadata" poster="media/vibetrack-onboarding/analysis.png" aria-label="Opening the report, Ideas and Goals on a fresh track">
+<video controls muted autoplay loop playsinline preload="metadata" poster="media/vibetrack-onboarding/analysis.png" aria-label="Opening the report, Ideas, Goals and a local source on a fresh track">
   <source src="media/vibetrack-onboarding/hero.webm" type="video/webm">
-  <a class="fallback" href="media/vibetrack-onboarding/hero.gif"><img src="media/vibetrack-onboarding/hero.gif" alt="Recording of Analysis, the report, Ideas and Goals"></a>
+  <a class="fallback" href="media/vibetrack-onboarding/hero.gif"><img src="media/vibetrack-onboarding/hero.gif" alt="Recording of Analysis, the report, Ideas, Goals and a local source"></a>
 </video>
-<figcaption><span>Analysis, the New Track Report, Ideas and Goals in an offline Chromium run.</span><a href="media/vibetrack-onboarding/hero.gif">GIF recording</a></figcaption>
+<figcaption><span>Analysis, the New Track Report, Ideas, Goals and a cited source in an offline Chromium run.</span><a href="media/vibetrack-onboarding/hero.gif">GIF recording</a></figcaption>
 </figure>
 <h2>What context the agent gets</h2>
 <p>Codex and Claude Code start with your request, attachments, workspace instructions and the chat history available
@@ -91,15 +91,20 @@ cross-checks the real Ideas queue and opens the selected sprint in the dashboard
 The selected sprint must point to a committed goal note in the stock Goals format. The due time must fall
 after the set time and within seven days. On newly registered tracks, the linter also checks that the committed
 box can resolve the sprint’s criteria. A metric recorded only in holdout data cannot serve as a dev diagnostic.</p>
-<p>Each prior-art entry on a newly registered track needs a visible source link. The report must cite at least five
-distinct sources. The linter checks web link structure and whether local source files are committed. The agent
-opens the original sources while researching and records what each one changes for the track.</p>
 <p>The current check also catches a draft heading that would rename the Analysis row, a hidden image, and a base URL
 that sends the report’s media off the machine. <a href="media/vibetrack-onboarding/visible-lint-proof.json">Current offline browser and lint results</a></p>
 <p>In the audit of five existing reports, all five opened in Preview. Four selected sprints
 named diagnostic keys the Goals view could not find in their dev ledgers. The checklist now shows where to record
 those measurements and requires checking the actual Goals and Ideas views. Older registrations use the earlier
 report check. <a href="media/vibetrack-onboarding/prompt-handoff-audit.json">Track-by-track results</a></p>
+<h2 id="source-citations">Follow the prior art</h2>
+<p>Each prior-art entry on a newly registered track needs a visible source link. The report must cite at least five
+distinct sources. The linter checks web link structure and whether local source files are committed. The agent
+opens the original sources while researching and records what each one changes for the track.</p>
+<p>On a freshly created test track, a link to an absent file failed lint, and adding the file to the working tree
+left the check failing. Committing the file made the report ready. A click in the real offline dashboard opened
+the cited file with HTTP 200. <a href="media/vibetrack-onboarding/source-citation-proof.json">Lint and browser results</a> ·
+<a href="media/vibetrack-onboarding/local-citation.png">Source opened in the app</a></p>
 <h2 id="first-sprint">Goals before the first score</h2>
 <p>The offline run opens a track with ten ideas, a two-day sprint and no dev scores. Goals shows the selected sprint,
 the first linked idea and the reason its gate cannot be judged yet. The same run verifies that an invalid deadline
