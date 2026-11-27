@@ -349,6 +349,34 @@ class EarlyOverviewTest(unittest.TestCase):
         git(self.foreign, "commit", "-qm", "stock component overridden")
         self.assertFalse(stage.supports(self.builder, self.foreign, box_sites.head(self.foreign)))
 
+    def test_transcript_inputs_keep_the_canonical_build(self):
+        self.assertTrue(stage.supports(self.builder, self.folder, self.ref))
+        inputs = ("sources/transcripts.json", "sources/local/fixture.md", "site/data/local/transcripts",
+                  "site/data/local/transcripts/index.json")
+        for index, name in enumerate(inputs):
+            with self.subTest(path=name):
+                folder = test_box_sites.make_package_box(self.home, f"transcript_input_{index}", "Transcript inputs")
+                path = folder / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_text("{}", encoding="utf-8")
+                git(folder, "add", name)
+                git(folder, "commit", "-qm", "Add a transcript input")
+                ref = box_sites.head(folder)
+                self.assertFalse(stage.supports(self.builder, folder, ref))
+
+                def full_build(argv, out):
+                    self.assertNotIn("--early-overview", argv)
+                    self.assertIn("--handoff-local", argv)
+                    self.assertIsNone(stage._active(out.parent))
+                    self.put_final(out, ref)
+                    return True, ""
+
+                with mock.patch.object(box_sites, "_run_build", side_effect=full_build) as called:
+                    built = box_sites.build(folder, self.cache, builder=self.builder)
+                self.assertTrue(built["ok"], built)
+                self.assertEqual(called.call_count, 1)
+                self.assertEqual(box_sites.build_ref(box_sites.served_dir(folder, self.cache)), ref)
+
     @unittest.skipUnless(shutil.which("node"), "node is needed to drive the Overview entry")
     def test_overview_bootstrap_injects_exact_nav_before_the_stock_entry(self):
         runtime = self.home / "stock-runtime"
