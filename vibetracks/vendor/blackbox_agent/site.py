@@ -161,6 +161,64 @@ def _extract(box: Path, sha: str, paths: list[str], into: Path) -> None:
         tar.extractall(into, filter="data")
 
 
+def _stage_overview_inputs(box: Path, sha: str, root: Path) -> bool:
+    """Stage the early navigation and the fold's relative inputs from the committed archive."""
+    try:
+        entries = git(box, "ls-tree", "-rz", sha, "--", "site", binary=True).split(b"\0")[:-1]
+        # WHY: links may resolve to a different part of the authored site. Preserve the full archive path for them.
+        if any(not entry.startswith((b"100644 blob ", b"100755 blob ")) for entry in entries):
+            return False
+        names = [entry.partition(b"\t")[2] for entry in entries]
+        inputs = []
+        for path in ("site/nav.json", JUNIT, JUNIT_DIR):
+            name = path.encode()
+            if any(entry == name or entry.startswith(name + b"/") for entry in names):
+                inputs.append(path)
+        (root / "site").mkdir(parents=True)
+        _extract(box, sha, inputs, root)
+    except (BoxError, tarfile.TarError):
+        return False
+    return True
+
+
+def _stage_authored_site(box: Path, sha: str, tracked: list[str], root: Path, record: dict) -> None:
+    site = root / "site"
+    site.mkdir()
+    _extract(box, sha, ["site"] if any(p.startswith("site/") for p in tracked) else [], root)
+    # the package's slot: a box's vendored copy of the viewer (the pre-package layout) is replaced, never served
+    if (site / "dashboard").exists():
+        shutil.rmtree(site / "dashboard")
+        record["dropped"].append("site/dashboard/ (the box's copy of the viewer); this package's replaces it")
+    # WHY: a note's picture is read from the note's own folder, as GitHub reads it; one under site/ is already in the
+    # site, any other the box tracks is carried here, where viewer/src/core/notes.js (mediaUrl) looks for it
+    from blackbox_agent.lint import named_pictures
+
+    record["carried"] = [p for p in named_pictures(box, sha, set(tracked)) if not p.startswith("site/")]
+    _extract(box, sha, record["carried"], site / "data" / "files")
+
+
+def _stage_junit(site: Path, sha: str) -> tuple[str | None, str | None, Path | None]:
+    junit = site / "data" / "junit.xml"
+    junit_arg = junit_dir_arg = None
+    generated = None
+    if junit.exists():
+        if JUNIT_LEAK.search(junit.read_text(errors="replace")):
+            raise BoxError(f"{JUNIT} names a host or a home path: rebuild it with the box's own site build")
+        junit_arg = JUNIT
+    history = site / "data" / "junit"
+    if history.is_dir():
+        # WHY the ref's own run from the committed junit.xml: the run committed with a commit is that commit's run
+        if junit.exists() and not any((history / f"{sha[:7]}{ext}").exists() for ext in (".xml", ".xml.gz")):
+            generated = history / f"{sha[:7]}.xml.gz"
+            generated.write_bytes(gzip.compress(junit.read_bytes(), mtime=0))
+        for f in sorted(history.iterdir()):
+            raw = gzip.decompress(f.read_bytes()) if f.name.endswith(".gz") else f.read_bytes()
+            if JUNIT_LEAK.search(raw.decode(errors="replace")):
+                raise BoxError(f"{JUNIT_DIR}/{f.name} names a host or a home path: rebuild it with the box's site build")
+        junit_dir_arg = JUNIT_DIR
+    return junit_arg, junit_dir_arg, generated
+
+
 def _prepare_out(box: Path, out: Path, tracked: list[str]) -> None:
     """Refuse an --out that would overwrite the box, or a folder this command did not write."""
     if out == box or box.is_relative_to(out):
@@ -241,35 +299,13 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
     with tempfile.TemporaryDirectory(prefix="blackbox-build-") as tmp, overview_stage.retire_if_failed(early) as owned:
         root = Path(tmp)
         site = root / "site"
-        site.mkdir()
-        _extract(box, sha, ["site"] if any(p.startswith("site/") for p in tracked) else [], root)
-        # the package's slot: a box's vendored copy of the viewer (the pre-package layout) is replaced, never served
-        if (site / "dashboard").exists():
-            shutil.rmtree(site / "dashboard")
-            record["dropped"].append("site/dashboard/ (the box's copy of the viewer; this package's replaces it)")
-        # WHY: a note's picture is read from the note's own folder, as GitHub reads it; one under site/ is already in the
-        # site, any other the box tracks is carried here, where viewer/src/core/notes.js (mediaUrl) looks for it
-        from blackbox_agent.lint import named_pictures
-
-        record["carried"] = [p for p in named_pictures(box, sha, set(tracked)) if not p.startswith("site/")]
-        _extract(box, sha, record["carried"], site / "data" / "files")
-
-        junit = site / "data" / "junit.xml"
-        junit_arg = junit_dir_arg = None
-        if junit.exists():
-            if JUNIT_LEAK.search(junit.read_text(errors="replace")):
-                raise BoxError(f"{JUNIT} names a host or a home path: rebuild it with the box's own site build")
-            junit_arg, record["junit"] = JUNIT, JUNIT
-        history = site / "data" / "junit"
-        if history.is_dir():
-            # WHY the ref's own run from the committed junit.xml: the run committed with a commit is that commit's run
-            if junit.exists() and not any((history / f"{sha[:7]}{ext}").exists() for ext in (".xml", ".xml.gz")):
-                (history / f"{sha[:7]}.xml.gz").write_bytes(gzip.compress(junit.read_bytes(), mtime=0))
-            for f in sorted(history.iterdir()):
-                raw = gzip.decompress(f.read_bytes()) if f.name.endswith(".gz") else f.read_bytes()
-                if JUNIT_LEAK.search(raw.decode(errors="replace")):
-                    raise BoxError(f"{JUNIT_DIR}/{f.name} names a host or a home path: rebuild it with the box's site build")
-            junit_dir_arg = JUNIT_DIR
+        overview_root = root / "overview-inputs"
+        defer_site = early is not None and _stage_overview_inputs(box, sha, overview_root)
+        fold_root = overview_root if defer_site else root
+        if not defer_site:
+            _stage_authored_site(box, sha, tracked, root, record)
+        junit_arg, junit_dir_arg, generated_junit = _stage_junit(fold_root / "site", sha)
+        record["junit"] = junit_arg
         if early is None:
             fresh = fold(box, sha, root, junit_arg, junit_dir_arg)
 
@@ -300,7 +336,7 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
             def when_ready(signal):
                 try:
                     state = overview_stage.validate_signal(json.loads(signal.read_bytes()), sha)
-                    nav = site / "nav.json"
+                    nav = fold_root / "site" / "nav.json"
                     nav_bytes = (nav.read_bytes() if nav.is_file()
                                  else fill(need(TEMPLATE / "site" / "nav.json", "nav.json").read_text(), values, "json").encode())
                     owned.append(overview_stage.publish(early, state, nav_bytes, sha, __version__, check_leaks))
@@ -308,9 +344,14 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
                     # A refused preview falls back to the ordinary full build, which retains its own leak verdict.
                     return
 
-            fresh = fold(box, sha, root, junit_arg, junit_dir_arg,
+            fresh = fold(box, sha, fold_root, junit_arg, junit_dir_arg,
                          overview_exports={key: committed[key] for key in EXPORT_SLICES if key in committed},
                          when_ready=when_ready)
+        if defer_site:
+            # WHY: Overview can use the exact Git fold while authored pages and media wait for full publication.
+            _stage_authored_site(box, sha, tracked, root, record)
+            if generated_junit is not None:
+                shutil.copy2(generated_junit, root / JUNIT_DIR / generated_junit.name)
         carry = {k: committed[k] for k in EXPORT_SLICES if k in committed and k not in fresh}
         state: dict = {}
         for key, value in fresh.items():

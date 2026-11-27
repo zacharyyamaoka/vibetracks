@@ -26,7 +26,7 @@ VENDOR = Path(__file__).resolve().parents[1] / "vendor" / "blackbox_agent"
 VIEWER = "dashboard/viewer/"
 PUBLISHER = {
     "overview_stage.py": "0a882f0ccf13e118e4f21545673b7b0e3923c8ff3c9a530b52b73e19e63462c0",
-    "site.py": "83c44a47d8b041be84c3fe70454d4e6d8be5ffaf7e8e2fe64de274ffc02ca96e",
+    "site.py": "108677599bec3421ce838963271c8a7883386032dd4f99a4a7e0a8e4a74e2a4e",
     "cli.py": "61c2b4e7fea05319567100482c3adba94966ebe7ddbe57a6f53536ca353bb832",
     "fold/fold_state.py": "3fdf8d19e50193290e58690336c3cf88a26aea5380f85b7703e4c810fd22f9b0",
     "fold/folds/ablation_study.py": "16304d9cd600fb8fe03227503943c40f7e97ee256644b465944ff1884004629e",

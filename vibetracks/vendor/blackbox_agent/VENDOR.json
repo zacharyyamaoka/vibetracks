@@ -1,13 +1,13 @@
 {
  "package": "blackbox-agent",
- "version": "0.1.27.12",
- "repo": "Private Blackbox package snapshot derived from the exact 0.1.27.11 package",
+ "version": "0.1.27.13",
+ "repo": "Private Blackbox package snapshot derived from the exact 0.1.27.12 package",
  "released_as": null,
  "tag": null,
- "commit": "c5df096e20e05151b28c970559b01ff04ce26f15",
+ "commit": "7860249114ed338fe903d88c7bfe6da8112a4361",
  "lab_commit": null,
- "commit_date": "2026-11-26T17:21:48-07:00",
- "subject": "Derive an early Overview during a local Blackbox site build",
+ "commit_date": "2026-11-26T19:18:27-07:00",
+ "subject": "Defer authored site extraction until the stock Overview fold finishes",
  "copied": {
   "package": "src/blackbox_agent/ (every file: the CLI, scaffold/, fold/, dashboard/, template/, skill/)",
   "license": "LICENSE"
@@ -16,7 +16,7 @@
  "license": "MIT (LICENSE); the dashboard's own vendored parts keep theirs (dashboard/viewer/vendor/*/)",
  "files": {
   "LICENSE": "87c7eca1ff5503ce244267a34f00f015e25724b55a87d63faecfd6256831a758",
-  "__init__.py": "3253ec2e3a46bb442c0d3fb40f5fdd2186226adc9e779a98bed36ad4c7ca7754",
+  "__init__.py": "9680abbe218124d2f833e7b2396a04feed504e3183bd01ae1639a6c976857cbf",
   "__main__.py": "1fc094d005d578cbdcaff17c8844304ca3703d70bc668bdbcb6dc268ff5ed44d",
   "box.py": "157743c0ec4b47b67d499d9f0efea511ee14eaf266e04d832da56f9f45f27e23",
   "cli.py": "61c2b4e7fea05319567100482c3adba94966ebe7ddbe57a6f53536ca353bb832",
@@ -624,7 +624,7 @@
   "scaffold/solutions/README.md": "df86684a36f28ee35dd36685a56aefbcb5861888c0334babf44cda982a4c7621",
   "scaffold/specs/README.md": "f4339668d785f4dc455fefd0acc51b8ab63d774b2954ef71f34ec8af2c3ce9ca",
   "scaffold/status.json": "832fa006410030e0edd5d6f05a575b63185fe8e890c8ee46905dbd1700ee67ed",
-  "site.py": "83c44a47d8b041be84c3fe70454d4e6d8be5ffaf7e8e2fe64de274ffc02ca96e",
+  "site.py": "108677599bec3421ce838963271c8a7883386032dd4f99a4a7e0a8e4a74e2a4e",
   "skill/SKILL.md": "4f20eb4ad751ec8595174b797caee50a945bfad62a89dafe588ed43b5ee167fb",
   "sources.py": "e00282719ba098b6a8fbe564834a87df892835c79de0bdeb4dc8f29df82deb94",
   "template/.github/workflows/pages.yml": "5f5663aec94d5b8b6869c0fb5ed80266529e202f9d80d7a4afbdcd26a325b7e9",
