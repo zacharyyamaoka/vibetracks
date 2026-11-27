@@ -361,6 +361,9 @@ lives at `skills/<name>/SKILL.md`, with its supporting files alongside it. Exist
 are also discovered. The portable copy takes precedence when a skill has more than one copy. The skill list uses the
 stock Data UI table and opens the original Markdown. Copy for AI points the receiving agent to this same context.
 
-The repository browser serves committed blobs only in the local owner workspace. Reads start on opening Files or Skills.
+The repository browser serves committed blobs only in the local owner workspace. Files and Skills load repository data when opened.
 
-[Workspace walkthrough](../../reports/agent-context-2026-11-27.html) · [Five context proposals](../../reports/agent-context-proposals-2026-11-27.html)
+The stock landing page ends with **Agent guide**, below scoring. It reads the same committed overview as Skills when
+the reader approaches that section. Links to committed repository files open their previews in Files.
+
+[Workspace walkthrough](../../reports/agent-context-2026-11-27.html) · [Landing guide walkthrough](../../reports/agent-guide-landing-2026-11-27.html) · [Five context proposals](../../reports/agent-context-proposals-2026-11-27.html)

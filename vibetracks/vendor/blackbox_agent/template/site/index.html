@@ -96,6 +96,11 @@
     <p class="objective-line" id="objective">The objective and the gates, from <code>OBJECTIVES.md</code>.</p>
     <bb-gates state-src="data/state.json" settings='{"view":"tiles","toggle":false,"title":"Gates","show_why":true}'></bb-gates>
   </section>
+  <section class="block" id="agent-guide" aria-labelledby="agent-guide-title" hidden>
+    <h2 id="agent-guide-title">Agent guide</h2>
+    <p><code data-agent-guide-path></code> <a href="dashboard/#skills">Open Skills</a></p>
+    <div data-agent-guide-body></div>
+  </section>
 </main>
 <footer class="wrap">
   <h4>Open the dashboard</h4>
@@ -109,6 +114,19 @@
   const json = (u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${u}: HTTP ${r.status}`))));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   json('data/state.json').then((s) => {
+    if (['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
+      const guide = document.getElementById('agent-guide');
+      guide.hidden = false;
+      // WHY defer the repository and Markdown reader until the visitor reaches the guide below scoring.
+      const observer = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        import('./dashboard/viewer/src/components/bb-workspace-files.js')
+          .then(({ mountLandingGuide }) => mountLandingGuide(guide, new URL('data/state.json', location.href), s.source?.ref || s.ref))
+          .catch(() => { guide.hidden = true; });
+      }, { rootMargin: '240px' });
+      observer.observe(guide);
+    }
     if (s.about && s.about.remit) {
       document.getElementById('remit').textContent = s.about.remit.replace(/^./, (c) => c.toUpperCase()) + '.';
       document.getElementById('remit-from').innerHTML = 'From <code>status.json</code> (its <code>remit</code>), as the box\'s fold reads it (<code>data/state.json</code>)';

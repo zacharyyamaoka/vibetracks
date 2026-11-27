@@ -103,6 +103,40 @@ function inRepo(href, path) {
   } catch { return null; }
 }
 
+function workspaceMarkdownLinks(files, selected, open) {
+  return {
+    path: (href) => files.get(inRepo(href, selected)),
+    row: (target) => {
+      const path = inRepo(target.split('#')[0], selected);
+      if (!path) return null;
+      const direct = files.get(path) || files.get(`${path}.md`);
+      if (direct) return direct;
+      const name = leaf(path).replace(/\.md$/i, '');
+      const matches = [...files.values()].filter((file) => leaf(file.path).replace(/\.md$/i, '') === name);
+      return matches.length === 1 ? matches[0] : null;
+    },
+    open,
+  };
+}
+
+export async function mountLandingGuide(section, stateUrl, ref) {
+  const snapshot = validRev(ref) ? await listing(stateUrl, ref) : null;
+  const path = snapshot?.overview;
+  if (!path || snapshot.ref !== ref) { section.hidden = true; return; }
+  const file = await read(requestUrl(stateUrl, 'repo-file.json', ref, path));
+  if (file.ref !== ref || file.path !== path || file.kind !== 'text') { section.hidden = true; return; }
+
+  adoptCss('bb-landing-agent-guide', NOTE_CSS);
+  section.querySelector('[data-agent-guide-path]').textContent = path;
+  const files = new Map(snapshot.files.map((entry) => [entry.path, entry]));
+  const links = workspaceMarkdownLinks(files, path, (entry) => {
+    location.href = new URL(`dashboard/${fileLink('files', entry.path)}`, new URL('../', stateUrl)).href;
+  });
+  await mountNotePage(section.querySelector('[data-agent-guide-body]'), {
+    text: file.text, path, site: new URL('../', stateUrl).href, links,
+  }).ready;
+}
+
 function fileTree(files, select) {
   const pane = el('div', 'bbwf-tree');
   const root = { dirs: new Map(), files: [] };
@@ -280,22 +314,10 @@ export async function mountWorkspaceFiles(host, { page, stateUrl, ref, repositor
     return related.childElementCount ? related : null;
   }
   function markdownLinks(selected) {
-    return {
-      path: (href) => files.get(inRepo(href, selected)),
-      row: (target) => {
-        const path = inRepo(target.split('#')[0], selected);
-        if (!path) return null;
-        const direct = files.get(path) || files.get(`${path}.md`);
-        if (direct) return direct;
-        const name = leaf(path).replace(/\.md$/i, '');
-        const matches = [...files.values()].filter((file) => leaf(file.path).replace(/\.md$/i, '') === name);
-        return matches.length === 1 ? matches[0] : null;
-      },
-      open: (file) => {
-        if (page === 'skills' && !allowed(file.path)) location.hash = fileLink('files', file.path);
-        else select(file.path);
-      },
-    };
+    return workspaceMarkdownLinks(files, selected, (file) => {
+      if (page === 'skills' && !allowed(file.path)) location.hash = fileLink('files', file.path);
+      else select(file.path);
+    });
   }
   async function select(selected) {
     if (!files.has(selected) || active === selected) return;
