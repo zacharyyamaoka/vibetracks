@@ -318,6 +318,81 @@ def test_inline_diagram_is_real_report_media(fixture):
     assert lint()[1]["onboarding"][0]["status"] == "ready"
 
 
+@pytest.mark.parametrize("prefix", ["# Working notes\n\n", "<!--\n# Working notes\n-->\n\n"])
+def test_the_analysis_row_must_actually_be_titled_new_track_report(fixture, prefix):
+    _, _, folder, _ = fixture
+    write_ready(folder)
+    put(folder, onboarding.INDEX, prefix + index_for())
+    commit(folder, "Report with a different Analysis row title")
+
+    code, result = lint()
+    finding = result["onboarding"][0]
+    assert code == 1 and finding["status"] == "invalid"
+    assert "Analysis title" in finding["message"] and "Working notes" in finding["message"]
+
+
+def test_analysis_title_ignores_front_matter_and_fenced_examples(fixture):
+    _, _, folder, _ = fixture
+    write_ready(folder)
+    prefix = "---\ntitle: Draft review\n# A front matter comment\n...\n\n```md\n# Example\n```\n\n"
+    put(folder, onboarding.INDEX, (prefix + index_for().replace("# New Track Report\n", "# New Track Report ##\n"))
+        .replace("\n", "\r\n"))
+    commit(folder, "Report title below front matter and an example")
+    assert lint()[1]["onboarding"][0]["status"] == "ready"
+
+
+@pytest.mark.parametrize(("opener", "reason"), [
+    ("---\ntitle: New Track Report\n---\n", "the file name as its Analysis title"),
+    ("<!--\n# New Track Report\n-->\n# Working notes\n", "needs readable content for a New Track Report H1"),
+])
+def test_analysis_requires_a_visible_report_heading(fixture, opener, reason):
+    _, _, folder, _ = fixture
+    write_ready(folder)
+    body = index_for().split("\n", 1)[1]
+    put(folder, onboarding.INDEX, opener + body)
+    commit(folder, "Report without a visible title")
+
+    code, result = lint()
+    finding = result["onboarding"][0]
+    assert code == 1 and finding["status"] == "invalid"
+    assert reason in finding["message"]
+
+
+@pytest.mark.parametrize(("original", "replacement", "expected"), [
+    ('<h1>New Track Report</h1>', '<h1 hidden>New Track Report</h1>', "heading"),
+    ('<img src=', '<img hidden src=', "image, video or diagram"),
+    ('<img src="hero.png" alt="Objective baseline chart">',
+     '<div inert><img src="hero.png" alt="Objective baseline chart"></div>', "image, video or diagram"),
+    ('<img src="hero.png" alt="Objective baseline chart">',
+     '<noscript><img src="hero.png" alt="Objective baseline chart"></noscript>', "image, video or diagram"),
+    ('<section id="prior-art">', '<section hidden id="prior-art">', "prior-art"),
+])
+def test_hidden_html_does_not_satisfy_the_report(fixture, original, replacement, expected):
+    _, _, folder, _ = fixture
+    write_ready(folder)
+    put(folder, onboarding.REPORT, report_for().replace(original, replacement))
+    commit(folder, "Report with hidden required content")
+
+    code, result = lint()
+    finding = result["onboarding"][0]
+    assert code == 1 and finding["status"] == "invalid"
+    assert expected in finding["message"]
+
+
+@pytest.mark.parametrize(("base", "status"), [("media/", "ready"), ("https://example.invalid/", "invalid")])
+def test_report_media_uses_its_document_base(fixture, base, status):
+    _, _, folder, _ = fixture
+    write_ready(folder)
+    put(folder, "site/analysis/media/report-chart.png", GOOD_PNG)
+    source = "report-chart.png" if status == "ready" else "hero.png"
+    put(folder, onboarding.REPORT, report_for(source=source).replace("<head>", f'<head><base href="{base}">'))
+    commit(folder, "Report with an explicit base URL")
+
+    code, result = lint()
+    assert result["onboarding"][0]["status"] == status
+    assert code == (1 if status == "invalid" else 0)
+
+
 @pytest.mark.parametrize("media", [
     "",
     "![Missing chart](../site/analysis/missing.png)",

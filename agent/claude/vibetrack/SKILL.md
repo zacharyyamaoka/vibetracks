@@ -1,6 +1,6 @@
 ---
 name: vibetrack
-description: Make a new Vibe Tracks track (a black-box agent repo) for something Zach wants to track, or work an existing one. "Make a new /vibetrack for X", "a new track for X", "make a black box agent for X" all mean - a new repo from the blackbox_agent template (`vt create`), listed in his local Vibe Tracks under the right parent, with researched success proposals, an objective and gates, a ruler and baseline, an idea queue, a first sprint and a New Track Report. Also use on /vibetrack <track>, "brief me on the track", or when a track is named to work on.
+description: Make a new Vibe Tracks track or black-box agent, finish a track's onboarding, or brief or work an existing track. Use on /vibetrack, "a new track for X", "make a black box agent for X", or "brief me on the track". Create a local blackbox_agent repo with researched success proposals, objective and gates, a ruler and baseline, an idea queue, a first sprint and a New Track Report.
 ---
 
 # /vibetrack
@@ -14,12 +14,13 @@ vibetrack or track for X."* Agents may create, rename, move and remove tracks wi
 
 Read the [new-track checklist](references/new-track.md) for the repo files, review report and verification.
 
-1. **Load the context for X.** Start with the exact invocation, available chat and workspace instructions. Open
-   the relevant vault history, including imported Sources, and inspect existing boxes and proposals. Reuse a box
-   that already covers the work.
-2. **Create the local track** under the closest existing parent from `vt tree list` with
-   `vt create "<X> Agent" --parent <id> --dir ~/<x>_agent`. The command scaffolds and lists it. Save the request,
-   provenance, constraints and relevant findings in the box so another agent can work from the checkout.
+1. **Load the context for X.** Start with the exact invocation, available chat, attachments and workspace
+   instructions. Search the vault, including imported Sources, and inspect existing boxes, proposals and related
+   repository history. Reuse a box that already covers the work.
+2. **Create the local track.** Use the named parent or top-level placement. If neither is specified, choose the
+   closest relevant parent from `vt tree list` or leave it top-level and state your assumption. Run
+   `vt create "<X> Agent" --parent <id> --dir ~/<x>_agent`, omitting `--parent` for top-level placement. Save the
+   request, provenance, constraints and findings according to the checklist so a fresh agent can work from the box.
 3. **Research and share the working choice.** Follow the local pass with a search of online primary sources.
    As soon as the evidence supports a choice, post three objective and gate proposals, the five sources that
    most influenced them, what each taught you and which proposal you are taking. Send this in chat while the
@@ -28,8 +29,9 @@ Read the [new-track checklist](references/new-track.md) for the repo files, revi
    measurable sprint goals and pick one for a few hours to a couple of days (one week at most).
 5. **Leave a review Zach can revisit.** Commit the media-rich **New Track Report** in Black box → Analysis and
    the working track files. Share the full idea queue, its strategy, all three goals, your pick and the report in
-   chat. Start the first idea as soon as the chosen ruler and sprint are ready. Record what started, then check
-   `blackbox check`, `vt check --onboarding`, and the actual dashboard. Publish privately and link the vault hub note.
+   chat. Tell Zach where to review the ruler and give feedback. Start the first idea as soon as the chosen ruler
+   and sprint are ready. Record concrete work or a run. Verify with `blackbox check`, `vt check --onboarding`,
+   and the actual dashboard. Publish privately and link the vault hub note.
 
 Many tracks at once: make every folder and tree entry first (`vt create` is quick), so the sidebar shows them all at
 once, then fill them in in parallel, one builder per related group, each owning only its own boxes.

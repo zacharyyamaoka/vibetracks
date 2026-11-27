@@ -109,10 +109,10 @@ and returns the observed active peers on that track. Use their native session me
 
 ## Start a new track with an agent
 
-The installed Vibe Track skill gives Codex and Claude Code the same onboarding checklist. The agent starts with the
-current request and available chat, then searches the vault including imported Sources, checks existing tracks and
-researches online primary sources. The track saves the original request and links the evidence, decisions and active
-sprint from its `AGENTS.md` so a fresh worker can pick up the work.
+The installed `/vibetrack` skill gives Codex and Claude Code the same onboarding checklist. The agent starts with
+the request, attachments and chat context available in the session. It checks the vault including imported Sources,
+existing tracks and related repository history, then researches online primary sources. The track records the request
+and links its evidence, decisions and active sprint from `AGENTS.md` so a fresh worker can pick up the work.
 Before freezing the ruler it shares three ways to define success with gates, the five most influential source lessons,
 and its working choice in chat. It keeps working, shares at least ten ordered experiments and three measurable sprint
 goals, and starts the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**.
@@ -120,11 +120,12 @@ The same review is available as HTML from the dashboard switcher. [Onboarding ch
 [Review source](reports/vibetrack-onboarding.html) ·
 [Local walkthrough](http://127.0.0.1:38205/bdb1d5f1703a30fe363398968238837104eb54bb/reports/vibetrack-onboarding.html)
 
-`vt create` on its own makes the local scaffold. Run `vt check` from that track's folder or use
-`vt check --onboarding` for all newly created local tracks. The linter looks for the committed New Track Report
-and a local visual in Analysis. New registrations also require 3 success proposals, at least 5 prior-art entries,
+`vt create` and the sidebar’s **New track → Create** make the local scaffold. Use `/vibetrack` to have an agent fill
+it in. Run `vt check` from that track's folder or use `vt check --onboarding` for all newly created local tracks.
+The linter checks for a committed Analysis entry titled **New Track Report**, with a local visual in each format.
+New registrations also require 3 success proposals, at least 5 prior-art entries,
 at least 10 ideas, 3 sprint goals, and a selected proposal and sprint in the HTML report. A missing or invalid
-report fails the check after 24 hours by default. Set
+report fails the next check at or after 24 hours by default. Set
 `report_after_hours` under `[onboarding]` in the local Vibe Tracks `config.toml` to change the grace period.
 
 ## The page

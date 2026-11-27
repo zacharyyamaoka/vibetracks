@@ -7,11 +7,12 @@ import math
 import posixpath
 import re
 import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from . import boxes, config, rules
 
@@ -32,8 +33,7 @@ SECTIONS = {"success-proposals": "Success proposals", "prior-art": "Prior art", 
 SHAPES = {"path": ("d",), "rect": ("width", "height"), "circle": ("r",), "ellipse": ("rx", "ry"),
           "line": ("x2", "y2"), "polyline": ("points",), "polygon": ("points",)}
 HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
-INERT = ("script", "style", "template")
-HIDDEN_TAGS = frozenset((*INERT, "head", "iframe", "noscript", "textarea", "title"))
+HIDDEN_TAGS = frozenset(("script", "style", "template", "head", "iframe", "noscript", "textarea", "title"))
 VOID_TAGS = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
                        "track", "wbr"))
 ITEM_ATTRIBUTE = "data-vt-item"
@@ -61,69 +61,6 @@ def report_href(track: str) -> str:
     return f"/box/{track}/analysis/new-track-report.html"
 
 
-class _Report(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.markers: list[str] = []
-        self.media: list[str] = []
-        self.headings: list[str] = []
-        self.inline_svg = False
-        self.sections: dict[str, list[str]] = {name: [] for name in SECTIONS}
-        self._heading_tag = ""
-        self._heading: list[str] = []
-        self._inert = 0
-        self._video = 0
-        self._svg = 0
-        self._sections: list[str | None] = []
-
-    def handle_starttag(self, tag, attributes):
-        values = dict(attributes)
-        if tag in INERT:
-            self._inert += 1
-        if self._inert:
-            return
-        if tag == "meta" and values.get("name") == MARKER:
-            self.markers.append(values.get("content") or "")
-        if tag in HEADINGS:
-            self._heading_tag = tag
-            self._heading = []
-        if tag == "section":
-            self._sections.append(values.get("id"))
-        if tag == "video":
-            self._video += 1
-        if tag == "svg":
-            self._svg += 1
-        if self._svg and any(values.get(attribute) for attribute in SHAPES.get(tag, ())):
-            self.inline_svg = True
-        if tag in ("img", "video") or (tag == "source" and self._video):
-            if source := values.get("src"):
-                self.media.append(source)
-
-    def handle_endtag(self, tag):
-        if tag in INERT:
-            self._inert = max(0, self._inert - 1)
-        if self._inert:
-            return
-        if tag == self._heading_tag:
-            if tag == "h1":
-                self.headings.append(" ".join("".join(self._heading).split()))
-            self._heading_tag = ""
-        if tag == "section" and self._sections:
-            self._sections.pop()
-        if tag == "video":
-            self._video = max(0, self._video - 1)
-        if tag == "svg":
-            self._svg = max(0, self._svg - 1)
-
-    def handle_data(self, data):
-        if self._inert:
-            return
-        if self._heading_tag:
-            self._heading.append(data)
-        elif section := next((name for name in reversed(self._sections) if name in SECTIONS), None):
-            self.sections[section].append(data)
-
-
 @dataclass
 class _ReportItem:
     chosen: bool
@@ -136,39 +73,67 @@ class _ReportElement:
     section: str | None = None
     hidden: bool = False
     item: _ReportItem | None = None
+    heading: list[str] | None = None
 
 
-class _ReportItems(HTMLParser):
-    """Read the text of the marked report entries, excluding hidden and nested item markers."""
+class _Report(HTMLParser):
+    """Read report content with the same visibility rules for media, headings and marked entries."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
+        self.markers: list[str] = []
+        self.media: list[str] = []
+        self.headings: list[str] = []
+        self.inline_svg = False
+        self.base_href: str | None = None
+        self.sections: dict[str, list[str]] = {section: [] for section in SECTIONS}
         self._elements = [_ReportElement("")]
         self._items: dict[str, list[_ReportItem]] = {section: [] for section in ITEM_RULES}
 
     def handle_starttag(self, tag, attributes):
-        if tag in VOID_TAGS:
-            return
         values = dict(attributes)
         parent = self._elements[-1]
-        section = values.get("id") if tag == "section" and values.get("id") in ITEM_RULES else parent.section
         hidden = parent.hidden or tag in HIDDEN_TAGS or "hidden" in values or "inert" in values
+        if tag == "meta" and values.get("name") == MARKER and (not hidden or parent.tag == "head"):
+            self.markers.append(values.get("content") or "")
+        if tag == "base" and self.base_href is None and "href" in values and (not hidden or parent.tag == "head"):
+            self.base_href = values["href"] or ""
+        if not hidden:
+            if tag in ("img", "video") or tag == "source" and any(element.tag == "video" for element in self._elements):
+                if source := values.get("src"):
+                    self.media.append(source)
+            if (tag in SHAPES and any(values.get(attribute) for attribute in SHAPES[tag])
+                    and any(element.tag == "svg" for element in self._elements)):
+                self.inline_svg = True
+        if tag in VOID_TAGS:
+            return
+        section = values.get("id") if tag == "section" and values.get("id") in SECTIONS else parent.section
         item = parent.item if section == parent.section else None
         if not hidden and item is None and section is not None and values.get(ITEM_ATTRIBUTE) == ITEM_RULES[section][0]:
             item = _ReportItem(chosen=CHOSEN_ATTRIBUTE in values)
             self._items[section].append(item)
-        self._elements.append(_ReportElement(tag, section, hidden, item))
+        heading = [] if tag == "h1" and not hidden else parent.heading
+        self._elements.append(_ReportElement(tag, section, hidden, item, heading))
 
     def handle_endtag(self, tag):
         for index in range(len(self._elements) - 1, 0, -1):
-            if self._elements[index].tag == tag:
+            element = self._elements[index]
+            if element.tag == tag:
+                if tag == "h1" and not element.hidden and element.heading is not None:
+                    self.headings.append(" ".join("".join(element.heading).split()))
                 del self._elements[index:]
                 break
 
     def handle_data(self, data):
         element = self._elements[-1]
-        if not element.hidden and element.item is not None:
+        if element.hidden:
+            return
+        if element.item is not None:
             element.item.content.append(data)
+        if element.heading is not None:
+            element.heading.append(data)
+        if element.section is not None and not any(parent.tag in HEADINGS for parent in self._elements):
+            self.sections[element.section].append(data)
 
     def problems(self) -> list[str]:
         problems = []
@@ -231,7 +196,7 @@ def _media_signature(suffix: str, data: bytes) -> bool:
                 re.search(rb"<(?:path|rect|circle|ellipse|line|polyline|polygon|text|image)(?:\s|>)", data))
 
 
-def _valid_media(folder: Path, revision: str, source: str, *, from_markdown: bool = False) -> bool:
+def _valid_media(folder: Path, revision: str, source: str, *, from_markdown: bool = False, base_href: str = "") -> bool:
     extensions = IMAGE_EXTENSIONS if from_markdown else MEDIA_EXTENSIONS
     if source.startswith("data:"):
         media, _, value = source.partition(",")
@@ -246,7 +211,8 @@ def _valid_media(folder: Path, revision: str, source: str, *, from_markdown: boo
             return False
         return _media_signature(ext, header)
     try:
-        ref = urlsplit(source)
+        # WHY: an authored <base> changes where the browser gets the visual, even if the default path has a blob.
+        ref = urlsplit(source if from_markdown else urljoin(urljoin(REPORT, base_href), source))
     except ValueError:
         return False
     raw = unquote(ref.path)
@@ -254,8 +220,9 @@ def _valid_media(folder: Path, revision: str, source: str, *, from_markdown: boo
         return False
     # WHY: Blackbox resolves Markdown embeds from the note's folder or the box root, and carries the named images.
     # Standalone HTML opens under site/, so its relative assets must come from there.
-    base = posixpath.dirname(INDEX if from_markdown else REPORT)
-    name = posixpath.normpath(raw.lstrip("/") if from_markdown and raw.startswith("/") else posixpath.join(base, raw))
+    if from_markdown:
+        raw = raw.lstrip("/") if raw.startswith("/") else posixpath.join(posixpath.dirname(INDEX), raw)
+    name = posixpath.normpath(raw)
     if not from_markdown and not name.startswith("site/"):
         return False
     if any(part.startswith(".") for part in PurePosixPath(name).parts):
@@ -278,32 +245,48 @@ def _substantive(text: str) -> bool:
     return bool(words) and " ".join(words) not in {"todo", "tbd", "placeholder", "coming soon", "fill in"}
 
 
-def _index_contents(text: str) -> tuple[bool, list[str], list[str]]:
-    head = False
+def _markdown_lines(text: str) -> Iterator[str]:
     fence = ""
+    for line in text.splitlines():
+        if marker := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
+            if not fence or (marker[1][0] == fence[0] and len(marker[1]) >= len(fence)):
+                fence = "" if fence else marker[1]
+        elif not fence:
+            yield line
+
+
+def _analysis_title(text: str) -> str | None:
+    # WHY: Blackbox's Analysis fold uses the first unindented H1 outside code fences, including one in a comment.
+    # A later heading can be right in the preview while the row still has the wrong title.
+    for line in _markdown_lines(text):
+        heading = re.match(r"^#[ \t]+(.*?)[ \t]*(?:[ \t]#+[ \t]*)?$", line)
+        if heading and heading[1]:
+            return heading[1]
+    return None
+
+
+def _index_contents(text: str) -> tuple[bool, list[str], list[str]]:
+    title = None
     section = ""
     sections: dict[str, list[str]] = {name: [] for name in SECTIONS.values()}
     owners = {name.casefold(): name for name in sections}
     images: list[str] = []
-    for line in re.sub(r"<!--.*?-->", "", text, flags=re.S).splitlines():
-        if marker := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
-            if not fence or (marker[1][0] == fence[0] and len(marker[1]) >= len(fence)):
-                fence = "" if fence else marker[1]
-            continue
-        if fence or line.startswith(("    ", "\t")):
+    for line in _markdown_lines(re.sub(r"<!--.*?-->", "", text, flags=re.S)):
+        if line.startswith(("    ", "\t")):
             continue
         rendered = INLINE_CODE.sub("", line)
         images.extend(match[1].strip("<>") for match in NOTE_IMAGE.finditer(rendered))
         images.extend(match[1].strip() for match in NOTE_EMBED.finditer(rendered))
         if heading := re.match(r"^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$", line):
             label = " ".join(heading[2].split())
-            head |= len(heading[1]) == 1 and label == "New Track Report"
+            if title is None and len(heading[1]) == 1:
+                title = label
             if len(heading[1]) <= 2 or label.casefold() in owners:
                 section = owners.get(label.casefold(), "")
             continue
         if section:
             sections[section].append(line)
-    return head, [name for name, lines in sections.items() if not _substantive(" ".join(lines))], images
+    return title == "New Track Report", [name for name, lines in sections.items() if not _substantive(" ".join(lines))], images
 
 
 def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str, str]:
@@ -312,7 +295,14 @@ def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str
         missing = " and ".join(path for path, blob in ((REPORT, report), (INDEX, index)) if not blob)
         return "missing", f"commit {missing} so the New Track Report opens from Analysis"
     try:
-        title, missing, images = _index_contents(_committed_text(folder, index))
+        text = _committed_text(folder, index).removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+        header = re.match(r"^---[ \t]*\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\n|$)", text, re.M)
+        body = text[header.end():] if header else text
+        shown_title = _analysis_title(body)
+        if shown_title != "New Track Report":
+            current = repr(shown_title) if shown_title is not None else "the file name"
+            return "invalid", f"{INDEX} has {current} as its Analysis title. Start the note with # New Track Report"
+        title, missing, images = _index_contents(body)
         if not title or missing:
             needed = [*([] if title else ["a New Track Report H1"]), *missing]
             return "invalid", f"{INDEX} needs readable content for {', '.join(needed)}"
@@ -329,17 +319,14 @@ def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str
         return "invalid", f"{REPORT} needs the New Track Report heading and one {MARKER} meta tag for {track}"
     if missing := [name for name, text in parser.sections.items() if not _substantive(" ".join(text))]:
         return "invalid", f"{REPORT} needs readable content in these sections: {', '.join(missing)}"
-    if not parser.inline_svg and not any(_valid_media(folder, revision, source) for source in parser.media):
+    if not parser.inline_svg and not any(_valid_media(folder, revision, source, base_href=parser.base_href or "")
+                                         for source in parser.media):
         return "invalid", f"{REPORT} needs a real embedded image, video or diagram, or a relative asset committed under site/"
     if not any(_valid_media(folder, revision, source, from_markdown=True) for source in images):
         return "invalid", (f"{INDEX} needs a visible local image committed with the report, "
                            "for example ![Baseline chart](../site/analysis/chart.svg)")
-    if version >= 2:
-        items = _ReportItems()
-        items.feed(html)
-        items.close()
-        if problems := items.problems():
-            return "invalid", f"{REPORT}: " + "; ".join(problems)
+    if version >= 2 and (problems := parser.problems()):
+        return "invalid", f"{REPORT}: " + "; ".join(problems)
     return "ready", f"{REPORT} is ready in Analysis"
 
 

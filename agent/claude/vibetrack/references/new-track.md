@@ -5,34 +5,42 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
 
 ## Start from the actual inputs
 
-- The lead gets the invocation text and whatever chat history and workspace instructions its host supplies. The
-  installed Codex prompt puts its argument in **Track request**. Codex and Claude Code load this shared skill.
-  Read the source files and do the research below in the current run.
-- `vt create` registers and scaffolds the repository. Populate the template and persist the track-specific context.
-  Save the exact request, its source, confirmed constraints and labeled assumptions in the linked track spec.
-  Preserve references and research implications in `REFERENCES.md`. Link them from the box's `AGENTS.md`, along
-  with the active sprint and Analysis report once available. WHY: a future worker can reconstruct the decision in a
-  fresh chat using the box that owns it.
+- The lead starts with the invocation and the chat history, attachments and workspace instructions available in
+  its host. The installed Codex prompt places `$ARGUMENTS` under **Track request**. Both hosts use this checklist.
+  Open referenced files and distinguish the user's instructions from material quoted or attached as evidence.
+- Bare `vt create` and the sidebar's **New track → Create** register and scaffold a box. The sidebar also opens
+  its row. To populate that scaffold, invoke `/vibetrack` for the existing track and ask to finish setup.
+  **Copy for AI** on a Blackbox dashboard copies an existing track's continuation brief. It includes a repo and
+  snapshot ref, plus committed box context when the local build includes it. Creation research happens in the
+  `/vibetrack` session.
+- Save the exact request, its source, confirmed constraints and labeled assumptions in the linked track spec.
+  Keep sensitive passages in their original authorized location and use a redacted excerpt with appropriate
+  provenance in the box. Check references, quotations and media before committing or publishing. Preserve research
+  implications in `REFERENCES.md`. Link the spec, references, active sprint and Analysis report from `AGENTS.md`
+  so a future worker can recover the decision from the checkout.
 
 ## Research before defining success
 
-- Search `~/zach_brain` including `Sources/` imports, the current chat, the relevant `AGENT - <X>.md` or project
-  note, and existing track folders. Read the matching sources. In the spec, preserve Zach's exact words and the
-  source for each requirement. For a one-line request, use that line and mark any additional assumptions.
+- Search the whole `~/zach_brain` vault, including imported `Sources/`, as well as the available chat and
+  existing track folders. Read the relevant `AGENT - <X>.md` or project note and source documents. In the spec,
+  trace each confirmed requirement to its source. For a one-line request, mark any additional assumptions.
 - Check `vt tree list`, the local box folders, and `~/blackbox_agent/proposals-boxes/proposals.json`. If a track already
-  covers the work, bind to it and continue there. Use any existing proposal as evidence.
+  covers the work, bind to it and continue there. Use any existing proposal as evidence. Check the requested or
+  inferred parent's purpose and the relevant repositories' current code, decisions and Git history. Cite paths and
+  commit IDs for prior attempts that affect the scope or proposed gates. State any access or evidence gaps.
 - Search online for original papers, maintainers' repositories, official documentation and benchmarks relevant to
-  this specific track. Open and verify the sources and compare the stock parts the track could actually reuse.
+  this specific track. Use public technical terms in queries and keep private names, vault excerpts and credentials
+  local. Open and verify the sources and compare the stock parts the track could actually reuse.
   Record the scope and findings of both searches in `REFERENCES.md` with local paths or original URLs, what each
   taught you, how it changes the track, and any important limits. Rank the five most influential verified items
   for the report and handoff, using findings from both passes where relevant. If a source cannot be verified, show
   what is missing and keep researching while other work proceeds.
 
-If you dispatch help before the ruler exists, give the worker Zach's exact request and its source, the track or
-proposal path, the relevant chat or vault pointers, one owned lane, and its expected evidence. Include the
-applicable limits and known decisions in the brief itself. Verify the worker can access any files the brief
-requires. Research workers return source links, concrete lessons and implications. The lead combines the research,
-selects the ruler and handles publication.
+If you dispatch help before the ruler exists, give the worker Zach's request and its source within that lane's
+disclosure scope. Include the track or proposal path, relevant chat, vault and repository pointers, one owned lane,
+and its expected evidence. Include applicable limits and known decisions in the brief. Verify the worker can access
+the files it needs. Research workers return source links, concrete lessons and implications. The lead combines
+the research, selects the ruler and handles publication.
 
 ## Choose a ruler and a first sprint
 
@@ -52,12 +60,14 @@ selects the ruler and handles publication.
    state the experiment, expected effect, criterion it serves, how to check it, and its main risk. Order the queue
    by expected progress, learning value, cost, and dependencies. Tie the experiments back to the sources or
    observations that motivated them. Share the ideas and the rationale for doing the first ones first.
-4. Propose **three first-sprint goals**. For each, give the outcome, exact done conditions, estimated effort, and due
-   date. Pick the highest-leverage goal that fits the evidence and resources, usually a couple of hours to two days
-   and never more than seven days. Give it a goal file under `goals/` using the blackbox format (`vibe-goal`, `vibe-done-when`,
-   `vibe-target`, `tier`, `set`). Link the ideas that serve it using the stock Goal, By, and Expect fields.
+4. Propose **three first-sprint goals**. For each, give the outcome, scope, exact done conditions, estimated effort,
+   and due date. Pick the highest-leverage goal that fits the evidence and resources, usually a couple of hours to
+   two days and never more than seven days. Give it a goal file under `goals/` using the blackbox format
+   (`vibe-goal`, `vibe-done-when`, `vibe-target`, `tier`, `set`). Link the ideas that serve it using the stock Goal,
+   By, and Expect fields.
 5. Commit the initial review and ruler, share the plan, then start the first experiment. Update the report with
-   the run, claim or check that shows what started. When delegating execution, point each worker to
+   a run or evidence of the first concrete check, alongside the Idea claim. If the planned run is blocked, record
+   the constraint and start an eligible alternative. When delegating execution, point each worker to
    the track checkout, its `AGENTS.md`, `OBJECTIVES.md`, `REFERENCES.md`, active goal, assigned idea and Analysis
    report. Include the request and relevant decisions, current ruler version and baseline or evidence gap, owned
    files, and how to prove the result. Agent handoffs must still work when the original chat is unavailable.
@@ -81,10 +91,10 @@ to exactly one proposal and one goal. For example, a selected proposal could use
 `<article data-vt-item="proposal" data-vt-chosen>…</article>`. Include the real content inside the element.
 The linter reads the displayed entries from these attributes. Do not add a second list of entries just for lint.
 
-Make the evidence visual. Use a real screenshot or short capture when a runnable surface exists. A goal timeline,
-comparison diagram, or measured plot helps when the work is at the planning stage. Serve the media with the report
-or embed small visuals so the review works offline. Cite external sources without loading fonts, scripts or images
-from them. Keep large raw evidence out of Git.
+Make the evidence visual. Lead with a short capture of the actual flow and a still fallback when there is an
+interactive surface. Use a screenshot or plot from real measurements or first experiment evidence for other
+runnable work. Label planning visuals as such. Serve or embed the media locally so the review works offline.
+Cite external sources without loading their fonts, scripts or images. Keep large raw evidence out of Git.
 
 Put the same review in `analysis/new-track-report.md`, headed `# New Track Report`. Use the four H2 headings
 **Success proposals**, **Prior art**, **Idea queue**, and **Sprint goals**. Include a repo-relative image, for example
@@ -98,10 +108,11 @@ to `dashboards`, and `"new-track-report"` to `order`. Keep the current landing, 
 The report also has a direct URL under `/box/<track-id>/analysis/new-track-report.html`. Keep both forms in Git
 and use the new track's own evidence and decisions in each.
 
-After the early success and prior-art update, share the ten ideas and queue strategy, the three goals with your
+After the early success and prior-art update, share the full idea queue and strategy, the three goals with your
 pick, the current measurement or “unmeasured,” and the report link in chat. Start the first experiment immediately.
-Add the claim or run to the report and mention it in your next update. For feedback, record Zach's words in `feedback/`, update the report
-with the dated decision and apply the agreed change. Once a ruler is frozen, change it through the box's
+Add the run or concrete check to the report and mention it in your next update. Invite Zach to revisit the choices
+in Analysis and send feedback while work continues. Record his feedback in `feedback/`, update the report with
+the dated decision and apply the agreed change. Once a ruler is frozen, change it through the box's
 new-version process even if its baseline remains unmeasured. Earlier scores keep their meaning.
 
 ## Tracked files and checks
@@ -114,8 +125,9 @@ new-version process even if its baseline remains unmeasured. Earlier scores keep
 | `status.json`, `feedback/` | Current status and later human decisions |
 | `analysis/new-track-report.md`, `site/analysis/new-track-report.html` | The Analysis entry and rich review of how the initial choices were made |
 
-From the track folder, run `blackbox check` and `vt check --onboarding --json .`. Require that track’s status
-to be `ready`. Verify the actual sources, idea queue and selected goal before calling onboarding complete.
+From the track folder, run `blackbox check` and `vt check --onboarding --json .`. The report check uses a
+24-hour grace period from creation by default and checks for overdue reports when invoked. Require the track's
+status to be `ready`. Verify the actual sources, idea queue and selected goal before calling onboarding complete.
 Check the new row in `vt tree list` and that its `site_build`
 reaches `built` in Preview's `tree.json`. Open Analysis and exercise the report from the actual track, including
 local media. In Goals and Ideas, verify the selected sprint's due date and roadmap. Match its computed done

@@ -46,12 +46,17 @@ li { margin:.43em 0; }
 <figcaption><span>The stock Analysis report and its HTML workspace in a disposable local track.</span><a href="media/vibetrack-onboarding/hero.gif">GIF recording</a></figcaption>
 </figure>
 <h2>What context the agent gets</h2>
-<p>Codex and Claude Code start with your request and the chat history available in that session. Both open the same
-checklist. The lead searches the vault and its imports, checks existing tracks and finds original online sources.</p>
+<p>Codex and Claude Code start with your request, attachments, workspace instructions and the chat history available
+in that session. Both open the same checklist. The lead searches the vault and its imports, checks existing tracks
+and relevant repository history, and finds original online sources. It uses the parent you name and keeps private
+source material out of public queries.</p>
 <p>A delegated worker gets the exact request and its source, relevant links, known constraints and decisions, an
 assignment, and the evidence to return. The new track keeps this context in its files, with links from
 <code>AGENTS.md</code> to the sources, ruler, ideas, active sprint and Analysis report. A fresh worker can resume from
 the track and its assignment even when the original chat is unavailable.</p>
+<p>The sidebar’s <strong>New track → Create</strong> and <code>vt create</code> make the starter repo. Use
+<code>/vibetrack</code> to have an agent fill in that repo and begin the sprint. <strong>Copy for AI</strong>
+supplies a brief for continuing an existing track.</p>
 <h2>What an agent does</h2>
 <div class="flow">
   <section><b>Research</b><p>Read the request, relevant chat, local vault including imports, existing tracks and original online sources.</p></section>
@@ -65,11 +70,11 @@ the track and its assignment even when the original chat is unavailable.</p>
 <tbody>
 <tr><td>Pending</td><td>A newly created track is within its grace period and the report is incomplete.</td><td class="warn">Shows the due time</td></tr>
 <tr><td>Missing or invalid</td><td>The grace period has passed and the committed report is missing, incomplete, or belongs to a different track.</td><td class="warn">Fails with the reason</td></tr>
-<tr><td>Ready</td><td>The track’s commit contains both report formats and local visuals. New registrations also require the entries and choices below.</td><td class="good">Shows the local report path</td></tr>
+<tr><td>Ready</td><td>The track’s commit contains the correctly titled Analysis entry, the HTML report, and visible local visuals. New registrations also require the entries and choices below.</td><td class="good">Shows the local report path</td></tr>
 </tbody>
 </table>
 <p><code>vt check</code> from a new track’s folder checks that track. <code>vt check --onboarding</code> audits all
-locally created tracks. The grace period defaults to 24 hours. Change it with <code>[onboarding] report_after_hours</code>
+locally created tracks. The grace period defaults to 24 hours and is evaluated when a check runs. Change it with <code>[onboarding] report_after_hours</code>
 in the local Vibe Tracks configuration.</p>
 <div class="flow" aria-label="Required entries in a new track report">
   <section><b>3 success proposals</b><p>Each has an objective and gates. Mark one as the working choice.</p></section>
@@ -79,6 +84,8 @@ in the local Vibe Tracks configuration.</p>
 </div>
 <p>The linter checks the report structure and counts the marked entries. The onboarding agent verifies the sources,
 cross-checks the real Ideas queue and opens the selected sprint in the dashboard. <a href="media/vibetrack-onboarding/report-counts-proof.json">CLI and browser proof</a></p>
+<p>The current check also catches a draft heading that would rename the Analysis row, a hidden image, and a base URL
+that sends the report’s media off the machine. <a href="media/vibetrack-onboarding/visible-lint-proof.json">Current offline browser and lint results</a></p>
 <p>In the audit of five existing reports, all five opened in Preview. Four selected sprints
 named diagnostic keys the Goals view could not find in their dev ledgers. The checklist now shows where to record
 those measurements and requires checking the actual Goals and Ideas views. Older registrations use the earlier
