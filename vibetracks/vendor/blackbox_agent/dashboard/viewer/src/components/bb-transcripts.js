@@ -83,6 +83,8 @@ export class BBTranscripts extends BBElement {
 .bb-section[data-type="bb-transcripts"]:has(bb-transcripts[hidden]) { display: none; }
 bb-transcripts h2 { font-size: 16px; margin: .25rem 0 .7rem; }
 bb-transcripts data-views { height: 360px; }
+/* WHY this record opens for the prompt. Source mode still shows the archive header verbatim. */
+bb-transcripts .md-properties-block { display: none; }
 .bb-transcript-tools { display: flex; flex-wrap: wrap; gap: .5rem; }
 .bb-transcript-tools:empty, bb-transcripts [role="status"]:empty { display: none; }
 .bb-transcript-tools select { font: inherit; color: inherit; background: var(--bb-bg); padding: 4px; border: 1px solid var(--bb-rule); }
