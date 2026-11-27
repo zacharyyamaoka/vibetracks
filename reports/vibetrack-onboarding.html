@@ -15,7 +15,7 @@ h2 { margin:40px 0 14px; font-size:25px; line-height:1.2; }
 a { color:var(--accent); text-underline-offset:.19em; }
 p { max-width:76ch; }
 figure { margin:24px 0; }
-video, .fallback img { display:block; width:100%; border:1px solid var(--edge); border-radius:12px; background:var(--panel); }
+video, .fallback img, .evidence { display:block; width:100%; border:1px solid var(--edge); border-radius:12px; background:var(--panel); }
 figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 24px; margin-top:10px; }
 .flow { display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--edge); border:1px solid var(--edge); border-radius:9px; overflow:hidden; }
 .flow section { padding:18px; background:var(--panel); }
@@ -39,11 +39,11 @@ li { margin:.43em 0; }
 <p>Vibe Tracks onboarding review · November 26, 2026</p>
 </header>
 <figure>
-<video controls muted autoplay loop playsinline preload="metadata" poster="media/vibetrack-onboarding/analysis.png" aria-label="Opening the New Track Report from Black box Analysis and the dashboard switcher">
+<video controls muted autoplay loop playsinline preload="metadata" poster="media/vibetrack-onboarding/analysis.png" aria-label="Opening the report, Ideas and Goals on a fresh track">
   <source src="media/vibetrack-onboarding/hero.webm" type="video/webm">
-  <a class="fallback" href="media/vibetrack-onboarding/hero.gif"><img src="media/vibetrack-onboarding/hero.gif" alt="Recording of the Analysis and report workspace"></a>
+  <a class="fallback" href="media/vibetrack-onboarding/hero.gif"><img src="media/vibetrack-onboarding/hero.gif" alt="Recording of Analysis, the report, Ideas and Goals"></a>
 </video>
-<figcaption><span>The stock Analysis report and its HTML workspace in a disposable local track.</span><a href="media/vibetrack-onboarding/hero.gif">GIF recording</a></figcaption>
+<figcaption><span>Analysis, the New Track Report, Ideas and Goals in an offline Chromium run.</span><a href="media/vibetrack-onboarding/hero.gif">GIF recording</a></figcaption>
 </figure>
 <h2>What context the agent gets</h2>
 <p>Codex and Claude Code start with your request, attachments, workspace instructions and the chat history available
@@ -85,13 +85,23 @@ in the local Vibe Tracks configuration.</p>
 <p>The linter checks the report structure and counts the marked entries. The onboarding agent verifies the sources,
 cross-checks the real Ideas queue and opens the selected sprint in the dashboard. <a href="media/vibetrack-onboarding/report-counts-proof.json">CLI and browser proof</a></p>
 <p>For new registrations, the report’s idea IDs must resolve to distinct entries in the committed queue.
-The selected sprint must point to a committed goal note with an outcome, done conditions, due date, tier and set time.</p>
+The selected sprint must point to a committed goal note in the stock Goals format. The due time must fall
+after the set time and within seven days. The linter reports invalid dates, tiers and done conditions.</p>
 <p>The current check also catches a draft heading that would rename the Analysis row, a hidden image, and a base URL
 that sends the report’s media off the machine. <a href="media/vibetrack-onboarding/visible-lint-proof.json">Current offline browser and lint results</a></p>
 <p>In the audit of five existing reports, all five opened in Preview. Four selected sprints
 named diagnostic keys the Goals view could not find in their dev ledgers. The checklist now shows where to record
 those measurements and requires checking the actual Goals and Ideas views. Older registrations use the earlier
 report check. <a href="media/vibetrack-onboarding/prompt-handoff-audit.json">Track-by-track results</a></p>
+<h2 id="first-sprint">Goals before the first score</h2>
+<p>The offline run opens a track with ten ideas, a two-day sprint and no dev scores. Goals shows the selected sprint,
+the first linked idea and the reason its gate cannot be judged yet. The same run verifies that an invalid deadline
+and a sprint over seven days fail after the grace period. <a href="media/vibetrack-onboarding/first-sprint-proof.json">Exact app and check results</a></p>
+<figure>
+<a href="media/vibetrack-onboarding/goals.png"><img class="evidence" src="media/vibetrack-onboarding/goals.png"
+    alt="The fresh track's Goals page with one selected sprint and a pending dev result" loading="lazy"></a>
+<figcaption>The Goals view of the freshly created track.</figcaption>
+</figure>
 <h2>What informed the workflow</h2>
 <ul>
 <li>Keep one short agent entry point with the full operating instructions available when needed. <a href="https://agentskills.io/specification">Agent Skills specification</a></li>
