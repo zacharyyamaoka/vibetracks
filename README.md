@@ -118,7 +118,7 @@ and its working choice in chat. It keeps working, shares at least ten ordered ex
 goals, and starts the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**.
 The same review is available as HTML from the dashboard switcher. [Onboarding checklist](agent/claude/vibetrack/references/new-track.md) ·
 [Review source](reports/vibetrack-onboarding.html) ·
-[Local walkthrough](http://127.0.0.1:38205/bdb1d5f1703a30fe363398968238837104eb54bb/reports/vibetrack-onboarding.html)
+[Local walkthrough](http://127.0.0.1:38205/acb02c7f4d666d0e2495706a481a9a0d78258cf5/reports/vibetrack-onboarding.html)
 
 `vt create` and the sidebar’s **New track → Create** make the local scaffold. Use `/vibetrack` to have an agent fill
 it in. Run `vt check` from that track's folder or use `vt check --onboarding` for all newly created local tracks.
