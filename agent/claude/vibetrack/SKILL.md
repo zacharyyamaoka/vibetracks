@@ -63,7 +63,8 @@ solution, score it, keep the losers), and its OBJECTIVES.md is the whole outside
 space (PEP 0011, the older form) is worked through `vt brief <track>`, `vt claim` and `vt remember`; every `vt` verb is
 yours too (PEP 0011 §16).
 
-For a recently created box, run `vt check --onboarding --json .` in that checkout. If it reports `pending`,
-`missing`, or `invalid` and Zach asks to finish setup or repeats the new-track request for that box, complete
-the missing checklist steps in place. Use its current decisions, ruler, ideas and scores as evidence. A `ready`
-result goes through the existing-track workflow. A briefing or one-off request keeps its requested scope.
+When `/vibetrack <track-id>` names a registered box without a narrower task, run `vt check --onboarding --json .`
+in its checkout before picking work. Do the same when Zach asks to finish setup or repeats a new-track request
+for that box. If the report status is `pending`, `missing`, or `invalid`, complete the missing onboarding steps
+in place using its current decisions, ruler, ideas and scores. A `ready` result or a box without an onboarding
+record follows the existing-track workflow. A briefing or one-off request keeps its requested scope.

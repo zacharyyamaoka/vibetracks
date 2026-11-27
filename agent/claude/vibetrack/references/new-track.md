@@ -11,7 +11,7 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
   available. Distinguish the user's instructions from quoted or attached evidence. Record any unresolved reference
   and keep decisions that depend on it provisional while continuing work on independently supported parts.
 - Bare `vt create` and the sidebar's **New track → Create** register and scaffold a box. The sidebar also opens
-  its row. To have an agent populate and work that scaffold, invoke `/vibetrack` for the existing track.
+  its row. Run `/vibetrack <track-id>` to populate that scaffold or resume unfinished onboarding in place.
   **Copy for AI** on a Blackbox dashboard copies an existing track's continuation brief. It includes a repo and
   snapshot ref, plus committed box context when the local build includes it. Creation research happens in the
   `/vibetrack` session.
