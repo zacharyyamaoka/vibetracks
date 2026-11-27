@@ -90,6 +90,9 @@ In the HTML, put `data-vt-item="proposal"`, `data-vt-item="source"`, `data-vt-it
 to exactly one proposal and one goal. For example, a selected proposal could use
 `<article data-vt-item="proposal" data-vt-chosen>…</article>`. Include the real content inside the element.
 The linter reads the displayed entries from these attributes. Do not add a second list of entries just for lint.
+Put the same stable ID on each report idea with `data-vt-ref="I-001"` and on its checkbox in `ideas.md` with
+`^I-001`. On the selected sprint, put `data-vt-ref="goals/G1-<name>.md"` with its actual goal file path.
+The linter follows both into the committed working plan.
 
 Make the evidence visual. Lead with a short capture of the actual flow and a still fallback when there is an
 interactive surface. Use a screenshot or plot from real measurements or first experiment evidence for other

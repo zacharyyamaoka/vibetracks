@@ -7,6 +7,7 @@ import math
 import posixpath
 import re
 import subprocess
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -15,6 +16,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urljoin, urlsplit
 
 from . import boxes, config, rules
+from .check import front_matter
+from ..vendor.blackbox_agent.fold.lib import ideas_parse
 
 
 REPORT = "site/analysis/new-track-report.html"
@@ -38,6 +41,8 @@ VOID_TAGS = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input
                        "track", "wbr"))
 ITEM_ATTRIBUTE = "data-vt-item"
 CHOSEN_ATTRIBUTE = "data-vt-chosen"
+REF_ATTRIBUTE = "data-vt-ref"
+GOAL_PATH = re.compile(r"goals/G\d+-[^/\\\x00]+\.md\Z")
 # WHY: authors can use cards, tables, or lists. Mark the original visible content so there is no count to maintain twice.
 ITEM_RULES = {"success-proposals": ("proposal", 3, True), "prior-art": ("source", 5, False),
               "idea-queue": ("idea", 10, False), "sprint-goals": ("goal", 3, True)}
@@ -64,7 +69,12 @@ def report_href(track: str) -> str:
 @dataclass
 class _ReportItem:
     chosen: bool
+    ref: str
     content: list[str] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        return " ".join(self.content)
 
 
 @dataclass
@@ -110,7 +120,7 @@ class _Report(HTMLParser):
         section = values.get("id") if tag == "section" and values.get("id") in SECTIONS else parent.section
         item = parent.item if section == parent.section else None
         if not hidden and item is None and section is not None and values.get(ITEM_ATTRIBUTE) == ITEM_RULES[section][0]:
-            item = _ReportItem(chosen=CHOSEN_ATTRIBUTE in values)
+            item = _ReportItem(CHOSEN_ATTRIBUTE in values, values.get(REF_ATTRIBUTE) or "")
             self._items[section].append(item)
         heading = [] if tag == "h1" and not hidden else parent.heading
         self._elements.append(_ReportElement(tag, section, hidden, item, heading))
@@ -138,16 +148,18 @@ class _Report(HTMLParser):
     def problems(self) -> list[str]:
         problems = []
         for section, (kind, limit, exact) in ITEM_RULES.items():
-            texts = [(" ".join(item.content), item.chosen) for item in self._items[section]]
-            rendered = [(text, chosen) for text, chosen in texts if _substantive(text)]
-            count = len({" ".join(text.casefold().split()) for text, _ in rendered})
+            rendered = self.visible_items(section)
+            count = len({" ".join(item.text.casefold().split()) for item in rendered})
             if count < limit or (exact and count > limit):
                 quantity = "exactly" if exact else "at least"
                 problems.append(f"#{section} needs {quantity} {limit} distinct visible entries with "
                                 f'{ITEM_ATTRIBUTE}="{kind}" (found {count})')
-            if exact and sum(chosen for _, chosen in rendered) != 1:
+            if exact and sum(item.chosen for item in rendered) != 1:
                 problems.append(f"#{section} needs one {kind} marked {CHOSEN_ATTRIBUTE}")
         return problems
+
+    def visible_items(self, section: str) -> list[_ReportItem]:
+        return [item for item in self._items[section] if _substantive(item.text)]
 
 
 def _git(folder: Path, *args: str) -> subprocess.CompletedProcess:
@@ -289,6 +301,34 @@ def _index_contents(text: str) -> tuple[bool, list[str], list[str]]:
     return title == "New Track Report", [name for name, lines in sections.items() if not _substantive(" ".join(lines))], images
 
 
+def _working_plan_problem(folder: Path, revision: str, report: _Report) -> str | None:
+    # WHY: the report explains the picks. Agents actually work from Ideas and Goals at the same committed revision.
+    idea_blob = _file_object(folder, revision, "ideas.md")
+    try:
+        text = _committed_text(folder, idea_blob) if idea_blob else ""
+    except (UnicodeError, ValueError):
+        return "ideas.md is not readable UTF-8 Markdown"
+    parsed = ideas_parse.parse("\n".join(_markdown_lines(text)))
+    ids = Counter(idea.block_id for idea in parsed.ideas if idea.lane == "agent" and _substantive(idea.title))
+    references = [item.ref for item in report.visible_items("idea-queue")]
+    if len(set(references)) != len(references) or any(ids[ref] != 1 for ref in references):
+        return f"#idea-queue must link each idea to a distinct committed agent idea in ideas.md using {REF_ATTRIBUTE}"
+
+    goal = next(item.ref for item in report.visible_items("sprint-goals") if item.chosen)
+    if not GOAL_PATH.fullmatch(goal):
+        return f"#sprint-goals needs {REF_ATTRIBUTE}=\"goals/G1-<name>.md\" on the selected sprint"
+    blob = _file_object(folder, revision, goal)
+    if not blob:
+        return f"#sprint-goals refers to {goal}. Commit the selected sprint goal"
+    try:
+        meta, _ = front_matter(_committed_text(folder, blob))
+    except (UnicodeError, ValueError):
+        meta = None
+    if not meta or any(not meta.get(key) for key in ("vibe-goal", "vibe-done-when", "vibe-target", "tier", "set")):
+        return f"{goal} needs the selected sprint's goal, done conditions, due date, tier, and set time"
+    return None
+
+
 def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str, str]:
     report, index = (_file_object(folder, revision, path) for path in (REPORT, INDEX))
     if not report or not index:
@@ -327,6 +367,8 @@ def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str
                            "for example ![Baseline chart](../site/analysis/chart.svg)")
     if version >= 2 and (problems := parser.problems()):
         return "invalid", f"{REPORT}: " + "; ".join(problems)
+    if version >= 3 and (problem := _working_plan_problem(folder, revision, parser)):
+        return "invalid", problem
     return "ready", f"{REPORT} is ready in Analysis"
 
 
@@ -370,7 +412,7 @@ def inspect(vt_home: Path, now: datetime, folders: list[Path], *, explicit: bool
             version = stamp.get("report_version", 1)
             if not isinstance(first, str) or not GIT_REF.fullmatch(first):
                 raise ValueError("invalid commit")
-            if type(version) is not int or version not in (1, boxes.ONBOARDING_REPORT_VERSION):
+            if type(version) is not int or not 1 <= version <= boxes.ONBOARDING_REPORT_VERSION:
                 raise ValueError("unsupported report version")
         except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
             results.append(Finding(track, folder, "invalid", "the local onboarding creation record is invalid"))

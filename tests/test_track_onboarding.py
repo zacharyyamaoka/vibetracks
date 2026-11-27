@@ -124,9 +124,9 @@ def write_ready(folder):
     put(folder, "site/analysis/hero.png", GOOD_PNG)
 
 
-def write_counted_report(vt, folder, change):
+def write_counted_report(vt, folder, change, *, version=2):
     tree = boxes.read(boxes.tree_path(vt))
-    tree["tracks"][0]["onboarding"]["report_version"] = 2
+    tree["tracks"][0]["onboarding"]["report_version"] = version
     boxes.write(boxes.tree_path(vt), tree)
     write_ready(folder)
     entries = {}
@@ -152,6 +152,52 @@ def test_unversioned_report_keeps_the_original_check(fixture):
     write_ready(folder)
     commit(folder, "Unversioned report")
     assert lint()[1]["onboarding"][0]["status"] == "ready"
+
+
+def test_new_onboarding_requires_the_committed_ideas_and_selected_sprint(fixture):
+    _, vt, folder, _ = fixture
+    goal = "goals/G1-first-sprint.md"
+
+    def link_entries(entries):
+        items = entries["idea-queue"]
+        for index, item in enumerate(items, 1):
+            items[index - 1] = item.replace("<li ", f'<li data-vt-ref="I-{index:03}" ')
+        items = entries["sprint-goals"]
+        items[0] = items[0].replace("<li ", f'<li data-vt-ref="{goal}" ')
+
+    write_counted_report(vt, folder, link_entries, version=3)
+    commit(folder, "A report with no working plan")
+    code, early = lint(time="2026-11-26T05:59:59Z")
+    assert code == 0 and early["onboarding"][0]["status"] == "pending"
+    code, overdue = lint()
+    assert code == 1 and "ideas.md" in overdue["onboarding"][0]["message"]
+
+    ideas = "\n".join(f"- [ ] {title} ^I-{index:03}" for index, title in enumerate(ENTRIES["idea-queue"][1], 1))
+    put(folder, "ideas.md", f"## I'll try\n\n```md\n{ideas}\n```\n")
+    commit(folder, "A fenced queue example")
+    assert lint()[0] == 1
+
+    put(folder, "ideas.md", f"## I'll try\n\n{ideas}\n")
+    put(folder, goal, "---\nvibe-goal: Establish a baseline\nvibe-done-when:\n  - gate:all\n"
+                      "vibe-target: 2026-11-27T06:00:00Z\ntier: must\nset: 2026-11-26T06:00:00Z\n---\n")
+    git(folder, "add", "ideas.md")
+    git(folder, "commit", "-qm", "Commit the working queue")
+    code, overdue = lint()
+    assert code == 1 and goal in overdue["onboarding"][0]["message"]
+    commit(folder, "Commit the selected sprint")
+    code, ready = lint()
+    assert code == 0 and ready["onboarding"][0]["status"] == "ready"
+
+    goal_text = (folder / goal).read_text()
+    put(folder, goal, "# First sprint\n")
+    commit(folder, "Replace the goal with a stub")
+    code, overdue = lint()
+    assert code == 1 and "done conditions" in overdue["onboarding"][0]["message"]
+
+    put(folder, goal, goal_text)
+    put(folder, "ideas.md", f"## I'll try\n\n{ideas.replace('^I-010', '^I-009')}\n")
+    commit(folder, "Change a working idea ID")
+    assert lint()[0] == 1
 
 
 @pytest.mark.parametrize(("section", "case", "message"), [
@@ -441,7 +487,7 @@ def test_new_entry_records_creation_without_retroactive_registration(fixture):
     for entry in (created, gui):
         stamp = rows[entry["id"]]["onboarding"]
         assert stamp["initial_ref"] == git(Path(entry["folder"]), "rev-parse", "HEAD")
-        assert stamp["report_version"] == 2
+        assert stamp["report_version"] == 3
         since = datetime.now(timezone.utc) - rules.parse_ts(stamp["created_at"])
         assert 0 <= since.total_seconds() < 60
     before = rows["fresh"]["onboarding"]
@@ -499,4 +545,4 @@ def test_a_discovery_race_still_records_local_creation(fixture, monkeypatch):
     boxes.make("Raced creation", dest=str(folder), vt_home=vt)
     matches = [row for row in boxes.read(boxes.tree_path(vt))["tracks"] if row["id"] == folder.name]
     assert len(matches) == 1 and matches[0]["onboarding"]["initial_ref"] == git(folder, "rev-parse", "HEAD")
-    assert matches[0]["onboarding"]["report_version"] == 2
+    assert matches[0]["onboarding"]["report_version"] == 3

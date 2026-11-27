@@ -124,7 +124,9 @@ The same review is available as HTML from the dashboard switcher. [Onboarding ch
 it in. Run `vt check` from that track's folder or use `vt check --onboarding` for all newly created local tracks.
 The linter checks for a committed Analysis entry titled **New Track Report**, with a local visual in each format.
 New registrations also require 3 success proposals, at least 5 prior-art entries,
-at least 10 ideas, 3 sprint goals, and a selected proposal and sprint in the HTML report. A missing or invalid
+at least 10 ideas, 3 sprint goals, and a selected proposal and sprint in the HTML report. The latest report contract
+also follows the ideas into the committed `ideas.md` queue and the selected sprint into its committed goal file.
+A missing or invalid
 report fails the next check at or after 24 hours by default. Set
 `report_after_hours` under `[onboarding]` in the local Vibe Tracks `config.toml` to change the grace period.
 
