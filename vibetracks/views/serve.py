@@ -1067,7 +1067,6 @@ def make_handler(served: Served):
 body{{-webkit-font-smoothing:antialiased;font-family:var(--bb-font,system-ui,sans-serif)}}
 main[data-view]{{min-width:0;min-height:60vh}}[role=status]{{display:block;padding:8px 16px;font-size:13px}}</style>
 <script>window.__dash={{ready:false,page:null,errors:[]}}</script>
-<link rel="modulepreload" href="{stock}site/dashboard.js">
 </head><body data-vt-early-overview="{attempt.token}" data-vt-early-ref="{attempt.ref}"
 data-vt-early-pending="{attempt.pending}" data-vt-early-runtime="{stock}"
 data-vt-early-nav="{root}nav.json{query}" data-state="{root}data/state.json{query}">
