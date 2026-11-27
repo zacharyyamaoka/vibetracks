@@ -5,9 +5,11 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
 
 ## Start from the actual inputs
 
-- The lead starts with the invocation and the chat history, attachments and workspace instructions available in
-  its host. The installed Codex prompt places `$ARGUMENTS` under **Track request**. Both hosts use this checklist.
-  Open referenced files and distinguish the user's instructions from material quoted or attached as evidence.
+- The lead starts with the invocation, the chat turns and attachments visible in that session, and workspace
+  instructions. The Codex custom prompt places `$ARGUMENTS` under **Track request**. The installed Codex and
+  Claude Code skills use this checklist. Find other referenced chats and files through authorized sources when
+  available. Distinguish the user's instructions from quoted or attached evidence. Record any unresolved reference
+  and keep decisions that depend on it provisional while continuing work on independently supported parts.
 - Bare `vt create` and the sidebar's **New track → Create** register and scaffold a box. The sidebar also opens
   its row. To populate that scaffold, invoke `/vibetrack` for the existing track and ask to finish setup.
   **Copy for AI** on a Blackbox dashboard copies an existing track's continuation brief. It includes a repo and
@@ -26,9 +28,10 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
   existing track folders. Read the relevant `AGENT - <X>.md` or project note and source documents. In the spec,
   trace each confirmed requirement to its source. For a one-line request, mark any additional assumptions.
 - Check `vt tree list`, the local box folders, and `~/blackbox_agent/proposals-boxes/proposals.json`. If a track already
-  covers the work, bind to it and continue there. Use any existing proposal as evidence. Check the requested or
-  inferred parent's purpose and the relevant repositories' current code, decisions and Git history. Cite paths and
-  commit IDs for prior attempts that affect the scope or proposed gates. State any access or evidence gaps.
+  covers the work, bind to it. On a new-track retry, run `vt check --onboarding --json .` in that checkout and fill the
+  remaining steps in place for an unfinished registration. Use any existing proposal as evidence. Check the requested
+  or inferred parent's purpose and the relevant repositories' current code, decisions and Git history. Cite paths
+  and commit IDs for prior attempts that affect the scope or proposed gates. State any access or evidence gaps.
 - Search online for original papers, maintainers' repositories, official documentation and benchmarks relevant to
   this specific track. Use public technical terms in queries and keep private names, vault excerpts and credentials
   local. Open and verify the sources and compare the stock parts the track could actually reuse.
@@ -44,7 +47,7 @@ Include the request and decisions within the worker's disclosure scope. Verify t
 
 ```markdown
 ## Track and assignment
-<Absolute checkout or proposal path, one owned lane, files to edit or read-only scope.>
+<Absolute checkout or proposal path, working branch or ref when known, one owned lane, files to edit or read-only scope.>
 
 ## Request and constraints
 <Exact request or authorized redacted excerpt, provenance, binding follow-ups and decisions for this lane.>
@@ -58,8 +61,9 @@ then the linked spec, OBJECTIVES.md, REFERENCES.md, active goal, assigned Idea I
 name the ruler version, baseline or evidence gap and the exact check to run. Return the result and evidence path.>
 ```
 
-The lead combines the research, selects the ruler and handles publication. The sprint worker uses the current
-goal and ruler from the named checkout.
+The lead combines the research, selects the ruler and handles publication. The brief gives the worker the context
+they need from the lead's session. The sprint worker reads the current checkout and confirms the assignment's
+ruler, goal and idea claim before starting.
 
 ## Choose a ruler and a first sprint
 

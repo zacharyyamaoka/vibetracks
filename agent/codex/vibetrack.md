@@ -7,14 +7,16 @@ argument-hint: [new track for X | track id]
 
 $ARGUMENTS
 
-Start with the request above and any relevant chat history available in this session. Read the canonical Vibe
-Tracks skill and checklist before you create or work a track.
+Start with the request above, the chat turns and attachments visible in this session, and workspace instructions.
+Read the canonical Vibe Tracks skill and checklist before you create or work a track. Look up other referenced
+context through authorized sources and record any gaps.
 
     ~/vibetracks/agent/claude/vibetrack/SKILL.md
     ~/vibetracks/agent/claude/vibetrack/references/new-track.md
 
-For a new track, get the request and relevant history, check the vault (including Sources), existing tracks and
-online primary sources. Use `vt create` to scaffold it. Before freezing the ruler, post three measurable success
+For a new track, check the vault (including Sources), existing tracks and online primary sources. If this repeats
+an earlier new-track request for an unfinished registration, complete that track's setup in place. Use `vt create`
+to scaffold a track that needs a new registration. Before freezing the ruler, post three measurable success
 proposals with hard gates, five sources with specific lessons, and your choice in chat. Keep working unless Zach
 asked to review first. Seed and share at least ten experiments with the reason for their order. Offer three
 first-sprint goals, choose one of at most a week, and start the work. Commit the media-rich New Track Report and

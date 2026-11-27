@@ -14,9 +14,10 @@ vibetrack or track for X."* Agents may create, rename, move and remove tracks wi
 
 Read the [new-track checklist](references/new-track.md) for the repo files, review report and verification.
 
-1. **Load the context for X.** Start with the exact invocation, available chat, attachments and workspace
-   instructions. Search the vault, including imported Sources, and inspect existing boxes, proposals and related
-   repository history. Reuse a box that already covers the work.
+1. **Load the context for X.** Use the exact invocation, chat turns and attachments visible in this session,
+   and workspace instructions. Look up other referenced context, search the vault including imported Sources,
+   and inspect existing boxes, proposals and relevant repository history. When a matching local box already
+   covers the work, check its onboarding status before choosing between finishing setup and continuing work.
 2. **Create the local track.** Use the named parent or top-level placement. If neither is specified, choose the
    closest relevant parent from `vt tree list` or leave it top-level and state your assumption. Run
    `vt create "<X> Agent" --parent <id> --dir ~/<x>_agent`, omitting `--parent` for top-level placement. Save the
@@ -58,6 +59,7 @@ solution, score it, keep the losers), and its OBJECTIVES.md is the whole outside
 space (PEP 0011, the older form) is worked through `vt brief <track>`, `vt claim` and `vt remember`; every `vt` verb is
 yours too (PEP 0011 §16).
 
-For a recently created box, use `vt check --onboarding --json .` to see if its first review still needs work.
-If the track reports pending, missing, or invalid and your assignment includes onboarding, finish the missing
-parts of the new-track checklist in the existing box. Use its current decisions, ruler, ideas and scores as evidence.
+For a recently created box, run `vt check --onboarding --json .` in that checkout. If it reports `pending`,
+`missing`, or `invalid` and Zach asks to finish setup or repeats the new-track request for that box, complete
+the missing checklist steps in place. Use its current decisions, ruler, ideas and scores as evidence. A `ready`
+result goes through the existing-track workflow. A briefing or one-off request keeps its requested scope.

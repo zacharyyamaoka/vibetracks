@@ -123,7 +123,9 @@ The same review is available as HTML from the dashboard switcher. [Onboarding ch
 [Local walkthrough](http://127.0.0.1:38205/3fc075c6180cb869681c852a8f70ad05ff209680/reports/vibetrack-onboarding.html)
 
 `vt create` and the sidebar’s **New track → Create** make the local scaffold. Use `/vibetrack` to have an agent fill
-it in. Run `vt check` from that track's folder or use `vt check --onboarding` for all newly created local tracks.
+it in. If setup was interrupted, repeat the request or ask `/vibetrack` to finish the existing track. It checks the
+registered box and continues there. Run `vt check` from that track's folder or use `vt check --onboarding` for all
+newly created local tracks.
 The linter checks for a committed Analysis entry titled **New Track Report**, with a local visual in each format.
 New registrations also require 3 success proposals, at least 5 prior-art entries,
 at least 10 ideas, 3 sprint goals, and a selected proposal and sprint in the HTML report. The latest report contract
