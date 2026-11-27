@@ -84,6 +84,14 @@
               "initial_ref": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+              },
+              "report_version": {
+                "description": "The report contract when the track was created. An absent value means version 1.",
+                "type": "integer",
+                "enum": [
+                  1,
+                  2
+                ]
               }
             }
           }

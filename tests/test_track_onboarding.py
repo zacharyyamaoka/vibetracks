@@ -21,6 +21,37 @@ REVIEW = {
     "idea-queue": ("Idea queue", "Measure the real first open before changing how pages are prepared."),
     "sprint-goals": ("Sprint goals", "Establish a local baseline with the current track."),
 }
+ENTRIES = {
+    "success-proposals": ("proposal", [
+        "Reduce cold opens below one second while preserving all required checks.",
+        "Reduce warm switches below one hundred milliseconds while following live updates.",
+        "Keep every representative dashboard reachable without an internet connection.",
+    ]),
+    "prior-art": ("source", [
+        "The local track history shows which state survives a sidebar switch.",
+        "The package inventory identifies which code is shared among dashboards.",
+        "Browser navigation guidance explains when a document can be reused.",
+        "Maintainer benchmarks suggest measuring both first visits and revisits.",
+        "The offline reference app confirms local media can be loaded on demand.",
+    ]),
+    "idea-queue": ("idea", [
+        "Profile the first dashboard request in an empty browser cache.",
+        "Move custom views out of the initial dashboard load.",
+        "Reuse the same stock renderer across neighboring tracks.",
+        "Serve all local image requests from bundled media.",
+        "Check what gets repeated when the sidebar is clicked twice.",
+        "Delay costly charts until the visible summary is ready.",
+        "Preserve the selected tab when a live state update arrives.",
+        "Measure consumption of memory retained by each dashboard.",
+        "Track local data freshness across reloads after a commit.",
+        "Try cache partitioning for authored and stock assets.",
+    ]),
+    "sprint-goals": ("goal", [
+        "Finish a matched baseline measurement across three representative tracks today.",
+        "Bring offline stock switching under one second by tomorrow.",
+        "Confirm authored navigation preserves history by the end of this week.",
+    ]),
+}
 
 
 def git(folder, *argv):
@@ -78,8 +109,9 @@ def index_for(media="![Baseline chart](../site/analysis/hero.png)"):
     return f"# New Track Report\n\n{media}\n\n{sections}"
 
 
-def report_for(track="fresh", source="hero.png"):
-    sections = "".join(f'<section id="{name}"><h2>{title}</h2><p>{body}</p></section>'
+def report_for(track="fresh", source="hero.png", entries=None):
+    entries = entries or {}
+    sections = "".join(f'<section id="{name}"><h2>{title}</h2><p>{body}</p>{entries.get(name, "")}</section>'
                        for name, (title, body) in REVIEW.items())
     return (f'<!doctype html><html lang="en"><head><meta name="{onboarding.MARKER}" content="{track}"></head>'
             f'<body><h1>New Track Report</h1>{sections}'
@@ -90,6 +122,95 @@ def write_ready(folder):
     put(folder, onboarding.REPORT, report_for())
     put(folder, onboarding.INDEX, index_for())
     put(folder, "site/analysis/hero.png", GOOD_PNG)
+
+
+def write_counted_report(vt, folder, change):
+    tree = boxes.read(boxes.tree_path(vt))
+    tree["tracks"][0]["onboarding"]["report_version"] = 2
+    boxes.write(boxes.tree_path(vt), tree)
+    write_ready(folder)
+    entries = {}
+    for section, (kind, bodies) in ENTRIES.items():
+        picked = " data-vt-chosen" if kind in ("proposal", "goal") else ""
+        entries[section] = [f'<li data-vt-item="{kind}"{picked if index == 0 else ""}>{body}</li>'
+                            for index, body in enumerate(bodies)]
+    change(entries)
+    put(folder, onboarding.REPORT, report_for(entries={section: f'<ol>{"".join(items)}</ol>'
+                                                     for section, items in entries.items()}))
+
+
+def test_counted_report_passes_with_all_entries_and_chosen_options(fixture):
+    _, vt, folder, _ = fixture
+    write_counted_report(vt, folder, lambda entries: None)
+    commit(folder, "Complete report")
+    code, result = lint(time="2026-11-25T06:01:00Z")
+    assert code == 0 and result["onboarding"][0]["status"] == "ready"
+
+
+def test_unversioned_report_keeps_the_original_check(fixture):
+    _, _, folder, _ = fixture
+    write_ready(folder)
+    commit(folder, "Unversioned report")
+    assert lint()[1]["onboarding"][0]["status"] == "ready"
+
+
+@pytest.mark.parametrize(("section", "case", "message"), [
+    ("success-proposals", "all missing", "exactly 3"),
+    ("success-proposals", "extra proposal", "exactly 3"),
+    ("prior-art", "one missing", "at least 5"),
+    ("idea-queue", "one missing", "at least 10"),
+    ("sprint-goals", "one missing", "exactly 3"),
+    ("success-proposals", "no choice", "data-vt-chosen"),
+    ("sprint-goals", "two choices", "data-vt-chosen"),
+    ("prior-art", "inert", "at least 5"),
+    ("idea-queue", "hidden", "at least 10"),
+    ("idea-queue", "duplicate", "at least 10"),
+    ("prior-art", "attribute only", "at least 5"),
+    ("idea-queue", "placeholder", "at least 10"),
+    ("idea-queue", "wrong marker", "at least 10"),
+    ("idea-queue", "nested marker", "at least 10"),
+])
+def test_counted_report_enforces_real_entries_and_selected_options(fixture, section, case, message):
+    _, vt, folder, _ = fixture
+
+    def change(entries):
+        items = entries[section]
+        if case == "all missing":
+            items.clear()
+        elif case == "extra proposal":
+            items.append('<li data-vt-item="proposal">Use disk rather than memory.</li>')
+        elif case == "one missing":
+            items.pop()
+        elif case == "no choice":
+            items[0] = items[0].replace(" data-vt-chosen", "")
+        elif case == "two choices":
+            items[1] = items[1].replace("data-vt-item", "data-vt-chosen data-vt-item")
+        elif case == "inert":
+            items[-1] = f"<template>{items[-1]}</template>"
+        elif case == "hidden":
+            items[-1] = items[-1].replace("<li ", "<li hidden ")
+        elif case == "duplicate":
+            body = ENTRIES[section][1][0]
+            items[-1] = items[0].replace(body, body.upper())
+        elif case == "attribute only":
+            items[-1] = '<li data-vt-item="source" title="Findings"></li>'
+        elif case == "placeholder":
+            items[-1] = '<li data-vt-item="idea">TODO</li>'
+        elif case == "wrong marker":
+            items[-1] = items[-1].replace('="idea"', '="source"')
+        elif case == "nested marker":
+            nested_item = items.pop().replace("<li ", "<span ").replace("</li>", "</span>")
+            items[0] = items[0].replace("</li>", f"{nested_item}</li>")
+
+    write_counted_report(vt, folder, change)
+    commit(folder, "Incomplete report")
+
+    early_code, early = lint(time="2026-11-26T05:59:59Z")
+    due_code, due = lint()
+    assert early_code == 0 and early["onboarding"][0]["status"] == "pending"
+    assert due_code == 1 and due["onboarding"][0]["status"] == "invalid"
+    assert message in due["onboarding"][0]["message"]
+    assert section in due["onboarding"][0]["message"]
 
 
 def test_default_grace_ends_exactly_at_24_hours(fixture):
@@ -245,6 +366,7 @@ def test_new_entry_records_creation_without_retroactive_registration(fixture):
     for entry in (created, gui):
         stamp = rows[entry["id"]]["onboarding"]
         assert stamp["initial_ref"] == git(Path(entry["folder"]), "rev-parse", "HEAD")
+        assert stamp["report_version"] == 2
         since = datetime.now(timezone.utc) - rules.parse_ts(stamp["created_at"])
         assert 0 <= since.total_seconds() < 60
     before = rows["fresh"]["onboarding"]
@@ -302,3 +424,4 @@ def test_a_discovery_race_still_records_local_creation(fixture, monkeypatch):
     boxes.make("Raced creation", dest=str(folder), vt_home=vt)
     matches = [row for row in boxes.read(boxes.tree_path(vt))["tracks"] if row["id"] == folder.name]
     assert len(matches) == 1 and matches[0]["onboarding"]["initial_ref"] == git(folder, "rev-parse", "HEAD")
+    assert matches[0]["onboarding"]["report_version"] == 2

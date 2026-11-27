@@ -7,7 +7,7 @@ import math
 import posixpath
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -33,6 +33,14 @@ SHAPES = {"path": ("d",), "rect": ("width", "height"), "circle": ("r",), "ellips
           "line": ("x2", "y2"), "polyline": ("points",), "polygon": ("points",)}
 HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 INERT = ("script", "style", "template")
+HIDDEN_TAGS = frozenset((*INERT, "head", "iframe", "noscript", "textarea", "title"))
+VOID_TAGS = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+                       "track", "wbr"))
+ITEM_ATTRIBUTE = "data-vt-item"
+CHOSEN_ATTRIBUTE = "data-vt-chosen"
+# WHY: authors can use cards, tables, or lists. Mark the original visible content so there is no count to maintain twice.
+ITEM_RULES = {"success-proposals": ("proposal", 3, True), "prior-art": ("source", 5, False),
+              "idea-queue": ("idea", 10, False), "sprint-goals": ("goal", 3, True)}
 
 
 @dataclass(frozen=True)
@@ -114,6 +122,67 @@ class _Report(HTMLParser):
             self._heading.append(data)
         elif section := next((name for name in reversed(self._sections) if name in SECTIONS), None):
             self.sections[section].append(data)
+
+
+@dataclass
+class _ReportItem:
+    chosen: bool
+    content: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _ReportElement:
+    tag: str
+    section: str | None = None
+    hidden: bool = False
+    item: _ReportItem | None = None
+
+
+class _ReportItems(HTMLParser):
+    """Read the text of the marked report entries, excluding hidden and nested item markers."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self._elements = [_ReportElement("")]
+        self._items: dict[str, list[_ReportItem]] = {section: [] for section in ITEM_RULES}
+
+    def handle_starttag(self, tag, attributes):
+        if tag in VOID_TAGS:
+            return
+        values = dict(attributes)
+        parent = self._elements[-1]
+        section = values.get("id") if tag == "section" and values.get("id") in ITEM_RULES else parent.section
+        hidden = parent.hidden or tag in HIDDEN_TAGS or "hidden" in values or "inert" in values
+        item = parent.item if section == parent.section else None
+        if not hidden and item is None and section is not None and values.get(ITEM_ATTRIBUTE) == ITEM_RULES[section][0]:
+            item = _ReportItem(chosen=CHOSEN_ATTRIBUTE in values)
+            self._items[section].append(item)
+        self._elements.append(_ReportElement(tag, section, hidden, item))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self._elements) - 1, 0, -1):
+            if self._elements[index].tag == tag:
+                del self._elements[index:]
+                break
+
+    def handle_data(self, data):
+        element = self._elements[-1]
+        if not element.hidden and element.item is not None:
+            element.item.content.append(data)
+
+    def problems(self) -> list[str]:
+        problems = []
+        for section, (kind, limit, exact) in ITEM_RULES.items():
+            texts = [(" ".join(item.content), item.chosen) for item in self._items[section]]
+            rendered = [(text, chosen) for text, chosen in texts if _substantive(text)]
+            count = len({" ".join(text.casefold().split()) for text, _ in rendered})
+            if count < limit or (exact and count > limit):
+                quantity = "exactly" if exact else "at least"
+                problems.append(f"#{section} needs {quantity} {limit} distinct visible entries with "
+                                f'{ITEM_ATTRIBUTE}="{kind}" (found {count})')
+            if exact and sum(chosen for _, chosen in rendered) != 1:
+                problems.append(f"#{section} needs one {kind} marked {CHOSEN_ATTRIBUTE}")
+        return problems
 
 
 def _git(folder: Path, *args: str) -> subprocess.CompletedProcess:
@@ -237,7 +306,7 @@ def _index_contents(text: str) -> tuple[bool, list[str], list[str]]:
     return head, [name for name, lines in sections.items() if not _substantive(" ".join(lines))], images
 
 
-def _quality(folder: Path, revision: str, track: str) -> tuple[str, str]:
+def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str, str]:
     report, index = (_file_object(folder, revision, path) for path in (REPORT, INDEX))
     if not report or not index:
         missing = " and ".join(path for path, blob in ((REPORT, report), (INDEX, index)) if not blob)
@@ -251,7 +320,8 @@ def _quality(folder: Path, revision: str, track: str) -> tuple[str, str]:
         return "invalid", f"{INDEX} is not readable UTF-8 Markdown"
     parser = _Report()
     try:
-        parser.feed(_committed_text(folder, report))
+        html = _committed_text(folder, report)
+        parser.feed(html)
         parser.close()
     except (UnicodeError, ValueError):
         return "invalid", f"{REPORT} is not readable UTF-8 HTML"
@@ -264,6 +334,12 @@ def _quality(folder: Path, revision: str, track: str) -> tuple[str, str]:
     if not any(_valid_media(folder, revision, source, from_markdown=True) for source in images):
         return "invalid", (f"{INDEX} needs a visible local image committed with the report, "
                            "for example ![Baseline chart](../site/analysis/chart.svg)")
+    if version >= 2:
+        items = _ReportItems()
+        items.feed(html)
+        items.close()
+        if problems := items.problems():
+            return "invalid", f"{REPORT}: " + "; ".join(problems)
     return "ready", f"{REPORT} is ready in Analysis"
 
 
@@ -304,8 +380,11 @@ def inspect(vt_home: Path, now: datetime, folders: list[Path], *, explicit: bool
         try:
             first = stamp["initial_ref"]
             due = rules.parse_ts(stamp["created_at"]) + grace
+            version = stamp.get("report_version", 1)
             if not isinstance(first, str) or not GIT_REF.fullmatch(first):
                 raise ValueError("invalid commit")
+            if type(version) is not int or version not in (1, boxes.ONBOARDING_REPORT_VERSION):
+                raise ValueError("unsupported report version")
         except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
             results.append(Finding(track, folder, "invalid", "the local onboarding creation record is invalid"))
             continue
@@ -317,7 +396,7 @@ def inspect(vt_home: Path, now: datetime, folders: list[Path], *, explicit: bool
                     not GIT_REF.fullmatch(revision) or _git(folder, "merge-base", "--is-ancestor", first, revision).returncode):
                 status, message = "invalid", "the registered creation commit is not in this track's current Git history"
             else:
-                status, message = _quality(folder, revision, track)
+                status, message = _quality(folder, revision, track, version)
                 if status != "ready" and now < due:
                     status = "pending"
         except (OSError, subprocess.TimeoutExpired, UnicodeError):

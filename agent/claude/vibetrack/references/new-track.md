@@ -75,6 +75,12 @@ Use HTML `<section id="…">` elements with the IDs below. Anchor each claim to 
 | `idea-queue` | At least ten ordered, testable ideas linked to the actual queue, with the strategy behind the order |
 | `sprint-goals` | The three goals with dates and evidence, the selected goal with its reason, and the first experiment underway |
 
+In the HTML, put `data-vt-item="proposal"`, `data-vt-item="source"`, `data-vt-item="idea"`, or
+`data-vt-item="goal"` on the visible row, list item, or card for each entry in its section. Add `data-vt-chosen`
+to exactly one proposal and one goal. For example, a selected proposal could use
+`<article data-vt-item="proposal" data-vt-chosen>…</article>`. Include the real content inside the element.
+The linter reads the displayed entries from these attributes. Do not add a second list of entries just for lint.
+
 Make the evidence visual. Use a real screenshot or short capture when a runnable surface exists. A goal timeline,
 comparison diagram, or measured plot helps when the work is at the planning stage. Serve the media with the report
 or embed small visuals so the review works offline. Cite external sources without loading fonts, scripts or images
@@ -109,7 +115,8 @@ new-version process even if its baseline remains unmeasured. Earlier scores keep
 | `analysis/new-track-report.md`, `site/analysis/new-track-report.html` | The Analysis entry and rich review of how the initial choices were made |
 
 From the track folder, run `blackbox check` and `vt check --onboarding --json .`. Require that track’s status
-to be `ready` before calling onboarding complete. Check the new row in `vt tree list` and that its `site_build`
+to be `ready`. Verify the actual sources, idea queue and selected goal before calling onboarding complete.
+Check the new row in `vt tree list` and that its `site_build`
 reaches `built` in Preview's `tree.json`. Open Analysis and exercise the report from the actual track, including
 local media. In Goals and Ideas, verify the selected sprint's due date and roadmap. Match its computed done
 conditions to the report and clearly label any separate evidence check. Resolve problems for that goal and its

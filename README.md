@@ -122,7 +122,9 @@ The same review is available as HTML from the dashboard switcher. [Onboarding ch
 
 `vt create` on its own makes the local scaffold. Run `vt check` from that track's folder or use
 `vt check --onboarding` for all newly created local tracks. The linter looks for the committed New Track Report
-and a local visual in Analysis. A missing or invalid report fails the check after 24 hours by default. Set
+and a local visual in Analysis. New registrations also require 3 success proposals, at least 5 prior-art entries,
+at least 10 ideas, 3 sprint goals, and a selected proposal and sprint in the HTML report. A missing or invalid
+report fails the check after 24 hours by default. Set
 `report_after_hours` under `[onboarding]` in the local Vibe Tracks `config.toml` to change the grace period.
 
 ## The page
