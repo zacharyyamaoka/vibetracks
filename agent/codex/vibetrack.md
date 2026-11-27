@@ -17,6 +17,8 @@ context through authorized sources and record any gaps.
 If the request is just a registered track ID, follow the skill’s onboarding check before choosing the work path.
 Resume unfinished setup in the existing checkout and keep the scope of any requested briefing or one-off task.
 
+An explicit briefing, one-off task, setup-only request or review-first request takes precedence over the default workflow below.
+
 For a new track, check the vault (including Sources), existing tracks and online primary sources. If this repeats
 an earlier new-track request for an unfinished registration, complete that track's setup in place. Use `vt create`
 to scaffold a track that needs a new registration. Before freezing the ruler, post three measurable success

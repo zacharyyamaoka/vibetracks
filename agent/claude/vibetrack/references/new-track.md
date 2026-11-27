@@ -3,6 +3,8 @@
 A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its skill for the file formats. Read the
 [onboarding scenarios](onboarding-scenarios.md) when changing this workflow.
 
+An explicit briefing, one-off task, setup-only request or review-first request takes precedence over the default workflow below.
+
 ## Start from the actual inputs
 
 - The lead starts with the invocation, the chat turns and attachments visible in that session, and workspace
