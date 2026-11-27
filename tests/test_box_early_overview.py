@@ -48,7 +48,9 @@ class EarlyOverviewTest(unittest.TestCase):
         self.where = box_sites.box_dir(self.cache, self.folder)
         self.ref = box_sites.head(self.folder)
         environment = mock.patch.dict(os.environ)
-        environment.start().pop("VT_EXPERIMENT_EARLY_OVERVIEW", None)
+        flags = environment.start()
+        flags.pop("VT_EXPERIMENT_EARLY_OVERVIEW", None)
+        flags[stage.COMPLETED_FLAG] = "0"
         self.addCleanup(environment.stop)
         self.manifest, self.digest = stage.runtime()
         self.version = self.manifest["version"]
@@ -83,7 +85,7 @@ class EarlyOverviewTest(unittest.TestCase):
         self.addCleanup(stage.retire, attempt)
         return attempt
 
-    def stage(self, attempt):
+    def stage(self, attempt, *, completed=False):
         # A private fixture does the publisher's final rename while the real app handler reads it.
         # Starting the real package command would conflict with the owned performance run.
         data = {"schema": "bb-state/1", "source": {"ref": attempt.ref}, "box": "Early Agent"}
@@ -93,8 +95,9 @@ class EarlyOverviewTest(unittest.TestCase):
         (pending / "data").mkdir(parents=True)
         for name, body in files.items():
             (pending / name).write_bytes(body)
-        receipt = {"schema": stage.SCHEMA, "ref": attempt.ref, "package": attempt.package,
-                   "generation": attempt.output.name, "pending": ["ablation_study"],
+        receipt = {"schema": stage.COMPLETED_SCHEMA if completed else stage.SCHEMA,
+                   "ref": attempt.ref, "package": attempt.package, "generation": attempt.output.name,
+                   "pending": ["canonical_site" if completed else "ablation_study"],
                    "files": {name: sha256(body).hexdigest() for name, body in files.items()}}
         (pending / "overview.json").write_text(json.dumps(receipt), encoding="utf-8")
         pending.rename(attempt.stage)
@@ -154,6 +157,83 @@ class EarlyOverviewTest(unittest.TestCase):
         self.assertEqual(self.get(self.get(headers["Location"])[1]["Location"])[2], self.dashboard)
         self.assertEqual(self.get(self.prefix)[2], self.landing)
 
+    def test_completed_implicit_open_promotes_exactly_and_custom_paths_remain_canonical(self):
+        attempt = self.create_attempt()
+        payload = self.stage(attempt, completed=True)
+        implicit = self.prefix + "?__vt_default=1"
+        report = self.prefix + "reports/proof/"
+        self.assertIn(b'data-box-building', self.get(implicit)[2])  # With completed publication disabled.
+        with mock.patch.dict(os.environ):
+            os.environ.pop(stage.COMPLETED_FLAG)
+            status, headers, _, _ = self.get(implicit)
+            self.assertEqual((status, headers["Location"]), (307, self.early(attempt)))
+            status, headers, body, _ = self.get(self.early(attempt))
+            self.assertEqual(status, 200)
+            self.assertIn(b'data-vt-early-pending="canonical_site"', body)
+            self.assertNotIn(b'vt-token', body)
+            for name, expected in payload.items():
+                self.assertEqual(self.get(self.early(attempt, name))[2], expected)
+            self.assertIn(b'data-box-building', self.get(self.prefix)[2])  # Explicit Landing.
+            self.assertEqual(self.get(report)[0], 404)
+            self.assertEqual(self.get(self.early(attempt, "reports/proof/"))[0], 404)
+
+            final = self.where / self.ref
+            self.put_final(final)
+            (final / "data").mkdir()
+            (final / "data/state.json").write_bytes(payload["data/state.json"])
+            proof = final / "reports/proof"
+            proof.mkdir(parents=True)
+            (proof / "index.html").write_bytes(b"Authored report")
+            self.assertEqual(self.get(self.early(attempt, "data/state.json"))[0], 404)
+            self.assertEqual(self.get(self.get(implicit)[1]["Location"])[2], self.dashboard)
+            self.assertEqual(self.get(self.prefix)[2], self.landing)
+            self.assertEqual(self.get(report)[2], b"Authored report")
+            self.assertEqual(self.get(self.prefix + "data/state.json")[2], payload["data/state.json"])
+
+            git(self.folder, "commit", "--allow-empty", "-qm", "Local update")
+            newer = stage.begin(self.where, box_sites.head(self.folder), self.version)
+            self.addCleanup(stage.retire, newer)
+            self.stage(newer, completed=True)
+            self.assertEqual(self.get(self.early(newer, "data/state.json"))[0], 404)
+            self.assertEqual(self.get(self.prefix)[2], self.landing)
+
+    def test_completed_read_refuses_changed_mode_fingerprint_ref_and_generation(self):
+        with mock.patch.dict(os.environ, {stage.COMPLETED_FLAG: "1"}):
+            attempt = self.create_attempt()
+            payload = self.stage(attempt, completed=True)
+            current = box_sites.opening_overview(self.folder, self.cache, token=attempt.token)
+            self.assertTrue(current.completed)
+            self.assertEqual(stage.content(current, "data/state.json"), payload["data/state.json"])
+            self.assertIsNone(stage.content(attempt, "data/state.json"))
+            manifest = attempt.stage / "overview.json"
+            receipt = json.loads(manifest.read_bytes())
+            for change in ({"ref": "f" * 40}, {"generation": ".tmp-overview-other"},
+                           {"package": "0.0.0"}, {"schema": stage.SCHEMA},
+                           {"pending": ["ablation_study", "canonical_site"]},
+                           {"files": {**receipt["files"], "nav.json": "invalid-digest"}}):
+                with self.subTest(change=change):
+                    manifest.write_text(json.dumps({**receipt, **change}))
+                    self.assertIsNone(box_sites.opening_overview(self.folder, self.cache, token=attempt.token))
+                    self.assertIsNone(stage.content(current, "data/state.json"))
+            manifest.write_text(json.dumps({**receipt, "schema": stage.SCHEMA, "pending": ["ablation_study"]}))
+            self.assertIsNone(stage.content(current, "data/state.json"))
+            state = attempt.stage / "data/state.json"
+            other_state = json.dumps({"schema": "bb-state/1", "source": {"ref": "f" * 40}}).encode()
+            state.write_bytes(other_state)
+            manifest.write_text(json.dumps({**receipt, "files": {
+                **receipt["files"], "data/state.json": sha256(other_state).hexdigest(),
+            }}))
+            self.assertIsNone(stage.content(current, "data/state.json"))
+            state.write_bytes(payload["data/state.json"])
+            manifest.write_text(json.dumps(receipt))
+            with mock.patch.object(box_sites, "head", side_effect=[self.ref, "f" * 40]):
+                self.assertIsNone(box_sites.opening_overview(self.folder, self.cache, token=attempt.token))
+            with mock.patch.object(box_sites, "site_builder", return_value={**self.builder, "where": "vendored @ other"}):
+                self.assertIsNone(box_sites.opening_overview(self.folder, self.cache, token=attempt.token))
+            stage.retire(current)
+            self.assertIsNone(stage.ready(self.where, self.ref, self.version))
+            self.assertFalse(current.stage.exists())
+
     def test_corrupt_or_symlinked_stage_body_is_retired_and_full_only_fallback_stays(self):
         attempt = self.create_attempt()
         self.stage(attempt)
@@ -204,6 +284,36 @@ class EarlyOverviewTest(unittest.TestCase):
         self.assertFalse(generations[0].stage.exists())
         self.assertNotIn("site_overview", boxes.facts(self.folder, self.cache))
         self.assertEqual(self.get(self.early(generations[0], "data/state.json"))[0], 404)
+
+    def test_same_ref_package_upgrade_keeps_canonical_until_replacement(self):
+        previous = self.where / self.ref
+        self.put_final(previous)
+        receipt = previous / "blackbox-build.json"
+        receipt.write_text(json.dumps({"package": "blackbox-agent 0.1.27.15", "ref": self.ref}))
+        implicit = self.prefix + "?__vt_default=1"
+
+        def rebuild_canonical(argv, out):
+            self.assertNotIn("--early-overview", argv)
+            self.assertIsNone(stage._active(self.where))
+            self.assertIsNone(box_sites.opening_overview(self.folder, self.cache))
+            self.assertEqual(box_sites.served_dir(self.folder, self.cache), previous)
+            self.assertEqual(self.get(self.get(implicit)[1]["Location"])[2], self.dashboard)
+            self.assertEqual(self.get(self.prefix)[2], self.landing)
+            self.put_final(out)
+            return True, ""
+
+        with mock.patch.dict(os.environ):
+            os.environ.pop(stage.COMPLETED_FLAG)
+            with mock.patch.object(box_sites, "_run_build", side_effect=rebuild_canonical) as rebuild:
+                result = box_sites.build(self.folder, self.cache, builder=self.builder)
+        rebuild.assert_called_once()
+        self.assertTrue(result["ok"], result)
+        fresh = self.where / f"{self.ref}+{self.version}"
+        self.assertEqual(result["cache_key"], fresh.name)
+        self.assertEqual(box_sites.served_dir(self.folder, self.cache), fresh)
+        self.assertEqual(box_sites.build_ref(fresh), self.ref)
+        self.assertFalse(previous.exists())
+        self.assertEqual(self.get(self.get(implicit)[1]["Location"])[2], self.dashboard)
 
     def test_flag_off_override_newer_builder_and_share_keep_the_original_paths(self):
         versions = []
@@ -282,6 +392,43 @@ assert.deepEqual(window.__dash.errors, []);
 """
         result = subprocess.run(["node", "--input-type=module", "-e", script, str(bootstrap),
                                  runtime.as_uri() + "/", exact], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "node is needed to drive the Overview entry")
+    def test_completed_bootstrap_escapes_hidden_routes_before_stock_can_render_them(self):
+        bootstrap = test_box_dashboard_first.STATIC / "early-overview.js"
+        script = """
+const {readFileSync} = require('node:fs');
+const {runInNewContext} = require('node:vm');
+const assert = require('node:assert/strict');
+const source = readFileSync(process.argv[1], 'utf8');
+const results = [];
+const listeners = {};
+const origin = 'http://127.0.0.1:1234/box/early_agent/dashboard/?mode=wide';
+const location = {hash: '#analysis', href: origin + '&__vt_early=token#analysis',
+                  replace: (url) => results.push(url)};
+const scope = {URL, location, window: {
+  addEventListener(type, callback, capture) { assert.equal(capture, true); listeners[type] = callback; },
+}, document: {body: {dataset: {vtEarlyPending: 'canonical_site'}}},
+fetch() { assert.fail('a hidden route must not start Overview'); }};
+runInNewContext(source, {...scope});
+assert.deepEqual(results, [origin + '#analysis']);
+location.hash = '';
+location.href = origin + '&__vt_early=token';
+scope.document.addEventListener = () => {};
+let started = 0;
+scope.fetch = () => { ++started; return new Promise(() => {}); };
+scope.window.__dash = {errors: []};
+runInNewContext(source, {...scope});
+assert.equal(started, 1);
+location.hash = '#iterations';
+location.href = origin + '&__vt_early=token#iterations';
+let stopped = false;
+listeners.hashchange({stopImmediatePropagation() { stopped = true; }});
+assert.equal(stopped, true);
+assert.deepEqual(results, [origin + '#analysis', origin + '#iterations']);
+"""
+        result = subprocess.run(["node", "-e", script, str(bootstrap)], capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_route_helpers_remove_provisional_tokens_and_leave_canonical_routes_unstamped(self):

@@ -1,11 +1,16 @@
 // WHY use the stock entry: Overview should show the same components, theme and data before and after publication.
 // The exact generation only has Overview inputs. The canonical frame takes over when the catalogue sees the full site.
-if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
-document.addEventListener('bb-open', (event) => {
-  if (event.detail?.kind === 'need') return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-}, true);
+const completed = document.body.dataset.vtEarlyPending === 'canonical_site';
+
+// The completed state has other slices, but those views also need the canonical site and its files.
+function escapeOtherRoute(event) {
+  if (!completed || !location.hash || location.hash === '#overview') return false;
+  event?.stopImmediatePropagation();
+  const canonical = new URL(location.href);
+  canonical.searchParams.delete('__vt_early');
+  location.replace(canonical.href);
+  return true;
+}
 
 async function showOverview() {
   const { vtEarlyRuntime: runtime, vtEarlyNav: url } = document.body.dataset;
@@ -23,6 +28,15 @@ async function showOverview() {
   await import(`${runtime}site/dashboard.js`);
 }
 
-showOverview().catch((error) => {
-  window.__dash.errors.push(String(error));
-});
+if (!escapeOtherRoute()) {
+  if (completed) window.addEventListener('hashchange', escapeOtherRoute, true);
+  if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
+  document.addEventListener('bb-open', (event) => {
+    if (event.detail?.kind === 'need') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  showOverview().catch((error) => {
+    window.__dash.errors.push(String(error));
+  });
+}

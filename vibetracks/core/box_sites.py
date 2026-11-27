@@ -479,6 +479,8 @@ def build(folder: Path, cache: Path, sha: str | None = None, builder: dict[str, 
             destination = where / sha
         early = (box_overview_stage.begin(where, sha, version)
                  if served is None and box_overview_stage.supports(run, folder, sha) else None)
+        if early is not None and box_overview_stage.wake_catalog():
+            _tell()                     # arm the exact stage path before the publisher starts
         tmp = early.output if early is not None else where / f".tmp-{sha[:12]}-{os.getpid()}-{threading.get_ident()}"
         try:
             shutil.rmtree(tmp, ignore_errors=True)

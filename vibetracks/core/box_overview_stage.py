@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from hashlib import sha256
 import json
@@ -20,13 +20,15 @@ QUERY = "__vt_early"
 TOKEN = re.compile(r"[0-9a-f]{40}")
 HASH = re.compile(r"[0-9a-f]{64}")
 SCHEMA = "bb-native-overview-stage/1"
+COMPLETED_SCHEMA = "bb-native-overview-stage/2"
+COMPLETED_FLAG = "VT_EXPERIMENT_COMPLETED_OVERVIEW"
 FILES = frozenset(("data/state.json", "nav.json"))
 RUNTIME = "/__vt_early_runtime/"
 VENDOR = Path(__file__).resolve().parents[1] / "vendor" / "blackbox_agent"
 VIEWER = "dashboard/viewer/"
 PUBLISHER = {
-    "overview_stage.py": "0a882f0ccf13e118e4f21545673b7b0e3923c8ff3c9a530b52b73e19e63462c0",
-    "site.py": "375f0b9ae5832154491e80dd6671f800ac61e8a262a0a3c433e95b19be9d5c4d",
+    "overview_stage.py": "9676a82fbe7d0be3dadf53d3fd9f66601afb763897115311b3c93cd3024b2e60",
+    "site.py": "98f5bbebe985e7623032c0bde0f0d7ff232ac729feec594015748bfec79dca4b",
     "cli.py": "61c2b4e7fea05319567100482c3adba94966ebe7ddbe57a6f53536ca353bb832",
     "fold/fold_state.py": "3fdf8d19e50193290e58690336c3cf88a26aea5380f85b7703e4c810fd22f9b0",
     "fold/folds/ablation_study.py": "16304d9cd600fb8fe03227503943c40f7e97ee256644b465944ff1884004629e",
@@ -83,6 +85,7 @@ class Attempt:
     ref: str
     package: str
     token: str
+    completed: bool = False
 
     @property
     def output(self) -> Path:
@@ -97,9 +100,27 @@ class Attempt:
         return {"Cache-Control": "no-store", "X-VT-Overview-Ref": self.ref,
                 "X-VT-Overview-Package": self.package, "X-VT-Overview-Generation": self.token}
 
+    @property
+    def pending(self) -> str:
+        return "canonical_site" if self.completed else "ablation_study"
+
+    def identity(self) -> Attempt:
+        # The owner registers the attempt before it knows which stock handoff the builder can publish.
+        return replace(self, completed=False) if self.completed else self
+
 
 _LOCK = Lock()
 _ACTIVE: dict[Path, Attempt] = {}
+
+
+def wake_catalog() -> bool:
+    return os.environ.get("VT_EXPERIMENT_OVERVIEW_WAKE", "1") == "1"
+
+
+def active_in(cache: Path) -> dict[str, Attempt]:
+    """Only this process's pending first publications in the given cache."""
+    with _LOCK:
+        return {where.name: attempt for where, attempt in _ACTIVE.items() if where.parent == cache}
 
 
 def begin(where: Path, ref: str, package: str) -> Attempt:
@@ -114,7 +135,7 @@ def retire(attempt: Attempt | None) -> None:
     if attempt is None:
         return
     with _LOCK:
-        if _ACTIVE.get(attempt.where) == attempt:
+        if _ACTIVE.get(attempt.where) == attempt.identity():
             del _ACTIVE[attempt.where]
     shutil.rmtree(attempt.stage, ignore_errors=True)
 
@@ -128,25 +149,36 @@ def ready(where: Path, ref: str | None, package: str, *, token: str | None = Non
     attempt = _active(where)
     if attempt is None or (attempt.ref, attempt.package) != (ref, package) or (token is not None and attempt.token != token):
         return None
-    return attempt if _record(attempt) is not None and _active(attempt.where) == attempt else None
+    record = _record(attempt)
+    if record is None or _active(attempt.where) != attempt:
+        return None
+    return replace(attempt, completed=True) if record[0] else attempt
 
 
-def _record(attempt: Attempt) -> dict[str, str] | None:
+def _record(attempt: Attempt) -> tuple[bool, dict[str, str]] | None:
     try:
         record = json.loads(_read(attempt.stage / "overview.json"))
         files = record["files"]
-        if (record == {"schema": SCHEMA, "ref": attempt.ref, "package": attempt.package,
-                       "generation": attempt.output.name, "pending": ["ablation_study"], "files": files}
+        completed = record["schema"] == COMPLETED_SCHEMA
+        if completed and os.environ.get(COMPLETED_FLAG, "1") != "1":
+            return None
+        pending = "canonical_site" if completed else "ablation_study"
+        if (record == {"schema": COMPLETED_SCHEMA if completed else SCHEMA, "ref": attempt.ref,
+                       "package": attempt.package, "generation": attempt.output.name, "pending": [pending], "files": files}
                 and isinstance(files, dict) and files.keys() == FILES
                 and all(isinstance(value, str) and HASH.fullmatch(value) for value in files.values())):
-            return files
+            return completed, files
     except (OSError, TypeError, ValueError, KeyError):
         pass
     return None
 
 
 def content(attempt: Attempt, name: str) -> bytes | None:
-    if name not in FILES or _active(attempt.where) != attempt or (files := _record(attempt)) is None:
+    identity = attempt.identity()
+    if name not in FILES or _active(attempt.where) != identity or (record := _record(attempt)) is None:
+        return None
+    completed, files = record
+    if completed != attempt.completed:
         return None
     try:
         raw = _read(attempt.stage / name)
@@ -155,7 +187,7 @@ def content(attempt: Attempt, name: str) -> bytes | None:
             valid = data["schema"] == "bb-state/1" and data["source"]["ref"] == attempt.ref and "ablation_study" not in data
         else:
             valid = data["schema"] == "bb-site-nav/1"
-        if valid and sha256(raw).hexdigest() == files[name] and _active(attempt.where) == attempt:
+        if valid and sha256(raw).hexdigest() == files[name] and _active(attempt.where) == identity:
             return raw
     except (OSError, TypeError, ValueError, KeyError):
         pass

@@ -1038,7 +1038,7 @@ main[data-view]{{min-width:0;min-height:60vh}}[role=status]{{display:block;paddi
 <script>window.__dash={{ready:false,page:null,errors:[]}}</script>
 <link rel="modulepreload" href="{stock}site/dashboard.js">
 </head><body data-vt-early-overview="{attempt.token}" data-vt-early-ref="{attempt.ref}"
-data-vt-early-pending="ablation_study" data-vt-early-runtime="{stock}"
+data-vt-early-pending="{attempt.pending}" data-vt-early-runtime="{stock}"
 data-vt-early-nav="{root}nav.json{query}" data-state="{root}data/state.json{query}">
 <div data-vt-early-nav-placeholder></div><span role="status">Preparing other views…</span>
 <main data-view></main><script type="module" src="/static/early-overview.js"></script></body></html>'''

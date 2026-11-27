@@ -41,20 +41,23 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from ..core import box_overview_stage
+
 #: How often the child looks. WHY 1 s: the page's own ask (boxes.js reads tree.json every second), so a box's change shows
 #: in at most ~2 s and ~1 s on average (it was at most ~1 s); and it keeps the child cheap: one look of Zach's 47 boxes
 #: takes it 5-6 ms (measured 2026-11-25, load average 30+), 0.6 % of one core, outside vt serve's GIL. A look every
 #: 0.25 s (the notes' NOTES_S) would cost four times that for a sidebar word that agents change every few minutes.
 LOOK_S = 1.0
 
-#: The child. It reads lines of JSON on stdin ({"gen", "boxes": [[folder, cache folder], ...]}) and ends when stdin closes.
+#: The child reads the full-list generation and exact, owner-registered stage paths on stdin.
 LOOK = r"""
 import json, os, sys, threading, time
 pause = float(sys.argv[1])
 FILES = ("README.md", "OBJECTIVES.md", "AGENTS.md", "ledger.jsonl", "status.json", "ideas.md", "site/index.html",
          "site/dashboard/index.html", "site/data/state.json", ".git/config", ".git", "agents", "feedback")
 lock = threading.Lock()
-want = {"gen": 0, "boxes": []}
+wake = threading.Event()
+want = {"gen": 0, "boxes": [], "overviews": []}
 def listen():
     for line in sys.stdin:
         try:
@@ -63,6 +66,7 @@ def listen():
             continue
         with lock:
             want.update(got)
+            wake.set()
     os._exit(0)
 threading.Thread(target=listen, daemon=True).start()
 def stamp(path):
@@ -125,10 +129,8 @@ def signature(folder, cache):
     return (stamp(folder), tuple(stamp(p) for p in paths["files"]), listing(paths["agents"], ".md"),
             listing(paths["feedback"], ".md"), listing(paths["flows"], (".yml", ".yaml")), git(folder, paths),
             stamp(cache), stamp(paths["build"]))
-seen, gen = {}, -1
-while True:
-    with lock:
-        now_gen, boxes = want["gen"], list(want["boxes"])
+seen = {}
+def look(boxes, gen, now_gen):
     moved = []
     for folder, cache in boxes:
         sig = signature(folder, cache)
@@ -143,8 +145,31 @@ while True:
     if moved or now_gen != gen:
         sys.stdout.write("".join(f + "\n" for f in moved) + f"={now_gen}\n")
         sys.stdout.flush()
-        gen = now_gen
-    time.sleep(pause)
+    return now_gen
+
+gen, next_look = -1, 0.0
+reported = set()
+while True:
+    with lock:
+        wake.clear()
+        now_gen, boxes, overviews = want["gen"], want["boxes"], want["overviews"]
+    if time.monotonic() >= next_look:
+        gen = look(boxes, gen, now_gen)
+        next_look = time.monotonic() + pause
+    reported.intersection_update((folder, token) for folder, token, _ in overviews)
+    pending = False
+    for folder, token, record in overviews:
+        if (folder, token) in reported:
+            continue
+        if os.path.isfile(record):
+            reported.add((folder, token))
+            sys.stdout.write("@" + json.dumps([folder, token]) + "\n")
+            sys.stdout.flush()
+        else:
+            pending = True
+    wait = max(0.0, next_look - time.monotonic())
+    # WHY one exact record at the builder's existing handoff cadence: the rest of the tree still needs only one look/s.
+    wake.wait(min(wait, .025) if pending else wait)
 """
 
 
@@ -163,6 +188,8 @@ class BoxWatch:
         self.joined: dict[str, int] = {}
         #: the newest generation the child has looked at in full (-1: none yet)
         self.looked = -1
+        self.overviews: dict[str, box_overview_stage.Attempt] = {}
+        self.publications: dict[str, box_overview_stage.Attempt] = {}
         # WHY cwd: Windows refuses to delete a folder that is a process's working directory, and this child can outlive vt
         # serve for a moment (a killed parent): it must not pin the caller's folder (a checkout, a scratch HOME, a test's
         # temp dir). vibetracks-dev CI run 45693736250 (windows, 2026-11-25); tests/test_child_cwd.py
@@ -179,20 +206,25 @@ class BoxWatch:
     def alive(self) -> bool:
         return self.proc.poll() is None
 
-    def watch(self, boxes: list[tuple[str, str]]) -> None:
-        """Look at these (box folder, its cache folder) from now on; a no-op when they are the list already."""
+    def watch(self, boxes: list[tuple[str, str]], overviews: dict[str, box_overview_stage.Attempt] | None = None) -> None:
+        """Look at these folders and any exact pending publication records."""
 
         with self.lock:
-            if boxes == self.boxes:
+            overviews = overviews or {}
+            if boxes == self.boxes and overviews == self.overviews:
                 return
-            self.gen += 1
+            if boxes != self.boxes:
+                self.gen += 1
             self.boxes = list(boxes)
+            self.overviews = overviews
             for folder, _cache in boxes:
                 if folder not in self.joined:
                     self.joined[folder] = self.gen
             for gone in set(self.joined) - {f for f, _ in boxes}:
                 del self.joined[gone]
-            line = json.dumps({"gen": self.gen, "boxes": self.boxes}) + "\n"
+            line = json.dumps({"gen": self.gen, "boxes": self.boxes, "overviews": [
+                (folder, attempt.token, str(attempt.stage / "overview.json")) for folder, attempt in overviews.items()
+            ]}) + "\n"
         try:
             self.proc.stdin.write(line)
             self.proc.stdin.flush()
@@ -219,20 +251,41 @@ class BoxWatch:
             out, self.dirty = self.dirty, set()
             return out
 
+    def _note_overview(self, folder: str, token: str) -> bool:
+        with self.lock:
+            attempt = self.overviews.get(folder)
+            if attempt is None or attempt.token != token:
+                return False
+            self.publications[folder] = attempt
+            return True
+
+    def take_publications(self) -> dict[str, box_overview_stage.Attempt]:
+        with self.lock:
+            publications, self.publications = self.publications, {}
+            return publications
+
     def _run(self) -> None:
         for line in self.proc.stdout:
             line = line.rstrip("\n")
             if not line:
                 continue
-            with self.lock:
-                if line.startswith("="):
-                    try:
-                        self.looked = int(line[1:])
-                    except ValueError:
+            if line.startswith("@"):
+                try:
+                    folder, token = json.loads(line[1:])
+                    if not isinstance(folder, str) or not isinstance(token, str) or not self._note_overview(folder, token):
                         continue
-                else:
-                    self.dirty.add(line)
+                except (TypeError, ValueError):
                     continue
+            elif line.startswith("="):
+                try:
+                    with self.lock:
+                        self.looked = int(line[1:])
+                except ValueError:
+                    continue
+            else:
+                with self.lock:
+                    self.dirty.add(line)
+                continue
             if self.changed is not None:
                 try:
                     self.changed()
@@ -277,6 +330,7 @@ class TreeView:
         self.vt_home = Path(vt_home)
         self.path = boxes.tree_path(vt_home)
         self.sites = box_sites.root(vt_home)
+        self._publication_cache = self.sites.resolve() if box_overview_stage.wake_catalog() else None
         self.after = after
         self.ready = ready
         #: PEP 0032: None (never look), "list" (draw what is found), "add" (list it in the tree)
@@ -361,9 +415,18 @@ class TreeView:
             builder_changed = self.builder_version != builder_version
             watch = self.watch if self.watch is not None and self.watch.alive else None
             moved = watch.take() if watch is not None else set()
+            if watch is not None and self._publication_cache is not None:
+                for folder, attempt in watch.take_publications().items():
+                    # WHY the same gate as HTTP: the child saw a path, but HEAD, builder or canonical publication can move.
+                    published = box_sites.opening_overview(Path(folder), self.sites, token=attempt.token)
+                    if published is not None and published.identity() == attempt:
+                        boxes.invalidate_facts(folder)
+                        moved.add(folder)
             builds = {f for f in set(epochs) | set(self.epochs) if epochs.get(f) != self.epochs.get(f)}
             if (self.view is not None and watch is not None and stamp is not None and stamp == self.tree_stamp
                     and not moved and not builds and not refound and not builder_changed):
+                if self._publication_cache is not None:
+                    self._watch(watch, watch.boxes)
                 return self.view, self.body, False
             trusted = (watch.trusted() - moved - builds) if watch is not None and not builder_changed else set()
             try:
@@ -373,7 +436,7 @@ class TreeView:
                                       found=list(self.found) if self.discover else None)
                     self.last_good = view
                     if watch is not None:
-                        watch.watch(self._boxes(tree))
+                        self._watch(watch, self._boxes(tree))
                     done = True
                 except boxes.TreeError as error:
                     # WHY the last good tree: a hand edit half-typed in an editor must not empty the sidebar
@@ -397,6 +460,13 @@ class TreeView:
         if done and self.after is not None:
             self.after(view)
         return view, body, changed
+
+    def _watch(self, watch: BoxWatch, boxes: list[tuple[str, str]]) -> None:
+        if self._publication_cache is None:
+            watch.watch(boxes)
+            return
+        active = box_overview_stage.active_in(self._publication_cache)
+        watch.watch(boxes, {folder: active[Path(cache).name] for folder, cache in boxes if Path(cache).name in active})
 
     def _boxes(self, tree: dict[str, Any]) -> list[tuple[str, str]]:
         from ..core import box_sites, boxes  # noqa: PLC0415

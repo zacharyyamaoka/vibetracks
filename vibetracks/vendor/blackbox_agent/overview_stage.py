@@ -12,7 +12,10 @@ from tempfile import TemporaryDirectory
 
 FOLD_SCHEMA = "bb-overview-projection/1"
 PUBLICATION_SCHEMA = "bb-native-overview-stage/1"
+COMPLETED_SCHEMA = "bb-native-overview-stage/2"
 STUDY = "ablation_study"
+CANONICAL_SITE = "canonical_site"
+COMPLETED_FLAG = "VT_EXPERIMENT_COMPLETED_OVERVIEW"
 RECORD = "overview.json"
 
 
@@ -52,7 +55,11 @@ def retire_if_failed(output: Path | None):
         raise
 
 
-def publish(output: Path, state: dict, nav: bytes, ref: str, package: str, check) -> tuple[int, int]:
+def publish(output: Path, state: dict, nav: bytes, ref: str, package: str, check, *, completed=False) -> tuple[int, int]:
+    source = state.get("source")
+    if (state.get("schema") != "bb-state/1" or not isinstance(source, dict) or source.get("ref") != ref
+            or STUDY in state):
+        raise ValueError("invalid Overview state for this build")
     parsed = json.loads(nav)
     if not isinstance(parsed, dict) or parsed.get("schema") != "bb-site-nav/1":
         raise ValueError("invalid Overview navigation for this build")
@@ -64,8 +71,8 @@ def publish(output: Path, state: dict, nav: bytes, ref: str, package: str, check
             (ready / path).write_bytes(body)
         # WHY these are the two paths a consumer can expose. The canonical scanner recognizes data/state.json.
         check(ready, state.get("links"))
-        record = {"schema": PUBLICATION_SCHEMA, "ref": ref, "package": package,
-                  "generation": output.name.removesuffix(".overview"), "pending": [STUDY],
+        record = {"schema": COMPLETED_SCHEMA if completed else PUBLICATION_SCHEMA, "ref": ref, "package": package,
+                  "generation": output.name.removesuffix(".overview"), "pending": [CANONICAL_SITE if completed else STUDY],
                   "files": {path: sha256(body).hexdigest() for path, body in files.items()}}
         (ready / RECORD).write_bytes(wire(record))
         stat = ready.stat()

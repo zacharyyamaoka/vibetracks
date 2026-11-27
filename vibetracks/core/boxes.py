@@ -294,6 +294,11 @@ def _objective(status: dict[str, Any]) -> dict[str, Any] | None:
 _FACTS: dict[str, tuple[tuple, dict[str, Any]]] = {}
 
 
+def invalidate_facts(folder: str) -> None:
+    """An exact publication can change what a box serves while its ordinary fingerprint stays the same."""
+    _FACTS.pop(folder, None)
+
+
 def facts(folder: Path, sites: Path | None = None, trust: bool = False) -> dict[str, Any]:
     """What a box says about itself, read from its own files (never from a Vibe Tracks file): its README's first
     heading, status.json's state and time, its site (PEP 0028: as it builds it; ``sites`` is the build cache,

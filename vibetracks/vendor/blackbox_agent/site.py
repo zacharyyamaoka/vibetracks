@@ -173,13 +173,13 @@ def _extract(box: Path, sha: str, paths: list[str], into: Path) -> None:
         tar.extractall(into, filter="data")
 
 
-def _stage_overview_inputs(box: Path, sha: str, root: Path) -> bool:
+def _stage_overview_inputs(box: Path, sha: str, root: Path) -> list[bytes] | None:
     """Stage the early navigation and the fold's relative inputs from the committed archive."""
     try:
         entries = git(box, "ls-tree", "-rz", sha, "--", "site", binary=True).split(b"\0")[:-1]
         # WHY: links may resolve to a different part of the authored site. Preserve the full archive path for them.
         if any(not entry.startswith((b"100644 blob ", b"100755 blob ")) for entry in entries):
-            return False
+            return None
         names = [entry.partition(b"\t")[2] for entry in entries]
         inputs = []
         for path in ("site/nav.json", JUNIT, JUNIT_DIR):
@@ -189,8 +189,8 @@ def _stage_overview_inputs(box: Path, sha: str, root: Path) -> bool:
         (root / "site").mkdir(parents=True)
         _extract(box, sha, inputs, root)
     except (BoxError, tarfile.TarError):
-        return False
-    return True
+        return None
+    return names
 
 
 def _stage_authored_site(box: Path, sha: str, tracked: list[str], root: Path, record: dict) -> None:
@@ -312,7 +312,8 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
         root = Path(tmp)
         site = root / "site"
         overview_root = root / "overview-inputs"
-        defer_site = early is not None and _stage_overview_inputs(box, sha, overview_root)
+        overview_inputs = _stage_overview_inputs(box, sha, overview_root) if early is not None else None
+        defer_site = overview_inputs is not None
         fold_root = overview_root if defer_site else root
         if not defer_site:
             _stage_authored_site(box, sha, tracked, root, record)
@@ -345,25 +346,27 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
         shown = subprocess.run(["git", "-C", str(box), "show", f"{sha}:{STATE}"], capture_output=True, text=True)
         committed = json.loads(shown.stdout) if shown.returncode == 0 and shown.stdout.strip() else {}
         if early is not None:
-            def when_ready(signal):
+            def publish_overview(state, *, completed=False):
                 try:
-                    state = overview_stage.validate_signal(json.loads(signal.read_bytes()), sha)
                     nav = fold_root / "site" / "nav.json"
                     nav_bytes = (nav.read_bytes() if nav.is_file()
                                  else fill(need(TEMPLATE / "site" / "nav.json", "nav.json").read_text(), values, "json").encode())
-                    owned.append(overview_stage.publish(early, state, nav_bytes, sha, __version__, check_leaks))
+                    owned.append(overview_stage.publish(early, state, nav_bytes, sha, __version__, check_leaks,
+                                                        completed=completed))
                 except (BoxError, OSError, ValueError):
                     # A refused preview falls back to the ordinary full build, which retains its own leak verdict.
                     return
 
+            def when_ready(signal):
+                try:
+                    state = overview_stage.validate_signal(json.loads(signal.read_bytes()), sha)
+                except (OSError, ValueError):
+                    return
+                publish_overview(state)
+
             fresh = fold(box, sha, fold_root, junit_arg, junit_dir_arg,
                          overview_exports={key: committed[key] for key in EXPORT_SLICES if key in committed},
                          when_ready=when_ready)
-        if defer_site:
-            # WHY: Overview can use the exact Git fold while authored pages and media wait for full publication.
-            _stage_authored_site(box, sha, tracked, root, record)
-            if generated_junit is not None:
-                shutil.copy2(generated_junit, root / JUNIT_DIR / generated_junit.name)
         carry = {k: committed[k] for k in EXPORT_SLICES if k in committed and k not in fresh}
         state: dict = {}
         for key, value in fresh.items():
@@ -372,6 +375,16 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
             state[key] = value
         state.update({k: v for k, v in carry.items() if k not in state})
         record["kept"] = sorted(carry)
+        if overview_inputs is not None:
+            # WHY boxes without a Study can show the very same state before the authored site, viewer and media are assembled.
+            if (os.environ.get(overview_stage.COMPLETED_FLAG, "1") == "1" and not owned
+                    and overview_stage.STUDY not in state and "tabs" not in state
+                    and not any(path.startswith(b"site/tabs/") or re.fullmatch(rb"site/overrides/[^_/][^/]*\.js", path)
+                                for path in overview_inputs)):
+                publish_overview(state, completed=True)
+            _stage_authored_site(box, sha, tracked, root, record)
+            if generated_junit is not None:
+                shutil.copy2(generated_junit, root / JUNIT_DIR / generated_junit.name)
         (site / "data").mkdir(parents=True, exist_ok=True)
         if early is None:
             here = sources.machine()
