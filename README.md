@@ -118,7 +118,7 @@ and its working choice in chat. It keeps working, shares at least ten ordered ex
 goals, and starts the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**.
 The same review is available as HTML from the dashboard switcher. [Onboarding checklist](agent/claude/vibetrack/references/new-track.md) ·
 [Review source](reports/vibetrack-onboarding.html) ·
-[Local walkthrough](http://127.0.0.1:38205/acb02c7f4d666d0e2495706a481a9a0d78258cf5/reports/vibetrack-onboarding.html)
+[Local walkthrough](http://127.0.0.1:38205/7f51f6968c08d03af25de1107b3311ecb5c2aac9/reports/vibetrack-onboarding.html)
 
 `vt create` and the sidebar’s **New track → Create** make the local scaffold. Use `/vibetrack` to have an agent fill
 it in. Run `vt check` from that track's folder or use `vt check --onboarding` for all newly created local tracks.
@@ -126,8 +126,7 @@ The linter checks for a committed Analysis entry titled **New Track Report**, wi
 New registrations also require 3 success proposals, at least 5 prior-art entries,
 at least 10 ideas, 3 sprint goals, and a selected proposal and sprint in the HTML report. The latest report contract
 also follows the ideas into the committed `ideas.md` queue and the selected sprint into its committed goal file.
-A missing or invalid
-report fails the next check at or after 24 hours by default. Set
+A missing or invalid report fails the next check at or after 24 hours by default. Set
 `report_after_hours` under `[onboarding]` in the local Vibe Tracks `config.toml` to change the grace period.
 
 ## The page
