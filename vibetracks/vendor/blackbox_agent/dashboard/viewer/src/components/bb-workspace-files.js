@@ -1,5 +1,6 @@
 /* Files and Skills mount only when opened. The displayed dashboard revision identifies every Git read. */
 import { ensureKitCss, loadResize, loadViews } from '../core/kit.js';
+import { readRepositorySnapshot as read } from '../core/context.js';
 import { mountNotePage, NOTE_CSS } from '../core/notes.js';
 import { routeOf } from '../core/route.js';
 import { adoptCss } from '../core/tokens.js';
@@ -64,13 +65,6 @@ function requestUrl(stateUrl, name, ref, path) {
   url.searchParams.set('ref', ref);
   if (path !== undefined) url.searchParams.set('path', path);
   return url.href;
-}
-
-async function read(url, signal) {
-  const response = await fetch(url, { credentials: 'same-origin', signal });
-  if (!response.ok) throw new Error(response.status === 404 ? 'The repository is unavailable here.' : 'The Git snapshot could not be read.');
-  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('The repository is unavailable here.');
-  return response.json();
 }
 
 function listing(stateUrl, ref) {

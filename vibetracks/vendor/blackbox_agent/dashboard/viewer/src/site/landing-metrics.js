@@ -4,11 +4,18 @@ const DIRECTIONS = { '<': 'lower', '<=': 'lower', '>': 'higher', '>=': 'higher' 
 const gateValue = (row, id) => row?.gate_results?.[id]?.worst;
 
 /** Per-solution readings from the fold. Boolean gates and run-only diagnostics have no comparable series here. */
-export function progressMetrics(state) {
+export function progressMetrics(state, declared = []) {
   const metrics = [{ id: '', label: state.objective?.label || state.objective?.name || 'Objective' }];
   for (const gate of state.gates || []) {
     if (Object.hasOwn(DIRECTIONS, gate.op) && state.iterations?.some((row) => Number.isFinite(gateValue(row, gate.id)))) {
       metrics.push({ id: gate.id, label: `${gate.id} (worst task)`, gate });
+    }
+  }
+  for (const metric of declared) {
+    if (!metric?.id || typeof metric.label !== 'string' || !['lower', 'higher'].includes(metric.direction)) continue;
+    if (metrics.some(({ id }) => id === metric.id)) continue;
+    if (state.iterations?.some((row) => Number.isFinite(row.landing_metrics?.[metric.id]))) {
+      metrics.push({ ...metric, diagnostic: true });
     }
   }
   return metrics;
@@ -17,17 +24,19 @@ export function progressMetrics(state) {
 /** Use the stock Ticker for both the objective and measured gates. The solution's admissibility still belongs to the
  * frozen scorecard. Recalculate best markers for the selected metric, and keep the primary objective's holdout off it. */
 export function progressState(state, metric) {
-  if (!metric.gate) return state;
+  if (!metric.gate && !metric.diagnostic) return state;
   const { id, label, gate } = metric;
+  const value = gate ? (row) => gateValue(row, id) : (row) => row.landing_metrics?.[id];
   const project = (rows) => (rows || []).map((row) => ({
-    ...row, objective: gateValue(row, id), holdout: null, verdict: null,
+    ...row, objective: value(row), tiebreaks: undefined, holdout: null, verdict: null,
   }));
   const projected = {
     ...state,
     objective: {
-      name: label, unit: gate.unit, direction: DIRECTIONS[gate.op], ruler: state.objective?.ruler,
+      name: label, unit: gate ? gate.unit : metric.unit, direction: gate ? DIRECTIONS[gate.op] : metric.direction,
+      ruler: state.objective?.ruler,
       split: state.objective?.split ?? null,
-      target: gate.op.endsWith('=') ? gate.threshold : null,
+      target: gate ? (gate.op.endsWith('=') ? gate.threshold : null) : (metric.target ?? null),
     },
     links: { ...state.links, objective: undefined },
     iterations: project(state.iterations),

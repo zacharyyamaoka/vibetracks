@@ -23,5 +23,6 @@ import './bb-simreal.js';
 import './bb-site-nav.js';
 import './bb-solution-detail.js';
 import './bb-spec.js';
+import './bb-transcripts.js';
 import './custom-html.js';
 export { default as schemas } from './schemas.js';

@@ -6,6 +6,11 @@ const ORDER = Object.keys(SESSION_STATUS);
 const DASHBOARD = { current: 'Current', behind: 'Behind', unknown: 'Unknown' };
 const ACTIVITY = { current: 'Current', stale: 'Stale', unknown: 'Unknown' };
 
+export function transcriptFor(sid, transcripts) {
+  const session = String(sid || '').split(':').at(-1);
+  return transcripts.find((row) => row.session === session) || null;
+}
+
 export function sessionLink(links) {
   if (!Array.isArray(links)) return null;
   for (const link of links) {

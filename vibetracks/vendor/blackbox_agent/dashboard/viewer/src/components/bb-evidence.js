@@ -192,7 +192,12 @@ export class BBEvidence extends BBElement {
     const v = m?.verdict;
     const verdict = v ? `<span class="bbe-verdict ${v.ok ? 'ok' : 'bad'}">${v.ok ? '✓' : '✗'} ${esc(v.text)}</span>` : '';
     const what = [sub.label, sub.kind, sub.split].filter(Boolean).map(esc).join(' · ');
-    const runs = this.runs.length > 1 && s.picker ? `<div class="bbe-runs" role="group" aria-label="Run">${this.runs.map((r) => `<button data-run="${esc(r.path)}" aria-pressed="${r.path === this.path}" title="${esc(r.label || '')}"><i class="dot"></i>${esc(r.solution)}</button>`).join('')}</div>` : '';
+    // WHY a single policy may have several fault scenarios. Solution IDs alone make those chips indistinguishable.
+    const oneSolution = this.runs.every((r) => r.solution === this.runs[0]?.solution);
+    const runs = this.runs.length > 1 && s.picker ? `<div class="bbe-runs" role="group" aria-label="Run">${this.runs.map((r) => {
+      const name = oneSolution ? (r.label || r.task || r.solution) : r.solution;
+      return `<button data-run="${esc(r.path)}" aria-pressed="${r.path === this.path}" title="${esc(r.label || '')}"><i class="dot"></i>${esc(name)}</button>`;
+    }).join('')}</div>` : '';
     const sw = s.toggle ? `<div class="bbe-seg" role="group" aria-label="Layout">${[['lens', 'Lens'], ['recorder', 'Recorder']].map(([id, label]) => `<button data-layout="${id}" aria-pressed="${this.layout === id}" title="${id === 'lens' ? 'The scene large, metric cards beside it' : 'Every metric a lane on one timeline'}">${label}</button>`).join('')}</div>` : '';
     return `<header class="bbe-head"><div class="bbe-who">${verdict}<span class="bbe-title"><b>${esc(sub.solution || '')}</b>${sub.task ? ` on <code>${esc(sub.task)}</code>` : ''}</span>${what ? `<span class="bbe-sub">${what}</span>` : ''}</div>
       <div class="bbe-ctl">${runs}${sw}</div></header>`;

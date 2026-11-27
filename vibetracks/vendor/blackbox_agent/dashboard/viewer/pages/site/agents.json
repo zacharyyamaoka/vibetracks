@@ -16,6 +16,9 @@
     "sessions": {
       "type": "bb-live-agents"
     },
+    "transcripts": {
+      "type": "bb-transcripts"
+    },
     "rows": {
       "type": "bb-data-page",
       "settings": {
@@ -30,6 +33,7 @@
   "order": [
     "tabs",
     "sessions",
+    "transcripts",
     "rows"
   ]
 }

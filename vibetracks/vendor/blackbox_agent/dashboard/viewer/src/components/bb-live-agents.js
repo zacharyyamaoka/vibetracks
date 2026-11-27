@@ -1,6 +1,7 @@
 import { BBElement, esc } from '../core/element.js';
 import { register } from '../core/registry.js';
-import { liveAgents } from './bb-live-agents.model.js';
+import { liveAgents, transcriptFor } from './bb-live-agents.model.js';
+import { routeOf } from '../core/route.js';
 import schema from './bb-live-agents.schema.js';
 
 const dateFormat = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -34,12 +35,14 @@ function summary(model) {
   </div>${fetchError ? `<p class="bbla-problem">Live work could not refresh. ${esc(fetchError)}</p>` : ''}${trouble}${previousRows}`;
 }
 
-function roster({ agents, activity }) {
+function roster({ agents, activity }, transcripts) {
   if (!agents.length) return `<p class="bbla-empty">${activity.key === 'current' ? schema.empty : 'Agent session status is unavailable.'}</p>`;
   const rows = agents.map(({ sid, agent, title, branch, link, status, last_activity: lastActivity }) => {
     const titleLine = link ? `<a href="${esc(link.href)}" title="${esc(link.label)}">${esc(title || sid)}</a>` : `<b>${esc(title || sid)}</b>`;
+    const source = transcriptFor(sid, transcripts);
+    const transcript = source ? ` · <a href="#${routeOf('agents', { session: source.session })}">Transcript</a>` : '';
     return `<li class="bbla-row" data-session="${esc(sid)}">
-      <div>${titleLine}<div class="bbla-detail"><code>${esc(sid)}</code>${agent && !sid.startsWith(`${agent}:`) ? ` · ${esc(agent)}` : ''}${branch ? ` · ${esc(branch)}` : ''}</div></div>
+      <div>${titleLine}<div class="bbla-detail"><code>${esc(sid)}</code>${agent && !sid.startsWith(`${agent}:`) ? ` · ${esc(agent)}` : ''}${branch ? ` · ${esc(branch)}` : ''}${transcript}</div></div>
       <div><span class="bbla-state" data-status="${status.key}">${status.label}</span></div>
       <div class="bbla-time">${time(lastActivity)}</div>
     </li>`;
@@ -99,19 +102,25 @@ bb-live-agents .bbla-state[data-status="error"] { color: var(--bb-bad); }
     if (this.workWatch?.context === context) return;
     this.teardown();
     this.setPanelHidden(true);
-    const watch = this.workWatch = { context };
-    watch.stop = context.watchWork?.((snapshot) => {
+    const watch = this.workWatch = { context, transcripts: [] };
+    const paint = (snapshot) => {
       if (!this.isConnected || this.workWatch !== watch) return;
+      watch.snapshot = snapshot;
       const model = liveAgents(snapshot);
       this.setPanelHidden(!model);
       if (!model) return;
       const fresh = this.querySelector('[data-fresh]');
       const rows = this.querySelector('[data-roster]');
-      const nextSummary = summary(model), nextRows = roster(model);
+      const nextSummary = summary(model), nextRows = roster(model, watch.transcripts);
       if (fresh.innerHTML !== nextSummary) fresh.innerHTML = nextSummary;
       // WHY activity polls should not interrupt a reader navigating the same session list by keyboard.
       if (rows.innerHTML !== nextRows) rows.innerHTML = nextRows;
-    });
+    };
+    watch.stop = context.watchWork?.(paint);
+    context.transcriptIndex?.().then((rows) => {
+      watch.transcripts = rows;
+      paint(watch.snapshot);
+    }).catch(() => {});
   }
 
   teardown() {

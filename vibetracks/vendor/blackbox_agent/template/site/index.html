@@ -49,6 +49,10 @@
   .metric-picker select { margin-inline-start: 6px; max-width: min(300px, 70vw); padding: 4px 6px; font: inherit;
     color: var(--bb-fg, #18181b); background: var(--bb-bg, #fff); border: 1px solid var(--bb-border, #e4e4e7); border-radius: 6px; }
   .lede { margin: 0 0 14px; color: var(--bb-muted, #71717a); max-width: 760px; }
+  .landing-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+  .landing-overview article { border: 1px solid var(--bb-border, #e4e4e7); border-radius: 10px; padding: 14px 16px; }
+  .landing-overview h3 { margin: 0 0 4px; font-size: 16px; }
+  .landing-overview p { margin: 0; color: var(--bb-muted, #71717a); }
   .hero-visual { margin: 0; }
   .hero-cap { margin: 8px 0 0; color: var(--bb-muted, #71717a); font-size: 13px; max-width: 760px; }
   .objective-line { margin: 0 0 14px; }
@@ -94,6 +98,9 @@
       <bb-headliner id="headliner" links='{"solution":"dashboard/#solution={id}","objective":"dashboard/#objective"}'></bb-headliner>
     </figure>
   </section>
+  <section class="block" id="landing-overview" hidden>
+    <h2></h2><div class="landing-overview"></div><p class="hero-cap" data-overview-note hidden></p>
+  </section>
   <section class="block" id="scoring">
     <h2 id="objective">How it's scored</h2>
     <div id="stock-scoring">
@@ -124,10 +131,24 @@
   const navData = json('nav.json').catch(() => ({}));
   const headliner = document.getElementById('headliner');
   const gates = document.querySelector('#stock-scoring bb-gates');
-  json(stateUrl).then((s) => {
+  json(stateUrl).then(async (s) => {
     headliner.state = s;
     gates.state = s;
-    const metrics = new Map(progressMetrics(s).map((metric) => [metric.id, metric]));
+    const nav = await navData;
+    const overview = nav.landing?.overview;
+    if (overview?.title && Array.isArray(overview.items) && overview.items.length) {
+      const section = document.getElementById('landing-overview');
+      section.querySelector('h2').textContent = overview.title;
+      section.querySelector('.landing-overview').innerHTML = overview.items
+        .map(({ title, text }) => `<article><h3>${esc(title)}</h3><p>${esc(text)}</p></article>`).join('');
+      if (overview.note) {
+        const note = section.querySelector('[data-overview-note]');
+        note.textContent = overview.note;
+        note.hidden = false;
+      }
+      section.hidden = false;
+    }
+    const metrics = new Map(progressMetrics(s, nav.landing?.progress_metrics).map((metric) => [metric.id, metric]));
     const picker = document.getElementById('progress-metric');
     if (metrics.size > 1) {
       picker.replaceChildren(...Array.from(metrics.values(), ({ id, label }) => new Option(label, id)));
@@ -163,7 +184,7 @@
       // WHY the picker is off unless the box's nav.json turns it on with "landing": {"evidence": {"picker": true}}
       // (the TTA dispatcher, 2026-11-24): a box with a few runs keeps the simple hero, and a box with many opts in.
       // It's a setting in the box's own data, not an override.
-      Promise.all([import('./dashboard/viewer/src/components/bb-evidence.js'), navData]).then(([, nav]) => {
+      import('./dashboard/viewer/src/components/bb-evidence.js').then(() => {
         const replay = document.getElementById('scoring-replay');
         const stock = document.getElementById('stock-scoring');
         // WHY ?run=<record path>#run (the TTA dispatcher, 2026-11-25): a page that links one (solution, task) run, like

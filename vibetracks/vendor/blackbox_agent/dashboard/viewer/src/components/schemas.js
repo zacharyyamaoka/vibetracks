@@ -23,6 +23,7 @@ import bbSimreal from './bb-simreal.schema.js';
 import bbSiteNav from './bb-site-nav.schema.js';
 import bbSolutionDetail from './bb-solution-detail.schema.js';
 import bbSpec from './bb-spec.schema.js';
+import bbTranscripts from './bb-transcripts.schema.js';
 import customHtml from './custom-html.schema.js';
 
-export default [bbAblation, bbCatalog, bbDataPage, bbEvidence, bbFrontier, bbGateMatrix, bbGates, bbGoals, bbHeadliner, bbIdeaPreview, bbIdeaViews, bbKpiStrip, bbLineage, bbLinks, bbLiveAgents, bbMarkdown, bbNav, bbNeedsYou, bbNotes, bbPage, bbSimreal, bbSiteNav, bbSolutionDetail, bbSpec, customHtml];
+export default [bbAblation, bbCatalog, bbDataPage, bbEvidence, bbFrontier, bbGateMatrix, bbGates, bbGoals, bbHeadliner, bbIdeaPreview, bbIdeaViews, bbKpiStrip, bbLineage, bbLinks, bbLiveAgents, bbMarkdown, bbNav, bbNeedsYou, bbNotes, bbPage, bbSimreal, bbSiteNav, bbSolutionDetail, bbSpec, bbTranscripts, customHtml];

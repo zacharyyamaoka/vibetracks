@@ -37,8 +37,9 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
     build carries each picture a note shows there). A web picture draws as written. {url: null, outside: true} for one
     that leaves the box (../ past its root, or a scheme the page cannot fetch: file:, chat:, a notes:// root);
     {url: null, outside: false} with no site to fetch from. */
-export function mediaUrl(src, { note = '', site = null } = {}) {
+export function mediaUrl(src, { note = '', site = null, disableImages = false } = {}) {
   const raw = String(src ?? '').trim();
+  if (disableImages) return { url: null, outside: true };
   if (/^(https?:\/\/|\/\/|data:image\/)/i.test(raw)) return { url: raw, path: null, outside: false };
   if (!raw) return { url: null, path: null, outside: false };
   if (SCHEME.test(raw)) return { url: null, path: null, outside: true };
@@ -237,14 +238,15 @@ export function notePages(views, rows) {
 
 /** One note on its own, as a page (NOTES.md, a custom .md tab): inside `.data-ui` so data-ui's tokens and its note-page
     colours apply outside a <data-views>. */
-export function mountNotePage(host, { text, title = '', url = null, path = null, site, links }) {
+export function mountNotePage(host, { text, title = '', url = null, path = null, site, links, disableImages = false }) {
   ensureKitCss();
   const wrap = document.createElement('div');
   wrap.className = 'data-ui bb-note-solo';
   host.append(wrap);
   const parts = frame(wrap);
   const state = { gone: false, held: null };
-  const done = mount(parts, { text, title, url, links, types: {}, media: path ? { note: path, site: site ?? siteOf(host) } : null })
+  const media = disableImages ? { disableImages } : path ? { note: path, site: site ?? siteOf(host) } : null;
+  const done = mount(parts, { text, title, url, links, types: {}, media })
     .then((held) => { if (state.gone) { held.view.destroy(); held.stop(); } else state.held = held; return held; })
     .catch((err) => { if (!state.gone) { parts.box.textContent = ''; parts.msg.hidden = false; parts.msg.textContent = `This note could not be drawn: ${err?.message || err}`; } });
   return {

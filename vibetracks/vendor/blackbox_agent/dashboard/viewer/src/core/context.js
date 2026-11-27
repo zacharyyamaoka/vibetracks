@@ -9,6 +9,37 @@ const ASSET = /^(?!\/)(?![a-z]+:)(?!.*(?:^|\/)\.\.(?:\/|$))(?!.*(?:^|\/)solution
 // same file at the site's root, so a page three folders down (comparison/runs/<task>/report.html) climbs to it. Only a
 // file named nav.json, relative, never under solutions/.
 const NAV = /^(?![a-z][a-z0-9+.-]*:)(?!\/)(?!.*(?:^|\/)solutions\/)(?:\.\.\/|\.\/)*(?:[\w.-]+\/)*nav\.json$/i;
+const SESSION = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function localTranscripts(stateUrl, ref) {
+  const state = stateUrl && new URL(stateUrl);
+  if (!state || state.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(state.hostname)
+      || !state.pathname.endsWith('/data/state.json')) return {};
+  const read = async (name) => {
+    const url = new URL(`local/transcripts/${name}.json`, state);
+    url.searchParams.set('ref', ref);
+    const response = await fetch(url, { cache: 'no-store' });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Transcript archive: HTTP ${response.status}`);
+    const data = await response.json();
+    return data?.ref === ref ? data : null;
+  };
+  let pending;
+  const transcriptIndex = () => pending ??= read('index').then((index) => {
+    if (index?.schema !== 'bb-transcripts/1' || !Array.isArray(index.transcripts)) return [];
+    return index.transcripts.filter((row) => SESSION.test(row?.session) && Array.isArray(row.parts));
+  });
+  return {
+    transcriptIndex,
+    async transcriptPart(session, part) {
+      const rows = await transcriptIndex();
+      if (!Number.isSafeInteger(part) || part < 0 || !rows.some((row) => row.session === session
+        && row.parts.some((item) => item.part === part))) return null;
+      const data = await read(`${session}-${part}`);
+      return data?.session === session && typeof data.text === 'string' ? data.text : null;
+    },
+  };
+}
 
 function localWork(stateUrl, ref) {
   const state = stateUrl && new URL(stateUrl);
@@ -85,6 +116,7 @@ export function makeContext({ state = null, stateUrl = null, pageUrl = null, pag
   const listed = new Set(((state && state.playback && state.playback.runs) || []).map((r) => r.path));
   const ctx = {
     ...localWork(stateUrl, state?.source?.ref),
+    ...(state?.source?.local_transcripts ? localTranscripts(stateUrl, state.source.ref) : {}),
     page,
     links: all,
     /** The state.json's URL (null when the state was handed over, not fetched): a bb-run/1 record's media resolve beside
@@ -142,6 +174,17 @@ export async function fetchJson(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
+}
+
+/** A committed file or manifest from the same local owner serving the dashboard. */
+export async function readRepositorySnapshot(href, signal) {
+  const url = new URL(href);
+  if (url.origin !== location.origin || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      || !/\/data\/repo-files?\.json$/.test(url.pathname)) throw new Error('The repository is unavailable here.');
+  const response = await fetch(url, { credentials: 'same-origin', signal });
+  if (!response.ok) throw new Error(response.status === 404 ? 'The repository is unavailable here.' : 'The Git snapshot could not be read.');
+  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('The repository is unavailable here.');
+  return response.json();
 }
 
 /** A box's own component module listed in page.json `imports` (CONTRACT §8), relative to the page. */

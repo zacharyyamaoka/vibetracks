@@ -386,8 +386,21 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
             if generated_junit is not None:
                 shutil.copy2(generated_junit, root / JUNIT_DIR / generated_junit.name)
         (site / "data").mkdir(parents=True, exist_ok=True)
+        from blackbox_agent import transcripts
         if early is None:
             here = sources.machine()
+        if (site / transcripts.SITE_PATH).exists() or (site / transcripts.SITE_PATH).is_symlink():
+            raise BoxError(f"site/{transcripts.SITE_PATH} is reserved for machine-local transcript exports")
+        if any(path.startswith("sources/local/") for path in tracked):
+            raise BoxError("sources/local/ holds private working copies and must stay out of Git")
+        transcript_rows = []
+        if transcripts.MANIFEST in tracked:
+            try:
+                transcript_rows = transcripts.catalog(git(box, "show", f"{sha}:{transcripts.MANIFEST}"))
+            except ValueError as error:
+                raise BoxError(f"{transcripts.MANIFEST}: {error}") from error
+        if transcript_rows and (local or handoff_local):
+            state["source"]["local_transcripts"] = True
         links = state.get("links")
         if links is not None:
             n_private = len(sources.private_keys(links))
@@ -438,10 +451,14 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
             _count_overrides(site, record["overrides"])
         record["preload"] = _preload(site) if stock_preloads is None else stock_preloads
         (site / ".nojekyll").write_text("")
-        record["digest"] = digest(site)
-        (site / RECORD).write_text(json.dumps(record, indent=1) + "\n")
         if (record["links"] or {}).get("mode") != "local":
             check_leaks(site, links, stock_handoff)
+        # WHY after public validation and preload: these views are only for a trusted loopback build.
+        # A transcript never becomes a state slice, public asset or generated first-screen payload.
+        if local or handoff_local:
+            transcripts.stage(site, box, sha, transcript_rows, here)
+        record["digest"] = digest(site)
+        (site / RECORD).write_text(json.dumps(record, indent=1) + "\n")
         if out.exists():
             shutil.rmtree(out)
         out.parent.mkdir(parents=True, exist_ok=True)

@@ -9,6 +9,7 @@ folded from this repo's git history on every push.
 | [`PROGRESS.md`](PROGRESS.md) + [`ledger.jsonl`](ledger.jsonl) | where the search stands; one scored row per evaluation, append-only |
 | [`ideas.md`](ideas.md) | the idea queue |
 | [`REFERENCES.md`](REFERENCES.md) | prior art the box stands on |
+| [`sources/`](sources/) | original session references and other source provenance |
 | [`solutions/<id>/`](solutions/) | one folder per solution: its code, `meta.json` (proposer: agent + model), `scorecard.json` |
 | [`specs/`](specs/), [`feedback/`](feedback/) | one Markdown note per requirement, one per piece of feedback |
 | [`site/nav.json`](site/nav.json) | the site bar: the Black box dashboard, plus any dashboard this box adds |

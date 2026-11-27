@@ -162,13 +162,18 @@ def better(a: float, b: float | None, direction: str) -> bool:
 TIEBREAK_KEYS = ("tiebreak", "tiebreak2", "tiebreak3", "tiebreak4")
 
 
-def tiebreaks(row: dict) -> list:
+def tiebreaks(row: dict, declared: list | None = None, direction: str = "lower") -> list:
     """A ledger row's tie-break values in order (`tiebreak`, `tiebreak2`, …), as far as the row names them."""
     out = []
     for k in TIEBREAK_KEYS:
         if k not in row:
             break
         out.append(finite(row.get(k)))
+    if not out and declared:
+        metrics = row.get("metrics") or {}
+        for rule in declared:
+            value = finite(metrics.get(rule["id"]))
+            out.append(-value if value is not None and rule["direction"] != direction else value)
     return out
 
 
@@ -767,6 +772,13 @@ def fold_standard(t: Tree) -> tuple[dict, dict]:
             gen[sid] = 0 if not p or p not in metas or p in seen else generation(p, seen + (sid,)) + 1
         return gen[sid]
 
+    landing = (t.json("site/nav.json") or {}).get("landing") or {}
+    landing_metrics = {m["id"] for m in (landing.get("progress_metrics") or [])
+                       if isinstance(m, dict) and isinstance(m.get("id"), str)}
+    declared_ties = [rule for rule in (status.get("ranking_tiebreaks") or [])
+                     if isinstance(rule, dict) and isinstance(rule.get("id"), str)
+                     and rule.get("direction") in ("lower", "higher")]
+
     def row(sid: str) -> dict:
         m, d = metas[sid], dev[sid]
         src = m.get("source") or {}
@@ -785,8 +797,12 @@ def fold_standard(t: Tree) -> tuple[dict, dict]:
                "proposed_by": {"agent": pb.get("agent"), "model": pb.get("model"), "backfilled": bool(pb.get("backfilled"))} if pb else None,
                "failed_gates": fg, "gate_pass_rate": finite(d.get("gate_pass_rate")),
                "holdout": finite((hold.get(sid) or {}).get("objective")), "commit": commit, "best_holder": None}
-        if tiebreaks(d):  # only a box whose rows name tie-breaks gains the field (every other state folds as before)
-            out["tiebreaks"] = tiebreaks(d)
+        if landing_metrics:
+            readings = d.get("metrics") or {}
+            out["landing_metrics"] = {key: finite(readings[key]) for key in sorted(landing_metrics) if key in readings}
+        stored_ties = tiebreaks(d, declared_ties, objective["direction"])
+        if stored_ties:
+            out["tiebreaks"] = stored_ties
         if named:
             out.update(nm.row_fields(m, times.get(sid)))
         return gate_columns(out, obj_doc["gates"])
