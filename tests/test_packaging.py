@@ -3,8 +3,8 @@
 - **Import lint.** The core never imports the adapters, and the adapters never import the core: they meet at the
   file contracts. Importing any shipped module starts no process, opens no socket and writes no file. Each rule is
   shown able to fail on a planted case.
-- **The wheel**, built from a copy of exactly what it ships: the page and ``static/vendor/**``, the schemas as
-  ``vibetracks/core/schemas``, both adapters, the five scripts, and nothing else (no tests, fixtures or workspace).
+- **The wheel**, built from a copy of exactly what it ships: the page, the pinned Blackbox runtime, the schemas as
+  ``vibetracks/core/schemas``, both adapters, and the five scripts. Repo tests, fixtures and workspace stay out.
 - **``vibetracks install``** runs its steps in order, refuses inside a packaged app, and stops at a failed step.
 - **``vt service install``** renders a systemd unit, a launchd agent and a Task Scheduler task that call the shim by
   its absolute path, writes only where told, and runs its commands in order (through a stand-in runner: no test
@@ -27,6 +27,7 @@ import textwrap
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
+from hashlib import sha256
 from pathlib import Path
 from unittest import mock
 
@@ -167,6 +168,7 @@ class ImportLintTest(unittest.TestCase):
 # ------------------------------------------------------------------------------------------------ the wheel
 
 SHIPPED = ("pyproject.toml", "setup.py", "MANIFEST.in", "README.md", "schemas", "vibetracks", "vt_adapters")
+BLACKBOX_VENDOR = "vibetracks/vendor/blackbox_agent/"
 
 
 @unittest.skipIf(shutil.which("uv") is None, "uv is not on PATH: the wheel can't be built here")
@@ -230,6 +232,17 @@ class WheelTest(unittest.TestCase):
             if path.is_file():
                 self.assertIn(f"vibetracks/home/static/{path.name}", self.names)
 
+    def test_it_ships_the_complete_pinned_blackbox_runtime(self) -> None:
+        manifest_name = BLACKBOX_VENDOR + "VENDOR.json"
+        manifest = (REPO / manifest_name).read_bytes()
+        payload = json.loads(manifest)["files"]
+        self.assertTrue(payload)
+        actual = {name for name in self.names if name.startswith(BLACKBOX_VENDOR) and not name.endswith("/")}
+        self.assertEqual(actual, {manifest_name, *(BLACKBOX_VENDOR + relative for relative in payload)})
+        self.assertEqual(self.wheel.read(manifest_name), manifest)
+        for relative, digest in payload.items():
+            self.assertEqual(sha256(self.wheel.read(BLACKBOX_VENDOR + relative)).hexdigest(), digest, relative)
+
     def test_it_ships_the_engine_pin(self) -> None:
         self.assertEqual(self.wheel.read("vibetracks/sync_engine.json"), (REPO / "vibetracks" / "sync_engine.json").read_bytes())
 
@@ -267,7 +280,9 @@ class WheelTest(unittest.TestCase):
         self.assertEqual({t for t in tops if not t.endswith(".dist-info")}, {"vibetracks", "vt_adapters"})
         self.assertIn("vt_adapters/claude_code/cli.py", self.names)
         self.assertIn("vt_adapters/codex/cli.py", self.names)
-        stray = [n for n in self.names if "/tests/" in n or n.startswith(("fixtures/", "workspace/", "tests/"))]
+        # Blackbox copies these template tests into a new track. The vendor inventory checks their exact paths.
+        stray = [n for n in self.names if ("/tests/" in n or n.startswith(("fixtures/", "workspace/", "tests/")))
+                 and not n.startswith(BLACKBOX_VENDOR + "template/tests/")]
         self.assertEqual(stray, [])
 
 

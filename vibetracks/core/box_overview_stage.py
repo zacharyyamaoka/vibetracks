@@ -26,11 +26,12 @@ FILES = frozenset(("data/state.json", "nav.json"))
 RUNTIME = "/__vt_early_runtime/"
 VENDOR = Path(__file__).resolve().parents[1] / "vendor" / "blackbox_agent"
 VIEWER = "dashboard/viewer/"
+PUBLISHER_RELEASE = ("0.1.27.16.5", "1f7e71ccb9b8aa85ad08d34add5251a2cdcadffc")
 PUBLISHER = {
     "overview_stage.py": "9676a82fbe7d0be3dadf53d3fd9f66601afb763897115311b3c93cd3024b2e60",
-    "site.py": "98f5bbebe985e7623032c0bde0f0d7ff232ac729feec594015748bfec79dca4b",
-    "cli.py": "fff4b55c2f5f3638d8ce42903937f45908c4fa1208a67065a5c814b9e2de7e7d",
-    "fold/fold_state.py": "3fdf8d19e50193290e58690336c3cf88a26aea5380f85b7703e4c810fd22f9b0",
+    "site.py": "f47f42d488576b0935270b9d6ae520188a2920f05d0766d7eb32947000f7ebd0",
+    "cli.py": "43857c9e136f783992303ef3b38b07bf222fcf5d6c1789b7b30efcbf9b8c3e01",
+    "fold/fold_state.py": "268f3dad5eb0da774cf7ff950bede0bb3303cce407cf0980e2599f6b80c83f1b",
     "fold/folds/ablation_study.py": "16304d9cd600fb8fe03227503943c40f7e97ee256644b465944ff1884004629e",
 }
 
@@ -45,6 +46,8 @@ def _vendor(root: Path) -> tuple[dict, str] | None:
     try:
         raw = _read(root / "VENDOR.json")
         manifest = json.loads(raw)
+        if (manifest["version"], manifest["commit"]) != PUBLISHER_RELEASE:
+            return None
         if all(manifest["files"][name] == digest == sha256(_read(root / name)).hexdigest()
                for name, digest in PUBLISHER.items()):
             return manifest, sha256(raw).hexdigest()
@@ -71,12 +74,19 @@ def supports(builder: dict, folder: Path, ref: str) -> bool:
         return False
     # WHY the stock document is provisional: a component override belongs to the eventual authored page.
     try:
-        tracked = subprocess.run(["git", "-C", str(folder), "ls-tree", "-rz", "--name-only", ref, "--", "site/overrides/"],
+        tracked = subprocess.run(["git", "-C", str(folder), "ls-tree", "-rz", "--name-only", ref, "--",
+                                  "site/overrides/", "sources/transcripts.json", "sources/local/",
+                                  "site/data/local/transcripts"],
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=3).stdout
     except (OSError, subprocess.SubprocessError):
         return False
+    paths = tracked.split(b"\0")
+    # WHY .27.16.5 validates transcript inputs and sets their state marker after the early snapshot.
+    if any(name in (b"sources/transcripts.json", b"site/data/local/transcripts")
+           or name.startswith((b"sources/local/", b"site/data/local/transcripts/")) for name in paths):
+        return False
     return not any(name.endswith(b".js") and not name.rsplit(b"/", 1)[-1].startswith(b"_")
-                   for name in tracked.split(b"\0") if name.count(b"/") == 2)
+                   for name in paths if name.startswith(b"site/overrides/") and name.count(b"/") == 2)
 
 
 @dataclass(frozen=True)

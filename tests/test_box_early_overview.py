@@ -130,6 +130,7 @@ class EarlyOverviewTest(unittest.TestCase):
         self.assertIn(f'data-vt-early-nav="{self.early(attempt, "nav.json")}"'.encode(), body)
         self.assertIn(f'data-state="{self.early(attempt, "data/state.json")}"'.encode(), body)
         self.assertNotIn(b"vt-token", body)
+        self.assertNotIn(b'rel="modulepreload"', body)
         for name, expected in payload.items():
             status, headers, body, head = self.get(self.early(attempt, name), head=True)
             self.assertEqual((status, body, head), (200, expected, True))
@@ -144,14 +145,17 @@ class EarlyOverviewTest(unittest.TestCase):
         attempt = self.create_attempt()
         self.stage(attempt)
         with mock.patch.object(box_sites, "head", return_value="a" * 40):
-            self.assertEqual(self.get(self.early(attempt, "nav.json"))[0], 404)
+            for name in ("nav.json", "data/state.json"):
+                self.assertEqual(self.get(self.early(attempt, name))[0], 404)
             status, headers, _, _ = self.get(self.early(attempt))
             self.assertEqual((status, headers["Location"]), (307, self.prefix + "?__vt_default=1"))
         installed = {**self.builder, "where": "installed at /outside"}
         with mock.patch.object(box_sites, "site_builder", return_value=installed):
-            self.assertEqual(self.get(self.early(attempt, "nav.json"))[0], 404)
+            for name in ("nav.json", "data/state.json"):
+                self.assertEqual(self.get(self.early(attempt, name))[0], 404)
         self.put_final(self.where / self.ref)
-        self.assertEqual(self.get(self.early(attempt, "nav.json"))[0], 404)
+        for name in ("nav.json", "data/state.json"):
+            self.assertEqual(self.get(self.early(attempt, name))[0], 404)
         status, headers, _, _ = self.get(self.early(attempt))
         self.assertEqual((status, headers["Location"]), (307, self.prefix + "?__vt_default=1"))
         self.assertEqual(self.get(self.get(headers["Location"])[1]["Location"])[2], self.dashboard)
@@ -349,31 +353,98 @@ class EarlyOverviewTest(unittest.TestCase):
         git(self.foreign, "commit", "-qm", "stock component overridden")
         self.assertFalse(stage.supports(self.builder, self.foreign, box_sites.head(self.foreign)))
 
+    def test_transcript_inputs_keep_the_canonical_build(self):
+        self.assertTrue(stage.supports(self.builder, self.folder, self.ref))
+        inputs = ("sources/transcripts.json", "sources/local/fixture.md", "site/data/local/transcripts",
+                  "site/data/local/transcripts/index.json")
+        for index, name in enumerate(inputs):
+            with self.subTest(path=name):
+                folder = test_box_sites.make_package_box(self.home, f"transcript_input_{index}", "Transcript inputs")
+                path = folder / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_text("{}", encoding="utf-8")
+                git(folder, "add", name)
+                git(folder, "commit", "-qm", "Add a transcript input")
+                ref = box_sites.head(folder)
+                self.assertFalse(stage.supports(self.builder, folder, ref))
+
+                def full_build(argv, out):
+                    self.assertNotIn("--early-overview", argv)
+                    self.assertIn("--handoff-local", argv)
+                    self.assertIsNone(stage._active(out.parent))
+                    self.put_final(out, ref)
+                    return True, ""
+
+                with mock.patch.object(box_sites, "_run_build", side_effect=full_build) as called:
+                    built = box_sites.build(folder, self.cache, builder=self.builder)
+                self.assertTrue(built["ok"], built)
+                self.assertEqual(called.call_count, 1)
+                self.assertEqual(box_sites.build_ref(box_sites.served_dir(folder, self.cache)), ref)
+
     @unittest.skipUnless(shutil.which("node"), "node is needed to drive the Overview entry")
-    def test_overview_bootstrap_injects_exact_nav_before_the_stock_entry(self):
+    def test_overview_bootstrap_hands_the_stock_entry_the_one_early_state_response(self):
         runtime = self.home / "stock-runtime"
         module = runtime / "src/components/bb-site-nav.js"
         module.parent.mkdir(parents=True)
         module.write_text("globalThis.navDefined = true;", encoding="utf-8")
         entry = runtime / "site/dashboard.js"
         entry.parent.mkdir()
-        entry.write_text("globalThis.openDashboard(document.mounted);", encoding="utf-8")
+        entry.write_text("""
+const unrelated = fetch(location.origin + '/box/early_agent/data/state.json', {cache: 'no-store'});
+if (globalThis.scenario === 'module-error') throw new Error('stock module unavailable');
+if (globalThis.scenario !== 'state-unused') {
+  const state = fetch(new URL(document.body.dataset.state, location.href).href);
+  globalThis.openDashboard({unrelated, state, bar: document.mounted, fetchAfter: fetch});
+}
+""", encoding="utf-8")
         bootstrap = test_box_dashboard_first.STATIC / "early-overview.js"
-        exact = self.early(self.create_attempt(), "nav.json")
+        attempt = self.create_attempt()
         script = """
 import assert from 'node:assert/strict';
-const {pathToFileURL} = await import('node:url');
-const [bootstrap, runtime, url] = process.argv.slice(1);
-const doc = {schema: 'bb-site-nav/1', site: {name: 'Early Agent'}};
-const called = [];
-const ready = new Promise(resolve => { globalThis.openDashboard = resolve; });
-globalThis.location = {hash: ''};
-globalThis.window = {__dash: {errors: []}};
-globalThis.fetch = async (target) => { called.push(target); return {ok: true, json: async () => doc}; };
+import {pathToFileURL} from 'node:url';
+const [bootstrap, runtime, pagePath, navPath, statePath, scenario] = process.argv.slice(1);
+globalThis.scenario = scenario;
+const navDoc = {schema: 'bb-site-nav/1', site: {name: 'Early Agent'}};
+const stateDoc = {schema: 'bb-state/1', source: {ref: 'held ref'}};
+const origin = 'http://localhost:8000';
+const stateUrl = origin + statePath;
+const canonicalUrl = origin + '/box/early_agent/data/state.json';
+const events = [], errors = [];
+let retired = false, stateRequest, stateSignal, jsonReads = 0;
+const outcome = new Promise(resolve => { globalThis.openDashboard = resolve; });
+globalThis.location = {hash: '', href: origin + pagePath, origin};
+globalThis.window = {__dash: {errors: {push(error) { errors.push(error); openDashboard(null); }}}};
+const nativeFetch = globalThis.fetch = (url, options) => {
+  events.push({url, options});
+  if (url === navPath) return Promise.resolve({
+    ok: scenario !== 'nav-error', status: 404, json: async () => navDoc,
+  });
+  if (url === canonicalUrl) return Promise.resolve('canonical');
+  assert.equal(url, stateUrl);
+  stateSignal = options?.signal;
+  if (['module-error', 'nav-error', 'state-unused'].includes(scenario)) {
+    return stateRequest = new Promise((_, reject) => {
+      stateSignal.addEventListener('abort', () => reject(stateSignal.reason), {once: true});
+    });
+  }
+  if (scenario === 'network-error') return stateRequest = Promise.reject(new Error('offline response'));
+  const ok = !retired && scenario !== 'state-404';
+  return stateRequest = Promise.resolve({
+    ok, status: ok ? 200 : 404,
+    json: async () => { ++jsonReads; return stateDoc; },
+  });
+};
 globalThis.document = {
-  body: {dataset: {vtEarlyRuntime: runtime, vtEarlyNav: url}},
+  body: {dataset: {vtEarlyRuntime: runtime, vtEarlyNav: navPath, state: statePath}},
+  head: {append(link) {
+    assert.equal(link.rel, 'modulepreload');
+    assert.equal(link.href, runtime + 'site/dashboard.js');
+    events.push('stock module preload');
+    retired = true;
+  }},
   addEventListener() {},
   createElement(tag) {
+    if (tag === 'link') return {};
     assert.equal(tag, 'bb-site-nav');
     assert.equal(globalThis.navDefined, true);
     return {setAttribute(key, value) { this[key] = value; }};
@@ -384,15 +455,51 @@ globalThis.document = {
   },
 };
 await import(pathToFileURL(bootstrap));
-const bar = await ready;
-assert.deepEqual(called, [url]);
-assert.deepEqual(bar.nav, {doc, url});
-assert.deepEqual([bar.current, bar.href, bar.inert], ['blackbox', '#{page}', true]);
-assert.deepEqual(window.__dash.errors, []);
+const received = await outcome;
+const expected = [navPath, stateUrl, 'stock module preload'];
+if (scenario !== 'nav-error') expected.push(canonicalUrl);
+assert.deepEqual(events.map(event => event.url || event), expected);
+assert.equal(globalThis.fetch, nativeFetch);
+const startupErrors = {
+  'nav-error': /HTTP 404/,
+  'module-error': /stock module unavailable/,
+  'state-unused': /stock Overview did not read its early state/,
+};
+if (startupErrors[scenario]) {
+  assert.equal(received, null);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], startupErrors[scenario]);
+  assert.equal(stateSignal.aborted, true);
+  await assert.rejects(stateRequest, {name: 'AbortError'});
+} else {
+  assert.deepEqual(received.bar.nav, {doc: navDoc, url: navPath});
+  assert.deepEqual([received.bar.current, received.bar.href, received.bar.inert], ['blackbox', '#{page}', true]);
+  assert.equal(received.fetchAfter, nativeFetch);
+  assert.equal(received.state, stateRequest);
+  assert.deepEqual(events.at(-1).options, {cache: 'no-store'});
+  assert.equal(await received.unrelated, 'canonical');
+  if (scenario === 'network-error') {
+    await assert.rejects(received.state, /offline response/);
+  } else {
+    const response = await received.state;
+    if (scenario === 'state-404') {
+      assert.deepEqual([response.ok, response.status, jsonReads], [false, 404, 0]);
+    } else {
+      assert.deepEqual([response.ok, response.status], [true, 200]);
+      assert.deepEqual(await response.json(), stateDoc);
+      assert.equal(jsonReads, 1);
+    }
+  }
+  assert.deepEqual(errors, []);
+}
 """
-        result = subprocess.run(["node", "--input-type=module", "-e", script, str(bootstrap),
-                                 runtime.as_uri() + "/", exact], capture_output=True, text=True, timeout=5)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for scenario in ("handoff", "state-404", "network-error", "nav-error", "module-error", "state-unused"):
+            with self.subTest(scenario=scenario):
+                result = subprocess.run(["node", "--unhandled-rejections=strict", "--input-type=module", "-e", script,
+                                         str(bootstrap), runtime.as_uri() + "/", self.early(attempt),
+                                         self.early(attempt, "nav.json"), self.early(attempt, "data/state.json"), scenario],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     @unittest.skipUnless(shutil.which("node"), "node is needed to drive the Overview entry")
     def test_completed_bootstrap_escapes_hidden_routes_before_stock_can_render_them(self):
@@ -407,10 +514,13 @@ const listeners = {};
 const origin = 'http://127.0.0.1:1234/box/early_agent/dashboard/?mode=wide';
 const location = {hash: '#analysis', href: origin + '&__vt_early=token#analysis',
                   replace: (url) => results.push(url)};
-const scope = {URL, location, window: {
+const scope = {URL, AbortController, location, window: {
   addEventListener(type, callback, capture) { assert.equal(capture, true); listeners[type] = callback; },
-}, document: {body: {dataset: {vtEarlyPending: 'canonical_site'}}},
-fetch() { assert.fail('a hidden route must not start Overview'); }};
+}, document: {
+  body: {dataset: {vtEarlyPending: 'canonical_site', state: 'data/state.json', vtEarlyRuntime: '/runtime/'}},
+  head: {append() {}},
+  createElement() { return {}; },
+}, fetch() { assert.fail('a hidden route must not start Overview'); }};
 runInNewContext(source, {...scope});
 assert.deepEqual(results, [origin + '#analysis']);
 location.hash = '';
@@ -420,7 +530,7 @@ let started = 0;
 scope.fetch = () => { ++started; return new Promise(() => {}); };
 scope.window.__dash = {errors: []};
 runInNewContext(source, {...scope});
-assert.equal(started, 1);
+assert.equal(started, 2);
 location.hash = '#iterations';
 location.href = origin + '&__vt_early=token#iterations';
 let stopped = false;
