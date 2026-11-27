@@ -327,7 +327,10 @@ def _working_plan_problem(folder: Path, revision: str, report: _Report, version:
     except (UnicodeError, ValueError):
         return f"{goal} is not readable UTF-8 Markdown"
     if version < 4:
-        meta, _ = front_matter(goal_text)
+        try:
+            meta, _ = front_matter(goal_text)
+        except ValueError:
+            meta = None
         if not meta or any(not meta.get(key) for key in ("vibe-goal", "vibe-done-when", "vibe-target", "tier", "set")):
             return f"{goal} needs the selected sprint's goal, done conditions, due date, tier, and set time"
         return None

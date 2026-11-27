@@ -92,7 +92,9 @@ to exactly one proposal and one goal. For example, a selected proposal could use
 The linter reads the displayed entries from these attributes. Do not add a second list of entries just for lint.
 Put the same stable ID on each report idea with `data-vt-ref="I-001"` and on its checkbox in `ideas.md` with
 `^I-001`. On the selected sprint, put `data-vt-ref="goals/G1-<name>.md"` with its actual goal file path.
-The linter follows both into the committed working plan.
+The linter follows both into the committed working plan. It uses the same goal note format as the dashboard.
+Use ISO dates or date-times for `set` and `vibe-target`, with the due time after the set time and at most seven
+days later. Verify that the track's actual Goals view can resolve the named criteria.
 
 Make the evidence visual. Lead with a short capture of the actual flow and a still fallback when there is an
 interactive surface. Use a screenshot or plot from real measurements or first experiment evidence for other
