@@ -207,6 +207,10 @@ def evaluate(goal: dict, box: dict, as_of: str = AS_OF) -> dict:
             res, ok, req = _spec_state(c, box)
             c.update(state="pass" if ok else res, value=res, measured=res, passed=ok, tests=len(req.get("tests") or []))
             continue
+        if cand is None:
+            # WHY: a sprint can start before its first dev score, including when drawing the historical line.
+            c.update(refusal="No dev result recorded yet", state="cannot judge", value=None, measured=None, passed=None)
+            continue
         j = sol_crit.index(c)
         v, ok = cand[1][j]
         c.update(state="pass" if ok else "fail", value=v, measured=v, passed=ok, on=cand[0]["id"])

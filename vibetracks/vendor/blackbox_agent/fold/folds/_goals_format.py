@@ -144,7 +144,7 @@ def _near(word: str, options: list[str]) -> str | None:
 
 # ── one vibe-done-when line ───────────────────────────────────────────────────────────────────────────────────────
 
-def criterion(line: str, ids: dict, where: str) -> tuple[dict | None, dict | None]:
+def criterion(line: str, ids: dict | None, where: str) -> tuple[dict | None, dict | None]:
     """A done-when line -> (goals_core criterion, None) or (None, problem). VT's grammar, 01's regex."""
     m = lanes().vt.CONDITION.match(line.strip())
     if not m:
@@ -163,6 +163,9 @@ def criterion(line: str, ids: dict, where: str) -> tuple[dict | None, dict | Non
         if m["gid"] == "all":
             c = {"kind": "gates", **extra}
         else:
+            if ids is None:
+                return None, problem("goal-criterion", where, f"'{line}': a goal does not pick single gates",
+                                     "write gate:all for every gate")
             known = m["gid"] in ids["gates"]
             near = None if known else _near(m["gid"], ids["gates"])
             return None, problem("goal-criterion", where,
@@ -171,7 +174,7 @@ def criterion(line: str, ids: dict, where: str) -> tuple[dict | None, dict | Non
                                  "write gate:all for every gate" + (f", and kpi:{m['gid']} <= <a tighter value> to tighten it" if known
                                                                     else f" (gates: {', '.join(ids['gates'])}" + (f"; did you mean {near}?" if near else "") + ")"))
     elif m["fid"]:
-        if m["fid"] not in ids["specs"]:
+        if ids is not None and m["fid"] not in ids["specs"]:
             near = _near(m["fid"], ids["specs"])
             return None, problem("goal-criterion", where, f"'{line}': no requirement {m['fid']} in specs/",
                                  f"write feature:{near}" if near else f"write a spec id ({', '.join(ids['specs'][:6])}, …)")
@@ -181,11 +184,11 @@ def criterion(line: str, ids: dict, where: str) -> tuple[dict | None, dict | Non
                              "name the requirement it verifies, feature:<spec id>")
     else:
         kid, op, value = m["kid"], m["op"], lanes().vt._number(m["val"])
-        if kid == ids["objective"]:
+        if ids is not None and kid == ids["objective"]:
             c = {"kind": "objective", "op": op, "value": value, **extra}
-        elif kid in ids["gates"]:
+        elif ids is not None and kid in ids["gates"]:
             c = {"kind": "gate", "ref": kid, "op": op, "value": value, **extra}
-        elif kid in ids["diagnostics"]:
+        elif ids is None or kid in ids["diagnostics"]:
             c = {"kind": "diagnostic", "ref": kid, "op": op, "value": value, **extra}
         elif kid in ids.get("measurements", []):
             c = {"kind": "measurement", "ref": kid, "op": op, "value": value, **extra}
@@ -198,10 +201,13 @@ def criterion(line: str, ids: dict, where: str) -> tuple[dict | None, dict | Non
                                  + (f", diagnostics {', '.join(ids['diagnostics'])}" if ids["diagnostics"] else ""))
     # goals_core's own refusals that can never become true stop the line; "not yet" ones (ruler v2, a deferred spec)
     # load and read "cannot judge yet" with the reason
-    why = lanes().core._refusal(c, _core_box(ids))
-    if why and c.get("split") == "holdout":
+    if c.get("split") == "holdout":
+        why = lanes().core._refusal(c, {})
         return None, problem("goal-criterion", where, f"'{line}': {why}",
                              f"drop ' in holdout' (a goal reads the dev split the ruler ranks on), or drop the line")
+    if ids is None:
+        return c, None
+    why = lanes().core._refusal(c, _core_box(ids))
     if why and c["kind"] == "gate" and "loosen" in why:
         g = ids["gate_rows"][c["ref"]]
         return None, problem("goal-criterion", where, f"'{line}': {why}",
@@ -209,14 +215,15 @@ def criterion(line: str, ids: dict, where: str) -> tuple[dict | None, dict | Non
     return c, None
 
 
-def key_of(c: dict, ids: dict) -> str:
+def key_of(c: dict, ids: dict | None) -> str:
     """The id an idea's `- Goal: G2 · <key>` names a criterion by: objective, gates, a gate / diagnostic / spec id."""
     return {"gates": "gates", "objective": "objective"}.get(c["kind"]) or c["ref"]
 
 
 # ── one goal note ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-def read_note(path: str, text: str, ids: dict) -> tuple[dict | None, list[dict]]:
+def read_note(path: str, text: str, ids: dict | None = None) -> tuple[dict | None, list[dict]]:
+    """Read note syntax. With folded box IDs, also resolve the criteria against that box."""
     vt = lanes().vt
     m = NOTE.match(path)
     if not m:
