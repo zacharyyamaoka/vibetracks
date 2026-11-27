@@ -252,6 +252,24 @@ def goal_steps(goal: dict, ideas: dict) -> dict:
     return out
 
 
+def _waiting_for_ruler(refused: list[dict]) -> str | None:
+    # WHY: keep a ruler-wide summary only when the evaluator identifies that missing ruler for every refusal.
+    requested = {c["ruler"] for c in refused
+                 if c.get("ruler") and c["refusal"].startswith(f"ruler {c['ruler']} does not exist yet (")}
+    if len(requested) != 1:
+        return None
+    ruler = next(iter(requested))
+    if all(c["refusal"].startswith(f"ruler {ruler} does not exist yet (") or
+           (c["kind"] == "spec" and c["refusal"].startswith(f"{c['ref']} is deferred to ruler {ruler} ("))
+           for c in refused):
+        return ruler
+    return None
+
+
+def _refusal_reasons(refused: list[dict]) -> str:
+    return " · ".join(dict.fromkeys(c["refusal"] for c in refused))
+
+
 def checklist_track(goal: dict, lines: list[dict], strips: list[dict], steps: dict, clock: Clock) -> dict:
     """Boxes ticked over time (each judged criterion one box) and the composite '% of the way'."""
     gset, due, now = ts(goal["set"]), ts(goal["due"]), clock.now
@@ -259,10 +277,13 @@ def checklist_track(goal: dict, lines: list[dict], strips: list[dict], steps: di
     refused = [c for c in goal["criteria"] if c.get("refusal")]
     n = len(judged)
     if not n:
+        ruler = _waiting_for_ruler(refused)
+        reason = (f"{len(refused)} of {len(refused)} boxes wait on ruler {ruler} (not frozen yet)"
+                  if ruler else _refusal_reasons(refused))
         return {"judged": 0, "total": len(goal["criteria"]), "refused": [c["key"] for c in refused],
                 "ticks": [], "pct": [], "plan_ticks": None, "plan_pct": None, "est_ticks": {}, "est_pct": {},
                 "word": "can't judge yet", "tone": "muted",
-                "says": f"can't judge yet: {len(refused)} of {len(refused)} boxes wait on ruler v2 (not frozen yet)"}
+                "says": f"can't judge yet: {reason}" if reason else "can't judge yet"}
     by_key = {t["key"]: t for t in lines}
     strip_by = {s["key"]: s for s in strips}
     # moments: set, every real reading since set, every strip change, now (or met)
@@ -465,7 +486,9 @@ def goal_words(goal: dict, lines: list[dict], check: dict, b: str, clock: Clock,
     st = goal["status"]
     holds = [c for c in goal["criteria"] if c.get("refusal") is None and c["state"] != "pass"]
     refused = [c for c in goal["criteria"] if c.get("refusal")]
-    awaiting_benchmark = any(c["kind"] == "measurement" for c in refused)
+    reasons = _refusal_reasons(refused)
+    ruler = _waiting_for_ruler(refused)
+    awaiting_benchmark = reasons == "No benchmark reading recorded yet"
     waits = [w["id"] for w in bu["waits_on_zach"]]
     # the tracking word: the goal's worst line or box, the fold's own pace words where it has them
     line_paces = [t.get("pace", {}).get(b) for t in lines if t["kind"] == "line"]
@@ -474,7 +497,7 @@ def goal_words(goal: dict, lines: list[dict], check: dict, b: str, clock: Clock,
         because = f"{clock.when(goal['met_at'])} by {goal['met_by']}, {span(clock.hours(goal['met_at'], goal['due']) * 60)} early"
     elif st == "cannot judge yet":
         word, tone = "can't judge yet", "muted"
-        reason = "benchmark readings pending" if awaiting_benchmark else "ruler v2 does not exist yet"
+        reason = f"ruler {ruler} does not exist yet" if ruler else "benchmark readings pending" if awaiting_benchmark else reasons
         because = reason + (f"; {len(waits)} asks on it are yours" if waits else "")
     elif st == "missed":
         word, tone, because = "missed", "bad", f"due {clock.when(goal['due'])}"
@@ -490,8 +513,18 @@ def goal_words(goal: dict, lines: list[dict], check: dict, b: str, clock: Clock,
     if st.startswith("met"):
         estimate, gap = f"met {clock.when(goal['met_at'])}", f"{span(clock.hours(goal['met_at'], goal['due']) * 60)} early"
     elif st == "cannot judge yet":
-        estimate = f"after your {len(waits)} answers, then {span(bu['buffered_minutes'])}" if waits else span(bu["buffered_minutes"])
-        gap = "waiting for benchmark" if awaiting_benchmark else f"≤ {span(bu['slack_hours'] * 60)} to spare, if you answer now"
+        estimate = span(bu["buffered_minutes"]) if bu["steps"] else "nothing sized"
+        if waits:
+            estimate = f"after your {len(waits)} answers, then {span(bu['buffered_minutes'])}"
+        gap = "—"
+        if awaiting_benchmark:
+            gap = "waiting for benchmark"
+        elif ruler and waits:
+            gap = f"≤ {span(bu['slack_hours'] * 60)} to spare, if you answer now"
+        elif ruler:
+            gap = f"waiting for ruler {ruler}"
+        elif reasons == "No dev result recorded yet":
+            gap = "waiting for first dev result"
     else:
         estimate = clock.when(est_end) + (f" + {len(waits)} wait on you" if waits else "") if est_end else "nothing sized"
         gap = f"{span(bu['slack_hours'] * 60)} to spare" if bu["slack_hours"] >= 0 else f"{span(-bu['slack_hours'] * 60)} late"
@@ -500,7 +533,8 @@ def goal_words(goal: dict, lines: list[dict], check: dict, b: str, clock: Clock,
     holds_back = ", ".join(_short(c, objective) for c in holds) if holds else ("—" if not refused else "")
     if refused:
         holds_back = (holds_back + "; " if holds_back else "") + ", ".join(_short(c, objective) for c in refused)
-        holds_back += ": awaiting benchmark" if awaiting_benchmark else ": not before ruler v2"
+        detail = f"not before ruler {ruler}" if ruler else "awaiting benchmark" if awaiting_benchmark else reasons
+        holds_back += f": {detail}"
     return {
         "name": f"{goal['id']} · {goal['title']}", "state": word, "tone": tone, "because": because,
         "tier": goal["tier"], "want_by": clock.when(goal["due"]), "set_at": clock.when(goal["set"]),

@@ -340,13 +340,15 @@ def bottom_up(goal: dict, box: dict, as_of: str = AS_OF, buffer: float = BUFFER)
             fits += f", then {undated:g} min more"
     else:
         fits = "fits"
+    idle_hours = box_pace(box, as_of)["idle_hours"]
+    caveat = ("the box has no dev score yet. The estimate assumes it starts now" if idle_hours is None
+              else f"the box has scored nothing for {idle_hours} h; the estimate assumes it starts now")
     return {
         "buffer": buffer, "agent_minutes": agent_min, "buffered_minutes": agent_min * buffer,
         "estimate_if_started_now": t.isoformat(), "fits": fits,
         "slack_hours": round((due - t).total_seconds() / 3600, 1),
         "steps": steps, "unestimated": unestimated, "waits_on_zach": waits, "done": done,
-        "caveat": ("the box has scored nothing for {h} h; the estimate assumes it starts now".format(
-            h=box_pace(box, as_of)["idle_hours"])),
+        "caveat": caveat,
     }
 
 
