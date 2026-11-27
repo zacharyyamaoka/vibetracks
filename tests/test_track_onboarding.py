@@ -139,6 +139,22 @@ def write_counted_report(vt, folder, change, *, version=2):
                                                      for section, items in entries.items()}))
 
 
+GOAL_FILE = "goals/G1-first-sprint.md"
+GOAL_TEXT = ("---\nvibe-goal: Establish a baseline\nvibe-done-when:\n  - gate:all\n"
+             "vibe-target: 2026-11-27T06:00:00Z\ntier: must\nset: 2026-11-26T06:00:00Z\n---\n")
+
+
+def write_linked_report(vt, folder, *, version):
+    def link_entries(entries):
+        items = entries["idea-queue"]
+        for index, item in enumerate(items, 1):
+            items[index - 1] = item.replace("<li ", f'<li data-vt-ref="I-{index:03}" ')
+        items = entries["sprint-goals"]
+        items[0] = items[0].replace("<li ", f'<li data-vt-ref="{GOAL_FILE}" ')
+
+    write_counted_report(vt, folder, link_entries, version=version)
+
+
 def test_counted_report_passes_with_all_entries_and_chosen_options(fixture):
     _, vt, folder, _ = fixture
     write_counted_report(vt, folder, lambda entries: None)
@@ -156,16 +172,7 @@ def test_unversioned_report_keeps_the_original_check(fixture):
 
 def test_new_onboarding_requires_the_committed_ideas_and_selected_sprint(fixture):
     _, vt, folder, _ = fixture
-    goal = "goals/G1-first-sprint.md"
-
-    def link_entries(entries):
-        items = entries["idea-queue"]
-        for index, item in enumerate(items, 1):
-            items[index - 1] = item.replace("<li ", f'<li data-vt-ref="I-{index:03}" ')
-        items = entries["sprint-goals"]
-        items[0] = items[0].replace("<li ", f'<li data-vt-ref="{goal}" ')
-
-    write_counted_report(vt, folder, link_entries, version=3)
+    write_linked_report(vt, folder, version=3)
     commit(folder, "A report with no working plan")
     code, early = lint(time="2026-11-26T05:59:59Z")
     assert code == 0 and early["onboarding"][0]["status"] == "pending"
@@ -178,26 +185,59 @@ def test_new_onboarding_requires_the_committed_ideas_and_selected_sprint(fixture
     assert lint()[0] == 1
 
     put(folder, "ideas.md", f"## I'll try\n\n{ideas}\n")
-    put(folder, goal, "---\nvibe-goal: Establish a baseline\nvibe-done-when:\n  - gate:all\n"
-                      "vibe-target: 2026-11-27T06:00:00Z\ntier: must\nset: 2026-11-26T06:00:00Z\n---\n")
+    put(folder, GOAL_FILE, GOAL_TEXT)
     git(folder, "add", "ideas.md")
     git(folder, "commit", "-qm", "Commit the working queue")
     code, overdue = lint()
-    assert code == 1 and goal in overdue["onboarding"][0]["message"]
+    assert code == 1 and GOAL_FILE in overdue["onboarding"][0]["message"]
     commit(folder, "Commit the selected sprint")
     code, ready = lint()
     assert code == 0 and ready["onboarding"][0]["status"] == "ready"
 
-    goal_text = (folder / goal).read_text()
-    put(folder, goal, "# First sprint\n")
+    put(folder, GOAL_FILE, GOAL_TEXT.replace("2026-11-27T06:00:00Z", "2026-12-06T06:00:00Z"))
+    commit(folder, "Keep the original contract on an existing registration")
+    assert lint()[1]["onboarding"][0]["status"] == "ready"
+
+    put(folder, GOAL_FILE, "# First sprint\n")
     commit(folder, "Replace the goal with a stub")
     code, overdue = lint()
     assert code == 1 and "done conditions" in overdue["onboarding"][0]["message"]
 
-    put(folder, goal, goal_text)
+    put(folder, GOAL_FILE, GOAL_TEXT)
     put(folder, "ideas.md", f"## I'll try\n\n{ideas.replace('^I-010', '^I-009')}\n")
     commit(folder, "Change a working idea ID")
     assert lint()[0] == 1
+
+
+@pytest.mark.parametrize(("old", "new", "problem"), [
+    ("2026-11-27T06:00:00Z", "tomorrow", "ISO date-time"),
+    ("tier: must", "tier: maybe", "must nor stretch"),
+    ("gate:all", "I will know it when I see it", "done-when grammar"),
+    ("gate:all", "gate:all in holdout", "holdout"),
+    ("2026-11-27T06:00:00Z", "2026-12-03T06:00:01Z", "seven days"),
+    ("2026-11-27T06:00:00Z", "2026-11-26T06:00:00Z", "after its set time"),
+    ("set: 2026-11-26T06:00:00Z\n", "", "after its set time"),
+])
+def test_new_report_requires_a_parseable_sprint_within_seven_days(fixture, old, new, problem):
+    _, vt, folder, _ = fixture
+    write_linked_report(vt, folder, version=4)
+    ideas = "\n".join(f"- [ ] {title} ^I-{index:03}" for index, title in enumerate(ENTRIES["idea-queue"][1], 1))
+    put(folder, "ideas.md", f"## I'll try\n\n{ideas}\n")
+    put(folder, GOAL_FILE, GOAL_TEXT.replace(old, new))
+    commit(folder, "Report with a bad sprint")
+    early_code, early = lint(time="2026-11-26T05:59:59Z")
+    code, overdue = lint()
+    for finding in (early["onboarding"][0], overdue["onboarding"][0]):
+        assert GOAL_FILE in finding["message"] and problem in finding["message"]
+    assert early_code == 0 and early["onboarding"][0]["status"] == "pending"
+    assert code == 1 and overdue["onboarding"][0]["status"] == "invalid"
+
+    fixed = GOAL_TEXT.replace("2026-11-27T06:00:00Z", "2026-12-02T22:00:00-08:00")
+    put(folder, GOAL_FILE, fixed.replace("gate:all", "gate:all\n  - kpi:open_ms <= 100\n  - feature:O1.1"))
+    assert lint()[0] == 1  # A valid sprint in the working tree cannot replace the committed one.
+    commit(folder, "Commit a valid sprint exactly seven days long")
+    code, ready = lint(time="2026-11-25T06:01:00Z")
+    assert code == 0 and ready["onboarding"][0]["status"] == "ready"
 
 
 @pytest.mark.parametrize(("section", "case", "message"), [
@@ -487,7 +527,7 @@ def test_new_entry_records_creation_without_retroactive_registration(fixture):
     for entry in (created, gui):
         stamp = rows[entry["id"]]["onboarding"]
         assert stamp["initial_ref"] == git(Path(entry["folder"]), "rev-parse", "HEAD")
-        assert stamp["report_version"] == 3
+        assert stamp["report_version"] == 4
         since = datetime.now(timezone.utc) - rules.parse_ts(stamp["created_at"])
         assert 0 <= since.total_seconds() < 60
     before = rows["fresh"]["onboarding"]
@@ -545,4 +585,4 @@ def test_a_discovery_race_still_records_local_creation(fixture, monkeypatch):
     boxes.make("Raced creation", dest=str(folder), vt_home=vt)
     matches = [row for row in boxes.read(boxes.tree_path(vt))["tracks"] if row["id"] == folder.name]
     assert len(matches) == 1 and matches[0]["onboarding"]["initial_ref"] == git(folder, "rev-parse", "HEAD")
-    assert matches[0]["onboarding"]["report_version"] == 3
+    assert matches[0]["onboarding"]["report_version"] == 4

@@ -17,6 +17,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 from . import boxes, config, rules
 from .check import front_matter
+from ..vendor.blackbox_agent.fold.folds import _goals_format
 from ..vendor.blackbox_agent.fold.lib import ideas_parse
 
 
@@ -24,6 +25,7 @@ REPORT = "site/analysis/new-track-report.html"
 INDEX = "analysis/new-track-report.md"
 MARKER = "vt-new-track-report"
 DEFAULT_HOURS = 24
+MAX_FIRST_SPRINT = timedelta(days=7)
 GIT_REF = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 IMAGE_EXTENSIONS = frozenset((".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"))
 MEDIA_EXTENSIONS = IMAGE_EXTENSIONS | {".webm", ".mp4", ".mov"}
@@ -301,7 +303,7 @@ def _index_contents(text: str) -> tuple[bool, list[str], list[str]]:
     return title == "New Track Report", [name for name, lines in sections.items() if not _substantive(" ".join(lines))], images
 
 
-def _working_plan_problem(folder: Path, revision: str, report: _Report) -> str | None:
+def _working_plan_problem(folder: Path, revision: str, report: _Report, version: int) -> str | None:
     # WHY: the report explains the picks. Agents actually work from Ideas and Goals at the same committed revision.
     idea_blob = _file_object(folder, revision, "ideas.md")
     try:
@@ -321,11 +323,24 @@ def _working_plan_problem(folder: Path, revision: str, report: _Report) -> str |
     if not blob:
         return f"#sprint-goals refers to {goal}. Commit the selected sprint goal"
     try:
-        meta, _ = front_matter(_committed_text(folder, blob))
+        goal_text = _committed_text(folder, blob)
     except (UnicodeError, ValueError):
-        meta = None
-    if not meta or any(not meta.get(key) for key in ("vibe-goal", "vibe-done-when", "vibe-target", "tier", "set")):
-        return f"{goal} needs the selected sprint's goal, done conditions, due date, tier, and set time"
+        return f"{goal} is not readable UTF-8 Markdown"
+    if version < 4:
+        meta, _ = front_matter(goal_text)
+        if not meta or any(not meta.get(key) for key in ("vibe-goal", "vibe-done-when", "vibe-target", "tier", "set")):
+            return f"{goal} needs the selected sprint's goal, done conditions, due date, tier, and set time"
+        return None
+    # WHY: use the same grammar the dashboard uses to display the selected sprint in Goals.
+    selected, problems = _goals_format.read_note(goal, goal_text, ids=None)
+    if problems:
+        return f"{goal}: {problems[0]['what']}"
+    assert selected is not None
+    duration = datetime.fromisoformat(selected["due"]) - datetime.fromisoformat(selected["set"])
+    if duration <= timedelta(0):
+        return f"{goal} needs a first sprint due date after its set time"
+    if duration > MAX_FIRST_SPRINT:
+        return f"{goal} needs a first sprint no longer than seven days from set time to due date"
     return None
 
 
@@ -367,7 +382,7 @@ def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str
                            "for example ![Baseline chart](../site/analysis/chart.svg)")
     if version >= 2 and (problems := parser.problems()):
         return "invalid", f"{REPORT}: " + "; ".join(problems)
-    if version >= 3 and (problem := _working_plan_problem(folder, revision, parser)):
+    if version >= 3 and (problem := _working_plan_problem(folder, revision, parser, version)):
         return "invalid", problem
     return "ready", f"{REPORT} is ready in Analysis"
 
