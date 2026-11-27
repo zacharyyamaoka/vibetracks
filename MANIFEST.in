@@ -1,2 +1,6 @@
 include setup.py
 include schemas/*.schema.json
+
+# The offline Blackbox runtime includes browser assets and hidden scaffold files.
+graft vibetracks/vendor/blackbox_agent
+recursive-exclude vibetracks/vendor/blackbox_agent *.pyc *.pyo
