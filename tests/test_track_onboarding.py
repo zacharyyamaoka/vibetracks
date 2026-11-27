@@ -281,7 +281,7 @@ def test_new_report_requires_traceable_prior_art(fixture):
     assert lint()[1]["onboarding"][0]["status"] == "ready"
 
     def check_links(links, problem):
-        write_linked_report(vt, folder, version=boxes.ONBOARDING_REPORT_VERSION, source_links=links)
+        write_linked_report(vt, folder, version=6, source_links=links)
         commit(folder, "Update prior art citations")
         early_code, early = lint(time="2026-11-26T05:59:59Z")
         code, overdue = lint()
@@ -313,6 +313,38 @@ def test_new_report_requires_traceable_prior_art(fixture):
     put(folder, "site/dashboard/source.html", "<p>This file would be dropped at build time.</p>\n")
     check_links([*links, '<a href="../dashboard/source.html">Replaced by the stock viewer</a>'],
                 "source link in every entry")
+
+
+def test_new_report_requires_a_committed_dashboard_workspace(fixture):
+    _, vt, folder, _ = fixture
+    ideas = "\n".join(f"- [ ] {title} ^I-{index:03}" for index, title in enumerate(ENTRIES["idea-queue"][1], 1))
+    put(folder, "ideas.md", f"## I'll try\n\n{ideas}\n")
+    put(folder, GOAL_FILE, GOAL_TEXT)
+    links = [f'<a href="https://example.invalid/reference/{index}">Original source</a>' for index in range(5)]
+    write_linked_report(vt, folder, version=boxes.ONBOARDING_REPORT_VERSION, source_links=links)
+    commit(folder, "Complete the review without adding it to the switcher")
+    code, early = lint(time="2026-11-26T05:59:59Z")
+    assert code == 0 and early["onboarding"][0]["status"] == "pending"
+    code, overdue = lint()
+    assert code == 1 and overdue["onboarding"][0]["status"] == "invalid"
+    assert "site/nav.json" in overdue["onboarding"][0]["message"]
+
+    nav = json.loads((Path(boxes.__file__).resolve().parents[1]
+                      / "vendor/blackbox_agent/template/site/nav.json").read_text())
+    nav["dashboards"].append({"id": "new-track-report", "label": "New Track Report",
+                              "group": "box", "href": "analysis/new-track-report.html"})
+    put(folder, "site/nav.json", json.dumps(nav))
+    commit(folder, "Add the report but omit it from dashboard order")
+    assert lint()[1]["onboarding"][0]["status"] == "invalid"
+    nav["order"].append("new-track-report")
+    put(folder, "site/nav.json", json.dumps(nav))
+    assert lint()[1]["onboarding"][0]["status"] == "invalid"
+    commit(folder, "Expose the full review in the switcher")
+    assert lint()[1]["onboarding"][0]["status"] == "ready"
+    nav["order"].remove("blackbox")
+    put(folder, "site/nav.json", json.dumps(nav))
+    commit(folder, "Leave the switcher with an incomplete dashboard order")
+    assert "every dashboard in order once" in lint()[1]["onboarding"][0]["message"]
 
 
 @pytest.mark.parametrize(("section", "case", "message"), [

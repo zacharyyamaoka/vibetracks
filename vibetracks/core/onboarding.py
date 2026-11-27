@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import math
 import posixpath
 import re
@@ -23,6 +24,8 @@ from ..vendor.blackbox_agent.fold.lib import ideas_parse
 
 REPORT = "site/analysis/new-track-report.html"
 INDEX = "analysis/new-track-report.md"
+NAV = "site/nav.json"
+REPORT_WORKSPACE = "new-track-report"
 MARKER = "vt-new-track-report"
 DEFAULT_HOURS = 24
 MAX_FIRST_SPRINT = timedelta(days=7)
@@ -430,6 +433,41 @@ def _working_plan_problem(folder: Path, revision: str, report: _Report, version:
     return None
 
 
+def _workspace_problem(folder: Path, revision: str) -> str | None:
+    # WHY: the Analysis note and the detailed HTML review are opened through separate app controls.
+    blob = _file_object(folder, revision, NAV)
+    if not blob:
+        return f"commit {NAV} so the full New Track Report opens from the dashboard switcher"
+    try:
+        nav = json.loads(_committed_text(folder, blob))
+    except (UnicodeError, ValueError):
+        return f"{NAV} is not readable UTF-8 JSON"
+    if not isinstance(nav, dict) or nav.get("schema") != "bb-site-nav/1":
+        return f"{NAV} needs the bb-site-nav/1 schema"
+    dashboards, order = nav.get("dashboards"), nav.get("order")
+    if not isinstance(dashboards, list) or not isinstance(order, list):
+        return f"{NAV} needs dashboards and order lists"
+    entries = [item for item in dashboards if isinstance(item, dict) and item.get("id") == REPORT_WORKSPACE]
+    href = REPORT.removeprefix("site/")
+    if (len(entries) != 1 or entries[0].get("label") != "New Track Report"
+            or entries[0].get("href") != href or order.count(REPORT_WORKSPACE) != 1):
+        return f"{NAV} needs the New Track Report workspace pointing to {href} in dashboards and order"
+    site, groups = nav.get("site"), nav.get("groups")
+    if not isinstance(site, dict) or not isinstance(site.get("name"), str) or not site["name"].strip():
+        return f"{NAV} needs a named site for the dashboard switcher"
+    groups = groups if isinstance(groups, list) else []
+    matching_groups = [group for group in groups if isinstance(group, dict) and group.get("id")
+                       and group["id"] == entries[0].get("group")]
+    if (len(matching_groups) != 1 or matching_groups[0].get("kind") not in ("box", "domain")
+            or not isinstance(matching_groups[0].get("label"), str) or not matching_groups[0]["label"].strip()):
+        return f"{NAV} needs a declared dashboard group for the New Track Report workspace"
+    ids = [item.get("id") for item in dashboards if isinstance(item, dict)]
+    if (len(ids) != len(dashboards) or any(not isinstance(item, str) for item in [*ids, *order])
+            or sorted(ids) != sorted(order) or len(set(ids)) != len(ids)):
+        return f"{NAV} needs every dashboard in order once"
+    return None
+
+
 def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str, str]:
     report, index = (_file_object(folder, revision, path) for path in (REPORT, INDEX))
     if not report or not index:
@@ -472,6 +510,8 @@ def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str
         return "invalid", problem
     if version >= 6 and (problem := _prior_art_problem(folder, revision, parser)):
         return "invalid", f"{REPORT}: {problem}"
+    if version >= 7 and (problem := _workspace_problem(folder, revision)):
+        return "invalid", problem
     return "ready", f"{REPORT} is ready in Analysis"
 
 

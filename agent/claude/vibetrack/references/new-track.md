@@ -137,7 +137,8 @@ under **Black box → Analysis**. Generate both forms together from the same con
 For the standalone HTML, add a workspace to `site/nav.json` using the same shape as other authored views.
 Start from the stock nav template if none is committed. Append
 `{"id":"new-track-report","label":"New Track Report","group":"box","href":"analysis/new-track-report.html"}`
-to `dashboards`, and `"new-track-report"` to `order`. Keep the current landing, home, groups, and other views.
+to `dashboards`, and `"new-track-report"` to `order`. The linter checks this committed entry for new tracks.
+Keep the current landing, home, groups, and other views.
 The report also has a direct URL under `/box/<track-id>/analysis/new-track-report.html`. Keep both forms in Git
 and use the new track's own evidence and decisions in each.
 

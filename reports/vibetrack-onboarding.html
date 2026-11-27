@@ -91,6 +91,16 @@ cross-checks the real Ideas queue and opens the selected sprint in the dashboard
 The selected sprint must point to a committed goal note in the stock Goals format. The due time must fall
 after the set time and within seven days. On newly registered tracks, the linter also checks that the committed
 box can resolve the sprint’s criteria. A metric recorded only in holdout data cannot serve as a dev diagnostic.</p>
+<p>New registrations also require the full review’s entry in the dashboard switcher. Open <b>Black box → Analysis
+→ New Track Report</b> for the note, or choose <b>New Track Report</b> from the dashboard switcher for the HTML review.</p>
+<p>The fresh offline track stayed pending before the deadline and failed at the deadline with the switcher entry
+missing. The same check passed after the entry was committed, and Chrome opened both versions of the report.
+<a href="media/vibetrack-onboarding/switcher-check.json">Lint and browser results</a></p>
+<figure>
+<a href="media/vibetrack-onboarding/verified-switcher.png"><img class="evidence"
+src="media/vibetrack-onboarding/verified-switcher.png" alt="New Track Report listed in the Black box dashboard switcher" loading="lazy"></a>
+<figcaption>The full review is available from the switcher while the Analysis note is open.</figcaption>
+</figure>
 <p>The current check also catches a draft heading that would rename the Analysis row, a hidden image, and a base URL
 that sends the report’s media off the machine. <a href="media/vibetrack-onboarding/visible-lint-proof.json">Current offline browser and lint results</a></p>
 <p>In the audit of five existing reports, all five opened in Preview. Four selected sprints

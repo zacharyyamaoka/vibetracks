@@ -1,0 +1,65 @@
+{
+  "app": "90817af176bec20f468663ff26fefc17a3a02895",
+  "fixture": "6436c22e5ae5268dd10ac0d6e7ebf522ca438275",
+  "reportContract": 7,
+  "offlineNetwork": {
+    "interfaces": [
+      "lo"
+    ],
+    "externalRouteExit": 2
+  },
+  "checks": {
+    "pending": "pending",
+    "overdue-switcher": "invalid",
+    "uncommitted-switcher": "invalid",
+    "ready": "ready"
+  },
+  "visibleEntries": {
+    "proposal": 3,
+    "source": 5,
+    "idea": 10,
+    "goal": 3
+  },
+  "browser": {
+    "trustedSwitcherClick": true,
+    "analysis": {
+      "title": "New Track Report",
+      "headings": [
+        "Success proposals",
+        "Prior art",
+        "Idea queue",
+        "Sprint goals"
+      ],
+      "figure": {
+        "width": 1025,
+        "height": 174,
+        "src": "http://localhost:42807/box/onboarding_report_probe_agent/analysis/figures/workflow.png"
+      },
+      "figureSha256": "45b5448279a22071354b22b02209d7d5bfa5d8158e8e159b5232930108df3e43"
+    },
+    "report": {
+      "address": "http://127.0.0.1:42807/#/track/onboarding_report_probe_agent/analysis/new-track-report.html",
+      "frame": "http://localhost:42807/box/onboarding_report_probe_agent/analysis/new-track-report.html",
+      "marker": "onboarding_report_probe_agent",
+      "sha256": "fd4988f4b24b106be15404b4719d5bfd99f99ca6498dece0c573499dbff035c9",
+      "wire": [
+        {
+          "ms": 9869.616191,
+          "method": "GET",
+          "origin": "http://localhost:42807",
+          "path": "/box/onboarding_report_probe_agent/analysis/new-track-report.html",
+          "search": "",
+          "kind": "document"
+        }
+      ],
+      "historyLength": 5
+    },
+    "localCitation": {
+      "href": "sources/local%20reference.html",
+      "http": 200,
+      "sha256": "1797f630addc123444f77fe71faf2b1a894a2e1754b1a1a3afe73e3af98ba07e"
+    },
+    "blockedRequests": [],
+    "errors": []
+  }
+}

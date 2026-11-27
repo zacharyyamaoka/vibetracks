@@ -135,7 +135,7 @@ resolves the selected sprint's criteria against the committed objective, gates, 
 and spec. Each prior-art entry needs a visible citation, with at least five distinct sources across the report.
 Citations can point to original web pages or files committed under `site/` for offline review. The linter checks
 external link structure locally. The agent verifies the external sources during research. Earlier registrations
-keep their original checks.
+keep their original checks. New tracks also need a committed dashboard switcher entry for the full HTML review.
 A missing or invalid report fails the next check at or after 24 hours by default. Set
 `report_after_hours` under `[onboarding]` in the local Vibe Tracks `config.toml` to change the grace period.
 
