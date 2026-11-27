@@ -18,6 +18,7 @@
    *  box's own top-level folder named like it is still reachable as "landing/" (a path ends in "/" or a file name). */
   const LANDING = 'landing';
   const DEFAULT_REQUEST = '__vt_default';
+  const EARLY_REQUEST = '__vt_early';
 
   /** A path in a box's site as two are compared: no leading "/", no trailing "index.html" ("dashboard/index.html" and
    *  "dashboard/" are one page, so are "index.html" and ""). */
@@ -57,21 +58,26 @@
     const params = new URLSearchParams((m[3] || '').slice(1));
     params.delete('v');
     params.delete(DEFAULT_REQUEST);
+    params.delete(EARLY_REQUEST);
     const search = params.toString();
     return { box, path: norm(path), search: search ? `?${search}` : '', hash: m[4] && m[4] !== '#' ? m[4] : '' };
   }
 
   function defaultKeyOf(href) {
-    const key = new URLSearchParams(href.split('#')[0].split('?')[1]).get(DEFAULT_REQUEST);
+    const params = new URLSearchParams(href.split('#')[0].split('?')[1]);
+    const early = params.get(EARLY_REQUEST);
+    if (/^[0-9a-f]{40}$/.test(early)) return early;
+    const key = params.get(DEFAULT_REQUEST);
     return /^[0-9a-f]{40}(?:\+[0-9]+(?:\.[0-9]+)+)?$/.test(key) ? key : '';
   }
 
   /** The href of a page of a box's site, on the box's origin: `path` from pathOf, `version` its reload stamp, `keep`
    *  the search and hash the frame was on (a live reload stays on the dashboard's open tab). */
-  function hrefOf(id, path, version, keep, implicit = false) {
+  function hrefOf(id, path, version, keep, implicit = false, early = '') {
     const params = new URLSearchParams(keep && keep.search ? keep.search.slice(1) : '');
     if (version) params.set('v', version);
     if (implicit) params.set(DEFAULT_REQUEST, '1');
+    if (early) params.set(EARLY_REQUEST, early);
     const search = params.toString();
     const enc = String(path || '').split('/').map(encodeURIComponent).join('/');
     return `/box/${encodeURIComponent(id)}/${enc}${search ? `?${search}` : ''}${keep && keep.hash ? keep.hash : ''}`;

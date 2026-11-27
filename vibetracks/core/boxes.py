@@ -323,8 +323,13 @@ def facts(folder: Path, sites: Path | None = None, trust: bool = False) -> dict[
     # the open frame moves from "building" to the README that says why); a files box's, its index's time
     build = box_sites.state(folder, sites)
     site_version: Any = None
+    overview = None
     if build["kind"] == "package":
         site_version = build.get("cache_key") or (f"failed {build.get('head')}" if build.get("phase") == "failed" else None)
+        if not site_version and build.get("phase") == "building":
+            overview = box_sites.opening_overview(folder, sites)
+            if overview is not None:
+                site_version = overview.token
     elif build["kind"] == "files":
         try:
             site_version = (folder / "site" / "index.html").stat().st_mtime_ns
@@ -338,7 +343,8 @@ def facts(folder: Path, sites: Path | None = None, trust: bool = False) -> dict[
         "site_version": site_version,
         "site_build": build,
         # PEP 0028 §8: the page its track opens on, the dashboard when its site has one
-        "site_default": box_sites.default_page(folder, sites),
+        "site_default": box_sites.DASHBOARD if overview else box_sites.default_page(folder, sites),
+        **({"site_overview": overview.token} if overview else {}),
         "agents_working": _agents_working(folder),
         # PEP 0025: the length of the very list Review draws for this box, so the two never disagree
         "waits": len(rollups.needs_of(folder)),

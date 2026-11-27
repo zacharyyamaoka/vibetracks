@@ -56,8 +56,9 @@ def _page_build():
                 sys.modules[k] = v
 
 
-def fold(facts: dict):
-    tree, state = facts["tree"], facts["state"]
+def select(facts: dict) -> tuple[str, str, str] | None:
+    """Identify the exact same Study before running its parser or detailed analysis."""
+    tree = facts["tree"]
     if facts.get("ledger") is None or PARSER not in tree.fileset:
         return None
     studies = []
@@ -66,9 +67,17 @@ def fold(facts: dict):
             text = tree.text(path) or ""
             if re.match(r"---\n(?:.*\n)*?study:", text):
                 studies.append(((tree.last_change(path) or {}).get("date") or "", path, text))
-    if not studies:
-        return None
-    _, file, text = max(studies)
+    return max(studies) if studies else None
+
+
+def fold(facts: dict):
+    selected = select(facts)
+    return fold_selected(facts, selected) if selected is not None else None
+
+
+def fold_selected(facts: dict, selected: tuple[str, str, str]):
+    tree, state = facts["tree"], facts["state"]
+    _, file, text = selected
     box = _box_parser(tree, facts)
     study = box.parse_changelog(text)
     page = _page_build()

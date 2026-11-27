@@ -31,6 +31,7 @@ import re
 import subprocess
 import sys
 from collections import Counter, OrderedDict
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -945,7 +946,7 @@ def fold_rc(t: Tree, arm: str) -> tuple[dict, dict]:
 
 
 # ── plug-in slices (wave 2) and the driver ───────────────────────────────────────────────────────────────────────
-def plugin_slices(facts: dict) -> None:
+def plugin_slices(facts: dict, before_study: Callable[[], None] | None = None) -> None:
     """Each tools/folds/<slice>.py in name order, except that a module naming `AFTER = ("spec", ...)` runs once those
     have. WHY (CONTRACT §20): the goals fold judges criteria on the spec slice and enriches the ideas rows, and "goals"
     sorts before both; every module without AFTER runs exactly where it did, so every state folds as before."""
@@ -960,6 +961,16 @@ def plugin_slices(facts: dict) -> None:
         mods.append((mod_path.stem, mod))
     names = {n for n, _ in mods}
     done: set[str] = set()
+    study = None
+    if (before_study is not None and mods and mods[0][0] == "ablation_study"
+            and not getattr(mods[0][1], "AFTER", ())
+            and all("ablation_study" not in getattr(mod, "AFTER", ()) for _, mod in mods[1:])):
+        # WHY keep selection in its old slot: it finds the real pending Study and records its input reads once.
+        name, mod = mods.pop(0)
+        selected = mod.select(facts)
+        done.add(name)
+        if selected is not None:
+            study = (name, mod, selected, tuple(facts["state"]), len(facts.get("ran", ())))
     while mods:
         ready = next(((n, m) for n, m in mods if all(a in done or a not in names for a in getattr(m, "AFTER", ()))), mods[0])
         mods.remove(ready)
@@ -968,6 +979,22 @@ def plugin_slices(facts: dict) -> None:
         done.add(name)
         if value is not None:
             facts["state"][name] = value
+    if study is not None:
+        name, mod, selected, prefix, ran_slot = study
+        state = facts["state"]
+        if tuple(state)[:len(prefix)] != prefix or name in state:
+            raise ValueError("The Overview fold no longer preserves the Study's canonical insertion slot")
+        before_study()
+        end_of_early_runs = len(facts.get("ran", ()))
+        value = mod.fold_selected(facts, selected)
+        if value is not None:
+            following = [(key, state.pop(key)) for key in tuple(state)[len(prefix):]]
+            state[name] = value
+            state.update(following)
+        # WHY reorder the receipt with the slice: the final document records tools in the ordinary fold order.
+        ran = facts.get("ran")
+        if ran:
+            ran[ran_slot:] = ran[end_of_early_runs:] + ran[ran_slot:end_of_early_runs]
 
 
 def fold(kind: str, repo: str, ref: str, arm: str = "ur5e", spec_map: str | None = None, junit: str | None = None,
@@ -976,18 +1003,38 @@ def fold(kind: str, repo: str, ref: str, arm: str = "ur5e", spec_map: str | None
 
 
 def fold_tree(t: Tree, kind: str = "standard", arm: str = "ur5e", spec_map: str | None = None, junit: str | None = None,
-              junit_dir: str | None = None, as_of: str | None = None) -> dict:
-    """The fold of one tree (a box at a ref, or tools/fold_fixture.py's overlay of one). `as_of`: the clock a slice that
-    judges against time (goals, CONTRACT §20) reads; None = the ref's commit time, so a re-fold is byte-identical."""
+              junit_dir: str | None = None, as_of: str | None = None, *,
+              emit_overview: Callable[[str], None] | None = None, overview_exports: dict | None = None) -> dict:
+    """Fold one tree at a ref. `as_of` overrides the ref's commit time for slices that judge against time.
+    The optional Overview callback receives a private JSON handoff before detailed Study, using the site's committed
+    exports. The caller owns validation and publication of that separate artifact."""
+    if emit_overview is not None and overview_exports is None:
+        raise ValueError("Overview emission requires the site's committed exports (or an empty mapping)")
     state, facts = fold_rc(t, arm) if kind == "rc" else fold_standard(t)
     facts["as_of"] = as_of
     # the spec slice's inputs (CONTRACT §16.1), paths relative to viewer/: a spec map, a junit XML of a run at the ref;
     # §16.8: a directory of junit XMLs, one per commit (<sha7>.xml or .xml.gz), for the spec_history slice
     facts["spec_map"], facts["junit"], facts["junit_dir"] = spec_map, junit, junit_dir
-    plugin_slices(facts)
-    state["source"] = {"fold": "viewer/tools/fold_state.py", "repo": Path(t.repo).name, "ref": t.sha, "read": sorted(t.read)}
-    if facts.get("ran"):  # a box's own tool a plug-in ran on an archive of the ref (CONTRACT §16.1: costs)
-        state["source"]["ran"] = facts["ran"]
+    def provenance() -> dict:
+        source = {"fold": "viewer/tools/fold_state.py", "repo": Path(t.repo).name, "ref": t.sha, "read": sorted(t.read)}
+        if facts.get("ran"):  # a box's own tool a plug-in ran on an archive of the ref (CONTRACT §16.1: costs)
+            source["ran"] = facts["ran"]
+        return source
+
+    def overview() -> None:
+        # WHY a private handoff with its own schema: this is the Overview only, before the site's normal leak gate.
+        early = dict(state)
+        if overview_exports is not None and "playback" in overview_exports:
+            early.setdefault("playback", overview_exports["playback"])
+        early["source"] = provenance()
+        emit_overview(dump({"schema": "bb-overview-projection/1", "pending": ["ablation_study"], "state": early}))
+
+    # This isolated seam opts in only standard stock boxes. A JSON tab may supply authored JavaScript.
+    authored = emit_overview is not None and any(
+        re.fullmatch(r"site/overrides/[^_/][^/]*\.js", path) or re.fullmatch(r"site/tabs/[^/]+\.json", path)
+        for path in t.fileset)
+    plugin_slices(facts, overview if emit_overview is not None and kind == "standard" and not authored else None)
+    state["source"] = provenance()
     return state
 
 
@@ -1007,7 +1054,11 @@ def main() -> int:
     ap.add_argument("--junit-dir", help="a directory of junit XMLs, one per commit (<sha7>.xml[.gz]), relative to viewer/ (spec_history)")
     ap.add_argument("--all", action="store_true", help="every scenario in scenarios/scenarios.json")
     ap.add_argument("--check", action="store_true", help="with --all: re-fold and compare, write nothing")
+    ap.add_argument("--overview-input", type=Path, help=argparse.SUPPRESS)
+    ap.add_argument("--overview-signal", type=Path, help=argparse.SUPPRESS)
     a = ap.parse_args()
+    if bool(a.overview_input) != bool(a.overview_signal) or (a.all and a.overview_input):
+        ap.error("an Overview handoff needs both files and one ref")
     if a.all:
         listing = json.loads((SCENARIOS / "scenarios.json").read_text())
         stale = []
@@ -1030,7 +1081,18 @@ def main() -> int:
         return 0
     if not a.repo:
         ap.error("--repo (or --all) is required")
-    text = dump(fold(a.kind, a.repo, a.ref, a.arm, a.spec_map, a.junit, a.junit_dir))
+    if a.overview_signal:
+        exports = json.loads(a.overview_input.read_bytes())
+
+        def emit(text: str) -> None:
+            temporary = a.overview_signal.with_suffix(".tmp")
+            temporary.write_text(text, encoding="utf-8")
+            temporary.replace(a.overview_signal)
+
+        text = dump(fold_tree(Tree(a.repo, a.ref), a.kind, a.arm, a.spec_map, a.junit, a.junit_dir,
+                              emit_overview=emit, overview_exports=exports))
+    else:
+        text = dump(fold(a.kind, a.repo, a.ref, a.arm, a.spec_map, a.junit, a.junit_dir))
     if a.out:
         Path(a.out).write_text(text)
     else:

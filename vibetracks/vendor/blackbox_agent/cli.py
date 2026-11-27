@@ -21,7 +21,8 @@ DEFAULT_PORT = 8765
 
 
 def _build(a: argparse.Namespace) -> int:
-    record = build(Path(a.box), Path(a.out), a.ref, handoff_local=a.handoff_local, site_cache=a.site_cache)
+    record = build(Path(a.box), Path(a.out), a.ref, handoff_local=a.handoff_local, site_cache=a.site_cache,
+                   early_overview=a.early_overview)
     print(f"{a.out}: {record['box']} @ {record['ref'][:7]}; landing {record['landing']}, nav.json {record['nav']}, "
           f"overrides: {', '.join(record['overrides']) or 'none'}"
           + (f"; kept {', '.join(record['kept'])} from the committed state.json" if record["kept"] else "")
@@ -151,6 +152,7 @@ def parser() -> argparse.ArgumentParser:
                    help="opt in to the site cache (a service worker: a dashboard switch asks the server for the build record only); "
                         "off by default, which removes a worker an earlier build installed (viewer CONTRACT §18.5)")
     p.add_argument("--handoff-local", action="store_true", help="include committed agent context for loopback serving")
+    p.add_argument("--early-overview", action="store_true", help=argparse.SUPPRESS)
     p.set_defaults(run=_build)
 
     p = sub.add_parser("serve", help="build the box into a temporary folder and serve it on 127.0.0.1")

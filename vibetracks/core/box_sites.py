@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .. import oslock
+from . import box_overview_stage
 from . import filecache
 
 KINDS = ("package", "files", "readme")
@@ -375,6 +376,23 @@ def served_dir(folder: Path, cache: Path) -> Path | None:
     return _served(_builds(box_dir(cache, folder)), head(folder))
 
 
+def opening_overview(folder: Path, cache: Path, *, token: str | None = None) -> box_overview_stage.Attempt | None:
+    """A provisional exact-head Overview is offered only before the first final artifact."""
+
+    known = box_overview_stage.runtime()
+    if known is None:
+        return None
+    builder = site_builder()
+    if not box_overview_stage.exact_builder(builder, known[0]):
+        return None
+    ref = head(folder)
+    where = box_dir(cache, folder)
+    candidate = box_overview_stage.ready(where, ref, builder["version"], token=token)
+    if candidate is not None and not _builds(where) and head(folder) == ref:
+        return candidate
+    return None
+
+
 #: The page a track opens on when the box's site has one (PEP 0028 §8), as a path in the site.
 DASHBOARD = "dashboard/"
 
@@ -459,44 +477,52 @@ def build(folder: Path, cache: Path, sha: str | None = None, builder: dict[str, 
             destination = where / f"{sha}+{version}"
         else:
             destination = where / sha
-        tmp = where / f".tmp-{sha[:12]}-{os.getpid()}-{threading.get_ident()}"
-        shutil.rmtree(tmp, ignore_errors=True)
-        started = time.monotonic()
-        argv = [*run["argv"], "build", "--box", str(folder), "--ref", sha, "--out", str(tmp)]
-        # WHY this is safe here: vt serve is loopback-only. GitHub Pages builds keep the repo-only handoff.
-        local_handoff = _revision(version) >= (0, 1, 20)
-        ok, said = _run_build([*argv, "--handoff-local"] if local_handoff else argv, tmp)
-        if (not ok and local_handoff and "refusing to write a public build" in said
-                and "data/agent-handoff.md:" in said):
-            # WHY retry with the stock handoff: the gate still checks the whole output and the agent gets the
-            # repo, exact chat name, and working instructions. It can read the checkout for the omitted excerpts.
-            local_handoff = False
-            ok, said = _run_build(argv, tmp)
-        if ok:
-            manifest = _manifest(tmp)
-            actual = _package_version(manifest)
-            if manifest.get("ref") != sha or actual != version:
-                ok, said = False, f"blackbox build returned {manifest.get('ref')} at package {actual}; expected {sha} at {version}"
-        record = {"sha": sha, "version": version, "ok": ok, "at": time.time(),
-                  "seconds": round(time.monotonic() - started, 2),
-                  "builder": f"blackbox-agent {run['version']} ({run['where']})"}
-        if ok:
-            try:
-                record["bytes"] = size(tmp)
-                os.replace(tmp, destination)
-                record["cache_key"] = destination.name
-                record["handoff_context"] = "committed" if local_handoff else "repo-only"
-            except OSError as error:
-                ok, said = False, f"the build could not be put in place: {error}"
-                record["ok"] = False
-        if not ok:
+        early = (box_overview_stage.begin(where, sha, version)
+                 if served is None and box_overview_stage.supports(run, folder, sha) else None)
+        tmp = early.output if early is not None else where / f".tmp-{sha[:12]}-{os.getpid()}-{threading.get_ident()}"
+        try:
             shutil.rmtree(tmp, ignore_errors=True)
-            record["error"] = (said.splitlines() or ["blackbox build failed"])[-1][:500]
-        _write_record(where, record)
-        if ok:
-            for older in _builds(where):
-                if older != destination:
-                    shutil.rmtree(older, ignore_errors=True)
+            started = time.monotonic()
+            argv = [*run["argv"], "build", "--box", str(folder), "--ref", sha, "--out", str(tmp)]
+            # WHY this is safe here: vt serve is loopback-only. GitHub Pages builds keep the repo-only handoff.
+            local_handoff = _revision(version) >= (0, 1, 20)
+            first = [*argv, "--early-overview"] if early is not None else argv
+            ok, said = _run_build([*first, "--handoff-local"] if local_handoff else first, tmp)
+            if (not ok and local_handoff and "refusing to write a public build" in said
+                    and "data/agent-handoff.md:" in said):
+                # WHY retry with the stock handoff: the gate still checks the whole output and the agent gets the
+                # repo, exact chat name, and working instructions. It can read the checkout for the omitted excerpts.
+                local_handoff = False
+                box_overview_stage.retire(early)
+                early = None
+                ok, said = _run_build(argv, tmp)
+            if ok:
+                manifest = _manifest(tmp)
+                actual = _package_version(manifest)
+                if manifest.get("ref") != sha or actual != version:
+                    ok, said = False, f"blackbox build returned {manifest.get('ref')} at package {actual}; expected {sha} at {version}"
+            record = {"sha": sha, "version": version, "ok": ok, "at": time.time(),
+                      "seconds": round(time.monotonic() - started, 2),
+                      "builder": f"blackbox-agent {run['version']} ({run['where']})"}
+            if ok:
+                try:
+                    record["bytes"] = size(tmp)
+                    os.replace(tmp, destination)
+                    record["cache_key"] = destination.name
+                    record["handoff_context"] = "committed" if local_handoff else "repo-only"
+                except OSError as error:
+                    ok, said = False, f"the build could not be put in place: {error}"
+                    record["ok"] = False
+            if not ok:
+                shutil.rmtree(tmp, ignore_errors=True)
+                record["error"] = (said.splitlines() or ["blackbox build failed"])[-1][:500]
+            _write_record(where, record)
+            if ok:
+                for older in _builds(where):
+                    if older != destination:
+                        shutil.rmtree(older, ignore_errors=True)
+        finally:
+            box_overview_stage.retire(early)
     with _LOCK:
         listed = _LISTED.get(str(Path(cache)))
     prune(cache, listed=listed)

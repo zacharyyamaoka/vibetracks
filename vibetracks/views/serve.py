@@ -606,7 +606,7 @@ def prebuild_at_start(config: ServeConfig, served: "Served") -> None:
 
 def make_handler(served: Served):
     config = served.config
-    from ..core import box_work, rollups
+    from ..core import box_overview_stage, box_work, rollups
 
     observations = served.observations = box_work.Observations(config.vt_home)
     live_tree = None
@@ -696,7 +696,7 @@ def make_handler(served: Served):
                 return
             url = urlsplit(self.path)
             path = url.path
-            query = parse_qs(url.query)
+            query = parse_qs(url.query, keep_blank_values=path.startswith("/box/"))
             if release_channels.is_sps_path(path):
                 return self._sps()
             if path in ("/", "/index.html"):
@@ -714,6 +714,13 @@ def make_handler(served: Served):
                 return self._events(head)
             if path.startswith("/static/"):
                 return self._static(unquote(path[len("/static/"):]), head)
+            if path.startswith(box_overview_stage.RUNTIME):
+                digest, _, relative = path[len(box_overview_stage.RUNTIME):].partition("/")
+                artifact = box_overview_stage.stock_file(digest, unquote(relative)) if served.owner() else None
+                if artifact is None:
+                    return self._send(404, b"", {"Cache-Control": "no-store"}, head)
+                return self._send(200, artifact, {"Content-Type": _box_type(relative),
+                                                "Cache-Control": "public, max-age=31536000, immutable"}, head)
             if path.startswith("/vendor/"):
                 from ..home import vendor  # noqa: PLC0415
                 return self._mount(vendor.handle("GET", path[len("/vendor"):], query, self.headers), head)
@@ -903,6 +910,8 @@ def make_handler(served: Served):
             if any(p.startswith(".") or "/" in p or "\\" in p or "\x00" in p for p in parts if p):
                 return self._json(404, {"error": "no such file"})
             rel = [p for p in parts if p]
+            if box_overview_stage.QUERY in query:
+                return self._box_early(track, folder, sub, query[box_overview_stage.QUERY], head)
             if rel == ["data", "live-work.json"]:
                 from ..core.boxes import TreeError
 
@@ -941,6 +950,9 @@ def make_handler(served: Served):
                     now = box_sites.ensure(folder, sites, opened=True)
                     base = box_sites.served_dir(folder, sites)
                     if base is None:
+                        if implicit and (early := box_sites.opening_overview(folder, sites)) is not None:
+                            return self._send(307, b"", {**early.headers, "Location":
+                                f"/box/{quote(track, safe='')}/{box_sites.DASHBOARD}?{box_overview_stage.QUERY}={early.token}"}, head)
                         if rel and rel != ["index.html"]:
                             return self._json(404, {"error": f"{track}'s site is not built yet"})
                         if now.get("phase") == "failed":
@@ -975,6 +987,49 @@ def make_handler(served: Served):
             if (self.headers.get("If-None-Match") or "") == etag:
                 return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
             return self._send(200, body, headers, head)
+
+        def _box_early(self, track: str, folder: Path, sub: str, tokens: list[str], head: bool) -> None:
+            from ..core import box_sites
+
+            denied = {"Cache-Control": "no-store"}
+            page = sub == box_sites.DASHBOARD
+            if (len(tokens) != 1 or not box_overview_stage.TOKEN.fullmatch(tokens[0])
+                    or not (page or sub in box_overview_stage.FILES) or box_sites.kind(folder) != "package"):
+                return self._send(404, b"", denied, head)
+            token = tokens[0]
+            sites = box_sites.root(config.vt_home)
+            attempt = box_sites.opening_overview(folder, sites, token=token)
+            if attempt is None:
+                if page:
+                    return self._send(307, b"", {**denied, "Location": f"/box/{quote(track, safe='')}/?__vt_default=1"}, head)
+                return self._send(404, b"", denied, head)
+            if page:
+                runtime = box_overview_stage.runtime()
+                assert runtime is not None
+                root = f"/box/{quote(track, safe='')}/"
+                stock = f"{box_overview_stage.RUNTIME}{runtime[1]}/"
+                query = f"?{box_overview_stage.QUERY}={attempt.token}"
+                html = f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Overview</title>
+<style>html,body{{margin:0;background:var(--bb-bg,#fff);color:var(--bb-fg,#18181b)}}
+body{{-webkit-font-smoothing:antialiased;font-family:var(--bb-font,system-ui,sans-serif)}}
+main[data-view]{{min-width:0;min-height:60vh}}[role=status]{{display:block;padding:8px 16px;font-size:13px}}</style>
+<script>window.__dash={{ready:false,page:null,errors:[]}}</script>
+<link rel="modulepreload" href="{stock}site/dashboard.js">
+</head><body data-vt-early-overview="{attempt.token}" data-vt-early-ref="{attempt.ref}"
+data-vt-early-pending="ablation_study" data-vt-early-runtime="{stock}"
+data-vt-early-nav="{root}nav.json{query}" data-state="{root}data/state.json{query}">
+<div data-vt-early-nav-placeholder></div><span role="status">Preparing other views…</span>
+<main data-view></main><script type="module" src="/static/early-overview.js"></script></body></html>'''
+                return self._send(200, html.encode(), {**attempt.headers, "Content-Type": _box_type("index.html")}, head)
+            artifact = box_overview_stage.content(attempt, sub)
+            if artifact is None:
+                # WHY invalidate the provisional generation on a read failure. A reload must fall back to the stock build.
+                box_overview_stage.retire(attempt)
+                return self._send(404, b"", denied, head)
+            if box_sites.opening_overview(folder, sites, token=token) != attempt:
+                return self._send(404, b"", denied, head)
+            return self._send(200, artifact, {**attempt.headers, "Content-Type": _box_type(sub)}, head)
 
         def _box_work(self, payload: dict) -> None:
             from ..core.boxes import TreeError

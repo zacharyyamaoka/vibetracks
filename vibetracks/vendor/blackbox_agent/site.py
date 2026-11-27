@@ -24,6 +24,7 @@ peer's in-flight files never ship). The fold runs as its own process (its plug-i
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
 import html
@@ -40,6 +41,7 @@ import tempfile
 from pathlib import Path
 
 from blackbox_agent import __version__
+from blackbox_agent import overview_stage
 
 PKG = Path(__file__).resolve().parent
 FOLD = PKG / "fold" / "fold_state.py"
@@ -171,7 +173,22 @@ def _prepare_out(box: Path, out: Path, tracked: list[str]) -> None:
         raise BoxError(f"--out {out} is not empty and was not written by blackbox build: refusing to replace it")
 
 
-def fold(box: Path, sha: str, cwd: Path, junit: str | None, junit_dir: str | None) -> dict:
+def _fold_with_overview(cmd, cwd, signal, when_ready):
+    """Drain the one fold process while its atomic side file is being watched."""
+    with ThreadPoolExecutor(max_workers=1) as reader:
+        completed = reader.submit(subprocess.run, cmd, capture_output=True, text=True, cwd=cwd)
+        while not signal.is_file() and not completed.done():
+            try:
+                completed.result(timeout=.025)
+            except TimeoutError:
+                continue
+        if signal.is_file():
+            when_ready(signal)
+        return completed.result()
+
+
+def fold(box: Path, sha: str, cwd: Path, junit: str | None, junit_dir: str | None, *,
+         overview_exports: dict | None = None, when_ready=None) -> dict:
     """bb-state/1 of the box at sha, by the package's fold, run in its own process from `cwd` (the junit paths are
     relative to it, and land in state.json as written: never an absolute path, which would name the runner's home)."""
     cmd = [sys.executable, str(need(FOLD, "the fold")), "--repo", str(box), "--ref", sha]
@@ -180,7 +197,14 @@ def fold(box: Path, sha: str, cwd: Path, junit: str | None, junit_dir: str | Non
     if junit_dir:
         cmd += ["--junit-dir", junit_dir]
     out = cwd / "state.fold.json"
-    run = subprocess.run([*cmd, "--out", str(out)], capture_output=True, text=True, cwd=cwd)
+    cmd += ["--out", str(out)]
+    if when_ready is None:
+        run = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+    else:
+        exports, signal = cwd / "overview-input.json", cwd / "overview-signal.json"
+        exports.write_bytes(overview_stage.wire(overview_exports))
+        cmd += ["--overview-input", str(exports), "--overview-signal", str(signal)]
+        run = _fold_with_overview(cmd, cwd, signal, when_ready)
     if run.returncode != 0 or not out.exists():
         raise BoxError(f"the fold failed (exit {run.returncode}):\n{run.stderr.strip()[-3000:]}")
     state = json.loads(out.read_text())
@@ -191,7 +215,7 @@ def fold(box: Path, sha: str, cwd: Path, junit: str | None, junit_dir: str | Non
 
 
 def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, handoff_local: bool = False,
-          site_cache: bool = False) -> dict:
+          site_cache: bool = False, early_overview: bool = False) -> dict:
     """Write the box's site at `ref` into `out` (replacing an earlier build there); returns blackbox-build.json.
 
     Public by default: a box's private sources (sources.py) are their labels and quotes only, and on a machine with a
@@ -206,12 +230,15 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
     sha = git(box, "rev-parse", f"{ref}^{{commit}}").strip()
     tracked = git(box, "ls-tree", "-r", "--name-only", sha).splitlines()
     _prepare_out(box, out, tracked)
+    early = overview_stage.output_for(out) if early_overview else None
+    if early is not None and (local or site_cache or not out.name.startswith(".tmp-") or os.path.lexists(early)):
+        raise BoxError("the Overview handoff requires an unused private build path and the stock public data format")
     who = identity(box, sha)
     record = {"schema": "blackbox-build/1", "package": f"blackbox-agent {__version__}", "box": who["name"],
               "repo": f"{who['owner']}/{who['repo']}" if who["owner"] else who["repo"], "ref": sha,
               "landing": None, "nav": None, "simreal": None, "overrides": [], "dropped": [], "junit": None, "kept": [],
               "carried": [], "links": None, "site_cache": None, "preload": None, "digest": None}
-    with tempfile.TemporaryDirectory(prefix="blackbox-build-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="blackbox-build-") as tmp, overview_stage.retire_if_failed(early) as owned:
         root = Path(tmp)
         site = root / "site"
         site.mkdir()
@@ -243,9 +270,47 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
                 if JUNIT_LEAK.search(raw.decode(errors="replace")):
                     raise BoxError(f"{JUNIT_DIR}/{f.name} names a host or a home path: rebuild it with the box's site build")
             junit_dir_arg = JUNIT_DIR
-        fresh = fold(box, sha, root, junit_arg, junit_dir_arg)
+        if early is None:
+            fresh = fold(box, sha, root, junit_arg, junit_dir_arg)
+
+        from blackbox_agent import sources
+
+        reference = f"https://github.com/{who['owner']}/{who['repo']}/blob/{sha}/" if who["owner"] else ""
+        here = sources.machine() if early is not None else None
+        reviewed = []
+
+        def check_leaks(candidate, links, stock_handoff=""):
+            if here is None:
+                return
+            if not reviewed or reviewed[0] != links:
+                side = sources.private_side(links, who["repo"], lambda: sources.box_text(box, sha) + "\n"
+                                            + sources.package_text(TEMPLATE, FOLD.parent), here)
+                reviewed[:] = [links, side]
+            hits = [h for h in sources.leak_scan(candidate, reviewed[1], public_blob_prefix=reference,
+                                                 stock_handoff=stock_handoff)
+                    if "a private name" in h or "private text" in h]
+            if hits:
+                raise BoxError(f"refusing to write a public build: {len(hits)} private item(s) would leave this machine "
+                               f"({'; '.join(hits[:5])}); `blackbox check` names the box's lines (private-ref)")
+
+        values = {"name": who["name"], "owner": who["owner"], "repo": who["repo"]}
         shown = subprocess.run(["git", "-C", str(box), "show", f"{sha}:{STATE}"], capture_output=True, text=True)
         committed = json.loads(shown.stdout) if shown.returncode == 0 and shown.stdout.strip() else {}
+        if early is not None:
+            def when_ready(signal):
+                try:
+                    state = overview_stage.validate_signal(json.loads(signal.read_bytes()), sha)
+                    nav = site / "nav.json"
+                    nav_bytes = (nav.read_bytes() if nav.is_file()
+                                 else fill(need(TEMPLATE / "site" / "nav.json", "nav.json").read_text(), values, "json").encode())
+                    owned.append(overview_stage.publish(early, state, nav_bytes, sha, __version__, check_leaks))
+                except (BoxError, OSError, ValueError):
+                    # A refused preview falls back to the ordinary full build, which retains its own leak verdict.
+                    return
+
+            fresh = fold(box, sha, root, junit_arg, junit_dir_arg,
+                         overview_exports={key: committed[key] for key in EXPORT_SLICES if key in committed},
+                         when_ready=when_ready)
         carry = {k: committed[k] for k in EXPORT_SLICES if k in committed and k not in fresh}
         state: dict = {}
         for key, value in fresh.items():
@@ -255,9 +320,8 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
         state.update({k: v for k, v in carry.items() if k not in state})
         record["kept"] = sorted(carry)
         (site / "data").mkdir(parents=True, exist_ok=True)
-        from blackbox_agent import sources
-
-        here = sources.machine()
+        if early is None:
+            here = sources.machine()
         links = state.get("links")
         if links is not None:
             n_private = len(sources.private_keys(links))
@@ -271,7 +335,6 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
                                    "located": None, "broken": None}
         (site / "data" / "state.json").write_text(json.dumps(state, indent=1, ensure_ascii=False) + "\n")
 
-        values = {"name": who["name"], "owner": who["owner"], "repo": who["repo"]}
         if (site / "index.html").exists():
             (site / "index.html").unlink()
             record["dropped"].append(f"site/index.html ({STRAY_LANDING.split(': ', 1)[1]})")
@@ -308,19 +371,8 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
         (site / ".nojekyll").write_text("")
         record["digest"] = digest(site)
         (site / RECORD).write_text(json.dumps(record, indent=1) + "\n")
-        if here is not None and not (record["links"] or {}).get("mode") == "local":
-            # the leak gate: nothing this machine knows privately may be in a public build (WHY refuse, not scrub: a
-            # scrubbed page would read as complete; the fix belongs in the box's files, which check names)
-            # allowed: the box's own words, and the package's (its landing, nav and fold write English of their own,
-            # which may share a run of words with a note: the stock landing did, on blackbox_agent_agent)
-            side = sources.private_side(links, who["repo"], lambda: sources.box_text(box, sha) + "\n"
-                                        + sources.package_text(TEMPLATE, FOLD.parent), here)
-            prefix = f"https://github.com/{who['owner']}/{who['repo']}/blob/{sha}/" if who["owner"] else ""
-            hits = [h for h in sources.leak_scan(site, side, public_blob_prefix=prefix, stock_handoff=stock_handoff)
-                    if "a private name" in h or "private text" in h]
-            if hits:
-                raise BoxError(f"refusing to write a public build: {len(hits)} private item(s) would leave this machine "
-                               f"({'; '.join(hits[:5])}); `blackbox check` names the box's lines (private-ref)")
+        if (record["links"] or {}).get("mode") != "local":
+            check_leaks(site, links, stock_handoff)
         if out.exists():
             shutil.rmtree(out)
         out.parent.mkdir(parents=True, exist_ok=True)

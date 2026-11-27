@@ -1001,7 +1001,10 @@
   /** A page of the box's site, framed by the frame host (box-frame.html) on the box's origin, which says where the box's
    *  page is as the reader moves in it (PEP 0028 §8). */
   function siteOf(t, path, version, keep, generation, implicit) {
-    const src = VT.boxPage.hrefOf(t.id, path, version, keep, implicit);
+    // WHY a catalogue token is already an exact implicit selection. Explicit dashboard and authored URLs stay canonical.
+    const src = implicit && t.site_overview
+      ? VT.boxPage.hrefOf(t.id, path, null, null, false, t.site_overview)
+      : VT.boxPage.hrefOf(t.id, path, version, keep, implicit);
     const issued = generation ? `&generation=${generation}` : '';
     return `${boxOrigin()}/static/box-frame.html?src=${encodeURIComponent(src)}&parent=${encodeURIComponent(location.origin)}${issued}`;
   }
@@ -1102,7 +1105,8 @@
   const defaultPage = (t, f) => t.site_default ||
     ((f ?? frames.get(t.id))?.resolvedDefault?.catalog === siteRevision(t) ? 'dashboard/' : '');
   const wanted = (t, r) => VT.boxPage.pathOf(r && r.page, defaultPage(t));
-  const implicitDefault = (t, page, path) => !page && !path && t.site_build?.kind === 'package';
+  const implicitDefault = (t, page, path) => !page && t.site_build?.kind === 'package' &&
+    (!path || (path === 'dashboard/' && !!t.site_overview));
   const sameRevision = (f, revision) => f.v === revision ||
     (f.resolvedDefault?.catalog === revision && f.v === f.resolvedDefault.key);
   const onWantedPage = (f, path, implicit) => f.onPage?.path === path && (path !== '' || f.implicit === implicit);
