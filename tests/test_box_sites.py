@@ -22,13 +22,16 @@ What must hold:
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -400,6 +403,118 @@ class PrebuildTest(Root):
             box_sites.ensure(made[0], self.cache, opened=True)
             self.assertTrue(box_sites.wait(30))
         self.assertEqual(fake.done, [made[0].name], "a box being opened builds whatever the disk")
+
+    def test_an_open_retries_the_same_ref_after_a_copy_runs_out_of_disk_space(self) -> None:
+        box = self.boxes(1, "disk_retry")[0]
+        where = box_sites.box_dir(self.cache, box)
+        allow_copy = self.root / "allow-copy"
+        builder = {"version": "0.1.19", "where": "fixture", "argv": [sys.executable, "-c", """
+import errno, json, os, shutil, sys
+from pathlib import Path
+
+marker, _, _, _, _, ref, _, output = sys.argv[1:]
+output = Path(output)
+output.mkdir()
+(output / 'index.html').write_text(ref)
+if not Path(marker).is_file():
+    source, target = '/tmp/blackbox-build-fixture/site/report.csv', str(output / 'report.csv')
+    error = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), source, None, target)
+    raise shutil.Error([(source, target, str(error))])
+(output / 'blackbox-build.json').write_text(json.dumps({'ref': ref, 'package': 'blackbox-agent 0.1.19'}))
+""", str(allow_copy)]}
+        allow_copy.touch()
+        previous = box_sites.head(box)
+        self.assertTrue(box_sites.build(box, self.cache, builder=builder)["ok"])
+        git(box, "commit", "-q", "--allow-empty", "-m", "new ref")
+        desired = box_sites.head(box)
+        allow_copy.unlink()
+        usage = box_sites.shutil.disk_usage(self.root)
+
+        with mock.patch.object(box_sites, "site_builder", return_value=builder), \
+                mock.patch.object(box_sites.shutil, "disk_usage") as disk_usage:
+            disk_usage.return_value = usage._replace(free=box_sites.DISK_FLOOR - 1)
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "building")
+            self.assertTrue(box_sites.wait(5, cache=self.cache))
+            failed = box_sites.state(box, self.cache)
+            self.assertEqual((failed["phase"], failed["head"], failed["built"]), ("failed", desired, previous))
+            self.assertIn(f"[Errno {errno.ENOSPC}]", failed["error"])
+            self.assertTrue(failed["error"].startswith("shutil.Error: [("))
+            self.assertEqual((where / previous / "index.html").read_text(), previous)
+            self.assertFalse((where / desired).exists())
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "failed")
+            self.assertTrue(box_sites.wait(5, cache=self.cache))
+
+            allow_copy.touch()
+            disk_usage.return_value = usage._replace(free=box_sites.DISK_FLOOR)
+            self.assertEqual(box_sites.ensure(box, self.cache)["phase"], "failed")
+            finish_retry = threading.Event()
+            run_build = box_sites._run_build
+
+            def blocked_retry(argv, output):
+                self.assertTrue(finish_retry.wait(5))
+                return run_build(argv, output)
+
+            with mock.patch.object(box_sites, "_run_build", side_effect=blocked_retry) as retry:
+                try:
+                    with ThreadPoolExecutor(max_workers=4) as openers:
+                        requests = [openers.submit(box_sites.ensure, box, self.cache, opened=True) for _ in range(4)]
+                        self.assertEqual([request.result()["phase"] for request in requests], ["building"] * 4)
+                    self.assertEqual((where / previous / "index.html").read_text(), previous)
+                finally:
+                    finish_retry.set()
+                self.assertTrue(box_sites.wait(5, cache=self.cache))
+                retry.assert_called_once()
+            built = box_sites.state(box, self.cache)
+            self.assertEqual((built["phase"], built["head"], built["built"]), ("built", desired, desired))
+            self.assertEqual((where / desired / "index.html").read_text(), desired)
+            self.assertFalse((where / previous).exists())
+
+    def test_an_open_keeps_legacy_records_and_other_failures_on_the_existing_path(self) -> None:
+        box = self.boxes(1, "legacy_failure")[0]
+        version = "0.1.19"
+        where = box_sites.box_dir(self.cache, box)
+        where.mkdir(parents=True)
+        legacy_record = {"sha": box_sites.head(box), "version": version, "ok": False,
+                         "error": str(OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)))}
+        (where / "build.json").write_text(json.dumps(legacy_record), encoding="utf-8")
+        builder = {"version": version, "where": "fixture", "argv": ["unused"]}
+
+        with mock.patch.object(box_sites, "site_builder", return_value=builder), \
+                mock.patch.object(box_sites, "_room", side_effect=AssertionError("ordinary opens skip this probe")), \
+                mock.patch.object(box_sites, "_run_build", return_value=(False, "fixture errors are permanent")) as run:
+            self.assertEqual(box_sites.state(box, self.cache)["phase"], "failed")
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "building")
+            self.assertTrue(box_sites.wait(5, cache=self.cache))
+            failed = box_sites.ensure(box, self.cache, opened=True)
+            self.assertEqual((failed["phase"], failed["error"]), ("failed", "fixture errors are permanent"))
+            run.assert_called_once()
+
+    def test_an_open_retries_a_local_disk_error_after_confirming_room(self) -> None:
+        box = self.boxes(1, "cache_disk_retry")[0]
+        builder = {"version": "0.1.19", "where": "fixture"}
+        fallback = FakeBuilds(0)
+        attempts = iter(("disk error", "recover"))
+
+        def publish(folder, cache, sha, builder):
+            if next(attempts) == "disk error":
+                raise OSError(errno.ENOSPC, "writing build.json")
+            return fallback(folder, cache, sha, builder)
+
+        usage = box_sites.shutil.disk_usage(self.root)
+        unknown = OSError("could not determine free space")
+        with mock.patch.object(box_sites, "site_builder", return_value=builder), \
+                mock.patch.object(box_sites, "build", side_effect=publish) as run, \
+                mock.patch.object(box_sites.shutil, "disk_usage", side_effect=unknown) as disk_usage:
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "building")
+            self.assertTrue(box_sites.wait(5, cache=self.cache))
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "failed")
+            run.assert_called_once()
+            disk_usage.side_effect = None
+            disk_usage.return_value = usage._replace(free=box_sites.DISK_FLOOR)
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "building")
+            self.assertTrue(box_sites.wait(5, cache=self.cache))
+            self.assertEqual(box_sites.state(box, self.cache)["phase"], "built")
+            self.assertEqual(run.call_count, 2)
 
 
 class BoxFileTest(unittest.TestCase):

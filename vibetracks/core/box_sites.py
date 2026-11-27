@@ -20,7 +20,7 @@ The cache, ``<vt home>/cache/box-sites/`` (this machine only, never synced; dele
         <sha>/                        one finished build of that commit, exactly as ``blackbox build`` wrote it
         <sha>+<version>/              a replacement build of the same commit, published without removing the live site
         .tmp-<sha>-<pid>-<n>/          a build in progress (renamed into place when it succeeds)
-        build.json                    the last attempt: {sha, version, cache_key, ok, error, at, seconds, builder, bytes}
+        build.json                    the last attempt (failed copies that ran out of space also set disk_full)
         .lock                         one builder per box folder across processes (Stable and Preview share vt home)
 
 Bounded: one finished build per box (the one before is removed when the next lands). In vt serve the tree is the bound
@@ -38,6 +38,7 @@ built. A box being opened whose HEAD is not built yet jumps the queue: its build
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -68,7 +69,7 @@ MAX_BYTES = 512 * 1024 * 1024
 #: the build times grows from 73 s to 97 s). Never more than the machine's cores. A box being opened never waits for
 #: these: its build gets a thread of its own.
 PREBUILD_AT_ONCE = max(1, min(4, os.cpu_count() or 1))
-#: A background build is not started while the cache's disk has less free than this; an opened box still builds. WHY
+#: A background build or an opened box's disk-full retry waits until the cache's disk has this much free. WHY
 #: 1 GiB: GNOME's own low-disk line on this machine (gsd-housekeeping ``free-size-gb-no-notify`` = 1, with
 #: ``free-percent-notify`` = 0.05 already crossed at 96 % full): below it the desktop warns the disk is full, and a build
 #: nobody asked for must not be what takes it there.
@@ -296,10 +297,10 @@ def _record(where: Path) -> dict[str, Any]:
 #: Deduplicated (folder, sha, builder version) mapped to the queue entry or writer's output cache.
 _PENDING: dict[tuple[str, str, str], Path] = {}
 #: Of those, the ones building now (the rest wait in ``_QUEUE``).
-#: folder -> failed (commit, builder version) in this process: retried on a new commit or version.
 _RUNNING: set[tuple[str, str, str]] = set()
+#: folder -> failed (commit, builder version) and whether the disk ran out during that attempt.
 #: WHY one per folder: vt serve runs for weeks, and a set of every commit tried would only grow.
-_FAILED: dict[str, tuple[str, str]] = {}
+_FAILED: dict[str, tuple[tuple[str, str], bool]] = {}
 #: The background builds waiting, in the order they were asked for (the tree's order).
 _QUEUE: list[tuple[Path, Path, str, dict[str, Any]]] = []
 #: cache -> the cache folder names of the boxes in vt serve's tree (``prebuild``): what ``prune`` keeps.
@@ -336,7 +337,8 @@ def state(folder: Path, cache: Path, *, target_version: str | None = None) -> di
     record = _record(where)
     with _LOCK:
         busy = (str(folder), sha or "", target_version) in _PENDING
-        failed = _FAILED.get(str(folder)) == (sha, target_version)
+        failed_ref, _ = _FAILED.get(str(folder), (None, False))
+        failed = failed_ref == (sha, target_version)
     if sha is None:
         out.update(phase="failed", error="it has no commit to build (blackbox build reads a commit, never the files)")
     elif out["built"] == sha and _revision(version) >= _revision(target_version):
@@ -517,7 +519,11 @@ def build(folder: Path, cache: Path, sha: str | None = None, builder: dict[str, 
                     record["ok"] = False
             if not ok:
                 shutil.rmtree(tmp, ignore_errors=True)
-                record["error"] = (said.splitlines() or ["blackbox build failed"])[-1][:500]
+                error = (said.splitlines() or ["blackbox build failed"])[-1]
+                # shutil.copytree reports a list of file errors on one line. Check before shortening it for the UI.
+                if f"[Errno {errno.ENOSPC}] {os.strerror(errno.ENOSPC)}" in error:
+                    record["disk_full"] = True
+                record["error"] = error[:500]
             _write_record(where, record)
             if ok:
                 for older in _builds(where):
@@ -608,7 +614,8 @@ def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES, listed: f
 
 def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
     """vt serve: build the box's HEAD when it is a package box whose HEAD is not built, not already building, and not
-    already tried by this process. Never waits; returns ``state``.
+    already tried by this process, or retry a disk-full failure on open once the cache has room. Never waits; returns
+    ``state``.
 
     ``opened`` (a page asks for the box, ``GET /box/<id>/``): the build starts at once on a thread of its own, and one
     already waiting in the background queue is taken out of it, so a click never waits behind the boxes queued before
@@ -630,8 +637,11 @@ def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
         if key in _RUNNING:
             return {**now, "phase": "building"}
         queued = key in _PENDING
-        if not queued and _FAILED.get(key[0]) == key[1:]:
-            return now
+        failed_ref, disk_full = _FAILED.get(key[0], (None, False))
+        if not queued and failed_ref == key[1:]:
+            # WHY on open: failure wakes tree discovery. Retrying from that callback could loop on a full volume.
+            if not (opened and disk_full and _room(cache, assume_room=False)):
+                return now
         if opened:
             if queued:
                 _QUEUE[:] = [item for item in _QUEUE if (str(item[0]), item[2], item[3]["version"]) != key]
@@ -675,7 +685,7 @@ def listed(cache: Path, folders: list[Path]) -> None:
         _LISTED[str(Path(cache))] = names
 
 
-def _room(cache: Path) -> bool:
+def _room(cache: Path, *, assume_room: bool = True) -> bool:
     """Whether the cache's disk has ``DISK_FLOOR`` free (the nearest folder that exists, before the cache does)."""
 
     where = Path(cache)
@@ -684,16 +694,22 @@ def _room(cache: Path) -> bool:
     try:
         return shutil.disk_usage(where).free >= DISK_FLOOR
     except OSError:
-        return True
+        return assume_room
 
 
 def _build_one(folder: Path, cache: Path, sha: str, builder: dict[str, Any]) -> None:
     key = (str(folder), sha, builder["version"])
     ok = False
+    disk_full = False
     try:
-        ok = sha != head(folder) or bool(build(folder, cache, sha, builder).get("ok"))
-    except Exception:  # noqa: BLE001 - a broken box must never stop the others' builds
-        ok = False
+        if sha != head(folder):
+            ok = True
+        else:
+            record = build(folder, cache, sha, builder)
+            ok = bool(record.get("ok"))
+            disk_full = record.get("disk_full") is True
+    except Exception as error:  # noqa: BLE001 - a broken box must never stop the others' builds
+        disk_full = isinstance(error, OSError) and error.errno == errno.ENOSPC
     finally:
         with _WAKE:
             _PENDING.pop(key, None)
@@ -701,7 +717,7 @@ def _build_one(folder: Path, cache: Path, sha: str, builder: dict[str, Any]) -> 
             if ok:
                 _FAILED.pop(str(folder), None)
             else:
-                _FAILED[str(folder)] = key[1:]
+                _FAILED[str(folder)] = (key[1:], disk_full)
             _moved(str(folder))
         _tell()
 
