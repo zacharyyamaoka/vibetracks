@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cache
 
 from ideas_parse import Idea, IdeasDoc, parse
 
@@ -62,24 +64,23 @@ class Track:
         return next((sha for sha, e in self.events if e == kind), None)
 
 
-def _words(idea: Idea) -> set[str]:
-    text = re.sub(r"[~*`]", "", idea.before_arrow or idea.text).lower()
-    return {w for w in WORD.findall(text) if w not in STOP}
+def _words(text: str) -> frozenset[str]:
+    plain = re.sub(r"[~*`]", "", text).lower()
+    return frozenset(w for w in WORD.findall(plain) if w not in STOP)
 
 
-def _title_words(idea: Idea) -> set[str]:
-    return {w for w in WORD.findall(re.sub(r"[~*`]", "", idea.title).lower()) if w not in STOP}
-
-
-def similarity(old: Idea, new: Idea) -> float:
+def similarity(old: Idea, new: Idea, *, words: Callable[[str], frozenset[str]] = _words) -> float:
     if old.block_id and new.block_id:
         return 1.0 if old.block_id == new.block_id else 0.0
-    a, b = _title_words(old), _title_words(new)
+    a, b = words(old.title), words(new.title)
     if not a or not b:
         return 0.0
     # The shorter title's words found anywhere in the other idea's words: a crossed-off title is usually a
     # shortened open text. Exact words, so "Ruler v2: compliance …" and "Ruler v2: speeds …" stay apart.
-    short, long_ = (a, _words(new) | b) if len(a) <= len(b) else (b, _words(old) | a)
+    if len(a) <= len(b):
+        short, long_ = a, words(new.before_arrow or new.text) | b
+    else:
+        short, long_ = b, words(old.before_arrow or old.text) | a
     contained = len(short & long_) / len(short)
     jaccard = len(a & b) / len(a | b)
     return 0.7 * contained + 0.3 * jaccard
@@ -97,12 +98,14 @@ def versions(repo: str, path: str = "ideas.md") -> list[tuple[Commit, IdeasDoc]]
 def follow(history: list[tuple[Commit, IdeasDoc]], threshold: float = 0.55) -> list[Track]:
     tracks: list[Track] = []
     alive: list[Track] = []
+    # WHY reuse tokens within a fold: a title can be compared with every idea and repeated in many commits.
+    words = cache(_words)
     for commit, doc in history:
         previous = {id(t): t.last() for t in alive}
         pairs = []
         for t in alive:
             for idea in doc.ideas:
-                score = similarity(previous[id(t)], idea)
+                score = similarity(previous[id(t)], idea, words=words)
                 if score >= threshold:
                     pairs.append((score, -abs(previous[id(t)].index - idea.index), t, idea))
         pairs.sort(key=lambda p: (p[0], p[1]), reverse=True)

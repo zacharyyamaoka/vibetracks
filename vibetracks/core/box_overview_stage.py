@@ -26,7 +26,7 @@ FILES = frozenset(("data/state.json", "nav.json"))
 RUNTIME = "/__vt_early_runtime/"
 VENDOR = Path(__file__).resolve().parents[1] / "vendor" / "blackbox_agent"
 VIEWER = "dashboard/viewer/"
-PUBLISHER_RELEASE = ("0.1.27.16.5", "1f7e71ccb9b8aa85ad08d34add5251a2cdcadffc")
+PUBLISHER_RELEASE = ("0.1.27.16.6", "156d08f30331f229f1df82669435ec1dd320f67d")
 PUBLISHER = {
     "overview_stage.py": "9676a82fbe7d0be3dadf53d3fd9f66601afb763897115311b3c93cd3024b2e60",
     "site.py": "f47f42d488576b0935270b9d6ae520188a2920f05d0766d7eb32947000f7ebd0",
