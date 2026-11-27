@@ -117,7 +117,9 @@ and the meaning of any references to the chat or attachments. It links the evide
 scoped assignment and the exact evidence to return.
 Before freezing the ruler it shares three ways to define success with gates, the five most influential source lessons,
 and its working choice in chat. It keeps working, shares at least ten ordered experiments and three measurable sprint
-goals, and starts the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**.
+goals, and works the selected one. The creating session binds to the box and continues through successive
+milestones until it verifies the track's success criteria, reaches the user's requested boundary, or exhausts the
+authorized paths forward. The choices and rationale live in **Black box → Analysis → New Track Report**.
 The same review is available as HTML from the dashboard switcher. [Onboarding checklist](agent/claude/vibetrack/references/new-track.md) ·
 [Review source](reports/vibetrack-onboarding.html) ·
 [Local walkthrough](http://127.0.0.1:38205/37b5e19c4eff9778335bf108ae53404df5698f47/reports/vibetrack-onboarding.html)

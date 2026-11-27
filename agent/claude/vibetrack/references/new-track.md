@@ -11,7 +11,7 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
   available. Distinguish the user's instructions from quoted or attached evidence. Record any unresolved reference
   and keep decisions that depend on it provisional while continuing work on independently supported parts.
 - Bare `vt create` and the sidebar's **New track → Create** register and scaffold a box. The sidebar also opens
-  its row. To populate that scaffold, invoke `/vibetrack` for the existing track and ask to finish setup.
+  its row. To have an agent populate and work that scaffold, invoke `/vibetrack` for the existing track.
   **Copy for AI** on a Blackbox dashboard copies an existing track's continuation brief. It includes a repo and
   snapshot ref, plus committed box context when the local build includes it. Creation research happens in the
   `/vibetrack` session.
@@ -93,6 +93,22 @@ ruler, goal and idea claim before starting.
    a run or evidence of the first concrete check, alongside the Idea claim. If the planned run is blocked, record
    the constraint and start an eligible alternative. Use the [worker brief](#dispatch-a-worker) for any delegated
    experiment.
+
+## Continue after kickoff
+
+- The creating session becomes the track's working agent. From the box, bind with `vt bind --box . --peers --json`
+  and follow its `AGENTS.md` and the Blackbox skill's continuation workflow. Reuse a matching active persistent
+  Goal. If the host supports Goals and has no unfinished goal, start one for the track's measurable completion
+  condition. Preserve any unrelated goal. If goal tools are unavailable, continue in this session and keep the
+  active sprint, evidence and next action in the box.
+- Claim an eligible idea, implement and evaluate it against the frozen ruler, record the result and verify the
+  current milestone. If the milestone is still open, claim the next viable idea. If it passes and the track's
+  success criteria remain open, set the next measurable milestone and keep working. The report, the first run,
+  and the sprint's target date are progress checkpoints.
+- Send interim results while work continues. When blocked on one path, work the independent paths that can
+  advance the same target. End at verified track success, Zach's explicit boundary, or a concrete blocker with
+  no authorized path left. Record the last evidence, unmet criterion and resume point. Complete a persistent
+  Goal only after verifying its completion condition.
 
 ## Commit the report and Analysis entry
 

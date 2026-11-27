@@ -24,5 +24,9 @@ its Analysis note. Save the original request, its source and binding follow-ups 
 evidence and decisions from the track's `AGENTS.md`. Use the checklist's worker brief when delegating so a
 worker can start in a fresh chat.
 
+Follow the checklist's **Continue after kickoff** section in this same session. Own the first sprint and
+subsequent milestones through verified track success. A completed report or first run is a progress update.
+Honor any explicit request to stop at setup or review.
+
 For an existing track, follow the skill's `vt bind` flow and read its `AGENTS.md` and `OBJECTIVES.md` first. For a
 legacy note-form track use `vt brief <track>`.

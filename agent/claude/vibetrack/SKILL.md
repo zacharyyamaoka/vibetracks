@@ -1,6 +1,6 @@
 ---
 name: vibetrack
-description: Make a new Vibe Tracks track or black-box agent, finish a track's onboarding, or brief or work an existing track. Use on /vibetrack, "a new track for X", "make a black box agent for X", or "brief me on the track". Create a local blackbox_agent repo with researched success proposals, objective and gates, a ruler and baseline, an idea queue, a first sprint and a New Track Report.
+description: Create a Vibe Tracks track and own its work through verified success, finish onboarding, or brief or work an existing track. Use on /vibetrack, "a new track for X", "make a black box agent for X", or "brief me on the track".
 ---
 
 # /vibetrack
@@ -33,6 +33,10 @@ Read the [new-track checklist](references/new-track.md) for the repo files, revi
    chat. Tell Zach where to review the ruler and give feedback. Start the first idea as soon as the chosen ruler
    and sprint are ready. Record concrete work or a run. Verify with `blackbox check`, `vt check --onboarding`,
    and the actual dashboard. Publish privately and link the vault hub note.
+6. **Own the track in this session.** Onboarding is a checkpoint. Follow [Continue after kickoff](references/new-track.md#continue-after-kickoff)
+   as soon as the ruler and sprint are set. Run the first experiment, then keep working through the sprint and
+   subsequent milestones until the track's success criteria are verified, Zach's requested boundary is reached,
+   or no authorized route can advance it. An explicit brief, setup-only, or review-first request controls scope.
 
 Many tracks at once: make every folder and tree entry first (`vt create` is quick), so the sidebar shows them all at
 once, then fill them in in parallel, one builder per related group, each owning only its own boxes.
