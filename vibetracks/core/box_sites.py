@@ -49,7 +49,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, NamedTuple
 
 from .. import oslock
 from . import box_overview_stage
@@ -294,13 +294,19 @@ def _record(where: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+class _Failure(NamedTuple):
+    ref: tuple[str, str]
+    disk_full: bool
+    retry_used: bool = False
+
+
 #: Deduplicated (folder, sha, builder version) mapped to the queue entry or writer's output cache.
 _PENDING: dict[tuple[str, str, str], Path] = {}
 #: Of those, the ones building now (the rest wait in ``_QUEUE``).
 _RUNNING: set[tuple[str, str, str]] = set()
 #: folder -> failed (commit, builder version) and whether the disk ran out during that attempt.
 #: WHY one per folder: vt serve runs for weeks, and a set of every commit tried would only grow.
-_FAILED: dict[str, tuple[tuple[str, str], bool]] = {}
+_FAILED: dict[str, _Failure] = {}
 #: The background builds waiting, in the order they were asked for (the tree's order).
 _QUEUE: list[tuple[Path, Path, str, dict[str, Any]]] = []
 #: cache -> the cache folder names of the boxes in vt serve's tree (``prebuild``): what ``prune`` keeps.
@@ -337,8 +343,7 @@ def state(folder: Path, cache: Path, *, target_version: str | None = None) -> di
     record = _record(where)
     with _LOCK:
         busy = (str(folder), sha or "", target_version) in _PENDING
-        failed_ref, _ = _FAILED.get(str(folder), (None, False))
-        failed = failed_ref == (sha, target_version)
+        failure = _FAILED.get(str(folder))
     if sha is None:
         out.update(phase="failed", error="it has no commit to build (blackbox build reads a commit, never the files)")
     elif out["built"] == sha and _revision(version) >= _revision(target_version):
@@ -347,7 +352,7 @@ def state(folder: Path, cache: Path, *, target_version: str | None = None) -> di
         out["phase"] = "building"
     elif record.get("sha") == sha and record.get("version") == target_version and record.get("ok") is False:
         out.update(phase="failed", error=str(record.get("error") or "the build failed"))
-    elif failed:
+    elif failure is not None and failure.ref == (sha, target_version):
         out.update(phase="failed", error="the build did not finish")
     else:
         out["phase"] = "pending"
@@ -637,11 +642,20 @@ def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
         if key in _RUNNING:
             return {**now, "phase": "building"}
         queued = key in _PENDING
-        failed_ref, disk_full = _FAILED.get(key[0], (None, False))
-        if not queued and failed_ref == key[1:]:
+        failure = _FAILED.get(key[0])
+        disk_retry = False
+        if not queued and failure is not None and failure.ref == key[1:]:
             # WHY on open: failure wakes tree discovery. Retrying from that callback could loop on a full volume.
-            if not (opened and disk_full and _room(cache, assume_room=False)):
+            if not opened or not failure.disk_full:
                 return now
+            # WHY one retry between signs of pressure: stale-page files can ask to open the box too, and a quota
+            # or the builder's temporary filesystem can stay full while the cache volume always reports room.
+            room = _room(cache, assume_room=None)
+            if room is False and failure.retry_used:
+                _FAILED[key[0]] = failure._replace(retry_used=False)
+            if room is not True or failure.retry_used:
+                return now
+            disk_retry = True
         if opened:
             if queued:
                 _QUEUE[:] = [item for item in _QUEUE if (str(item[0]), item[2], item[3]["version"]) != key]
@@ -650,8 +664,8 @@ def ensure(folder: Path, cache: Path, opened: bool = False) -> dict[str, Any]:
             _moved(key[0])
             # WHY a thread per opened box and not the front of the queue: every background worker may be inside a
             # build of its own (trajectory_tracking_agent takes ~20 s), and a click must not wait for one to finish
-            threading.Thread(target=_build_one, args=(folder, Path(cache), key[1], selected), name="vt-box-sites-open",
-                             daemon=True).start()
+            threading.Thread(target=_build_one, args=(folder, Path(cache), key[1], selected),
+                             kwargs={"disk_retry": disk_retry}, name="vt-box-sites-open", daemon=True).start()
         elif not queued:
             _PENDING[key] = Path(cache)
             _moved(key[0])
@@ -685,19 +699,19 @@ def listed(cache: Path, folders: list[Path]) -> None:
         _LISTED[str(Path(cache))] = names
 
 
-def _room(cache: Path, *, assume_room: bool = True) -> bool:
+def _room(cache: Path, *, assume_room: bool | None = True) -> bool | None:
     """Whether the cache's disk has ``DISK_FLOOR`` free (the nearest folder that exists, before the cache does)."""
 
-    where = Path(cache)
-    while not where.exists() and where.parent != where:
-        where = where.parent
     try:
+        where = Path(cache)
+        while not where.exists() and where.parent != where:
+            where = where.parent
         return shutil.disk_usage(where).free >= DISK_FLOOR
     except OSError:
         return assume_room
 
 
-def _build_one(folder: Path, cache: Path, sha: str, builder: dict[str, Any]) -> None:
+def _build_one(folder: Path, cache: Path, sha: str, builder: dict[str, Any], *, disk_retry: bool = False) -> None:
     key = (str(folder), sha, builder["version"])
     ok = False
     disk_full = False
@@ -711,13 +725,14 @@ def _build_one(folder: Path, cache: Path, sha: str, builder: dict[str, Any]) -> 
     except Exception as error:  # noqa: BLE001 - a broken box must never stop the others' builds
         disk_full = isinstance(error, OSError) and error.errno == errno.ENOSPC
     finally:
+        retry_used = not ok and disk_retry and disk_full and _room(cache, assume_room=None) is not False
         with _WAKE:
             _PENDING.pop(key, None)
             _RUNNING.discard(key)
             if ok:
                 _FAILED.pop(str(folder), None)
             else:
-                _FAILED[str(folder)] = (key[1:], disk_full)
+                _FAILED[str(folder)] = _Failure(key[1:], disk_full, retry_used)
             _moved(str(folder))
         _tell()
 

@@ -516,6 +516,56 @@ if not Path(marker).is_file():
             self.assertEqual(box_sites.state(box, self.cache)["phase"], "built")
             self.assertEqual(run.call_count, 2)
 
+    def test_persistent_disk_error_rearms_only_after_observed_disk_pressure(self) -> None:
+        box = self.boxes(1, "persistent_disk_retry")[0]
+        builder = {"version": "0.1.19", "where": "fixture", "argv": ["unused"]}
+        ref = box_sites.head(box)
+        error = f"OSError: {OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))}"
+        usage = box_sites.shutil.disk_usage(self.root)
+
+        def publish(_argv, output):
+            output.mkdir()
+            (output / "index.html").write_text(ref, encoding="utf-8")
+            receipt = {"ref": ref, "package": f"blackbox-agent {builder['version']}"}
+            (output / "blackbox-build.json").write_text(json.dumps(receipt), encoding="utf-8")
+            return True, ""
+
+        def fill_disk(_argv, _output):
+            disk_usage.return_value = usage._replace(free=box_sites.DISK_FLOOR - 1)
+            return False, error
+
+        with mock.patch.object(box_sites, "site_builder", return_value=builder), \
+                mock.patch.object(box_sites, "_run_build", return_value=(False, error)) as run, \
+                mock.patch.object(box_sites.shutil, "disk_usage") as disk_usage:
+            disk_usage.return_value = usage._replace(free=box_sites.DISK_FLOOR)
+            for _ in range(2):
+                self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "building")
+                self.assertTrue(box_sites.wait(5, cache=self.cache))
+            self.assertEqual(run.call_count, 2, "the initial attempt and one recovery retry")
+
+            for _ in range(3):
+                self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "failed")
+            disk_usage.side_effect = OSError("could not determine free space")
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "failed")
+            disk_usage.side_effect = None
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "failed")
+            self.assertEqual(run.call_count, 2, "a missing measurement does not rearm recovery")
+
+            disk_usage.return_value = usage._replace(free=box_sites.DISK_FLOOR - 1)
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "failed")
+            run.side_effect = fill_disk
+            disk_usage.return_value = usage._replace(free=box_sites.DISK_FLOOR)
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "building")
+            self.assertTrue(box_sites.wait(5, cache=self.cache))
+            self.assertEqual(run.call_count, 3, "a real pressure-to-room transition adds one attempt")
+
+            disk_usage.return_value = usage._replace(free=box_sites.DISK_FLOOR)
+            run.side_effect = publish
+            self.assertEqual(box_sites.ensure(box, self.cache, opened=True)["phase"], "building")
+            self.assertTrue(box_sites.wait(5, cache=self.cache))
+            self.assertEqual(box_sites.state(box, self.cache)["built"], ref)
+            self.assertEqual(run.call_count, 4, "pressure observed at failure rearms before the next open")
+
 
 class BoxFileTest(unittest.TestCase):
     """PEP 0028 §12: the per-file work of a box page's ~95 files."""
