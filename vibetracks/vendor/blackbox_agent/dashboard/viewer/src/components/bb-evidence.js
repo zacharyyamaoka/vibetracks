@@ -41,6 +41,9 @@ export class BBEvidence extends BBElement {
     this.layout = null;
     this.metricId = null;
     this.scene = null;
+    for (const event of ['bb-scene-geometry', 'webglcontextlost', 'webglcontextrestored']) {
+      this.addEventListener(event, () => this.reportScoring(), true);
+    }
   }
 
   connectedCallback() {
@@ -92,26 +95,46 @@ export class BBEvidence extends BBElement {
   }
 
   load(path) {
-    if (!this.records.has(path)) this.records.set(path, this.context.load(path).then((r) => { this.records.set(path, r); return r; }));
+    if (!this.records.has(path)) this.records.set(path, this.context.load(path).then((r) => { this.records.set(path, r); return r; }, (error) => {
+      this.records.delete(path);
+      throw error;
+    }));
     return Promise.resolve(this.records.get(path));
   }
 
   async render() {
     const s = this.settings;
     const runs = this.runs;
-    if (!runs.length) { this.scene?.dispose?.(); this.scene = null; return this.empty(); }
+    if (!runs.length) { this.scene?.dispose?.(); this.scene = null; this.reportScoring(); return this.empty(); }
     if (this._layoutSetting !== s.layout) { this.layout = s.layout; this._layoutSetting = s.layout; } // page.json's default; the switch then wins
     const want = s.run ? runs.find((r) => r.path === s.run || r.solution === s.run) : null;
     if (!this.path || !runs.some((r) => r.path === this.path)) this.path = (want || runs[0]).path;
     this.innerHTML = '<div class="bb-muted" style="font-size:13px;padding:12px">Loading the run record…</div>';
-    const rec = await this.load(this.path);
-    this.show(rec);
+    await this.showRun(this.path);
     // colour the other runs' chips by their verdicts. WHY not every record up front (the TTA dispatcher, 2026-11-25:
     // 244 records, 32 MB, only to colour the chips): an entry that carries `admissible` colours its chip from the list;
     // otherwise a record loads up front only while the list is small, and else when its chip is pointed at
     if (s.picker && runs.length > 1 && runs.length <= 24) {
       for (const r of runs) if (r.path !== this.path && typeof r.admissible !== 'boolean') this.load(r.path).then(() => this.chips(), () => {});
     }
+  }
+
+  async showRun(path) {
+    this.recPath = null;
+    this.reportScoring();
+    try {
+      const rec = await this.load(path);
+      if (this.path !== path || !this.isConnected) return;
+      this.recPath = path;
+      this.show(rec);
+    } catch (error) {
+      if (this.path === path && this.isConnected) this.fail(error);
+    }
+  }
+
+  fail(error) {
+    super.fail(error);
+    this.reportScoring();
   }
 
   show(rec) {
@@ -130,6 +153,7 @@ export class BBEvidence extends BBElement {
       this.innerHTML = `<div class="bbe">${this.head()}<div class="bbe-empty-run">${'<div class="bb-empty" data-empty="bb-evidence"><b>This run record has no samples and no metrics.</b><div style="margin-top:4px">'
         + `${esc(rec.source?.note || 'Nothing was saved for it.')}</div></div>`}</div></div>`;
       this.wire();
+      this.reportScoring();
       return;
     }
     this.kind = sceneKind(rec, this.boxScene() ? 'box' : s.scene);
@@ -243,6 +267,19 @@ export class BBEvidence extends BBElement {
     this.showPressedChip();
     this.select(this.metricId, { quiet: true });
     this.seek(this.t); // the scene starts where the cursor is (the chosen metric's peak)
+    this.reportScoring();
+  }
+
+  // WHY publish what really mounted: the landing may use the Lens in place of its stock gate tiles only while the
+  // active run has working 3-D geometry and the Lens displays its own declared scoring rules.
+  reportScoring() {
+    const has3D = this.recPath === this.path && this.layout === 'lens'
+      && [...this.querySelectorAll('bb-scene-3d')].some((scene) => scene.hasGeometry);
+    this.dispatchEvent(new CustomEvent('bb-evidence-scoring', { detail: has3D ? {
+      has3D,
+      objectives: this.m.metrics.filter((metric) => metric.kind === 'objective').map(({ id }) => id),
+      gates: this.m.gates.filter((gate) => gate.gate).map(({ id, gate }) => ({ id, ...gate })),
+    } : null }));
   }
 
   card(m) {
@@ -351,9 +388,7 @@ export class BBEvidence extends BBElement {
     if (path === this.path) return;
     this._keepT = this.t;
     this.path = path;
-    const rec = await this.load(path);
-    this._sceneLoaded = false;
-    this.show(rec);
+    await this.showRun(path);
   }
 
   /** Clicking a card (Lens) or a lane (Recorder): the scene, the strip and the lanes show this metric's evidence. */

@@ -363,7 +363,17 @@ stock Data UI table and opens the original Markdown. Copy for AI points the rece
 
 The repository browser serves committed blobs only in the local owner workspace. Files and Skills load repository data when opened.
 
-The stock landing page ends with **Agent guide**, below scoring. It reads the same committed overview as Skills when
-the reader approaches that section. Links to committed repository files open their previews in Files.
+The stock landing page starts with one **Progress** chart. When the ledger contains numerical gate measurements,
+its picker switches between the objective and each gate’s recorded worst-task values. **How it’s scored** follows.
+The 3D Lens supplies the scoring rules when its left panel covers the objective and every declared gate.
+The stock scoring rules remain available for tracks and runs without a complete 3D explanation.
+
+The landing ends with **Agent guide**. It reads the same committed overview as Skills when the reader approaches
+that section. Set `landing.agent_guide` in `site/nav.json` to select a committed Markdown guide. Trajectory Tracking
+uses this to show its track-specific guide while `AGENTS.md` links the host to that guide and the shared Blackbox
+guide. Local Copy for AI includes both guides when the shared guide is present. Links to committed repository files
+open their previews in Files.
+
+[Progress and scoring walkthrough](../../reports/landing-progress-2026-11-27.html)
 
 [Workspace walkthrough](../../reports/agent-context-2026-11-27.html) · [Landing guide walkthrough](../../reports/agent-guide-landing-2026-11-27.html) · [Five context proposals](../../reports/agent-context-proposals-2026-11-27.html)

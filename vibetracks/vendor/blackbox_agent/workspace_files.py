@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,9 +71,13 @@ def _entries(box: Path, ref: str, path: str | None = None) -> list[Entry]:
     return found
 
 
-def overview(paths) -> str | None:
+def overview_paths(paths: Iterable[str], nav: object = None) -> list[str]:
+    # WHY explicit guide: host bootstrap files may only link to the instructions readers need.
     present = set(paths)
-    return next((path for path in OVERVIEW if path in present), None)
+    landing = nav.get("landing") if isinstance(nav, dict) else None
+    selected = landing.get("agent_guide") if isinstance(landing, dict) else None
+    explicit = (selected,) if isinstance(selected, str) and selected.lower().endswith(".md") else ()
+    return list(dict.fromkeys(path for path in (*explicit, *OVERVIEW) if path in present))
 
 
 def _text(box: Path, entry: Entry) -> str | None:
@@ -109,6 +115,12 @@ def _skill_metadata(text: str) -> dict[str, str]:
 def manifest(box: Path, ref: str) -> dict:
     entries = _entries(box, ref)
     files = {entry.path: entry for entry in entries if entry.kind == "file"}
+    nav_entry = files.get("site/nav.json")
+    try:
+        nav = json.loads((_text(box, nav_entry) if nav_entry else None) or "null")
+    except ValueError:
+        nav = None
+    overview = next(iter(overview_paths(files, nav)), None)
     skills = {}
     for prefix in SKILL_ROOTS:
         for path, entry in files.items():
@@ -122,7 +134,7 @@ def manifest(box: Path, ref: str) -> dict:
                 skills[identity] = {"id": slug, "path": path, "name": fields.get("name") or slug,
                                     "description": fields.get("description") or ""}
     return {"ref": ref, "files": [{"path": entry.path, "kind": entry.kind} for entry in entries],
-            "overview": overview(files), "skills": sorted(skills.values(), key=lambda row: row["name"].casefold())}
+            "overview": overview, "skills": sorted(skills.values(), key=lambda row: row["name"].casefold())}
 
 
 def preview(box: Path, ref: str, path: str) -> dict:

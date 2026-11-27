@@ -53,6 +53,10 @@ export class BBScene3D extends HTMLElement {
 
   get playing() { return this._playing; }
   set playing(v) { this._playing = !!v; } // a replay needs no clock of its own: the host seeks it
+  get hasGeometry() {
+    return Boolean(this.renderer && !this.renderer.getContext().isContextLost()
+      && this.layers.some((layer) => layer.meshes.length));
+  }
 
   connectedCallback() {
     adoptCss('bb-scene-3d', CSS);
@@ -216,7 +220,12 @@ export class BBScene3D extends HTMLElement {
     const g = record?.scene?.geometry;
     for (const L of this.layers) for (const m of L.meshes) { this.world.remove(m); m.geometry.dispose(); m.material.dispose(); }
     this.layers = [];
-    if (!g) { this.tag.textContent = 'This run has no 3-D geometry.'; this.dirty = true; return; }
+    if (!g) {
+      this.tag.textContent = 'This run has no 3-D geometry.';
+      this.dirty = true;
+      this.dispatchEvent(new Event('bb-scene-geometry'));
+      return;
+    }
     // the record's up axis -> three's y-up world
     this.world.rotation.set(g.up === 'y' ? 0 : -Math.PI / 2, 0, g.up === 'x' ? Math.PI / 2 : 0);
     for (const spec of g.layers || []) this.layers.push(this.makeLayer(spec, g));
@@ -226,6 +235,7 @@ export class BBScene3D extends HTMLElement {
     this._fitPending = true;
     this.fit();
     this.seek(this.t || record.time?.t?.[0] || 0);
+    this.dispatchEvent(new Event('bb-scene-geometry'));
   }
 
   makeLayer(spec, g) {

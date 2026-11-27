@@ -96,6 +96,14 @@ def write(box: Path, ref: str, tracked: set[str], site: Path, who: dict, *, incl
     from blackbox_agent import workspace_files
     from blackbox_agent.site import git
 
+    nav = site / "nav.json"
+    try:
+        doc = json.loads(nav.read_text(encoding="utf-8"))
+    except ValueError:
+        return ""  # The site bar and blackbox check already report malformed navigation.
+    if not isinstance(doc, dict) or not isinstance(doc.get("site"), dict):
+        return ""
+
     context = {}
     latest_score = ""
     # WHY local only: the handoff can include the box's working instructions. A public dashboard already has a repo
@@ -105,27 +113,22 @@ def write(box: Path, ref: str, tracked: set[str], site: Path, who: dict, *, incl
         objective, *work_files = FILES
         if objective in tracked:
             context[objective] = git(box, "show", f"{ref}:{objective}").rstrip()
-        # WHY match the Skills tab's priority and embed one overview. Hosts still read their own startup files.
-        for name in workspace_files.OVERVIEW:
+        # WHY keep the shared instructions and the displayed track guide together when the bootstrap links to both.
+        guides = workspace_files.overview_paths(tracked, doc)
+        for name in dict.fromkeys(["BLACKBOX-AGENT.md", *guides]):
             if name not in tracked:
                 continue
             file = workspace_files.preview(box, ref, name)
             if file["kind"] == "text":
                 context[name] = file["text"].rstrip()
-                break
+                if name != "BLACKBOX-AGENT.md":
+                    break
         context.update({name: git(box, "show", f"{ref}:{name}").rstrip()
                         for name in (*work_files, *goals) if name in tracked})
         if "ledger.jsonl" in tracked:
             latest_score = next((line for line in reversed(git(box, "show", f"{ref}:ledger.jsonl").splitlines())
                                  if line.strip()), "")
 
-    nav = site / "nav.json"
-    try:
-        doc = json.loads(nav.read_text(encoding="utf-8"))
-    except ValueError:
-        return ""  # The site bar and blackbox check already report malformed navigation.
-    if not isinstance(doc, dict) or not isinstance(doc.get("site"), dict):
-        return ""  # The site bar and blackbox check already report malformed navigation.
     # WHY use the site name: a box may give its dashboard a title distinct from the README.
     name = doc["site"].get("name")
     shown = {**who, "name": name} if isinstance(name, str) and name.strip() else who

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blackbox landing · progress and scoring</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#17191c;color:#f0f2f4}
+body{margin:0}main{max-width:960px;margin:auto;padding:2rem 1rem 4rem}
+h1{line-height:1.1;margin:.35em 0}.lede{max-width:65ch;color:#c0c6cf}
+video,img{display:block;width:100%;height:auto;border-radius:11px;border:1px solid #3a414a;background:#101216}
+figure{margin:0}figcaption,summary{margin:.65rem 0;color:#c0c6cf}
+a{color:#9cc9ff}details{margin:1rem 0 2rem}
+.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:1.25rem}
+code{color:#e6edf9}
+</style>
+</head>
+<body><main>
+<h1>Progress first on Blackbox landings</h1>
+<p class="lede">On Trajectory Tracking, switch the headline chart from the scoring objective to a measured gate. Scroll to inspect how the run was scored, then read the track’s operating guide.</p>
+<video controls autoplay muted loop playsinline preload="metadata" poster="../media/progress.png" aria-label="Actual Trajectory Tracking Preview walkthrough">
+<source src="../media/landing.mp4" type="video/mp4">
+<a href="../media/landing.mp4">Download the walkthrough</a>
+</video>
+<details><summary>GIF version</summary><img src="../media/landing.gif" loading="lazy" alt="Tra­jec­tory Tracking’s metric picker, scoring replay and guide"></details>
+<div class="gallery">
+<figure><a href="../media/scoring.png"><img src="../media/scoring.png" loading="lazy" alt="Trajectory Tracking 3D replay with the objective and gates in the left column"></a><figcaption>How it’s scored uses the 3D Lens when it covers the objective and declared gates.</figcaption></figure>
+<figure><a href="../media/fallback.png"><img src="../media/fallback.png" loading="lazy" alt="Stock scoring rules and gate tiles for a track with no 3D replay"></a><figcaption>Tracks without a complete 3D explanation show the stock scoring rules.</figcaption></figure>
+<figure><a href="../media/guide.png"><img src="../media/guide.png" loading="lazy" alt="Trajectory Tracking’s operating guide at the bottom of the page"></a><figcaption>The landing reads <code>TRAJECTORY-TRACKING-AGENT.md</code>. The host reads <code>AGENTS.md</code> as an entry point to the shared and track-specific guides.</figcaption></figure>
+</div>
+<p><a href="http://127.0.0.1:4396/#/track/trajectory_tracking_agent/landing">Open Trajectory Tracking in Preview</a></p>
+</main></body></html>
