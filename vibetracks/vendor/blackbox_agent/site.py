@@ -24,6 +24,7 @@ peer's in-flight files never ship). The fold runs as its own process (its plug-i
 
 from __future__ import annotations
 
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
@@ -76,6 +77,12 @@ SITE_CACHE_LINE = "export const SITE_CACHE = null;"
 # WHY opt-in (0.1.19): inside Vibe Tracks the worker made a warm switch slower, median 763 ms (0.1.12) -> 1142 ms (0.1.18),
 # its agent's measurement on six real boxes; so a default build turns the switch 'off' (it removes an installed worker)
 IMPORTMAP = re.compile(r'(<script\b[^>]*\btype=["\']importmap["\'][^>]*>)(.*?)(</script>)', re.S | re.I)
+DASHBOARD_SCRIPT = '<script type="module" src="viewer/site/dashboard.js"></script>'
+DASHBOARD_BUNDLE = "viewer/site/dashboard.bundle.js"
+NATIVE_BUNDLE_FILE = PKG / "native-dashboard.bundle.js"
+# These are the modules externalized by viewer/tools/build_dist.mjs. The first two are static.
+DASHBOARD_EXTERNALS = ("viewer/src/core/kit.js", "viewer/src/core/site-cache.js",
+                       "viewer/src/scenes/vendor/three/three.bundle.js")
 
 
 class BoxError(Exception):
@@ -128,7 +135,7 @@ def _relative(target: str, page_dir: str) -> str:
     return r if r.startswith("../") else "./" + r
 
 
-def with_import_map(page: str, imports: dict[str, str]) -> str:
+def with_import_map(page: str, imports: dict[str, str], *, integrity: dict[str, str] | None = None) -> str:
     """The page with `imports` in its import map: merged into the page's own (its own entries win), else a new map
     placed before the page's first script (or at the end of its <head>), as the packaging spike's override page has it."""
     m = IMPORTMAP.search(page)
@@ -139,8 +146,13 @@ def with_import_map(page: str, imports: dict[str, str]) -> str:
             raise BoxError(f"a page's own import map is not JSON ({e}): fix it, or drop site/overrides/") from e
         merged = {**imports, **(doc.get("imports") or {})}
         doc["imports"] = merged
+        if integrity:
+            doc["integrity"] = {**integrity, **(doc.get("integrity") or {})}
         return page[:m.start(2)] + "\n" + json.dumps(doc, indent=1) + "\n" + page[m.end(2):]
-    tag = ('<script type="importmap" data-blackbox-overrides>\n' + json.dumps({"imports": imports}, indent=1)
+    doc = {"imports": imports}
+    if integrity:
+        doc["integrity"] = integrity
+    tag = ('<script type="importmap" data-blackbox-overrides>\n' + json.dumps(doc, indent=1)
            + "\n</script>\n")
     low = page.lower()
     head_end, first_script = low.find("</head>"), low.find("<script")
@@ -404,11 +416,14 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
 
         components = _overrides(site)
         record["overrides"] = sorted(components + ([LANDING] if record["landing"] != "stock" else []))
+        stock_preloads = None
         if components:
             _wire_overrides(site, components)
+        else:
+            stock_preloads = _wire_dashboard_bundle(site, state)
         if record["overrides"]:
             _count_overrides(site, record["overrides"])
-        record["preload"] = _preload(site)
+        record["preload"] = _preload(site) if stock_preloads is None else stock_preloads
         (site / ".nojekyll").write_text("")
         record["digest"] = digest(site)
         (site / RECORD).write_text(json.dumps(record, indent=1) + "\n")
@@ -419,6 +434,64 @@ def build(box: Path, out: Path, ref: str = "HEAD", local: bool = False, *, hando
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(site, out)
     return record
+
+
+def _wire_dashboard_bundle(site: Path, state: dict) -> int | None:
+    if not NATIVE_BUNDLE_FILE.is_file():
+        return
+    page = site / "dashboard" / "index.html"
+    if not page.is_file():
+        return
+    # WHY native for authored modules: their URL identity applies import maps and lets them share
+    # the stock component registry. A bundled page has its own copy of that registry.
+    for tab in state.get("tabs") or ():
+        template = tab.get("template")
+        if template and template.get("imports"):
+            return
+    text = page.read_text()
+    if IMPORTMAP.search(text) or text.count(DASHBOARD_SCRIPT) != 1:
+        return
+    bundle = NATIVE_BUNDLE_FILE.read_bytes()
+    (page.parent / DASHBOARD_BUNDLE).write_bytes(bundle)
+    checksum = hashlib.sha256(bundle)
+    digest = checksum.hexdigest()
+    prefix = f"/__vt_stock/{digest}/"
+    imports = {prefix + path: "./" + path for path in DASHBOARD_EXTERNALS}
+    local, shared = f"./{DASHBOARD_BUNDLE}", prefix + DASHBOARD_BUNDLE
+    expected = "sha256-" + b64encode(checksum.digest()).decode("ascii")
+    # WHY one immutable URL for stock code: Vibe Tracks can reuse its bytes across track documents.
+    # The built site owns the fallback bytes and maps each external to its document's own viewer.
+    text = with_import_map(text, imports, integrity={local: expected, shared: expected})
+    static = [path for path in DASHBOARD_EXTERNALS[:2] if (page.parent / path).is_file()]
+    preloads = "".join(f'<link rel="modulepreload" href="{path}">\n' for path in static)
+    launch = f'''<script data-bb-stock-launch>
+(() => {{
+  window.__dash = {{ ready: false, page: null, errors: [] }};
+  async function entry() {{
+    const local = "{local}", shared = "{shared}";
+    try {{
+      const host = window.parent;
+      if (host === window || host.location.pathname !== "/static/box-frame.html"
+          || host.document.querySelector('meta[name="vt-stock-dashboard"]')?.content !== "{digest}") return local;
+    }} catch {{
+      return local;
+    }}
+    // WHY a retained wrapper may advertise an earlier process's digest. Decide before any module can run.
+    const response = await fetch(shared, {{mode: "same-origin", redirect: "error"}});
+    if (response.status === 404 || response.status === 410) return local;
+    if (response.status !== 200) throw new Error(`Stock dashboard request failed (${{response.status}})`);
+    await response.arrayBuffer();
+    return shared;
+  }}
+  entry().then((url) => import(url)).catch((error) => {{
+    const message = String(error?.message || error);
+    window.__dash.errors.push(message);
+    document.querySelector("main[data-view]").textContent = message;
+  }});
+}})();
+</script>'''
+    page.write_text(text.replace(DASHBOARD_SCRIPT, preloads + launch, 1))
+    return len(static)
 
 
 def _site_cache(site: Path, record: dict, enabled: bool) -> None:

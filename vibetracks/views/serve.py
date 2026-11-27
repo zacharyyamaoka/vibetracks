@@ -119,7 +119,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from ..core import attachments
 from ..safe_open import UnsafePath, open_no_symlinks
-from . import act, live, refs, release_channels
+from . import act, live, refs, release_channels, stock_dashboard
 from .config import ConfigError, ServeConfig, load
 
 STATIC = Path(__file__).resolve().parents[1] / "home" / "static"
@@ -606,6 +606,7 @@ def prebuild_at_start(config: ServeConfig, served: "Served") -> None:
 
 def make_handler(served: Served):
     config = served.config
+    stock = stock_dashboard.installed() if os.environ.get("VT_EXPERIMENT_STOCK_DASHBOARD") == "1" else None
     from ..core import box_overview_stage, box_work, rollups
 
     observations = served.observations = box_work.Observations(config.vt_home)
@@ -721,6 +722,15 @@ def make_handler(served: Served):
                     return self._send(404, b"", {"Cache-Control": "no-store"}, head)
                 return self._send(200, artifact, {"Content-Type": _box_type(relative),
                                                 "Cache-Control": "public, max-age=31536000, immutable"}, head)
+            if path.startswith(stock_dashboard.PREFIX):
+                if stock is None or path != stock.path or url.query or not served.owner():
+                    return self._json(404, {"error": "no stock dashboard at this URL"})
+                headers = {"Content-Type": "text/javascript; charset=utf-8",
+                           "Cache-Control": "public, max-age=31536000, immutable",
+                           "ETag": f'"{stock.digest}"'}
+                if self.headers.get("If-None-Match") == headers["ETag"]:
+                    return self._send(304, b"", headers, head)
+                return self._send(200, stock.body, headers, head)
             if path.startswith("/vendor/"):
                 from ..home import vendor  # noqa: PLC0415
                 return self._mount(vendor.handle("GET", path[len("/vendor"):], query, self.headers), head)
@@ -1107,6 +1117,8 @@ data-vt-early-nav="{root}nav.json{query}" data-state="{root}data/state.json{quer
             if path is None or path.suffix not in STATIC_TYPES or name == "index.html":
                 return self._json(404, {"error": f"no page file {name!r}"})
             body = path.read_bytes()
+            if name == "box-frame.html" and stock is not None and served.owner():
+                body = body.replace(b"</head>", stock.advertisement + b"</head>", 1)
             if name == "tokens.css":
                 # WHY the home's own filter: a face this machine lacks is not declared, so the page never asks for it
                 from ..home import api  # noqa: PLC0415 - the font lookup stays where it is, as for /font/
