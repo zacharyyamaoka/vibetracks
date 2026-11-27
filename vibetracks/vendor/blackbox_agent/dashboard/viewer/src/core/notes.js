@@ -237,14 +237,14 @@ export function notePages(views, rows) {
 
 /** One note on its own, as a page (NOTES.md, a custom .md tab): inside `.data-ui` so data-ui's tokens and its note-page
     colours apply outside a <data-views>. */
-export function mountNotePage(host, { text, title = '', url = null, path = null }) {
+export function mountNotePage(host, { text, title = '', url = null, path = null, site, links }) {
   ensureKitCss();
   const wrap = document.createElement('div');
   wrap.className = 'data-ui bb-note-solo';
   host.append(wrap);
   const parts = frame(wrap);
   const state = { gone: false, held: null };
-  const done = mount(parts, { text, title, url, types: {}, media: path ? { note: path, site: siteOf(host) } : null })
+  const done = mount(parts, { text, title, url, links, types: {}, media: path ? { note: path, site: site ?? siteOf(host) } : null })
     .then((held) => { if (state.gone) { held.view.destroy(); held.stop(); } else state.held = held; return held; })
     .catch((err) => { if (!state.gone) { parts.box.textContent = ''; parts.msg.hidden = false; parts.msg.textContent = `This note could not be drawn: ${err?.message || err}`; } });
   return {

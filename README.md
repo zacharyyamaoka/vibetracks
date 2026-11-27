@@ -151,6 +151,8 @@ The owner sidebar supports dragging tracks across sections and into parents. [Se
 
 Package-backed Blackbox dashboards update together when a newer local Blackbox builder is available. [Site version parity](docs/peps/0028-a-box-opens-on-its-own-site.md#13-amendment-2026-11-25-every-blackbox-dashboard-uses-the-current-package) · [Copy for AI verification](reports/blackbox-site-versions-2026-11-25.html)
 
+Local Blackbox workspaces include **Files** and **Skills**. Browse the displayed commit, read the agent overview, and open skill instructions and their supporting files. [Workspace walkthrough](reports/agent-context-2026-11-27.html) · [Five Agent Context proposals](reports/agent-context-proposals-2026-11-27.html)
+
 ## Develop
 
 ```bash

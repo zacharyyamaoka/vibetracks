@@ -7,11 +7,13 @@ import argparse
 import errno
 import functools
 import http.server
+import json
 import shutil
 import signal
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from blackbox_agent import __version__
 from blackbox_agent.site import PKG, BoxError, build
@@ -51,11 +53,14 @@ def _serve(a: argparse.Namespace) -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         out = tmp / "site"
-        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(out))
+        snapshot = {}
+        handler = functools.partial(_workspace_handler(Path(a.box).expanduser().resolve(), snapshot, not a.public),
+                                    directory=str(out))
         with _server(a.port, handler) as server:  # bound before the build: a busy --port fails at once
             # WHY local by default: on the author's machine every citation should open at its words (the linking ask:
             # "when I look at it locally I want it to all be fully fully linked"); --public previews what Pages shows
             record = build(Path(a.box), out, a.ref, local=not a.public, site_cache=a.site_cache)
+            snapshot["ref"] = record["ref"]
             port = server.server_address[1]
             lk = record.get("links") or {}
             linked = (f"; sources: {lk['located']} of {lk['private']} private resolve, {lk['broken']} broken"
@@ -70,6 +75,62 @@ def _serve(a: argparse.Namespace) -> int:
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return 0
+
+
+def _workspace_handler(box: Path, snapshot: dict, local: bool):
+    from blackbox_agent import workspace_files
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def do_GET(self):
+            if not self._workspace():
+                super().do_GET()
+
+        def do_HEAD(self):
+            if not self._workspace(head=True):
+                super().do_HEAD()
+
+        def _workspace(self, *, head: bool = False) -> bool:
+            url = urlsplit(self.path)
+            if url.path not in (workspace_files.INDEX, workspace_files.FILE):
+                return False
+            hosts = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+            host = self.headers.get("Host")
+            origin = self.headers.get("Origin")
+            if (not local or host not in hosts or self.headers.get("Sec-Fetch-Site") == "cross-site"
+                    or (origin is not None and origin != f"http://{host}")):
+                self.send_error(404)
+                return True
+            query = parse_qs(url.query)
+            current = snapshot.get("ref")
+            ref = query.get("ref", [current])
+            if not current or ref != [current]:
+                self.send_error(404)
+                return True
+            try:
+                if url.path == workspace_files.INDEX:
+                    result = workspace_files.manifest(box, current)
+                else:
+                    path, = query.get("path", [""])
+                    result = workspace_files.preview(box, current, path)
+            except (ValueError, workspace_files.WorkspaceFileNotFound):
+                self.send_error(404)
+                return True
+            except workspace_files.WorkspaceFilesError:
+                self.send_error(500, "The Git snapshot could not be read.")
+                return True
+            body = json.dumps(result, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
+            return True
+
+    return Handler
 
 
 def _new(a: argparse.Namespace) -> int:

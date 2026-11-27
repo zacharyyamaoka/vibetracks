@@ -17,10 +17,10 @@ export const ROW_SLICES = ['iterations', 'ablations', 'unscored', 'needs', 'gate
 // CONTRACT §22 (Zach, 2026-11-25): Triggers beside Feedback ("We also now want another tab for Triggers"), always listed:
 // its empty state says what fills it.
 export const PAGES = ['overview', 'spec', 'feedback', 'triggers', 'iterations', 'ablation', 'agents', 'activity', 'audits', 'analysis', 'ideas',
-  'references', 'notes', 'goals'];
+  'references', 'notes', 'goals', 'skills', 'files'];
 export const PAGE_LABELS = { overview: 'Overview', spec: 'Spec', feedback: 'Feedback', triggers: 'Triggers', iterations: 'Iterations', ablation: 'Ablation',
   agents: 'Agents', activity: 'Activity', audits: 'Audits', analysis: 'Analysis', ideas: 'Ideas', references: 'References', notes: 'Notes',
-  goals: 'Goals' };
+  goals: 'Goals', skills: 'Skills', files: 'Files' };
 /** Tabs a box shows only when its state holds what they draw (CONTRACT §20): page id -> does this state have it.
     WHY: a Goals tab over a box with no goals/ would be an empty tab that lies; every other tab has an honest empty state. */
 export const OPTIONAL_PAGES = { goals: (state) => !!(state && state.goals && Array.isArray(state.goals.goals)) };

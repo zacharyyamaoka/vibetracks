@@ -23,7 +23,7 @@ export const SCHEMA = 'bb-site-nav/1';
 export const LAYOUTS = ['switcher', 'two-rows'];
 /** The fold order of the viewer's tabs (lane NAV's nav.json, measured at 1280 / 1024 / 390): 1 folds last. */
 export const BOX_PRIORITY = { overview: 1, spec: 2, feedback: 2, iterations: 2, ablation: 3, analysis: 3, ideas: 3,
-  agents: 4, activity: 4, audits: 4, references: 4, notes: 4, goals: 3, triggers: 4 };
+  agents: 4, activity: 4, audits: 4, references: 4, notes: 4, goals: 3, triggers: 4, skills: 3, files: 3 };
 export const OWN_TAB_PRIORITY = 4;
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 // a path inside the site, relative to nav.json: no scheme, no leading /, no .. (nav.json sits at the site's root)
@@ -116,6 +116,11 @@ export function makeModel(doc, navUrl, { own = [], pages = pagesFor(null) } = {}
       dash.kind = 'viewer';
       const listed = Array.isArray(d.tabs) ? d.tabs.map((t) => ({ id: t.id, label: t.label || PAGE_LABELS[t.id] || t.id, short: t.short, priority: t.priority }))
         : pages.map((p) => ({ id: p, label: PAGE_LABELS[p] }));
+      if (d.id === 'blackbox' && Array.isArray(d.tabs)) {
+        for (const page of ['skills', 'files']) {
+          if (pages.includes(page) && !listed.some((item) => item.id === page)) listed.push({ id: page, label: PAGE_LABELS[page] });
+        }
+      }
       const tabs = listed.concat(own.filter((t) => !listed.some((x) => x.id === t.slug)).map((t) => ({ id: t.slug, label: t.label, own: true })));
       dash.tabs = tabs.map((t, i) => ({ id: t.id, label: t.label, short: t.short || t.label, own: !!t.own, index: i,
         priority: t.priority ?? (t.own ? OWN_TAB_PRIORITY : BOX_PRIORITY[t.id] ?? 2), href: `${dash.href}#${t.id}` }));

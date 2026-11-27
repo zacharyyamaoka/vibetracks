@@ -29,7 +29,7 @@ VIEWER = "dashboard/viewer/"
 PUBLISHER = {
     "overview_stage.py": "9676a82fbe7d0be3dadf53d3fd9f66601afb763897115311b3c93cd3024b2e60",
     "site.py": "98f5bbebe985e7623032c0bde0f0d7ff232ac729feec594015748bfec79dca4b",
-    "cli.py": "61c2b4e7fea05319567100482c3adba94966ebe7ddbe57a6f53536ca353bb832",
+    "cli.py": "fff4b55c2f5f3638d8ce42903937f45908c4fa1208a67065a5c814b9e2de7e7d",
     "fold/fold_state.py": "3fdf8d19e50193290e58690336c3cf88a26aea5380f85b7703e4c810fd22f9b0",
     "fold/folds/ablation_study.py": "16304d9cd600fb8fe03227503943c40f7e97ee256644b465944ff1884004629e",
 }

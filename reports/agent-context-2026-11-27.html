@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blackbox Files and Skills</title>
+<style>
+:root{color-scheme:dark;background:#121719;color:#edf2f0;font:16px/1.55 system-ui,sans-serif}
+body{margin:0 auto;padding:clamp(20px,5vw,64px);max-width:1080px}
+h1{font-size:clamp(34px,6vw,56px);line-height:1.04;letter-spacing:-.037em;margin:0 0 .35em}
+h2{font-size:1.4rem;margin:0 0 .45em} p,li{max-width:74ch} a,summary{color:#ace8dc}
+figure{margin:22px 0} video,img{display:block;width:100%;height:auto;border-radius:10px;background:#20282a}
+video{aspect-ratio:1550/900} figcaption{color:#aec0c2;margin:8px 0}
+section{margin-top:34px} summary{cursor:pointer;margin:.6rem 0}
+code{color:#bdf1e4} .scans{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:15px}
+article{border:1px solid #3c494b;border-radius:10px;padding:14px 18px} article p{margin-bottom:0}
+.handset img{max-width:390px}
+</style>
+</head>
+<body><main>
+<h1>Blackbox Files and Skills</h1>
+<p>Open the agent’s working instructions, follow a skill to its references, or browse the whole committed repository from the same workspace.</p>
+<figure>
+  <video controls autoplay loop muted playsinline preload="metadata"
+    poster="media/agent-context-2026-11-27/skills.webp" aria-label="Skills and Files walkthrough">
+    <source src="media/agent-context-2026-11-27/workspace.mp4" type="video/mp4">
+    <img src="media/agent-context-2026-11-27/workspace.gif" alt="Opening Skills, following a skill reference, and browsing a file">
+  </video>
+  <figcaption>Recorded in the Vibe Tracks owner workspace with a disposable Blackbox repo containing an operating guide, a skill, and a nested reference.</figcaption>
+  <details><summary>GIF version</summary><img loading="lazy" src="media/agent-context-2026-11-27/workspace.gif" alt="Skills and Files walkthrough"></details>
+</figure>
+<div class="scans">
+  <article><h2>Skills</h2><p>Read <code>AGENT.md</code> and open a procedure from the stock Data UI table. The Markdown preview and related files stay together.</p></article>
+  <article><h2>Files</h2><p>Expand the repository tree, pick a file, and switch between Markdown and source. Drag the divider to resize the tree or fold it away.</p></article>
+</div>
+<section>
+<h2>Five ways to surface agent context</h2>
+<p>The comparison keeps Files and Skills in all five designs. Skills Directory leads at 92/100. Briefing Card and Task Catalog are close when reviews begin from Overview or a known job.</p>
+<p><a href="agent-context-proposals-2026-11-27.html">Compare all five in the interactive gallery</a></p>
+</section>
+<section>
+<h2>One committed snapshot</h2>
+<p>The displayed dashboard commit determines which files open. Existing tracks can surface <code>AGENTS.md</code> or <code>CLAUDE.md</code> when they lack <code>AGENT.md</code>. Copy for AI uses the same overview selection and points agents to the relevant committed skill.</p>
+<p>The browser reads repository files only after opening Files or Skills. The local owner workspace provides file access. Binary files, symlinks, and submodules appear in the tree with their type.</p>
+<p><a href="../docs/peps/0028-a-box-opens-on-its-own-site.md#14-agent-context-in-the-local-blackbox-workspace">Repository browser behavior</a> · <a href="media/agent-context-2026-11-27/verification.json">Browser verification</a></p>
+</section>
+<section><h2>Files and Skills in the app</h2>
+<figure><img loading="lazy" src="media/agent-context-2026-11-27/files.webp" alt="File tree open beside a committed Markdown preview"><figcaption>Files with the documentation folder expanded.</figcaption></figure>
+<figure class="handset"><img loading="lazy" src="media/agent-context-2026-11-27/mobile.webp" alt="Skills list and Markdown stacked at mobile width"><figcaption>Skills at 430 px.</figcaption></figure>
+</section>
+</main></body></html>

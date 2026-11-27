@@ -348,3 +348,19 @@ file (counted with strace on his robot_sdk_agent's dashboard), each of which wai
 - **Acceptance.** Upgrade a running Vibe Tracks instance with multiple package-backed sites already cached and verify
   they all refresh without a visit or a new box commit. In Preview, Copy for AI on Sim to Real Agent and Trajectory
   Tracking Agent must paste the handoff for the selected track, including its exact chat name.
+
+## 14. Agent context in the local Blackbox workspace
+
+**Files** browses the Git tree at the displayed dashboard commit. Open a file to read rendered Markdown or its source.
+The file tree identifies submodules, symlinks, binary files and files too large for inline preview. The page reads each
+preview on demand. A dashboard still rendering the previous successful build reads that commit's files.
+
+**Skills** gives the same repository an entry point for agent behavior. `AGENT.md` is the overview when present.
+Existing projects can use their `AGENTS.md` or `CLAUDE.md` as the overview until they add `AGENT.md`. A portable skill
+lives at `skills/<name>/SKILL.md`, with its supporting files alongside it. Existing `.agents/skills/` and `.claude/skills/`
+are also discovered. The portable copy takes precedence when a skill has more than one copy. The skill list uses the
+stock Data UI table and opens the original Markdown. Copy for AI points the receiving agent to this same context.
+
+The repository browser serves committed blobs only in the local owner workspace. Reads start on opening Files or Skills.
+
+[Workspace walkthrough](../../reports/agent-context-2026-11-27.html) · [Five context proposals](../../reports/agent-context-proposals-2026-11-27.html)

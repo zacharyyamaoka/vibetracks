@@ -36,7 +36,7 @@ KIND = {"json": "page", "md": "markdown", "base": "rows", "html": "html"}
 # the built-in page ids and the names the site keeps (src/core/slices.js PAGES + PAGE_ALIASES; tests/tabs.test.mjs holds
 # this list to that one)
 BUILTIN = {"overview", "spec", "feedback", "triggers", "iterations", "ablation", "agents", "activity", "audits", "analysis", "ideas", "goals",
-           "references", "notes", "reports", "solution", "tab", "objective", "node"}
+           "references", "notes", "reports", "solution", "tab", "objective", "node", "skills", "files"}
 
 
 def words(slug: str) -> str:

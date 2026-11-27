@@ -933,6 +933,8 @@ def make_handler(served: Served):
             rel = [p for p in parts if p]
             if box_overview_stage.QUERY in query:
                 return self._box_early(track, folder, sub, query[box_overview_stage.QUERY], head)
+            if rel in (["data", "repo-files.json"], ["data", "repo-file.json"]):
+                return self._box_repository(folder, rel[-1] == "repo-files.json", query)
             if rel == ["data", "live-work.json"]:
                 from ..core.boxes import TreeError
 
@@ -1008,6 +1010,35 @@ def make_handler(served: Served):
             if (self.headers.get("If-None-Match") or "") == etag:
                 return self._send(304, b"", {**headers, "Content-Length": "0"}, True)
             return self._send(200, body, headers, head)
+
+        def _box_repository(self, folder: Path, listing: bool, query: dict[str, list[str]]) -> None:
+            from ..core import box_sites
+            from ..vendor.blackbox_agent import workspace_files
+
+            if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                return self._json(403, {"error": "Open the repository browser in the local workspace."})
+            site = box_sites.served_dir(folder, box_sites.root(config.vt_home))
+            if site is None:
+                return self._json(404, {"error": "No committed dashboard snapshot is available yet."})
+            ref = box_sites.build_ref(site)
+            # WHY pin to the served revision: a track may be rendering its last good build while HEAD is rebuilding.
+            if query.get("ref", [ref] if listing else []) != [ref]:
+                return self._json(409, {"error": "The dashboard snapshot changed. Reload the workspace to browse it."})
+            paths = query.get("path", [])
+            try:
+                if listing:
+                    result = workspace_files.manifest(folder, ref)
+                elif len(paths) == 1:
+                    result = workspace_files.preview(folder, ref, paths[0])
+                else:
+                    return self._json(404, {"error": "Choose one committed file."})
+            except workspace_files.WorkspaceFileNotFound:
+                return self._json(404, {"error": "That file is unavailable in this commit."})
+            except workspace_files.WorkspaceFilesError:
+                return self._json(503, {"error": "The repository snapshot could not be read."})
+            body = json.dumps(result, ensure_ascii=False).encode("utf-8")
+            return self._send(200, body, {"Content-Type": "application/json; charset=utf-8",
+                                          "Cross-Origin-Resource-Policy": "same-origin"})
 
         def _box_early(self, track: str, folder: Path, sub: str, tokens: list[str], head: bool) -> None:
             from ..core import box_sites

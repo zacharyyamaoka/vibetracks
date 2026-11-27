@@ -36,6 +36,11 @@ const builtIn = (page) => {
 };
 
 function route() {
+  if (/^#(?:files|skills)(?:\?|$)/.test(location.hash)) {
+    // A Git filename can contain a query separator or percent sign. Decode its query only once.
+    const { page, query } = splitRoute(location.hash);
+    return { page, id: '', tab: page, query };
+  }
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith('solution=')) return { page: 'solution', id: h.slice(9), tab: 'iterations' };
   // the linking round: the objective's page (Margin) and one page per spec, feedback note or source (Wiki)
@@ -115,6 +120,18 @@ async function main() {
     const { signal } = pending;
     window.__dash.ready = false;
     window.__dash.page = r.page;
+    if (r.page === 'files' || r.page === 'skills') {
+      // The native host can bundle this router independently of the repo-specific dashboard URL.
+      const module = new URL('../dashboard/viewer/src/components/bb-workspace-files.js', STATE).href;
+      const { mountWorkspaceFiles } = await import(/* @vite-ignore */ module);
+      if (signal.aborted) return;
+      document.title = `${r.page === 'files' ? 'Files' : 'Skills'} · ${state.box || 'Dashboard'}`;
+      if (!first) window.scrollTo(0, 0);
+      await mountWorkspaceFiles(view, { page: r.page, stateUrl: STATE, ref: state.source?.ref || state.ref,
+        repository: state.about?.url, path: r.query?.path, signal });
+      if (!signal.aborted) window.__dash.ready = true;
+      return;
+    }
     const loaded = await templateFor(state, r).catch((error) => { if (!signal.aborted) throw error; });
     if (signal.aborted) return;
     const { t, url } = loaded;

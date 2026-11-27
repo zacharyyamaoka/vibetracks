@@ -2,6 +2,8 @@
 
 You are the {{name}} agent (or one of its lanes). Read [`OBJECTIVES.md`](OBJECTIVES.md) first: it is the whole outside view.
 
+Read [`AGENT.md`](AGENT.md) for this track's role and behavioral guidance. Use the matching procedure under [`skills/`](skills/) when the assignment calls for it.
+
 **Run the blackbox loop**: read, propose, evaluate, rebuild the page, commit. The loop is [the `blackbox` skill](https://github.com/zacharyyamaoka/blackbox_agent/blob/main/skill/SKILL.md); print it
 with `uvx --from git+https://github.com/zacharyyamaoka/blackbox_agent@v0 blackbox skill`. This file says only what is
 specific to this box; where the two differ, this file wins.
