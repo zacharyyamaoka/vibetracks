@@ -18,8 +18,9 @@ online primary sources. Use `vt create` to scaffold it. Before freezing the rule
 proposals with hard gates, five sources with specific lessons, and your choice in chat. Keep working unless Zach
 asked to review first. Seed and share at least ten experiments with the reason for their order. Offer three
 first-sprint goals, choose one of at most a week, and start the work. Commit the media-rich New Track Report and
-its Analysis note. Save the original request and its source in the track, and make the evidence and decisions
-findable from its `AGENTS.md` so another worker can continue with only the track and a scoped brief.
+its Analysis note. Save the original request, its source and binding follow-ups in the track spec. Link the
+evidence and decisions from the track's `AGENTS.md`. Use the checklist's worker brief when delegating so a
+worker can start in a fresh chat.
 
 For an existing track, follow the skill's `vt bind` flow and read its `AGENTS.md` and `OBJECTIVES.md` first. For a
 legacy note-form track use `vt brief <track>`.

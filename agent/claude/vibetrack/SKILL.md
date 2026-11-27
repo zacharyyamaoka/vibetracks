@@ -36,6 +36,9 @@ Read the [new-track checklist](references/new-track.md) for the repo files, revi
 Many tracks at once: make every folder and tree entry first (`vt create` is quick), so the sidebar shows them all at
 once, then fill them in in parallel, one builder per related group, each owning only its own boxes.
 
+When delegating research or sprint work, fill in the [worker brief](references/new-track.md#dispatch-a-worker) so
+the worker can start from the named files in a fresh chat.
+
 ## Change the tree
 
 `vt tree move <id> --parent <id> | --top [--before|--after <id>]`, `vt tree rename <id> "<label>"`,

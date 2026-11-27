@@ -112,7 +112,9 @@ and returns the observed active peers on that track. Use their native session me
 The installed `/vibetrack` skill gives Codex and Claude Code the same onboarding checklist. The agent starts with
 the request, attachments and chat context available in the session. It checks the vault including imported Sources,
 existing tracks and related repository history, then researches online primary sources. The track records the request
-and links its evidence, decisions and active sprint from `AGENTS.md` so a fresh worker can pick up the work.
+and the meaning of any references to the chat or attachments. It links the evidence, decisions and active sprint from
+`AGENTS.md`. A [worker brief](agent/claude/vibetrack/references/new-track.md#dispatch-a-worker) gives each delegate a
+scoped assignment and the exact evidence to return.
 Before freezing the ruler it shares three ways to define success with gates, the five most influential source lessons,
 and its working choice in chat. It keeps working, shares at least ten ordered experiments and three measurable sprint
 goals, and starts the selected one. The choices and rationale live in **Black box → Analysis → New Track Report**.
@@ -126,8 +128,9 @@ The linter checks for a committed Analysis entry titled **New Track Report**, wi
 New registrations also require 3 success proposals, at least 5 prior-art entries,
 at least 10 ideas, 3 sprint goals, and a selected proposal and sprint in the HTML report. The latest report contract
 also follows the ideas into the committed `ideas.md` queue and checks the selected goal note with the same format
-reader used by Goals. Its due time must be after its set time and within seven days. The dashboard resolves any
-metric and spec IDs against the track's files and evidence.
+reader used by Goals. Its due time must be after its set time and within seven days. For new tracks the check also
+resolves the selected sprint's criteria against the committed objective, gates, dev diagnostics, goal measurements
+and spec. Earlier registrations keep their original checks.
 A missing or invalid report fails the next check at or after 24 hours by default. Set
 `report_after_hours` under `[onboarding]` in the local Vibe Tracks `config.toml` to change the grace period.
 

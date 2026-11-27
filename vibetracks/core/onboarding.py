@@ -303,6 +303,30 @@ def _index_contents(text: str) -> tuple[bool, list[str], list[str]]:
     return title == "New Track Report", [name for name, lines in sections.items() if not _substantive(" ".join(lines))], images
 
 
+def _goal_criteria_problem(folder: Path, revision: str, goal: str, goal_id: str) -> str | None:
+    from ..vendor.blackbox_agent.fold import fold_state
+    from ..vendor.blackbox_agent.fold.folds import goals, spec
+
+    # WHY: syntactically valid criteria can hide the sprint from Goals. Resolve them against the same
+    # committed facts as the viewer, without running evaluators or unrelated dashboard slices.
+    try:
+        tree = fold_state.Tree(str(folder), revision)
+        state, facts = fold_state.fold_standard(tree)
+        state["spec"] = spec.fold(facts)
+        measurements = goals.read_measurements(tree.text("goals/metrics.json") or "")
+        ids = _goals_format.box_ids(state, facts["ledger"], measurements)
+        notes = {path: tree.text(path) or "" for path in tree.files
+                 if path.startswith(f"goals/{goal_id}-") and _goals_format.NOTE.fullmatch(path)}
+        checked = _goals_format.read_notes(notes, ids)
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError) as error:
+        return f"could not resolve {goal} against the committed track: {error}"
+    if any(item["path"] == goal for item in checked["goals"]):
+        return None
+    problem = next((item["what"] for item in checked["problems"]
+                    if item["where"] == goal or item["where"].startswith(f"{goal} ")), None)
+    return f"{goal}: {problem or 'the selected sprint does not resolve in Goals'}"
+
+
 def _working_plan_problem(folder: Path, revision: str, report: _Report, version: int) -> str | None:
     # WHY: the report explains the picks. Agents actually work from Ideas and Goals at the same committed revision.
     idea_blob = _file_object(folder, revision, "ideas.md")
@@ -344,6 +368,8 @@ def _working_plan_problem(folder: Path, revision: str, report: _Report, version:
         return f"{goal} needs a first sprint due date after its set time"
     if duration > MAX_FIRST_SPRINT:
         return f"{goal} needs a first sprint no longer than seven days from set time to due date"
+    if version >= 5:
+        return _goal_criteria_problem(folder, revision, goal, selected["id"])
     return None
 
 

@@ -51,7 +51,8 @@ in that session. Both open the same checklist. The lead searches the vault and i
 and relevant repository history, and finds original online sources. It uses the parent you name and keeps private
 source material out of public queries.</p>
 <p>A delegated worker gets the exact request and its source, relevant links, known constraints and decisions, an
-assignment, and the evidence to return. The new track keeps this context in its files, with links from
+assignment, and the evidence to return. The kickoff checklist provides a brief for the lead to fill in.
+The track spec records what any references to prior chat or attachments mean, with links from
 <code>AGENTS.md</code> to the sources, ruler, ideas, active sprint and Analysis report. A fresh worker can resume from
 the track and its assignment even when the original chat is unavailable.</p>
 <p>The sidebar’s <strong>New track → Create</strong> and <code>vt create</code> make the starter repo. Use
@@ -86,7 +87,8 @@ in the local Vibe Tracks configuration.</p>
 cross-checks the real Ideas queue and opens the selected sprint in the dashboard. <a href="media/vibetrack-onboarding/report-counts-proof.json">CLI and browser proof</a></p>
 <p>For new registrations, the report’s idea IDs must resolve to distinct entries in the committed queue.
 The selected sprint must point to a committed goal note in the stock Goals format. The due time must fall
-after the set time and within seven days. The linter reports invalid dates, tiers and done conditions.</p>
+after the set time and within seven days. On newly registered tracks, the linter also checks that the committed
+box can resolve the sprint’s criteria. A metric recorded only in holdout data cannot serve as a dev diagnostic.</p>
 <p>The current check also catches a draft heading that would rename the Analysis row, a hidden image, and a base URL
 that sends the report’s media off the machine. <a href="media/vibetrack-onboarding/visible-lint-proof.json">Current offline browser and lint results</a></p>
 <p>In the audit of five existing reports, all five opened in Preview. Four selected sprints

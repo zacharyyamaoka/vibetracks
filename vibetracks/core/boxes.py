@@ -50,7 +50,7 @@ REQUIRED = ("README.md", "OBJECTIVES.md", "AGENTS.md", "ledger.jsonl", "status.j
 #: A track's id is its box folder's basename (the name the CLI takes, ``--parent kestrel_grasp_agent``).
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
 ENTRY_KEYS = ("id", "path", "parent", "label", "section", "archived", "status", "onboarding")
-ONBOARDING_REPORT_VERSION = 4
+ONBOARDING_REPORT_VERSION = 5
 #: Every op ``apply`` takes; each is a ``vt tree`` verb (``add`` is ``vt add``, ``new`` is ``vt new``, PEP 0026;
 #: ``pause`` / ``resume`` are ``vt pause`` / ``vt resume``, PEP 0027) and an ``act/tree`` op (PEP 0024 §4). In the tree,
 #: ``new`` is an ``add`` of the box it has just made.

@@ -13,11 +13,12 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
   **Copy for AI** on a Blackbox dashboard copies an existing track's continuation brief. It includes a repo and
   snapshot ref, plus committed box context when the local build includes it. Creation research happens in the
   `/vibetrack` session.
-- Save the exact request, its source, confirmed constraints and labeled assumptions in the linked track spec.
-  Keep sensitive passages in their original authorized location and use a redacted excerpt with appropriate
-  provenance in the box. Check references, quotations and media before committing or publishing. Preserve research
-  implications in `REFERENCES.md`. Link the spec, references, active sprint and Analysis report from `AGENTS.md`
-  so a future worker can recover the decision from the checkout.
+- Save the exact request and its source in the linked track spec. Resolve references such as “the second option”
+  to their actual meaning and record the binding follow-ups, confirmed constraints and labeled assumptions. Capture
+  the relevant substance of chat or attachments locally so the spec is usable on its own. Keep sensitive passages
+  in their original authorized location and use a redacted excerpt that preserves the actionable requirement and
+  its provenance. Check references, quotations and media before committing or publishing. Preserve research
+  implications in `REFERENCES.md`. Link the spec, references, active sprint and Analysis report from `AGENTS.md`.
 
 ## Research before defining success
 
@@ -36,19 +37,38 @@ A track is a blackbox_agent checkout. Use `~/blackbox_agent/README.md` and its s
   for the report and handoff, using findings from both passes where relevant. If a source cannot be verified, show
   what is missing and keep researching while other work proceeds.
 
-If you dispatch help before the ruler exists, give the worker Zach's request and its source within that lane's
-disclosure scope. Include the track or proposal path, relevant chat, vault and repository pointers, one owned lane,
-and its expected evidence. Include applicable limits and known decisions in the brief. Verify the worker can access
-the files it needs. Research workers return source links, concrete lessons and implications. The lead combines
-the research, selects the ruler and handles publication.
+## Dispatch a worker
+
+Before dispatch, fill in this brief with the inputs the worker can open and a task it can start in a fresh chat.
+Include the request and decisions within the worker's disclosure scope. Verify the file paths and access.
+
+```markdown
+## Track and assignment
+<Absolute checkout or proposal path, one owned lane, files to edit or read-only scope.>
+
+## Request and constraints
+<Exact request or authorized redacted excerpt, provenance, binding follow-ups and decisions for this lane.>
+
+## Open first
+<For research, relevant vault and repository paths and limits of the search. For sprint work, AGENTS.md first,
+then the linked spec, OBJECTIVES.md, REFERENCES.md, active goal, assigned Idea ID and Analysis report.>
+
+## Current evidence and what to return
+<For research, return verified source links with the lesson, expected use and limits. For sprint work,
+name the ruler version, baseline or evidence gap and the exact check to run. Return the result and evidence path.>
+```
+
+The lead combines the research, selects the ruler and handles publication. The sprint worker uses the current
+goal and ruler from the named checkout.
 
 ## Choose a ruler and a first sprint
 
 1. Share **three distinct ways to define success**. Each gets an objective, unit, direction, target, representative
    measurement stage and hard gates with thresholds and evidence. Keep Zach's stated constraints in every option.
-   Explain the trade-offs and what each could miss. Post all three options, the five source lessons and the chosen
-   option in chat before freezing. Say why you chose it and proceed with the working ruler unless Zach explicitly
-   asks to review it first. WHY: Zach can redirect the work while onboarding is still underway.
+   Explain the trade-offs and what each could miss. Post all three options, the five ranked source links with what
+   each taught you and how it changes the track, and the chosen option in chat before freezing. Say why you chose
+   it and proceed with the working ruler unless Zach explicitly asks to review it first.
+   WHY: Zach can redirect the work while onboarding is still underway.
 2. Write the chosen objective, gates and linked spec in `OBJECTIVES.md`, with the runnable scorer under `ruler/`.
    Pin the inputs, verify a known-good measurement, and deliberately run missing or invalid inputs to make sure
    they fail closed. Freeze ruler v1. Score a real dev baseline and record its provenance in `ledger.jsonl`. The
@@ -67,10 +87,8 @@ the research, selects the ruler and handles publication.
    By, and Expect fields.
 5. Commit the initial review and ruler, share the plan, then start the first experiment. Update the report with
    a run or evidence of the first concrete check, alongside the Idea claim. If the planned run is blocked, record
-   the constraint and start an eligible alternative. When delegating execution, point each worker to
-   the track checkout, its `AGENTS.md`, `OBJECTIVES.md`, `REFERENCES.md`, active goal, assigned idea and Analysis
-   report. Include the request and relevant decisions, current ruler version and baseline or evidence gap, owned
-   files, and how to prove the result. Agent handoffs must still work when the original chat is unavailable.
+   the constraint and start an eligible alternative. Use the [worker brief](#dispatch-a-worker) for any delegated
+   experiment.
 
 ## Commit the report and Analysis entry
 
@@ -94,7 +112,8 @@ Put the same stable ID on each report idea with `data-vt-ref="I-001"` and on its
 `^I-001`. On the selected sprint, put `data-vt-ref="goals/G1-<name>.md"` with its actual goal file path.
 The linter follows both into the committed working plan. It uses the same goal note format as the dashboard.
 Use ISO dates or date-times for `set` and `vibe-target`, with the due time after the set time and at most seven
-days later. Verify that the track's actual Goals view can resolve the named criteria.
+days later. The lint for new registrations resolves the selected goal against the committed box. Verify the actual
+Goals view and its roadmap as well.
 
 Make the evidence visual. Lead with a short capture of the actual flow and a still fallback when there is an
 interactive surface. Use a screenshot or plot from real measurements or first experiment evidence for other

@@ -240,6 +240,34 @@ def test_new_report_requires_a_parseable_sprint_within_seven_days(fixture, old, 
     assert code == 0 and ready["onboarding"][0]["status"] == "ready"
 
 
+def test_new_report_sprint_criteria_must_resolve_in_the_track(fixture):
+    _, vt, folder, _ = fixture
+    write_linked_report(vt, folder, version=boxes.ONBOARDING_REPORT_VERSION)
+    ideas = "\n".join(f"- [ ] {title} ^I-{index:03}" for index, title in enumerate(ENTRIES["idea-queue"][1], 1))
+    put(folder, "ideas.md", f"## I'll try\n\n{ideas}\n")
+    put(folder, "OBJECTIVES.md", "# Offline switching — ruler v1, frozen 2026-11-25\n\n"
+        "**Objective (one number, lower is better): `open_ms`**\n")
+    put(folder, GOAL_FILE, GOAL_TEXT.replace("gate:all", "kpi:open_ms <= 100\n  - kpi:cold_ms <= 100\n  - feature:O1.1"))
+    ledger = {"ruler": "v1", "solution": "baseline", "split": "holdout", "objective": 124,
+              "diagnostics": {"cold_ms": 400}, "t": "2026-11-25T10:00:00Z"}
+    put(folder, "ledger.jsonl", json.dumps(ledger) + "\n")
+    commit(folder, "A report whose first sprint is hidden in Goals")
+
+    code, early = lint(time="2026-11-26T05:59:59Z")
+    assert code == 0 and early["onboarding"][0]["status"] == "pending"
+    code, overdue = lint()
+    assert code == 1 and "this box measures no cold_ms" in overdue["onboarding"][0]["message"]
+    put(folder, "ledger.jsonl", json.dumps({**ledger, "split": "dev"}) + "\n")
+    assert lint()[0] == 1  # The dashboard and lint both read the committed ref.
+    commit(folder, "Record the diagnostic on dev")
+    code, overdue = lint()
+    assert code == 1 and "no requirement O1.1 in specs/" in overdue["onboarding"][0]["message"]
+
+    put(folder, "specs/switching.md", "---\nid: O1.1\n---\n# Offline switching\n")
+    commit(folder, "Record the selected requirement")
+    assert lint()[1]["onboarding"][0]["status"] == "ready"
+
+
 @pytest.mark.parametrize(("section", "case", "message"), [
     ("success-proposals", "all missing", "exactly 3"),
     ("success-proposals", "extra proposal", "exactly 3"),
@@ -527,7 +555,7 @@ def test_new_entry_records_creation_without_retroactive_registration(fixture):
     for entry in (created, gui):
         stamp = rows[entry["id"]]["onboarding"]
         assert stamp["initial_ref"] == git(Path(entry["folder"]), "rev-parse", "HEAD")
-        assert stamp["report_version"] == 4
+        assert stamp["report_version"] == boxes.ONBOARDING_REPORT_VERSION
         since = datetime.now(timezone.utc) - rules.parse_ts(stamp["created_at"])
         assert 0 <= since.total_seconds() < 60
     before = rows["fresh"]["onboarding"]
@@ -585,4 +613,4 @@ def test_a_discovery_race_still_records_local_creation(fixture, monkeypatch):
     boxes.make("Raced creation", dest=str(folder), vt_home=vt)
     matches = [row for row in boxes.read(boxes.tree_path(vt))["tracks"] if row["id"] == folder.name]
     assert len(matches) == 1 and matches[0]["onboarding"]["initial_ref"] == git(folder, "rev-parse", "HEAD")
-    assert matches[0]["onboarding"]["report_version"] == 4
+    assert matches[0]["onboarding"]["report_version"] == boxes.ONBOARDING_REPORT_VERSION
