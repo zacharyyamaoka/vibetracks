@@ -36,6 +36,7 @@
   const POLL_MS = 1000;
   const X = (VT.boxes = {});
   let view = null;              // GET tree.json as it was last read
+  let answered = false;         // the tree file has answered once (a tree, or 404: no box listed)
   let byId = new Map();
   let reading = null;           // the read in flight, if any
   let pulledForward = false;
@@ -60,7 +61,7 @@
     try {
       const r = await fetch('tree.json', { cache: 'no-cache', headers: { Accept: 'application/json' }, signal: ctl ? ctl.signal : undefined });
       if (accept && !accept()) return;
-      if (r.status === 404) { if (view) { view = null; byId = new Map(); VT.render(); } return; }
+      if (r.status === 404) { answered = true; if (view) { view = null; byId = new Map(); VT.render(); } return; }
       if (!r.ok) return;
       const next = await r.json();
       if (accept && !accept()) return;
@@ -70,6 +71,7 @@
       if (view && dragging()) return;
       const was = view;
       view = next;
+      answered = true;
       byId = new Map(next.tracks.map((t) => [t.id, t]));
       if (was) { const old = new Set(was.tracks.map((t) => t.id)); next.tracks.forEach((t) => { if (!old.has(t.id)) reveal(t.id); }); }
       if (X.active()) loadTree();
@@ -82,6 +84,8 @@
   X.refresh = () => poll();
 
   X.active = () => !!(view && view.tracks.length);
+  /** Whether the tree file has answered once, so X.active() says which list the sidebar draws (sidebar.js's reveal). */
+  X.answered = () => answered;
   X.has = (id) => X.active() && byId.has(id);
   X.nameOf = (id) => byId.get(id)?.title || id;
   /** PEP 0025: the sidebar Feedback row's count, vt serve's sum of every listed box's open feedback notes (null: no tree). */
@@ -253,6 +257,34 @@
       h += `<div class="boxprob" data-testid="vt-tree-problems" title="${esc(view.problems.join('\n'))}">${esc(view.problems.length === 1 ? view.problems[0] : `${view.problems.length} problems in the tree file`)}</div>`;
     }
     return h;
+  };
+
+  /** The folds above a box's sidebar row, as X.rows draws it, for sidebar.js's reveal of the open track: {rows: the
+   *  boxes shown above it in its branch (their folds are VT.S.tree's), heads: the headers it sits under (VT.S.boxFold
+   *  keys)}; null when the sidebar does not list it (archived or done, hidden by Show; in no section the file names). */
+  X.foldsAbove = (id) => {
+    if (!X.active()) return null;
+    const L = layout(true);
+    const t = L.here.get(id);
+    if (!t) return null;
+    const v = X.prefs();
+    const rows = [];
+    let top = t;
+    // a branch climbs to its first box in Pinned or a section (placed rows head their section) or to a root of the tree
+    if (v.group === 'parent') {
+      for (let p = L.parentOf.get(t.id), seen = new Set([t.id]); p && !L.place(top) && !seen.has(p); p = L.parentOf.get(p)) {
+        seen.add(p);
+        rows.push(p);
+        top = L.here.get(p);
+      }
+    }
+    const where = L.place(top);
+    if (where === 'pinned') return { rows, heads: ['pinned'] };
+    if (where) return view.sections.includes(where.slice('section:'.length)) ? { rows, heads: [where] } : null;
+    // the tree's own list: no header of its own under Pinned; Group by State heads it per state word
+    const heads = L.pinned.length ? [] : ['tracks'];
+    if (v.group === 'state') heads.push(`state:${stateOf(t)}`);
+    return { rows, heads };
   };
 
   // ------------------------------------------------------------------ writes: POST act/tree, then read the file again

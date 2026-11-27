@@ -639,6 +639,80 @@
     }).observe(homeRoot, { childList: true });
   }
 
+  // ------------------------------------------------------------------ the open track's row is revealed (Obsidian's auto-reveal)
+  // WHY (Zach, 2026-11-27): "Now that I have so many vibetrack agents I basically am using search to find them all …
+  // Definitely I like the idea of when you open up a new thing, the side bar should scroll there automatically." His
+  // sidebar is far taller than the window (71 boxes, five deep), so a deep agent opened from Ctrl+K stayed folded away
+  // or below the fold. As Obsidian's file explorer reveals the file it opens: on a route to a track, every fold above its
+  // row opens (the rows above it and the section holding it, kept as ordinary folds), then the sidebar's own list
+  // scrolls so the row is fully in view: not at all when it already is, centred when it was wholly out of view, at once.
+  // Only on the route change (app.js): a re-render (the 10 s poll, a push) never scrolls or unfolds again, so a scroll
+  // or a fold made by hand afterwards stays. It never moves the focus or the page's own scroll, and a track the sidebar
+  // does not list (Show filters) is left alone: no filter flips.
+  let revealing = null;   // the track a route opened whose row is still to be revealed (its data may not be read yet)
+  /** The folds above a track's sidebar row: {rows: the track ids above it (VT.S.tree), heads: the box section keys it
+   *  sits under (VT.S.boxFold)}; null when the sidebar does not list it; undefined while what it lists is not read. */
+  function foldsAbove(id) {
+    if (!VT.doc || (VT.boxes && !VT.boxes.answered())) return undefined;
+    if (VT.boxes && VT.boxes.active()) return VT.boxes.foldsAbove(id);
+    // the tree of notes, as trackRows draws it (VT.treeOf's parent rule)
+    const list = VT.B.viewsOf(VT.doc), tree = VT.treeOf(list, VT.ACTIVE);
+    const byId = new Map(list.map((t) => [t.id, t]));
+    const up = (t) => { const p = t.tree && t.tree.parent && byId.get(t.tree.parent); return p && p !== t ? p : null; };
+    const t = byId.get(id);
+    if (!t || !(up(t) ? tree.kids(up(t)) : tree.roots).includes(t)) return null;
+    const rows = [];
+    for (let p = up(t), seen = new Set([t.id]); p && !seen.has(p.id); p = up(p)) { seen.add(p.id); rows.push(p.id); }
+    return { rows, heads: [] };
+  }
+  VT.sideReveal = {
+    /** app.js, on every route: a track that was not the open one is to be revealed; any other page drops it. */
+    open(previous, next) {
+      if (!next || next.name !== 'track' || !next.id) revealing = null;
+      else if (!previous || previous.name !== 'track' || previous.id !== next.id) revealing = next.id;
+    },
+    /** Whether a fold must open first: then the page is drawn again, never kept as it is (app.js's kept box switch). */
+    blocked() {
+      const f = revealing ? foldsAbove(revealing) : null;
+      return !!f && (f.rows.some((id) => VT.treeClosed(id)) || f.heads.some((k) => !!(VT.S.boxFold || {})[k]));
+    },
+    /** Before the sidebar is drawn: opens the folds above the row. True when this draw lists it, so show() follows. */
+    prepare() {
+      if (!revealing) return false;
+      const f = foldsAbove(revealing);
+      if (f === undefined) return false;                    // not read yet: a later draw reveals it
+      if (f === null) { revealing = null; return false; }   // not listed: nothing opens, nothing scrolls
+      let changed = false;
+      for (const id of f.rows) if (VT.treeClosed(id)) { VT.treeFold(id, false); changed = true; }
+      if (f.heads.some((k) => (VT.S.boxFold || {})[k])) {
+        VT.S.boxFold = Object.assign({}, VT.S.boxFold);
+        for (const k of f.heads) delete VT.S.boxFold[k];
+        changed = true;
+      }
+      if (changed) VT.save();
+      return true;
+    },
+    /** After the sidebar is drawn: scrolls its own list (never the page, never scrollIntoView) to the row, once. */
+    show() {
+      const id = revealing;
+      revealing = null;
+      const list = document.querySelector('#vt-home > aside.side .side-list');
+      const row = id && list ? list.querySelector(`[data-testid="vt-side-track"][data-track-id="${CSS.escape(id)}"]`) : null;
+      if (!row) return;
+      const l = list.getBoundingClientRect(), r = row.getBoundingClientRect();
+      if (r.top >= l.top - 0.5 && r.bottom <= l.bottom + 0.5) return;                      // in view: nothing moves
+      if (r.bottom <= l.top || r.top >= l.bottom) list.scrollTop += Math.round((r.top + r.bottom - l.top - l.bottom) / 2);
+      else if (r.top < l.top) list.scrollTop -= Math.ceil(l.top - r.top);                  // partly in view: the nearest edge
+      else list.scrollTop += Math.ceil(r.bottom - l.bottom);
+    },
+  };
+  // a scroll or a press in the list by hand, before the data a reveal waits for was read, wins over that reveal
+  for (const type of ['wheel', 'pointerdown']) {
+    document.addEventListener(type, (ev) => {
+      if (revealing && ev.target && ev.target.closest && ev.target.closest('#vt-home > aside.side .side-list')) revealing = null;
+    }, { capture: true, passive: true });
+  }
+
   // ------------------------------------------------------------------ resize (drag the right edge, like Claude)
   // Document-level listeners: the poll re-renders the sidebar every 10 s, so a drag never depends on the handle element
   // it started on; the width lives on #vt-home (--side-w), which re-renders keep.

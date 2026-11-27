@@ -48,6 +48,9 @@
     // WHY keep track selection outside the markup comparison: a mounted switch changes the selected row in place.
     // A later site-only update should keep that same scroller and its focused row. Other row changes still redraw it.
     const sidebarRoute = r.name === 'track' ? { ...r, id: null } : r;
+    // the track a route opened: the folds above its row open before the sidebar is drawn, the list scrolls after
+    // (sidebar.js VT.sideReveal; only once per route, never on the poll's re-render)
+    const reveal = VT.sideReveal ? VT.sideReveal.prepare() : false;
     const sidebar = VT.pages.sidebar ? VT.pages.sidebar.render(sidebarRoute) : '';
     // WHY: the page is re-rendered whole every 10 s; a <details data-keep="key"> the reader opened stays open
     const kept = VT.keptOpen(root), held = VT.keptFocus(root);
@@ -73,6 +76,7 @@
       if (fresh && listTop) fresh.scrollTop = listTop;
     }
     selectSidebarTrack(r.name === 'track' ? r.id : null);
+    if (reveal) VT.sideReveal.show();
     VT.reopen(root, kept);
     VT.refocus(root, held);   // a field being typed in keeps focus, value and caret across the 10 s re-render (core.js)
     if (!VT._keepScroll) window.scrollTo(0, y);
@@ -211,9 +215,14 @@
     lastPath = path;
     const previous = VT.route;
     VT.route = VT.parseRoute(); VT.pop = null; VT.drawer = false;
+    if (VT.sideReveal) VT.sideReveal.open(previous, VT.route);
     const area = VT.pages[VT.route.name];
-    const kept = !samePage && (preparedSwitch || keptBoxSwitch(previous, VT.route));
-    if (kept) kept();
+    // WHY not kept when a fold above the opened row must open: the kept switch leaves the sidebar as it is drawn
+    const kept = !samePage && !(VT.sideReveal && VT.sideReveal.blocked()) && (preparedSwitch || keptBoxSwitch(previous, VT.route));
+    if (kept) {
+      kept();
+      if (VT.sideReveal && VT.sideReveal.prepare()) VT.sideReveal.show();
+    }
     // WHY a query-only change keeps the scroll: the side peek's drill levels live in the query (vt-peek.js,
     // docs/peps/0005); opening or popping one is not a new page, and the page beside the peek must not jump.
     if (!samePage) { VT._keepScroll = !kept; window.scrollTo(0, 0); }
@@ -254,6 +263,8 @@
 
   const first = VT.pages[VT.route.name];
   if (first && first.enter) first.enter(VT.route);
+  // the page opened at a track: its row is revealed once the sidebar lists it (the bundle and the tree file read)
+  if (VT.sideReveal) VT.sideReveal.open(null, VT.route);
   VT.render();
   refresh();
   if (VT.push) VT.push.start();
