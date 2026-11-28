@@ -7,3 +7,7 @@ install/install.cmd -text
 # windows CI job, 2026-11-25).
 tests/fixtures/** -text
 fixtures/** -text
+
+# The pinned blackbox_agent runtime is checked byte for byte against VENDOR.json's sha256 (tests/test_packaging.py),
+# so a Windows checkout must not turn its LF into CRLF (the windows CI job, 2026-11-28: LICENSE hashed as CRLF).
+vibetracks/vendor/blackbox_agent/** -text
