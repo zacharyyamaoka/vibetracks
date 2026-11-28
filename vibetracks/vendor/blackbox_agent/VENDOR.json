@@ -1,6 +1,6 @@
 {
  "package": "blackbox-agent",
- "version": "0.1.27.16.7",
+ "version": "0.1.27.16.8",
  "repo": "Private Blackbox candidate from the exact Vibe Tracks .27.16.5 vendor payload",
  "released_as": null,
  "tag": null,
@@ -16,7 +16,7 @@
  "license": "MIT (LICENSE); the dashboard's own vendored parts keep theirs (dashboard/viewer/vendor/*/)",
  "files": {
   "LICENSE": "87c7eca1ff5503ce244267a34f00f015e25724b55a87d63faecfd6256831a758",
-  "__init__.py": "5ac977574ad5a4784fb9ecd380c1c615b80f0ee6dd759c34a396a27fff67f3f6",
+  "__init__.py": "01e8ce069784c2fa047615682a922c24719dc19772afd77c1efcbfa4d659f9a1",
   "__main__.py": "1fc094d005d578cbdcaff17c8844304ca3703d70bc668bdbcb6dc268ff5ed44d",
   "box.py": "453c5ed7d668371831d2cf10d566c316bde4a70b4db299da301c1b643ede499c",
   "cli.py": "43857c9e136f783992303ef3b38b07bf222fcf5d6c1789b7b30efcbf9b8c3e01",
