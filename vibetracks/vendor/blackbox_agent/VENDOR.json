@@ -7,7 +7,7 @@
  "commit": "156d08f30331f229f1df82669435ec1dd320f67d",
  "lab_commit": "5c1bd31 (blackbox_agent main; its diff from b4f1d9a applied on the .27.16.6 payload)",
  "commit_date": "2026-11-27T12:05:11-07:00",
- "subject": "Every scorecard carries the per-task breakdown (tasks, CONTRACT \u00a729) on top of .27.16.6",
+ "subject": "Every scorecard carries the per-task breakdown (tasks, CONTRACT \u00a729) on top of .27.16.6 (native-dashboard.bundle.js patched to match bb-data-page.js: its builder is not in this payload)",
  "copied": {
   "package": "src/blackbox_agent/ (every file: the CLI, scaffold/, fold/, dashboard/, template/, skill/)",
   "license": "LICENSE"
@@ -614,7 +614,7 @@
   "fold/lib/roadmap.py": "a1cc2300d47034f8abb1dcda359b5003c212258058a95c23958f65348f4d34f7",
   "handoff.py": "b80aa44985048673e31630589aba84e01fdd7874d14b67634aeec8aa8dcefd45",
   "lint.py": "fbfb16e965c43227e6bd40ba69d50934effa6832725595c3afe16e442c327524",
-  "native-dashboard.bundle.js": "4a55b8b84440ffe799841b13c5115146529077d769c0422ff44c60586c3962d0",
+  "native-dashboard.bundle.js": "056b85b7e3347913139cedb8ce813bd619d95fcf07a97721fedc51170cf363c9",
   "overview_stage.py": "9676a82fbe7d0be3dadf53d3fd9f66601afb763897115311b3c93cd3024b2e60",
   "scaffold/AGENT.md": "afc972b2bbca8a03ff82f7ddcc4c9a285b467b1871bba66e02f2ef71a2e2e61a",
   "scaffold/AGENTS.md": "95d988c68f8c9ab6befe30e5d6f98ff40be5e60b70068d2e2175fdda19ad4cf8",
