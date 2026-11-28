@@ -28,7 +28,8 @@ Read the [new-track checklist](references/new-track.md) for the repo files, revi
    work is active and before freezing the ruler. Set up the ruler and baseline and continue without waiting.
 4. **Choose a sprint.** Seed Ideas with at least ten prioritized experiments and their rationale. Share three
    measurable sprint goals and pick one for a few hours to a couple of days (one week at most).
-5. **Leave a review Zach can revisit.** Commit the media-rich **New Track Report** in Black box → Analysis and
+5. **Leave a review Zach can revisit.** Commit the media-rich **New Track Report** in Black box → Analysis, put
+   the same evidence on the track page (saved-run replay, overview, a headline reading that can move), and commit
    the working track files. Share the full idea queue, its strategy, all three goals, your pick and the report in
    chat. Tell Zach where to review the ruler and give feedback. Start the first idea as soon as the chosen ruler
    and sprint are ready. Record concrete work or a run. Verify with `blackbox check`, `vt check --onboarding`,

@@ -75,6 +75,14 @@ ruler, goal and idea claim before starting.
    each taught you and how it changes the track, and the chosen option in chat before freezing. Say why you chose
    it and proceed with the working ruler unless Zach explicitly asks to review it first.
    WHY: Zach can redirect the work while onboarding is still underway.
+   **The headline is a number that can move.** Pick a continuous reading in real units (p90 error in degrees,
+   median seconds, millimetres) that is away from its floor and its target at baseline. A pass rate, a share of
+   seeds or any reading already at 0 or 1 on day one is a hard gate; the headline is the continuous reading behind
+   it. When the track covers several robots, tasks or stages, keep one reading per member rather than a pooled
+   score: list them in `site/nav.json` under `landing.progress_metrics` (`~/blackbox_agent/viewer/CONTRACT.md`
+   §18.1), with each value in the dev ledger row's `diagnostics`. Use the same reading for `status.json`'s `kpi`.
+   WHY (Zach, 2026-11-28, Homing Agent): the track page led with "score = 1 − success rate", which read 0 from the
+   first run and drew a flat line; he asked for p90 error per robot instead.
 2. Write the chosen objective, gates and linked spec in `OBJECTIVES.md`, with the runnable scorer under `ruler/`.
    Pin the inputs, verify a known-good measurement, and deliberately run missing or invalid inputs to make sure
    they fail closed. Freeze ruler v1. Score a real dev baseline and record its provenance in `ledger.jsonl`. The
@@ -147,6 +155,26 @@ interactive surface. Use a screenshot or plot from real measurements or first ex
 runnable work. Label planning visuals as such. Serve or embed the media locally so the review works offline.
 Cite external sources without loading their fonts, scripts or images. Keep large raw evidence out of Git.
 
+## Put the same evidence on the track page
+
+The track page is what Zach opens first; the report is one tab away. Whatever makes the report worth reading has
+to be on the landing too.
+WHY (Zach, 2026-11-28): "the track is not really looking as rich as I want ... your media rich report makes way
+more sense than what I see when I see the homing agent." That box had three videos in its report, and a landing
+with no replay, no overview and a headline of 0.
+
+- **Saved runs.** Every run you render a video or plot from also gets a saved-run record (`bb-run/1`,
+  `~/blackbox_agent/viewer/CONTRACT.md` §14) written by the box's own export and listed in the state's `playback`
+  slice, with its video beside the record. Robotics boxes use the stock adapter
+  (`~/blackbox_agent/adapters/robot_msgs/tools/render_run_video.py`). Save the winner, the baseline and at least
+  one failed or refused run per failure kind, so the landing's replay shows how the losers fail.
+- **Landing settings.** Give `site/nav.json` a `landing` block (CONTRACT §18.1): `overview` (three or four short
+  items: what the track does, how a run is judged, what is winning and why), `progress_metrics` (the headline
+  readings above), and `evidence.picker: true` once there are more than a handful of saved runs.
+- **Look at it.** Build the site, open the landing and the dashboard's first tab, screenshot both and read them.
+  The test: from that one screen, without clicking, can Zach tell what the track does and how it is doing? Put
+  both screenshots at the top of the handoff next to the report link.
+
 Put the same review in `analysis/new-track-report.md`, headed `# New Track Report`. Use the four H2 headings
 **Success proposals**, **Prior art**, **Idea queue**, and **Sprint goals**. Include a repo-relative image, for example
 `![First sprint and its checkpoints](../site/analysis/first-sprint.svg)`. This is the locally rendered report
@@ -174,6 +202,7 @@ new-version process even if its baseline remains unmeasured. Earlier scores keep
 | `REFERENCES.md`, `ideas.md`, `goals/` | The researched references, real idea queue and active goal that drive work |
 | `status.json`, `feedback/` | Current status and later human decisions |
 | `analysis/new-track-report.md`, `site/analysis/new-track-report.html` | The Analysis entry and rich review of how the initial choices were made |
+| `site/nav.json` `landing`, the export's saved runs | What the track page shows first: overview, headline readings and the replay |
 
 From the track folder, run `blackbox check` and `vt check --onboarding --json .`. The report check uses a
 24-hour grace period from creation by default and checks for overdue reports when invoked. Require the track's

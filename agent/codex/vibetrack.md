@@ -25,7 +25,8 @@ to scaffold a track that needs a new registration. Before freezing the ruler, po
 proposals with hard gates, five sources with specific lessons, and your choice in chat. Keep working unless Zach
 asked to review first. Seed and share at least ten experiments with the reason for their order. Offer three
 first-sprint goals, choose one of at most a week, and start the work. Commit the media-rich New Track Report and
-its Analysis note. Save the original request, its source and binding follow-ups in the track spec. Link the
+its Analysis note, and put the same evidence on the track page (saved-run replay, overview, a headline reading
+that can move). Save the original request, its source and binding follow-ups in the track spec. Link the
 evidence and decisions from the track's `AGENTS.md`. Use the checklist's worker brief when delegating so a
 worker can start in a fresh chat.
 
