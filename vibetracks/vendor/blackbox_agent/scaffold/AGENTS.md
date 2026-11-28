@@ -16,4 +16,5 @@ change keeps its requested scope.
 
 - **Evaluate one solution**: `<the command that scores solutions/<id>/ on dev and appends ledger.jsonl>` (fill in).
 - **The ruler**: [`OBJECTIVES.md`](OBJECTIVES.md) and `<the ruler's code>`. Never edit either; a ruler change is a new version.
+- **The per-task breakdown**: every scorecard the ruler writes carries `tasks`, one entry per case it scored (`task` id, the case's own `objective`, its `kind`, its `verdicts`); the Iterations tab's × Dataset views read it and `blackbox check` fails without it (blackbox_agent viewer/CONTRACT.md §29).
 - **What a solution may know**: `<the boundary: what goes in, what comes out>` (fill in).

@@ -5,7 +5,7 @@ tab's Iteration × Dataset views (a leaderboard pivot whose rows are iterations 
 Generic over every dataset a box's scorecards carry: every `solutions/<id>/scorecard*.json` of a scored iteration is
 read (the dev one, a holdout one, one per extra dataset or speed a box adds), and its columns are what the card itself
 says: `deployment.name`, `dataset.name`, `split` (the card's, else its dataset's), `dataset.speed` where the box records
-one. Nothing names trajectory_tracking_agent's ur5e_alone / workspace / v2: a box that scores a second dataset gets a
+one (a task's own `speed` wins, §29). Nothing names trajectory_tracking_agent's ur5e_alone / workspace / v2: a box that scores a second dataset gets a
 second column group with no change here. WHY (Zach, 2026-11-25): "Iteration x Dataset basically … as simple as just
 adding these views to the iteration page … and then kinda like enriching the filter with that information", and "lots
 of filters on the rows, but no filters on the columns! I should be able to select which different datasets etc I want
@@ -89,8 +89,9 @@ def fold(facts: dict):
                 failed = sorted(g for g, ok in verdicts.items() if ok is False)
                 row = {"solution": sid, "n": it.get("n"), "deployment": _str(dep.get("name")), "dataset": dataset or stem,
                        "split": split}
-                if speed is not None:
-                    row["speed"] = speed
+                own = _num(task.get("speed"))  # §29: a task's own speed (one that varies per case) wins over the card's
+                if (own if own is not None else speed) is not None:
+                    row["speed"] = own if own is not None else speed
                 row.update({"kind": _str(task.get("kind")), "task": task["task"], "value": _num(task.get("objective")),
                             "gates_passed": sum(1 for ok in verdicts.values() if ok is True), "gates": len(verdicts)})
                 if failed:

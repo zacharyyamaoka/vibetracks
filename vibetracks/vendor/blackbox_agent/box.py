@@ -141,6 +141,9 @@ def check(box: Path, ref: str = "HEAD") -> tuple[list[str], list[str]]:
     need_problems, need_notes = needs_findings(tracked, text)
     problems += need_problems
     notes += need_notes
+    breakdown_problems, breakdown_notes = breakdown_findings(tracked, text)
+    problems += breakdown_problems
+    notes += breakdown_notes
     if "site/index.html" in tracked:  # the pre-package layout: the box's copy of the landing, which no longer wins
         problems.append(STRAY_LANDING)
     if "tools/bb/VENDOR.json" in tracked:
@@ -242,6 +245,84 @@ def format_problems(tracked: set[str], text) -> list[str]:
         found += fb.problems(path, front(path)[0])
     return [f"[{p['lint']}] {p['where']}: {p['what']}; fix: {p['fix']}" for p in found]
 
+
+
+CARD = re.compile(r"^solutions/([^/]+)/scorecard[^/]*\.json$")
+BREAKDOWN_FIX = ("add `tasks`: one entry per case the ruler scored, each {\"task\": its id, \"objective\": its own number "
+                 "(null when it has none), \"kind\": the group it belongs to, \"verdicts\": {gate: true|false}}, plus "
+                 "`speed` where it has one (viewer/CONTRACT.md §29); without it the Iterations tab's × Dataset, "
+                 "× Dataset · by family, Progress by dataset and Task rows views are empty")
+
+
+def task_problems(tasks) -> list[str]:
+    """The entries of a scorecard's `tasks` list that break §29's shape, each as `tasks[i]: what`."""
+    if not isinstance(tasks, list) or not tasks:
+        return ["`tasks` is not a non-empty list"]
+    out = []
+    for i, t in enumerate(tasks):
+        if not isinstance(t, dict):
+            out.append(f"tasks[{i}] is not an object")
+            continue
+        why = []
+        if not (isinstance(t.get("task"), str) and t["task"].strip()):
+            why.append("no `task` id")
+        o = t.get("objective", "missing")
+        if o == "missing":
+            why.append("no `objective` (null when the case has none)")
+        elif o is not None and (isinstance(o, bool) or not isinstance(o, (int, float))):
+            why.append("`objective` is not a number or null")
+        if "verdicts" in t and not (isinstance(t["verdicts"], dict)
+                                    and all(isinstance(v, bool) for v in t["verdicts"].values())):
+            why.append("`verdicts` is not {gate: true|false}")
+        if why:
+            out.append(f"tasks[{i}] has " + ", ".join(why))
+    return out
+
+
+def breakdown_findings(tracked: set[str], text) -> tuple[list[str], list[str]]:
+    """CONTRACT §29: the newest scored iteration's scorecards each carry a per-task breakdown (`tasks`); older
+    scorecards without one are counted in a note (the next re-score fills them). WHY a problem, not a note (Zach,
+    2026-11-27): "all boxes we are going to evaluate the performance of iterations on something"; only 16 of ~64 boxes
+    wrote one, under §28's name, and the Iterations tab's views vanished on the rest without a word."""
+    cards: dict[str, list[str]] = {}
+    for p in sorted(tracked):
+        m = CARD.match(p)
+        if m:
+            cards.setdefault(m.group(1), []).append(p)
+    if not cards:
+        return [], []
+    newest = None
+    for line in (text("ledger.jsonl") or "").splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict) and row.get("solution") in cards:
+            newest = row["solution"]
+    problems: list[str] = []
+    older = 0
+    for sid, paths in cards.items():
+        for path in paths:
+            try:
+                card = json.loads(text(path) or "null")
+            except json.JSONDecodeError:
+                continue  # an unreadable card is the fold's problem, said where it reads it
+            if not isinstance(card, dict):
+                continue
+            if sid != newest:
+                older += not (isinstance(card.get("tasks"), list) and card["tasks"])
+                continue
+            if "tasks" not in card:
+                problems.append(f"[no-breakdown] {path}: the newest scored iteration's scorecard has no per-task "
+                                f"breakdown; fix: {BREAKDOWN_FIX}")
+                continue
+            bad = task_problems(card["tasks"])
+            if bad:
+                problems.append(f"[bad-breakdown] {path}: {'; '.join(bad[:6])}"
+                                f"{f' (and {len(bad) - 6} more)' if len(bad) > 6 else ''}; fix: {BREAKDOWN_FIX}")
+    notes = [f"{older} older scorecard(s) carry no `tasks` breakdown (viewer/CONTRACT.md §29): the × Dataset views "
+             f"skip those iterations until they are re-scored"] if older else []
+    return problems, notes
 
 def names_module():
     """The fold's folds/_bb_names.py: iteration names and predictions (viewer CONTRACT §24), the rules the fold reads by."""
