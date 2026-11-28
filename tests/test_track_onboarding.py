@@ -315,7 +315,7 @@ def test_new_report_requires_traceable_prior_art(fixture):
                 "source link in every entry")
 
 
-def test_new_report_requires_a_committed_dashboard_workspace(fixture):
+def test_new_report_accepts_a_committed_analysis_link_or_legacy_workspace(fixture):
     _, vt, folder, _ = fixture
     ideas = "\n".join(f"- [ ] {title} ^I-{index:03}" for index, title in enumerate(ENTRIES["idea-queue"][1], 1))
     put(folder, "ideas.md", f"## I'll try\n\n{ideas}\n")
@@ -327,7 +327,16 @@ def test_new_report_requires_a_committed_dashboard_workspace(fixture):
     assert code == 0 and early["onboarding"][0]["status"] == "pending"
     code, overdue = lint()
     assert code == 1 and overdue["onboarding"][0]["status"] == "invalid"
-    assert "site/nav.json" in overdue["onboarding"][0]["message"]
+    assert "html: ../site/analysis/new-track-report.html" in overdue["onboarding"][0]["message"]
+    put(folder, onboarding.INDEX, '---\nhtml: ../site/analysis/wrong.html\n---\n' + index_for())
+    commit(folder, "Link the wrong HTML file")
+    assert lint()[1]["onboarding"][0]["status"] == "invalid"
+    put(folder, onboarding.INDEX, '---\nhtml: "../site/analysis/new-track-report.html"\n---\n' + index_for())
+    assert lint()[1]["onboarding"][0]["status"] == "invalid"
+    commit(folder, "Link the rich report from Analysis")
+    assert lint()[1]["onboarding"][0]["status"] == "ready"
+
+    put(folder, onboarding.INDEX, index_for())
 
     nav = json.loads((Path(boxes.__file__).resolve().parents[1]
                       / "vendor/blackbox_agent/template/site/nav.json").read_text())

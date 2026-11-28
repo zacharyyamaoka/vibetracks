@@ -152,13 +152,11 @@ Put the same review in `analysis/new-track-report.md`, headed `# New Track Repor
 `![First sprint and its checkpoints](../site/analysis/first-sprint.svg)`. This is the locally rendered report
 under **Black box → Analysis**. Generate both forms together from the same content if that is easier to maintain.
 
-For the standalone HTML, add a workspace to `site/nav.json` using the same shape as other authored views.
-Start from the stock nav template if none is committed. Append
-`{"id":"new-track-report","label":"New Track Report","group":"box","href":"analysis/new-track-report.html"}`
-to `dashboards`, and `"new-track-report"` to `order`. The linter checks this committed entry for new tracks.
-Keep the current landing, home, groups, and other views.
-The report also has a direct URL under `/box/<track-id>/analysis/new-track-report.html`. Keep both forms in Git
-and use the new track's own evidence and decisions in each.
+Set `html: ../site/analysis/new-track-report.html` in the Markdown note's front matter. Open the row in
+**Black box → Analysis** to see the HTML preview, switch to Markdown, or use **Open full page**. Register the
+report in `sources/README.md` with links to both forms. The viewer also lists it under **References → Analysis reports**.
+Keep `site/nav.json` for live workspaces. The onboarding check also accepts a valid legacy report workspace during
+the transition. The direct HTML URL is `/box/<track-id>/analysis/new-track-report.html`.
 
 After the early success and prior-art update, share the full idea queue and strategy, the three goals with your
 pick, the current measurement or “unmeasured,” and the report link in chat. Start the first experiment immediately.

@@ -18,7 +18,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 from . import boxes, config, rules
 from .check import front_matter
-from ..vendor.blackbox_agent.fold.folds import _goals_format
+from ..vendor.blackbox_agent.fold.folds import _goals_format, _notes
 from ..vendor.blackbox_agent.fold.lib import ideas_parse
 
 
@@ -433,8 +433,8 @@ def _working_plan_problem(folder: Path, revision: str, report: _Report, version:
     return None
 
 
-def _workspace_problem(folder: Path, revision: str) -> str | None:
-    # WHY: the Analysis note and the detailed HTML review are opened through separate app controls.
+def _legacy_workspace_problem(folder: Path, revision: str) -> str | None:
+    # Older tracks registered their rich report in the workspace switcher.
     blob = _file_object(folder, revision, NAV)
     if not blob:
         return f"commit {NAV} so the full New Track Report opens from the dashboard switcher"
@@ -475,8 +475,8 @@ def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str
         return "missing", f"commit {missing} so the New Track Report opens from Analysis"
     try:
         text = _committed_text(folder, index).removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-        header = re.match(r"^---[ \t]*\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\n|$)", text, re.M)
-        body = text[header.end():] if header else text
+        fields, body = _notes.front_matter(text)
+        html_path = dict(fields).get("html")
         shown_title = _analysis_title(body)
         if shown_title != "New Track Report":
             current = repr(shown_title) if shown_title is not None else "the file name"
@@ -510,8 +510,13 @@ def _quality(folder: Path, revision: str, track: str, version: int) -> tuple[str
         return "invalid", problem
     if version >= 6 and (problem := _prior_art_problem(folder, revision, parser)):
         return "invalid", f"{REPORT}: {problem}"
-    if version >= 7 and (problem := _workspace_problem(folder, revision)):
-        return "invalid", problem
+    if version >= 7:
+        linked = (isinstance(html_path, str) and not re.search(r"[:\\?#%\x00-\x1f]", html_path)
+                  and not html_path.startswith("/")
+                  and posixpath.normpath(posixpath.join(posixpath.dirname(INDEX), html_path)) == REPORT)
+        if not linked and (legacy_problem := _legacy_workspace_problem(folder, revision)):
+            return "invalid", (f"{INDEX} needs html: ../{REPORT} in its front matter. "
+                               f"For legacy tracks, {legacy_problem}")
     return "ready", f"{REPORT} is ready in Analysis"
 
 
