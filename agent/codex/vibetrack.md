@@ -35,4 +35,6 @@ subsequent milestones through verified track success. A completed report or firs
 Honor any explicit request to stop at setup or review.
 
 For an existing track, follow the skill's `vt bind` flow and read its `AGENTS.md` and `OBJECTIVES.md` first. For a
-legacy note-form track use `vt brief <track>`.
+legacy note-form track use `vt brief <track>`. Every report you write for a track's work also gets an entry in that box's Analysis
+(the Blackbox skill's "Add an Analysis report"), wherever the code or the report file lives; check the row in
+Black box → Analysis before handing over.

@@ -64,6 +64,16 @@ solution, score it, keep the losers), and its OBJECTIVES.md is the whole outside
 space (PEP 0011, the older form) is worked through `vt brief <track>`, `vt claim` and `vt remember`; every `vt` verb is
 yours too (PEP 0011 §16).
 
+**Every report for a track lands in its Analysis tab.** A report you write for a track's work (an HTML report, a
+study, a proposal round, a comparison) gets an entry in that track's box, wherever the code or the report file
+lives: the Analysis tab reads only the box's committed files, so a report left in a code repo's `reports/` folder
+never appears there. Follow the Blackbox skill's "Add an Analysis report" (Markdown under `analysis/`, the rich
+page and its media under `site/analysis/`); a report that must also stay in the code repo is copied, with its
+media, not linked. Before handing over, open Black box → Analysis and find the row for each report this work
+produced. A report in another repo's `reports/` folder with no Analysis row is not handed over yet.
+WHY (Zach, 2026-11-28, on the Like Keras Agent's Analysis tab showing only PROGRESS.md while its reports sat in
+`~/like_keras/reports/`): "all reports related to the tracks should show up in analysis!"
+
 When `/vibetrack <track-id>` names a registered box without a narrower task, run `vt check --onboarding --json .`
 in its checkout before picking work. Do the same when Zach asks to finish setup or repeats a new-track request
 for that box. If the report status is `pending`, `missing`, or `invalid`, complete the missing onboarding steps
