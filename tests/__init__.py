@@ -42,3 +42,8 @@ def _sandbox() -> str | None:
 
 
 GATE_TMP = _sandbox()
+
+# WHY: `vt new` writes an AGENT note into the vault (core/agent_note.py). The gate never touches Zach's real vault: an
+# empty VT_VAULT turns the step off; tests/test_agent_note.py sets its own temporary vault.
+if os.environ.get("VT_LIVE") != "1":
+    os.environ.setdefault("VT_VAULT", "")

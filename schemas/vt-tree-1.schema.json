@@ -99,6 +99,12 @@
                 ]
               }
             }
+          },
+          "vault_note": {
+            "description": "The track's AGENT - <name>.md hub note in the vault root (absolute path), written by vt new and python3 -m vibetracks.core.agent_note (Zach, 2026-11-29). Absent on a machine with no vault.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
           }
         }
       }

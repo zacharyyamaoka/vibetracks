@@ -1,6 +1,6 @@
 ---
 name: vibetrack
-description: Create a Vibe Tracks track and own its work through verified success, finish onboarding, or brief or work an existing track. Use on /vibetrack, "a new track for X", "make a black box agent for X", or "brief me on the track".
+description: Create a Vibe Tracks track and own its work through verified success, with its AGENT - <name>.md hub note in the vault, finish onboarding, or brief or work an existing track. Use on /vibetrack, "a new track for X", "make a black box agent for X", or "brief me on the track".
 ---
 
 # /vibetrack
@@ -22,6 +22,10 @@ Read the [new-track checklist](references/new-track.md) for the repo files, revi
    closest relevant parent from `vt tree list` or leave it top-level and state your assumption. Run
    `vt create "<X> Agent" --parent <id> --dir ~/<x>_agent`, omitting `--parent` for top-level placement. Save the
    request, provenance, constraints and findings according to the checklist so a fresh agent can work from the box.
+   **Every track has a vault hub note**, `~/zach_brain/AGENT - <name>.md`: `vt create` finds or makes it and prints
+   it (`agent_note` in `--json`); see [the AGENT note](references/new-track.md#the-agent-note) for filling and linking it.
+   WHY (Zach, 2026-11-29): *"when I do /vibetrack it also makes sure that its create like an associated AGENT - ... .md
+   file in my personal vault"*.
 3. **Research and share the working choice.** Follow the local pass with a search of online primary sources.
    As soon as the evidence supports a choice, post three objective and gate proposals, the five sources that
    most influenced them, what each taught you and which proposal you are taking. Send this in chat while the
@@ -75,7 +79,8 @@ WHY (Zach, 2026-11-28, on the Like Keras Agent's Analysis tab showing only PROGR
 `~/like_keras/reports/`): "all reports related to the tracks should show up in analysis!"
 
 When `/vibetrack <track-id>` names a registered box without a narrower task, run `vt check --onboarding --json .`
-in its checkout before picking work. Do the same when Zach asks to finish setup or repeats a new-track request
+in its checkout before picking work, and `python3 -m vibetracks.core.agent_note .` (from `~/vibetracks`, the box's path
+for `.`) so it has its AGENT note too. Do the same when Zach asks to finish setup or repeats a new-track request
 for that box. If the report status is `pending`, `missing`, or `invalid`, complete the missing onboarding steps
 in place using its current decisions, ruler, ideas and scores. A `ready` result or a box without an onboarding
 record follows the existing-track workflow. A briefing or one-off request keeps its requested scope.

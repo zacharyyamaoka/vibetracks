@@ -21,7 +21,9 @@ An explicit briefing, one-off task, setup-only request or review-first request t
 
 For a new track, check the vault (including Sources), existing tracks and online primary sources. If this repeats
 an earlier new-track request for an unfinished registration, complete that track's setup in place. Use `vt create`
-to scaffold a track that needs a new registration. Before freezing the ruler, post three measurable success
+to scaffold a track that needs a new registration; it also finds or makes the track's vault hub note,
+`~/zach_brain/AGENT - <name>.md` (for an existing track: `python3 -m vibetracks.core.agent_note <box>` from
+`~/vibetracks`). Fill and link it as the checklist's **The AGENT note** says, never overwriting an existing note. Before freezing the ruler, post three measurable success
 proposals with hard gates, five sources with specific lessons, and your choice in chat. Keep working unless Zach
 asked to review first. Seed and share at least ten experiments with the reason for their order. Offer three
 first-sprint goals, choose one of at most a week, and start the work. Commit the media-rich New Track Report and

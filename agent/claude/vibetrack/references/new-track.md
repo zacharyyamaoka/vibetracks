@@ -24,6 +24,27 @@ An explicit briefing, one-off task, setup-only request or review-first request t
   its provenance. Check references, quotations and media before committing or publishing. Preserve research
   implications in `REFERENCES.md`. Link the spec, references, active sprint and Analysis report from `AGENTS.md`.
 
+## The AGENT note
+
+Zach, 2026-11-29: *"when I do /vibetrack it also makes sure that its create like an associated AGENT - ... .md file in
+my personal vault"*. Every track has one hub note in the vault root, `~/zach_brain/AGENT - <name>.md`, linked both ways.
+
+- **Made by the tool.** `vt create` (and the sidebar's Create) finds the track's note, matched by `repo:` (the box
+  folder), `track:` or an alias whatever its name, or makes it from [the template](agent-note-template.md) with a plain
+  file write. It records the note as `vault_note` on the track's tree entry. For a track made before this rule, or
+  found with no note, run `python3 -m vibetracks.core.agent_note <box folder>` from `~/vibetracks`: same steps, and
+  a second run writes nothing.
+- **Never overwrite an existing note.** Add what it lacks (the `agent_note.missing` list, e.g. its `repo:`) and any
+  other link through `python3 ~/zach_brain/Settings/Scripts/obsidian-edit.py` (`set-property`, `under-heading`,
+  `append --once-marker`), never Edit/Write: Obsidian's autosave clobbers raw writes. Do not touch a note another
+  session is writing (a fresh mtime).
+- **Fill it during onboarding**, in the existing AGENT notes' style: `agent`, `ai model` and `conversation`
+  properties from this session; the request quoted in Zach's words with its source; Purpose; the chosen objective, KPI
+  and gates (also in the frontmatter); the New Track Report link; a dated line under Current status as the work moves.
+  The note was made new, so a direct edit is safe only until Obsidian has opened it; after that use `obsidian-edit.py`.
+- **Link back from the box.** Add one line to the box's `README.md` naming the hub note
+  (`Vault hub note: ~/zach_brain/AGENT - <name>.md`) and commit it with the onboarding files.
+
 ## Research before defining success
 
 - Search the whole `~/zach_brain` vault, including imported `Sources/`, as well as the available chat and

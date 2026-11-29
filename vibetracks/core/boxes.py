@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .. import oslock
+from . import agent_note
 
 SCHEMA = "vt-tree/1"
 FILE = "tree.json"
@@ -1334,6 +1335,16 @@ def make(title: Any, parent: str | None = None, dest: str | None = None, source:
             after, _ = apply(after, "move", {"id": said["id"], "parent": parent, "after": src_track})
         # WHY stamp the creation operation, even if discovery just listed the folder: Git dates can't distinguish imports.
         _by_id(after)[said["id"]]["onboarding"] = onboarding
+        # Every track gets its AGENT - <name>.md hub note in the vault, linked both ways (Zach, 2026-11-29: "when I do
+        # /vibetrack it also makes sure that its create like an associated AGENT - ... .md file in my personal vault").
+        # WHY never fatal: the box and its tree entry are the track; a vault that can't be written is said, not raised.
+        try:
+            note = agent_note.ensure(title, folder, said["id"], parent=parent,
+                                     parent_folder=find(after, parent) if parent else None)
+        except Exception as error:  # noqa: BLE001
+            note = {"error": f"{type(error).__name__}: {error}", "said": f"no vault note ({error})"}
+        if note.get("path"):
+            _by_id(after)[said["id"]]["vault_note"] = note["path"]
         if after != before:
             if setup:
                 done_setup = _ensure_machine()
@@ -1342,9 +1353,10 @@ def make(title: Any, parent: str | None = None, dest: str | None = None, source:
             write(path, after)
     where = f" under {parent}" if parent else ""
     said = {"id": said["id"], "path": short_path(folder), "folder": str(folder), "title": title, "parent": parent,
-            "made_by": made_by, "published": published,
+            "made_by": made_by, "published": published, "agent_note": note,
             "said": f"made {short_path(folder)} {made_by}: a git repo with one commit, listed as {said['id']}{where}"
-                    + (f"; published {published} ({'public' if public else 'private'})" if published else "")}
+                    + (f"; published {published} ({'public' if public else 'private'})" if published else "")
+                    + (f"; {note['said']}" if not note.get("skipped") else "")}
     if publish_error is not None:
         raise TreeError(f"{said['said']}; but publishing failed: {publish_error}. Publish it with: gh repo create "
                         f"{folder.name} {'--public' if public else '--private'} --source {short_path(folder)} --push", 502)
