@@ -267,6 +267,10 @@ data-ui 0.1.0 is MIT. Read from the bundles' own inputs at build time (build.mjs
 - vis-timeline@8.5.5 ((Apache-2.0 OR MIT))
 - zustand@4.5.7 (MIT)
 
+## Copied whole into dist/like-obsidian/
+
+- like_obsidian_md_viewer @ 287c906 (MIT; a fork of kenforthewin/atomic-editor; its LICENSE is dist/like-obsidian/LICENSE, its own bundled packages are CodeMirror 6, Lezer and MathJax, MIT and Apache-2.0)
+
 ## Installed for the views not built yet (bundled when their view lands)
 
 - ajv@8.18.0 (MIT)
