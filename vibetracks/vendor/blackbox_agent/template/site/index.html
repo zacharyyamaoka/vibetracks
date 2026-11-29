@@ -80,16 +80,28 @@
 </header>
 <main class="wrap">
   <section class="hero" id="goal">
-    <p class="eyebrow">The goal</p>
-    <h1>{{name}}</h1>
-    <p class="goal" id="remit">A black-box agent: a frozen ruler, a scored population, one number that goes down.</p>
-    <p class="from" id="remit-from">The template's sentence, until the box's <code>status.json</code> names its <code>remit</code></p>
-    <div class="cta">
-      <a class="btn btn-primary btn-lg" href="dashboard/#overview" data-open-dashboard>Open the dashboard <span aria-hidden="true">→</span></a>
-      <a class="btn btn-secondary btn-lg" href="https://github.com/{{owner}}/{{repo}}">GitHub</a>
+    <!-- nav.json's landing.hero (CONTRACT §30) fills this: its headline, plain-words line and status in .hero-copy, its
+         clip beside it. Without landing.hero nothing here changes. -->
+    <div class="hero-copy">
+      <p class="eyebrow">The goal</p>
+      <h1>{{name}}</h1>
+      <p class="goal" id="remit">A black-box agent: a frozen ruler, a scored population, one number that goes down.</p>
+      <p class="from" id="remit-from">The template's sentence, until the box's <code>status.json</code> names its <code>remit</code></p>
+      <div class="cta">
+        <a class="btn btn-primary btn-lg" href="dashboard/#overview" data-open-dashboard>Open the dashboard <span aria-hidden="true">→</span></a>
+        <a class="btn btn-secondary btn-lg" href="https://github.com/{{owner}}/{{repo}}">GitHub</a>
+      </div>
     </div>
   </section>
   <section class="block" id="progress">
+    <!-- the result cards (CONTRACT §30): one per landing.progress_metrics reading an admissible iteration has measured.
+         WHY inside Progress, above the chart: Progress stays the first block after the goal (Zach, 2026-11-27), and the
+         cards are its answer per case before the chart shows how it got there. Hidden until there is a card. -->
+    <div id="results" hidden>
+      <h2>Results</h2>
+      <p class="lede" data-results-text hidden></p>
+      <div class="lb-cards"></div>
+    </div>
     <div class="progress-heading">
       <h2>Progress</h2>
       <label class="metric-picker" hidden>Track <select id="progress-metric"></select></label>
@@ -123,6 +135,7 @@
 <script type="module" src="dashboard/viewer/src/components/bb-gates.js"></script>
 <script type="module">
   import { progressMetrics, progressState, coversScoring } from './dashboard/viewer/src/site/landing-metrics.js';
+  import { mountLandingBlocks } from './dashboard/viewer/src/site/landing-blocks.js';
   import { fetchJson as json } from './dashboard/viewer/src/core/context.js';
   // the goal in the box's own words (its fold's about.remit) and every dashboard nav.json lists, so this page never
   // goes stale when the box adds one
@@ -172,6 +185,8 @@
       document.getElementById('remit').textContent = s.about.remit.replace(/^./, (c) => c.toUpperCase()) + '.';
       document.getElementById('remit-from').innerHTML = 'From <code>status.json</code> (its <code>remit</code>), as the box\'s fold reads it (<code>data/state.json</code>)';
     }
+    // the hero and the result cards, from the box's nav.json; after the remit above, so the box's plain-words line wins
+    mountLandingBlocks(document, s, nav, new URL('nav.json', location.href).href);
     // the objective as the box declares it; what it does not declare is said, never filled in
     const o = s.objective || {};
     const dir = o.direction === 'higher' ? 'higher' : 'lower';
