@@ -195,6 +195,25 @@ with no replay, no overview and a headline of 0.
 - **Look at it.** Build the site, open the landing and the dashboard's first tab, screenshot both and read them.
   The test: from that one screen, without clicking, can Zach tell what the track does and how it is doing? Put
   both screenshots at the top of the handoff next to the report link.
+- **Prior context, first tab.** A track page must give the context on its own. Add a `Start here: context` dashboard,
+  first in `order` (`analysis/context.md`, rendered into `site/analysis/`) with these sections:
+  - the answer to Zach's open question in plain words;
+  - where things stand, with file paths and shas;
+  - the dated decisions that led here, each quoting his words with the daily-note line;
+  - the open design forks.
+
+  Add a `History` dashboard listing the chats that built the track and its ideas: date, account, what each decided.
+  Each opens its condensed, redacted transcript in the stock reader (`~/ai_transcript_viewer_agent`). Lead the
+  landing's `overview` with a `Start here` item that points to both.
+  WHY (Zach, 2026-11-29, Hardware Interface track): "I go onto the track but its not clear to me the prior context",
+  "I was hoping to see my old transcripts in the track", "generally I am just not seeing the context I want to see".
+  It had a report and a grid, and none of the thinking that produced them.
+- **The live-page link must open.** A private repo's README live-page line names its Cloudflare host
+  (`<repo>.zacharyyamaoka.com`), never github.io. Before the handoff, check that the hosted URL answers. If it does
+  not, say so plainly in the README line and the handoff, along with the blocker, and give the local
+  `vt serve` link instead.
+  WHY (Zach, 2026-11-29): "the landing page doesn't work". hardware_interface_agent was private, pointed at
+  github.io, and its Pages runs never started because of Actions billing.
 
 Put the same review in `analysis/new-track-report.md`, headed `# New Track Report`. Use the four H2 headings
 **Success proposals**, **Prior art**, **Idea queue**, and **Sprint goals**. Include a repo-relative image, for example
