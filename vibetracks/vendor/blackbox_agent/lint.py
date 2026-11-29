@@ -5,6 +5,8 @@
     broken-link     a relative link or picture in a tracked .md lands on no file tracked at the ref; one that leaves the
                     box (../ past its root) is the same problem, said so
     missing-path    a path the format requires (REQUIRED) is not tracked
+    hidden-analysis a report, proposal or analysis file (.md/.html under reports/, analysis/, proposals/) sits in the
+                    checkout but git ignores it (.gitignore or .git/info/exclude), so the Analysis tab never lists it
 
 Which links count: a relative path that lands on a tracked file, or any absolute URI, a private root's included (a note
 or a chat only one machine can open, e.g. chat://…). Whether such a root resolves is its resolver's business; this only
@@ -49,7 +51,16 @@ LINTS = {
     "broken-link": "a relative link lands on a file the box tracks",
     "missing-path": "the format's required paths exist",
     "home-path": "no tracked text file names a machine's home directory",
+    "hidden-analysis": "no report, proposal or analysis in the checkout is hidden from git",
 }
+# WHY hidden-analysis (Zach, /rate bad 2026-11-28: "all reports related to the tracks should show up in analysis!"):
+# like_keras_agent had `reports/` in .git/info/exclude, so its report was never committed and the Analysis tab, which
+# reads git only, never showed it. The media convention stays: a page under a `media/` folder is the gitignored copy
+# that inlines captures (the text-only page beside it is the committed one).
+ANALYSIS_DIRS = ("reports", "analysis", "proposals")
+# a vendored part or a build inside them is not analysis (viewer/tools/folds/analysis.py BUILT, the same set; scene_db_agent
+# keeps proposals/pages/out/v1..v5 gitignored on purpose)
+BUILT = {"vendor", "node_modules", "out", "build", "dist", "media"}
 # WHY every tracked file, not only the built site (2026-11-25): trajectory_tracking_agent's public main carried a
 # home path in a .py docstring from a5d5982 while check read only the site. Lifted from that box's own
 # tests/test_no_private_paths.py: a line that defines or names the guard is the one exemption. Machine home paths
@@ -236,8 +247,31 @@ def lint(box: Path, sha: str, tracked: set[str]) -> tuple[list[Finding], list[st
             continue
         findings += doc_findings(doc, docs[doc].decode(errors="replace"), tracked, dirs, sha)
     findings += home_findings(box, sha, tracked)
+    findings += hidden_findings(box)
     return findings, notes
 
+
+def hidden_findings(box: Path) -> list[Finding]:
+    """Each .md/.html under reports/, analysis/ or proposals/ in the checkout that git ignores, with the rule that hides it."""
+    if _git(box, "rev-parse", "--is-inside-work-tree").strip() != b"true":
+        return []
+    raw = _git(box, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", *ANALYSIS_DIRS)
+    paths = sorted(p for p in raw.decode(errors="replace").split("\0")
+                   if p.endswith((".md", ".html")) and not BUILT.intersection(p.split("/")[:-1])
+                   and not any(part.startswith(".") for part in p.split("/"))
+                   and (not p.startswith("reports/") or p.count("/") == 1))  # the fold reads reports/*.html|md only
+    if not paths:
+        return []
+    rules = {}
+    # `check-ignore -v -z`: four NUL-separated fields per path (source, line, pattern, path)
+    fields = _git(box, "check-ignore", "-v", "-z", "--no-index", "--stdin",
+                  stdin="".join(p + "\0" for p in paths).encode()).decode(errors="replace").split("\0")
+    for i in range(0, len(fields) - 3, 4):
+        rules[fields[i + 3]] = f"`{fields[i + 2]}` in {fields[i]}:{fields[i + 1]}"
+    return [Finding("hidden-analysis", p, f"is in the checkout but git ignores it ({rules.get(p, 'an ignore rule')}), so "
+                    f"the Analysis tab never lists it",
+                    "drop that rule and commit the file (a page that inlines media: keep that copy under a media/ "
+                    "folder and commit a text-only page)") for p in paths]
 
 def home_findings(box: Path, sha: str, tracked: set[str]) -> list[Finding]:
     """A machine's home path in any tracked text file (the box may be public, now or later)."""

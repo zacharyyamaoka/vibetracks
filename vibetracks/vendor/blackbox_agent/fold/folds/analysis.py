@@ -5,10 +5,15 @@ can also just have like plain markdown files I write, etc."
 
 One row per file that analyses the box, newest change first. Every `report_files` row (§3.2, the S0 fold's list: the
 landing and proposal pages, `reports/*.html`, the site's charts, PROGRESS.md, decision records, `ablations/*.md`), plus
-`analysis/**` (.md and .html) and the `.md` files beside the reports (`reports/*.md`). Each row adds:
+`analysis/**` (.md and .html), the `.md` files beside the reports (`reports/*.md`) and every proposal round
+(`proposals/**`, .md and .html; a round folder's README.md is its summary, so it is a row there). Each row adds:
 
-- `type`: `report` (an HTML page or a chart), `study` (a study file, `ablations/*.md`), or `markdown` (any other .md: a
-  note someone wrote, the progress digest, a decision record). The tab's facet.
+- `type`: `report` (an HTML page or a chart), `study` (a study file, `ablations/*.md`), `proposal` (a file under
+  `proposals/`), or `markdown` (any other .md: a note someone wrote, the progress digest, a decision record). The tab's
+  facet.
+
+WHY proposals/ (Zach, /rate bad 2026-11-28: "all reports related to the tracks should show up in analysis!"):
+like_keras_agent kept two proposal rounds as Markdown in proposals/<topic>/ (README.md + P1..P5) and the tab showed none.
 - `_note`: a Markdown file's whole text (the side panel opens it in the Obsidian-parity viewer); `title` from its first
   `# ` heading when the row had only a file name.
 - `url`: the file on the box's repo at the commit read (`about.url` + `/blob/<sha>/<path>`), when the box names its repo.
@@ -30,9 +35,24 @@ import _notes  # noqa: E402
 
 
 def type_of(path: str) -> str:
+    if path.startswith("proposals/"):
+        return "proposal"
     if path.endswith(".md"):
         return "study" if re.match(r"^ablations/[^/]+\.md$", path) else "markdown"
     return "report"
+
+
+# WHY not these folders: a proposal round's vendored parts and built pages are not proposals (scene_db_agent commits
+# proposals/pages/vendor/data-ui/LICENSES.md; its proposals/pages/out/v1..v5 is a build). blackbox check's
+# hidden-analysis lint (package lint.py BUILT) skips the same set.
+BUILT = {"vendor", "node_modules", "out", "build", "dist"}
+
+
+def is_proposal(path: str) -> bool:
+    """A committed proposal file: proposals/** .md or .html, no dot file, dot folder, vendored part or build on the way."""
+    parts = PurePosixPath(path).parts
+    return (path.startswith("proposals/") and path.endswith((".md", ".html"))
+            and not any(part.startswith(".") for part in parts) and not BUILT.intersection(parts[:-1]))
 
 
 def fold(facts: dict):
@@ -42,11 +62,13 @@ def fold(facts: dict):
     have = {r["path"] for r in rows}
     extra = [p for p in t.files if (p.startswith("analysis/") and p.endswith((".md", ".html")) and "/." not in p
                                     and not PurePosixPath(p).name.startswith(".") and PurePosixPath(p).name != "README.md")
-             or re.match(r"^reports/[^/]+\.md$", p)]
+             or re.match(r"^reports/[^/]+\.md$", p) or is_proposal(p)]
     for path in sorted(set(extra) - have):
         last = t.last_change(path) or {}
         first = t.git("log", t.sha, "--diff-filter=A", "--format=%cI", "--", path).split()
-        rows.append({"path": path, "kind": "analysis note" if path.endswith(".md") else "report",
+        kind = (("proposal round" if PurePosixPath(path).name == "README.md" else "proposal") if is_proposal(path)
+                else "analysis note" if path.endswith(".md") else "report")
+        rows.append({"path": path, "kind": kind,
                      "title": PurePosixPath(path).name, "date": last.get("date"), "sha": last.get("sha"),
                      "format": PurePosixPath(path).suffix.lstrip(".") or None, "added": first[-1] if first else None})
     repo = (state.get("about") or {}).get("url")
