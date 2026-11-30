@@ -944,6 +944,21 @@ def make_handler(served: Served):
                 except TreeError as exc:
                     return self._json(exc.status, {"error": str(exc)})
                 return self._json(200, work)
+            if len(rel) == 4 and rel[:3] == ["data", "local", "transcripts"] and rel[3].endswith(".json"):
+                # The track's earlier chats for the box viewer's transcript reader (core/box_chats.py). WHY ahead of the
+                # build's files: the build only knows the box's committed manifest; Vibe Tracks knows every chat.
+                from ..core import box_chats  # noqa: PLC0415
+
+                ref = query.get("ref", [""])[0]
+                if not box_chats.REF.fullmatch(ref):
+                    ref = box_sites.head(folder) or ""
+                observation = observations.get(track)
+                name = rel[3][:-len(".json")]
+                answer = (box_chats.index(folder, ref, observation) if name == "index"
+                          else box_chats.part(folder, ref, observation, name))
+                if answer is None:
+                    return self._json(404, {"error": "no such transcript"})
+                return self._json(200, answer)
             build = entry.get("site_build") or {}
             how = build.get("kind") or box_sites.kind(folder)
             if not rel or sub.endswith("/"):

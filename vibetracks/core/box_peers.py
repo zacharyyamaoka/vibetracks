@@ -48,12 +48,15 @@ def _joined(ctx, listed: dict[str, Path], *, recent: bool, live_first: bool = Fa
         # WHY use the repo identity as well as cwd: a peer may already be in a sibling git worktree without a bind.
         identity = config.repo_identity(folder)
         repos = [identity[0]] if identity and not identity[0].startswith("local/") else []
-        extra_rules.append(SessionRules(box, cwds=[str(folder.resolve())], repos=repos))
+        # WHY both spellings: a session records the cwd it saw. After a box moves behind a symlink (2026-11-29: 140
+        # repos moved into ~/bam_ws/src/repos, links left at ~/<name>), its earlier sessions name the link's path.
+        extra_rules.append(SessionRules(box, cwds=sorted({str(folder), str(folder.resolve())}), repos=repos))
     if live_first:
         state.reader.session_filter = _local_live_ids(state)
     sessions = state.activity_sessions(include_spool=True)
     shown = {sid for sid, session in sessions.items() if not recent or state.in_window(session)}
     state.join_sessions(sessions, shown, extra_rules=extra_rules)
+    state.all_sessions = sessions
     state.acks = {"ask": {(r["of"].get("sid"), r["of"].get("ask")) for r in state.reader.records
                           if r["type"] == "ack" and (r.get("of") or {}).get("kind") == "ask"}}
     return state
@@ -141,6 +144,57 @@ def _rows(state, track: str) -> list[dict]:
     return rows
 
 
+def _top(sessions: dict, session):
+    """The chat a session belongs to: its parent chain's top (a subagent is part of its parent's work)."""
+    seen = {session.sid}
+    while True:
+        parent = session.parent or (session.sid.split("/", 1)[0] if "/" in session.sid else None)
+        if parent not in sessions or parent in seen:
+            return session
+        seen.add(parent)
+        session = sessions[parent]
+
+
+def chats(state, listed: dict[str, Path]) -> dict[str, list[dict]]:
+    """Every chat that worked on each track, at any time: joined to it, or it or one of its subagents ran in the box's
+    folder. WHY all time and the subagents too (Zach, 2026-11-29, fb-abcf1a5d: "I was hoping to see my old transcripts
+    in the track"): a track is often made by a dispatcher chat that sits in another repo and works in the box only
+    through its subagents, and the roster's 7-day window drops the chats that hold the earlier context."""
+
+    sessions = getattr(state, "all_sessions", {})
+    roots: dict[str, str] = {}
+    for track, folder in listed.items():
+        for spelling in {str(folder), str(folder.resolve())}:
+            roots[spelling] = track
+    found: dict[str, dict] = {track: {} for track in listed}
+
+    def track_of(cwd) -> str | None:
+        if not isinstance(cwd, str) or not cwd.startswith("/"):
+            return None
+        path = Path(cwd)
+        for candidate in (path, *path.parents):     # the longest prefix first: a box inside another box's folder
+            if str(candidate) in roots:
+                return roots[str(candidate)]
+        return None
+
+    for session in sessions.values():
+        hits = {track for track in (session.track, track_of(session.get("cwd"))) if track in found}
+        if not hits:
+            continue
+        owner = _top(sessions, session)
+        for track in hits:
+            found[track][owner.sid] = owner
+    rows = {}
+    for track, owners in found.items():
+        listed_rows = []
+        for session in owners.values():
+            times = sorted(session.times)
+            listed_rows.append({"sid": session.sid, "agent": session.agent, "title": session.get("title"),
+                                "started": times[0] if times else None, "last": times[-1] if times else None})
+        rows[track] = sorted(listed_rows, key=lambda row: (row["started"] or "", row["sid"]))
+    return rows
+
+
 def observation(ctx, listed: dict[str, Path], track: str) -> dict:
     """Snapshot of a track's recent top-level sessions, timestamped by the adapters that observed them."""
     state = _joined(ctx, listed, recent=True)
@@ -157,4 +211,5 @@ def observations(ctx, listed: dict[str, Path], *, live_first: bool = False) -> d
         freshness["history_pending"] = True
         if freshness["coverage"] == "complete":
             freshness["coverage"] = "partial"
-    return {track: {**freshness, "agents": _rows(state, track)} for track in listed}
+    history = chats(state, listed)
+    return {track: {**freshness, "agents": _rows(state, track), "chats": history[track]} for track in listed}
