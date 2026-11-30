@@ -1,12 +1,12 @@
 {
- "repo": "/home/bam/bam_ws/src/repos/data-ui",
+ "repo": "/home/bam/bam_ws/src/dev/data-ui",
  "ref": "main",
- "commit": "138fde22cab93777daee907b3c538110a727ac61",
+ "commit": "ffdc4feba69e78eb6dd9f1a5869907d892e29518",
  "on_main": true,
- "commit_date": "2026-11-29T16:25:28-07:00",
- "subject": "full page: a host-drawn page (an HTML report, a note) gets the whole width, not the 760 px record column",
+ "commit_date": "2026-11-30T15:17:29-07:00",
+ "subject": "data-mesh: a standalone <data-mesh> resolves the --dv-* tokens; its 3D badge reads 3:1 in light and dark",
  "built_with": "node build.mjs (data-ui's npm run build) on a git archive of the commit",
- "manifest_sha256": "44ebacf01af73c6c3e44aca972561e82117111644b0e148e098a49174ea68036",
+ "manifest_sha256": "bcf31ff9194dedcfd7803c83de412908e40bed2bea5376c57cb3d88daf654bc6",
  "files": 280,
  "skipped": {
   "*.map": "source maps: only a debugger asks for them",

@@ -107,7 +107,7 @@ td:not(.dv-num) .dv-cell { justify-content: flex-start; }
 .dv-table .dv-tree-heading .dv-gname { color: var(--dv-muted); }
 .dv-table .dv-count { color: var(--dv-muted); font-weight: 400; margin-left: 8px; font-size: 12px; }
 .dv-summary { font-weight: 400; color: var(--dv-muted); }
-.dv-sumname { font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; opacity: .75; }
+.dv-sumname { font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; opacity: .85; }
 
 /* display types */
 td.dv-d-bar { position: relative; }
@@ -386,7 +386,9 @@ data-views.dv-sheeted > .dv-stage { margin-right: var(--dv-sheet-w, 420px); }
 /* an initials chip before the name, filled with its colour slot (a badge's --dv-badge), the name semibold (Polaris'
    IndexTable primary column) */
 .dv-avatar { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; margin-right: 8px; border-radius: 50%;
-  background: var(--dv-badge, var(--dv-series-1)); color: var(--dv-on-accent); font-size: 8.5px; font-weight: 700; letter-spacing: .02em;
+  background: var(--dv-badge, var(--dv-series-1)); color: var(--dv-on-accent);
+  /* WHY dark differs: dark's --dv-on-accent is a near-black, 2.7:1 on a green slot; a darkened slot under white reads */
+  background: light-dark(var(--dv-badge, var(--dv-series-1)), color-mix(in srgb, var(--dv-badge, var(--dv-series-1)) 60%, #000)); color: light-dark(var(--dv-on-accent), #fff); font-size: 8.5px; font-weight: 700; letter-spacing: .02em;
   line-height: 1; vertical-align: middle; }
 .dv-avatar-name { font-weight: 650; vertical-align: middle; }
 .dv-badge-more { color: var(--dv-muted); font-size: 11.5px; font-weight: 500; }
@@ -398,7 +400,7 @@ data-views.dv-sheeted > .dv-stage { margin-right: var(--dv-sheet-w, 420px); }
 .dv-pager-step { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--dv-radius);
   background: none; color: var(--dv-fg); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
 .dv-pager-step:hover:not(:disabled) { background: var(--dv-hover); }
-.dv-pager-step:disabled { color: var(--dv-muted); opacity: .5; cursor: default; }
+.dv-pager-step:disabled { color: var(--dv-muted); opacity: .85; cursor: default; }
 .dv-pager-step:focus-visible { outline: 2px solid var(--dv-accent); outline-offset: -2px; }
 .dv-pager-range { font-weight: 550; min-width: 2.5em; text-align: center; }
 

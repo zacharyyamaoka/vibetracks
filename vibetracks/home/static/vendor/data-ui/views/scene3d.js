@@ -4765,7 +4765,7 @@ void main() {
 .dv-scene3d-cubebar select { appearance: none; -webkit-appearance: none; text-transform: uppercase; font-weight: 600; letter-spacing: .02em; text-align: center; field-sizing: content; max-width: 7em; }
 .dv-scene3d-cubebar button:hover, .dv-scene3d-cubebar select:hover { color: var(--dv-fg); background: var(--dv-hover); }
 .dv-scene3d-cubebar button:focus-visible, .dv-scene3d-cubebar select:focus-visible { outline: 2px solid var(--dv-accent); }
-.dv-scene3d-cubebar .dv-scene3d-dot { opacity: .5; }
+.dv-scene3d-cubebar .dv-scene3d-dot { opacity: .85; } /* 3:1 in light and dark (theme check 2026-11-30) */
 
 /* the 2D axes: labels sit centred on their ticks (x) or beside them (y), so a label's box centre is its tick */
 .dv-scene3d-axes { position: absolute; inset: 0; color: var(--dv-s3-label); font-variant-numeric: tabular-nums; }

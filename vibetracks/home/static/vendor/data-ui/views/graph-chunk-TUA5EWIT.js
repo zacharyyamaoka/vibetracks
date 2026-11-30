@@ -1,0 +1,3 @@
+/* data-ui 0.1.0 · view: graph · bundles listed in ../LICENSES.md */
+import{a as t}from"./graph-chunk-KO2VFWV6.js";var s=class{constructor(i){this.init=i,this.records=this.init()}static{t(this,"ImperativeState")}reset(){this.records=this.init()}};export{s as a};
+//# sourceMappingURL=graph-chunk-TUA5EWIT.js.map

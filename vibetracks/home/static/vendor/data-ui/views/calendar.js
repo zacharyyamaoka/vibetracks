@@ -26,6 +26,8 @@ var La=Object.defineProperty,Rr=null;Object.defineProperty=function(te,ke,he){re
 .dv-view-calendar .ec-button { font-size: 12.5px; padding: 3px 9px; border-radius: var(--dv-radius); }
 .dv-view-calendar .ec-day-head, .dv-view-calendar .ec-col-head { color: var(--dv-muted); font-weight: 500; font-size: 12px; }
 .dv-view-calendar .ec-day.ec-other-month, .dv-view-calendar .ec-day.ec-other-month .ec-day-head { color: var(--dv-muted); }
+/* WHY: event-calendar fades another month's day number to .3 (1.5:1); the muted colour already says "not this month" */
+.dv-view-calendar .ec-day.ec-other-month .ec-day-head time { opacity: .85; }
 
 /* events: tinted with their group's series colour, a bar of it on the left; the peeked one outlined */
 .dv-view-calendar .ec-event.dv-cal-event { border-left: 3px solid var(--dv-item); border-radius: 4px; cursor: pointer; font-size: 12px; }

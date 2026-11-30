@@ -14,7 +14,7 @@ var re="http://www.w3.org/1999/xhtml",De={svg:"http://www.w3.org/2000/svg",xhtml
 .dv-lineage-bar > * { pointer-events: auto; }
 .dv-lineage-bar .dv-btn { background: var(--dv-bg); }
 .dv-lineage-bar .dv-btn[aria-pressed="true"] { background: var(--dv-subtle); color: var(--dv-fg); border-color: var(--dv-muted); }
-.dv-lineage-bar .dv-btn:disabled { opacity: .5; cursor: default; }
+.dv-lineage-bar .dv-btn:disabled { color: var(--dv-muted); cursor: default; }
 .dv-lineage-seg { display: inline-flex; }
 .dv-lineage-seg .dv-btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .dv-lineage-seg .dv-btn:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
@@ -35,7 +35,7 @@ var re="http://www.w3.org/1999/xhtml",De={svg:"http://www.w3.org/2000/svg",xhtml
 .dv-lineage-node .dv-lineage-frame { fill: none; stroke: var(--dv-border); stroke-width: 1; }
 .dv-lineage-well { fill: var(--dv-bg); }
 .dv-lineage-label { fill: currentColor; font-size: 11px; }
-.dv-lineage-node.dv-extinct { opacity: .5; }
+.dv-lineage-node.dv-extinct { opacity: .7; } /* its label still 3:1 (theme check 2026-11-30) */
 .dv-lineage-node.dv-group { opacity: 1; }
 .dv-lineage-node.dv-group .dv-lineage-dot { fill: var(--dv-subtle); stroke: var(--dv-border); stroke-dasharray: 2 2; }
 .dv-lineage-node.dv-group .dv-lineage-label { fill: var(--dv-muted); }
