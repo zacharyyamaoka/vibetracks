@@ -37,7 +37,7 @@ SCHEMA = bb_transcripts.SCHEMA
 AGENTS = {"claude-code": "Claude Code", "codex": "Codex"}
 REF = re.compile(r"[0-9a-f]{40}")
 PART = re.compile(rf"({bb_transcripts.SESSION})-(\d+)")
-SUMMARY_CHARS = 240
+SUMMARY_CHARS = 160
 #: a "Zach:" turn that is not his own words: a relayed peer message, a loaded skill, a resumed-context summary
 NOT_HIS = ("Another Claude session sent a message", "Base directory for this skill", "This session is being continued",
            "<", "Stop hook feedback", "[Request interrupted")
@@ -64,7 +64,8 @@ def _asks(texts: list[str]) -> list[str]:
             block = block.strip()
             if not block.startswith("**Zach:**"):
                 continue
-            said = block[len("**Zach:**"):].strip()
+            # WHY unwrap a paste first: <pasted_content id=…> is the client's wrapper around his own words
+            said = re.sub(r"</?pasted_content[^>]*>", " ", block[len("**Zach:**"):]).strip()
             if said and not said.startswith(NOT_HIS):
                 asks.append(said)
     return asks

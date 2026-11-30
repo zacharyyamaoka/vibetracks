@@ -51,7 +51,7 @@ def export(notes: Path, session: str, ask: str) -> None:
     (folder / f"2026-11-28 — {session[:8]} (CHAT).md").write_text(
         f"---\ndate: 2026-11-28\nsession: {session}\nsource: Claude Code\n---\n\n"
         "**Zach:** Another Claude session sent a message:\n<cross-session-message>relay</cross-session-message>\n\n---\n\n"
-        f"**Zach:** {ask}\n\n---\n\n**Claude:** Here is the plan.\n\n---\n\n**Zach:** thanks\n", encoding="utf-8")
+        f"**Zach:** <pasted_content id=\"5f1d\">\n{ask}\n</pasted_content>\n\n---\n\n**Claude:** Here is the plan.\n\n---\n\n**Zach:** thanks\n", encoding="utf-8")
 
 
 class Fixture(unittest.TestCase):
@@ -135,6 +135,7 @@ class ArchiveIsServed(Fixture):
         self.assertEqual(found["parts"], [{"day": None, "part": 0}])
         self.assertTrue(found["summary"].startswith("Ok I need to finalize better"), found["summary"])
         self.assertNotIn("Another Claude session", found["summary"], "a relayed peer message is not his ask")
+        self.assertNotIn("pasted", found["summary"], "the client's markup around a paste is not his words")
         self.assertEqual(rows[DIRECT]["parts"], [], "a chat with no export is listed, marked unavailable")
 
         status, part = self.get(f"{DISPATCHER}-0")
