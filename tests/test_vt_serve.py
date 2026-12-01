@@ -949,6 +949,27 @@ class TickTest(unittest.TestCase):
                          "the page still reads the bundle this launch serves")
         self.assertEqual(digest(), before, "the tick never writes the custom bundle")
 
+    def test_the_tick_runs_in_a_process_of_its_own_so_a_pass_never_slows_a_page(self) -> None:
+        # WHY (2026-11-30): a state pass is tens of seconds of CPU on a real tree; run in vt serve's thread it held the
+        # GIL, and each of a track's ~113 box files waited behind it (0.3 ms idle -> 20 ms p50, >1 s worst), so a
+        # prebuilt track still took seconds to open
+        from vibetracks.core import service  # noqa: PLC0415
+        from vibetracks.views import serve as serve_module  # noqa: PLC0415
+
+        with mock.patch.object(service, "loop", side_effect=AssertionError("the loop ran in vt serve's process")), \
+                mock.patch.object(serve_module, "TICK_INTERVAL_S", 1.0):
+            served = self.start()
+            self.assertTrue(wait_for(lambda: served.tick()["last_pass"], 25), served.tick())
+            self.assertNotIn("stopped", served.tick()["last"])
+            child = served.ticker._child
+            self.assertIsNone(child.poll(), "one long-lived child keeps its warm caches between passes")
+            self.assertNotEqual(child.pid, os.getpid())
+            first = served.tick()["last_pass"]
+            served.ticker.wake.set()                    # a watched file moved: the child's next pass starts at once
+            self.assertTrue(wait_for(lambda: served.tick()["last_pass"] != first, 25), "a wake reaches the child")
+        served.ticker.close()
+        self.assertTrue(wait_for(lambda: child.poll() is not None, 25), "closing vt serve ends the tick's process")
+
     def test_a_held_ingest_lock_skips_the_pass_and_writes_nothing(self) -> None:
         from vibetracks.core import ingest  # noqa: PLC0415
         from vibetracks.views import serve as serve_module  # noqa: PLC0415

@@ -204,6 +204,8 @@ class Ticker:
             self._after()
 
     def _run(self) -> None:
+        if os.environ.get("VT_TICK_IN_PROCESS") != "1":
+            return self._run_child()
         from ..core import service  # noqa: PLC0415 - vt serve itself only reads; the loop is core's
 
         try:
@@ -219,11 +221,85 @@ class Ticker:
             if self._echo is not None:
                 self._echo(f"[vt serve] {self.last}")
 
+    def _run_child(self) -> None:
+        """The loop in ``tick_child`` (a process of its own; WHY in its docstring): this thread forwards wakes and the
+        page demand to it and hands each pass line to ``_say``, as the in-process loop's ``say`` does."""
+
+        import subprocess  # noqa: PLC0415
+
+        package_root = str(Path(__file__).resolve().parents[2])
+        env = dict(os.environ)
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (package_root, env.get("PYTHONPATH")) if p)
+        env["PYTHONUNBUFFERED"] = "1"
+        try:
+            child = subprocess.Popen([sys.executable, "-m", "vibetracks.views.tick_child", repr(self.interval),
+                                      ",".join(self.steps)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                     bufsize=1, env=env, cwd=package_root)
+        except OSError as exc:
+            self.last = f"the tick stopped: could not start its process: {exc}"
+            if self._echo is not None:
+                self._echo(f"[vt serve] {self.last}")
+            return
+        self._child = child
+        writes = threading.Lock()
+
+        def tell(line: str) -> bool:
+            with writes:
+                try:
+                    child.stdin.write(line + "\n")  # type: ignore[union-attr]
+                    child.stdin.flush()             # type: ignore[union-attr]
+                    return True
+                except (OSError, ValueError):
+                    return False
+
+        def forward() -> None:
+            sent = None
+            while not self.stop.is_set() and child.poll() is None:
+                demand = True if self._demand is None else bool(self._demand())
+                if demand != sent and tell(f"read {int(demand)}"):
+                    sent = demand
+                # WHY 1 s: the demand is a page arriving or leaving; a wake is forwarded the moment it is set
+                if self.wake.wait(1.0) and not self.stop.is_set():
+                    self.wake.clear()
+                    person = self.person.is_set()
+                    self.person.clear()
+                    tell("person" if person else "wake")
+            tell("stop")
+
+        threading.Thread(target=forward, name="vt-serve-tick-forward", daemon=True).start()
+        ended = None
+        for line in child.stdout:  # type: ignore[union-attr]
+            kind, _, rest = line.rstrip("\n").partition(" ")
+            try:
+                text = json.loads(rest)
+            except ValueError:
+                continue
+            if kind == "say":
+                self._say(text)
+            elif kind in ("exit", "error"):
+                ended = (kind, text)
+        child.wait()
+        if self.stop.is_set():
+            return
+        if ended and ended[0] == "error":
+            self.last = f"the tick stopped: {ended[1]}"
+        else:
+            self.last = f"the tick stopped (exit {ended[1] if ended else child.returncode}): {self.last}"
+        if self._echo is not None:
+            self._echo(f"[vt serve] {self.last}")
+
     def close(self, timeout: float = TICK_JOIN_S) -> bool:
         """Stop after the pass in flight; True when the thread ended within ``timeout``."""
 
         self.stop.set()
         self.wake.set()
+        child = getattr(self, "_child", None)
+        if child is not None and child.stdin is not None:
+            try:
+                child.stdin.write("stop\n")
+                child.stdin.flush()
+            except (OSError, ValueError):
+                pass
         if self.thread.is_alive() and self.thread is not threading.current_thread():
             self.thread.join(timeout)
         return not self.thread.is_alive()
