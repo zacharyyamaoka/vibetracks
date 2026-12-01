@@ -252,17 +252,24 @@ class Ticker:
                 except (OSError, ValueError):
                     return False
 
+        sent: list[bool | None] = [None]
+
+        def demand_now() -> None:
+            demand = True if self._demand is None else bool(self._demand())
+            if demand != sent[0] and tell(f"read {int(demand)}"):
+                sent[0] = demand
+
         def forward() -> None:
-            sent = None
             while not self.stop.is_set() and child.poll() is None:
-                demand = True if self._demand is None else bool(self._demand())
-                if demand != sent and tell(f"read {int(demand)}"):
-                    sent = demand
+                demand_now()
                 # WHY 1 s: the demand is a page arriving or leaving; a wake is forwarded the moment it is set
                 if self.wake.wait(1.0) and not self.stop.is_set():
                     self.wake.clear()
                     person = self.person.is_set()
                     self.person.clear()
+                    # WHY the demand first: a page arriving wakes the tick, and the pass it starts must already
+                    # know a page reads, or it defers the state that page came for
+                    demand_now()
                     tell("person" if person else "wake")
             tell("stop")
 
