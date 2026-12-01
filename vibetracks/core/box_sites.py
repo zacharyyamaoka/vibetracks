@@ -63,6 +63,10 @@ KINDS = ("package", "files", "readme")
 #: pass would build it again, forever.
 MAX_BOXES = 16
 MAX_BYTES = 512 * 1024 * 1024
+#: With a tree known: a box folder the tree does not list is removed only once nothing has built in it for this long.
+#: WHY: Stable and Preview (and a lane's vt serve) share this cache with trees that can differ for a moment or for good;
+#: pruning another process's fresh build at once made them delete each other's builds in a loop (2026-11-30).
+UNLISTED_KEEP_S = 24 * 3600
 #: Background builds at once in one vt serve. WHY 4, measured 2026-11-25 by building all 24 of Zach's boxes from nothing
 #: (load average 32 on 24 threads): one at a time 82 s, two 42 s, three 30 s, four 23 s, six 25 s, eight 24 s. Past four
 #: the longest single build (trajectory_tracking_agent, ~20 s) is the floor and each build only gets slower (the sum of
@@ -114,21 +118,21 @@ _BOX_DIRS: dict[tuple[str, str], Path] = {}
 
 
 def box_dir(cache: Path, folder: Path) -> Path:
-    """The cache folder of one box folder: its name (readable) and a hash of its full path (two folders may share a
-    name, and the tree may point an id at another folder). Kept per (cache, folder) for the process. WHY kept: resolving
-    is a syscall per path component, asked several times per box on every read; a box's real path moves only when a
-    symlink on the way is repointed, and then the old name is used until vt serve restarts (its builds are still of the
-    folder as it is now, read through the link)."""
+    """The cache folder of one box folder: its name (readable) and a hash of its absolute path as the tree names it
+    (two folders may share a name, and the tree may point an id at another folder). Kept per (cache, folder).
+
+    WHY the path as named, never the resolved one (2026-11-30): Stable and Preview share this cache and each prunes what
+    its tree does not list. When ``~/x_agent`` became a symlink into ``bam_ws/src/dev``, the long-running Stable kept
+    its memo of the old name while a restarted Preview resolved the link to a new one, and each deleted the other's
+    builds every few seconds, so every box opened to "Building its site". A name every process derives the same way
+    from the tree, with no filesystem read, cannot drift apart. Builds still read the folder through the link."""
 
     key = (str(cache), str(folder))
     hit = _BOX_DIRS.get(key)
     if hit is not None:
         return hit
     folder = Path(folder)
-    try:
-        full = str(folder.resolve())
-    except OSError:
-        full = str(folder)
+    full = os.path.abspath(folder)
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", folder.name).strip("-.") or "box"
     out = _BOX_DIRS[key] = Path(cache) / f"{name[:64]}-{hashlib.sha256(full.encode('utf-8')).hexdigest()[:12]}"
     return out
@@ -557,9 +561,10 @@ def size(folder: Path) -> int:
 
 def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES, listed: frozenset[str] | None = None) -> list[str]:
     """Remove dead ``.tmp-*`` builds, then the box folders the cache no longer keeps: with ``listed`` (the cache folder
-    names of the boxes in vt serve's tree, PEP 0028 §9), every folder not in it, and none in it; without, least recently
-    built first, the box folders beyond ``keep`` or past ``budget`` bytes in all (the most recently built one is always
-    kept). A folder another process is building in is left for the next prune. Returns the names removed."""
+    names of the boxes in vt serve's tree, PEP 0028 §9), every folder not in it that nothing has built in for
+    ``UNLISTED_KEEP_S``, and none in it; without, least recently built first, the box folders beyond ``keep`` or past
+    ``budget`` bytes in all (the most recently built one is always kept). A folder another process is building in is
+    left for the next prune. Returns the names removed."""
 
     removed: list[str] = []
     try:
@@ -581,6 +586,16 @@ def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES, listed: f
         except OSError:
             return 0.0
 
+    def touched(where: Path) -> float:
+        # the folder's own mtime moves when a build starts or lands in it (a .tmp, a rename); build.json when one ends
+        stamps = []
+        for path in (where, where / "build.json"):
+            try:
+                stamps.append(path.stat().st_mtime)
+            except OSError:
+                pass
+        return max(stamps, default=0.0)
+
     def held(where: Path) -> int:
         record = _record(where)
         if isinstance(record.get("bytes"), int) and record.get("ok"):
@@ -592,7 +607,7 @@ def prune(cache: Path, keep: int = MAX_BOXES, budget: int = MAX_BYTES, listed: f
     if listed is not None:
         # WHY the tree and not a cap (PEP 0028 §9): vt serve builds every box in its tree in the background, so a cap
         # below the tree would remove a build the next pass makes again
-        drop = [where for where in ranked if where.name not in listed]
+        drop = [where for where in ranked if where.name not in listed and now - touched(where) > UNLISTED_KEEP_S]
     else:
         for n, where in enumerate(ranked):
             total += held(where)

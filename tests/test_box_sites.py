@@ -384,9 +384,33 @@ class PrebuildTest(Root):
             self.assertTrue(box_sites.wait(30))
         names = [box_sites.box_dir(self.cache, b).name for b in made]
         listed = frozenset(names[:2])
+        self.assertEqual(box_sites.prune(self.cache, keep=1, budget=1, listed=listed), [],
+                         "a box built in the last day stays even when this tree does not list it (another vt serve's)")
+        old = time.time() - box_sites.UNLISTED_KEEP_S - 60
+        for path in (self.cache / names[2], self.cache / names[2] / "build.json"):
+            if path.exists():
+                os.utime(path, (old, old))
         self.assertEqual(box_sites.prune(self.cache, keep=1, budget=1, listed=listed), [names[2]],
                          "a box that left the tree goes; every box in it stays, whatever MAX_BOXES/MAX_BYTES say")
         self.assertEqual(sorted(p.name for p in self.cache.iterdir()), sorted(names[:2]))
+
+    def test_two_vt_serves_name_a_symlinked_box_alike_and_never_prune_each_others_builds(self) -> None:
+        # The 2026-11-30 thrash: ~/x_agent became a symlink into bam_ws/src/dev while Stable ran. Stable kept the old
+        # name, a restarted Preview resolved the link to a new one, and each pruned the other's builds every few seconds,
+        # so a click on any box found nothing built.
+        real = make_package_box(self.root, "moved_agent", "Moved Agent")
+        link = self.root / "linked_agent"
+        named_before = box_sites.box_dir(self.cache, link)
+        link.symlink_to(real)
+        box_sites._BOX_DIRS.clear()                     # a second process: no memo
+        self.assertEqual(box_sites.box_dir(self.cache, link), named_before,
+                         "the cache folder follows the path the tree names, not where a symlink points")
+        other = self.cache / "linked_agent-000000000000"   # what another vt serve may call it
+        other.mkdir(parents=True)
+        (other / "build.json").write_text("{}", encoding="utf-8")
+        listed = frozenset({box_sites.box_dir(self.cache, link).name})
+        self.assertEqual(box_sites.prune(self.cache, listed=listed), [],
+                         "a fresh build another vt serve made is never pruned by this one's tree")
 
     def test_no_background_build_below_the_disk_floor_but_an_opened_box_builds(self) -> None:
         made = self.boxes(2, "floor")
