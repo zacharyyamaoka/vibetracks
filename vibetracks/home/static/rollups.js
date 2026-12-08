@@ -8,7 +8,8 @@
 
    What this file does, and nothing else (every number is vt serve's: GET tree.json's roll-up, GET rollup/*.json; P6):
    - Home: one data-ui <data-views> over one row per track (each box in the tree's order, then the note tracks), the
-     views of static/rollups-home.base: Active, Done, All tracks, each nested by parent with a fold chevron per parent;
+     views of static/rollups-home.base: Overview (the open top-level tracks, five columns; fb-274c88ad), then Active,
+     Done, All tracks, each nested by parent with a fold chevron per parent;
    - Review: the blackbox_agent viewer's own <bb-needs-you> (vendor/blackbox-viewer), the component a box's page draws its
      waits with, By track (one per track, under its name) or All (one over every box's asks); an ask opens its box's page;
    - Feedback: the box's own Feedback views (the viewer's pages/site/feedback.base, read as vendored), plus a Track column
@@ -89,7 +90,7 @@
     const k = b.objective;
     const below = roll.below ? `${roll.below}${roll.worse === 'needs_you' ? ` · ${roll.blocked || 1} needs you` : roll.worse === 'error' ? ' · one broken' : ''}` : null;
     return {
-      id: t.id, kind: 'box', title: t.title, parent: t.tree.parent || null, href: `#/track/${encodeURIComponent(t.id)}`,
+      id: t.id, kind: 'box', title: t.title, parent: t.tree.parent || null, top: !t.tree.parent, href: `#/track/${encodeURIComponent(t.id)}`,
       phase: PHASE(word), state: { value: STATE_WORD(word), note: (b.state || {}).why || '' },
       below: below ? { value: below, note: `${plural(roll.below, 'sub-track')}: ${Object.entries(roll.counts).map(([w, n]) => `${n} ${w}`).join(', ')}` } : null,
       agents: { value: roll.agents, note: roll.below ? `${b.agents_working || 0} of its own, ${roll.agents} across it and its sub-tracks` : `${roll.agents} working` },
@@ -103,6 +104,7 @@
     const w = (t.answer && t.answer.waiting) || {};
     return {
       id: `note:${t.id}`, kind: 'note', title: t.title, parent: t.tree && t.tree.parent ? `note:${t.tree.parent}` : null,
+      top: !(t.tree && t.tree.parent),
       href: `#/track/${encodeURIComponent(t.id)}`, phase: PHASE(t.state.word), state: { value: STATE_WORD(t.state.word), note: t.state.why || '' },
       below: null, agents: null, waits: typeof w.count === 'number' ? w.count : null, objective: t.headline ? t.headline.kpi || null : null, value: null,
       updated: when(t.last_action ? t.last_action.ts : null),

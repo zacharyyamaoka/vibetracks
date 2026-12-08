@@ -4,7 +4,7 @@
 #
 # Zach, Nov 24 2026: "the home view I think to me just looks like a stock data-ui table with perhaps a couple of
 # different views / we have some quick pressets we can filter it by and of course its like hericaily so you can expand
-# and fold as you desire." So three presets of the same rows, Active first, each nested by Vibe Tracks' own tree
+# and fold as you desire." So presets of the same rows: Overview first (top-level only, see below), then three, each nested by Vibe Tracks' own tree
 # (`tree: {parent}`, data-ui CONTRACT §10: a fold chevron per parent, every parent open). A row whose parent a preset
 # leaves out starts at the top level (§10), so Done is the done tracks and nothing else.
 # Every value is what the box says of itself (status.json, agents/, ideas.md), or its subtree's, as vt serve rolled it
@@ -21,6 +21,16 @@ properties:
   updated: { displayName: Last activity }
 open: { mode: link, url: href }
 views:
+  # Overview first, so Home opens on it (Zach, Dec 7 2026, fb-274c88ad: "I almost completly kinda miss the one page
+  # overview. all of the extra information is just like way to much"). WHY top-level only and no tree: a tree unfolds
+  # every parent (§10), which was 134 rows; a sub-track's agents are already in its parent's Agents (rollup), and the
+  # sub-tracks themselves are one click away on the parent's page and in Active. WHY five columns: what he needs at a
+  # glance is which track, is it moving, does it wait on him, and its one number; the rest is detail, kept below.
+  - type: table
+    name: Overview
+    filters: 'phase == "open" && top == true'
+    order: [title, state, agents, waits, value]
+    columnSize: { title: 300, state: 110, agents: 80, waits: 70, value: 220 }
   - type: table
     name: Active
     filters: 'phase == "open"'

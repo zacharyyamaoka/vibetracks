@@ -152,6 +152,8 @@ try {
     await ready(page);
     // Home's table (data-ui, rollups.js): the row's own open link
     const homeRow = `#vt-home-views tr.dv-row a.dv-open-link[href$="#/track/${A.target}"]`;
+    // WHY Active: Home opens on Overview, the top-level tracks only (fb-274c88ad); the target is a sub-track
+    await page.locator('#vt-home-views [role="tab"]', { hasText: 'Active' }).first().click({ timeout: 10000 });
     await page.waitForSelector(homeRow, { timeout: 10000 });
     await sleep(300);
     const before = await look(page, A.target);
