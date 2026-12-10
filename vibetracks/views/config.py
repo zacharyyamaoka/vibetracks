@@ -55,6 +55,8 @@ class ServeConfig:
     #: PEP 0023: config.toml ``[feedback] folder`` and ``vault``
     feedback_folder: Path | None = None
     vault_name: str | None = None
+    #: PEP 0034: config.toml ``[releases] folder``
+    releases_folder: Path | None = None
 
     def section(self, name: str) -> dict:
         """What ``core.feedback_notes`` asks a config for."""
@@ -151,8 +153,11 @@ def load(*, home: Path | None = None, bundle: str | None = None, spool: str | No
     feedback = data.get("feedback") if isinstance(data.get("feedback"), dict) else {}
     # WHY no folder under --space: those flags serve a chosen set of spaces, and each space's own feedback/ is read anyway
     folder = feedback.get("folder") if isinstance(feedback.get("folder"), str) and not spaces else None
+    releases = data.get("releases") if isinstance(data.get("releases"), dict) else {}
+    released = releases.get("folder") if isinstance(releases.get("folder"), str) and not spaces else None
     return ServeConfig(
         feedback_folder=Path(os.path.expanduser(folder)) if folder else None,
+        releases_folder=Path(os.path.expanduser(released)) if released else None,
         vault_name=feedback.get("vault") if isinstance(feedback.get("vault"), str) else None,
         bundle=Path(bundle).expanduser().resolve() if bundle else home / "bundle",
         spool=Path(spool).expanduser().resolve() if spool else home / "spool",

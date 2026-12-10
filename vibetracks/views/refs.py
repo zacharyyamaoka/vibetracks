@@ -143,7 +143,7 @@ def local_context(config: ServeConfig) -> Any:
     spaces = [state.Space(name, entry.path, entry.writer) for name, entry in sorted(config.spaces.items())]
     return state.Context(now=datetime.now(timezone.utc), host=config.host, host_name=config.host_name,
                          person=config.person, home=config.home_space, spaces=spaces, repos=dict(config.repos),
-                         feedback_folder=config.feedback_folder)
+                         feedback_folder=config.feedback_folder, releases_folder=config.releases_folder)
 
 
 def local_file(config: ServeConfig, parts: list[str]) -> Found:

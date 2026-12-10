@@ -47,7 +47,7 @@ NOTE_FILES = {"feedback": "<feedback folder>/<note>.md"}
 #: PEP 0021: ``act/base``, the page's write of a space's view file (a column dragged, a view picked). No CLI verb, on purpose: the file
 #: IS the agent's half (``<space>/views/feedback.base``, plain text, read back on the next tick), and a verb would be a second way
 #: to say what a text edit says.
-VIEW_FILES = {"feedback": "views/feedback.base"}
+VIEW_FILES = {"feedback": "views/feedback.base", "releases": "views/releases.base"}
 
 #: PEP 0023: ``act/property``, the note panel's "Property type" menu (the viewer's ``onTypeChange``, which feedback.js posts). Its CLI half is
 #: ``vt property-type <key> <type|auto>``, and the file is the third: the vault's ``.obsidian/types.json``, which a person can edit by hand
@@ -164,3 +164,19 @@ TREE_PAGE_ONLY_WHY = {"boxmarkunread": "this viewer's unread mark", "boxmarkread
                       "boxviewsub": "opens a view submenu", "boxviewpick": "this viewer's Group by / Sort by",
                       "boxviewshow": "this viewer's Show", "boxviewreset": "this viewer's picks back to the defaults",
                       "boxviewall": "goes to Home"}
+
+#: PEP 0034: the release register. One write, a new release: ``vt release add`` and act/release are one function
+#: (``core.release_notes.add``) with one refusal (a sub-assembly and version that already has a note: a passed release is never edited,
+#: raising the bar is a new version). The page's control is the Releases page's form (``home/static/releases.js``). The third half is the
+#: note: a person writes one in the folder by hand, in the same format, and it is a row on the next read. There is no edit and no withdraw
+#: verb on purpose: the rule is that a release is not edited. (CLI action, act route, page control)
+RELEASE_WRITES = (("add", "release", "reladd"),)
+#: CLI actions that only read.
+RELEASE_READS = ("list",)
+#: act/release's body key -> the ``vt release add`` flag that says the same; each is one property of the note.
+RELEASE_FIELDS = {"subassembly": "--subassembly", "version": "--version", "released": "--released", "gate": "--gate",
+                  "result": "--result", "evidence": "--evidence", "config": "--config", "rerun": "--rerun", "next": "--next",
+                  "tracks": "--tracks"}
+RELEASE_CLI_ONLY = {"--json": "how a verb prints"}
+#: The ``data-act`` names in releases.js that write nothing: the form opening and closing.
+RELEASE_PAGE_ONLY = frozenset(("relopen", "relcancel"))

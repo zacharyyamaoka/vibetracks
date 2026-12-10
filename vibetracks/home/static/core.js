@@ -129,6 +129,8 @@
   const P = {
     home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>', review: '<path d="M4 12l5 5L20 6"/>',
     issues: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
+    // PEP 0034: a release is a tag on a frozen version
+    releases: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
     feedback: '<path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', chev: '<path d="M6 9l6 6 6-6"/>', caret: '<path d="M9 6l6 6-6 6"/>',
@@ -654,6 +656,8 @@
     // WHY two words for one page: it was Issues until PEP 0018 named it Feedback (Zach, 2026-10-29: "I like the word
     // feedback"); a link written before still opens it
     if (parts[0] === 'issues' || parts[0] === 'feedback') return { name: 'issues', id: null, query };
+    // PEP 0034: the release register, Home's third tab
+    if (parts[0] === 'releases') return { name: 'releases', id: null, query };
     if (parts[0] === 'track' && parts[1]) {
       // PEP 0028 §8: after a box's id, the page of its site ("landing", or the page's own path, its trailing "/" kept:
       // "comparison/" is a folder's page, "comparison" a file); none is the page the track opens on. A note's page

@@ -52,7 +52,7 @@ from typing import Any, Iterable
 
 from ..activity.derive import HEALTH, LABELS, PERSON_VERDICTS, fmt_duration
 from ..activity.join import Bind, SessionRules, match, parse_rules
-from . import feedback_notes, attachments, blackbox, filecache, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items, viewfiles
+from . import feedback_notes, release_notes, attachments, blackbox, filecache, issues, iterations, kpi_layout, rawfile, relations, rules, schema, spec_items, viewfiles
 from .check import DAY_FILE, HOST_ID, _this_host, front_matter, legacy_parent
 from .decisions import read_records
 
@@ -119,6 +119,8 @@ class Context:
     feedback_folder: Path | None = None
     #: the Obsidian vault those notes lie in, {name, root}: where a row's "Open in Obsidian" goes (None: nowhere)
     vault: dict[str, str] | None = None
+    #: PEP 0034: ``[releases] folder``, where this machine's release notes are (None: each space's own releases/ folder)
+    releases_folder: Path | None = None
     #: problems found while building the context (an unknown config.toml tz), reported in state.json
     problems: list[dict[str, str]] = field(default_factory=list)
 
@@ -216,7 +218,7 @@ def load_context(config: Path | None = None, now: datetime | None = None) -> Con
     tz, problem = _tz_of(data)
     return Context(now=now or datetime.now(UTC), host=host, host_name=name, person=data.get("person"),
                    vt=_vt_version(), home=data.get("home"), spaces=spaces, local_dir=path.parent, repos=repos, tz=tz,
-                   **_feedback_of(data), problems=[{"where": "config.toml", "what": problem}] if problem else [])
+                   **_feedback_of(data), **_releases_of(data), problems=[{"where": "config.toml", "what": problem}] if problem else [])
 
 
 def _feedback_of(data: dict) -> dict[str, Any]:
@@ -229,6 +231,13 @@ def _feedback_of(data: dict) -> dict[str, Any]:
     vault = (data.get("feedback") or {}).get("vault")
     found = feedback_notes.vault_of(folder)
     return {"feedback_folder": folder, "vault": {**found, "name": vault} if found and isinstance(vault, str) and vault else found}
+
+
+def _releases_of(data: dict) -> dict[str, Any]:
+    """config.toml's ``[releases] folder`` (PEP 0034)."""
+
+    named = (data.get("releases") or {}).get("folder") if isinstance(data.get("releases"), dict) else None
+    return {"releases_folder": Path(os.path.expanduser(named))} if isinstance(named, str) and named else {}
 
 
 def context_of(config: Any, now: datetime) -> Context:
@@ -244,6 +253,7 @@ def context_of(config: Any, now: datetime) -> Context:
     return Context(now=now, host=host["id"], host_name=host.get("name") or None, person=config.person,
                    vt=_vt_version(), home=config.home, spaces=spaces, local_dir=config.path.parent,
                    repos={repo: str(path) for repo, path in config.repos.items()}, tz=tz, **_feedback_of(config.data),
+                   **_releases_of(config.data),
                    problems=[{"where": "config.toml", "what": problem}] if problem else [])
 
 
@@ -2581,6 +2591,11 @@ class State:
             # owner's: Zach's page read the bam space's file and kept presets he had removed (2026-11-01)
             if self.ctx.home in views:
                 state["views_home"] = self.ctx.home
+        # PEP 0034: the release register, one note per release; only when there is one, so such a bundle stays what it was
+        releases = release_notes.report(release_notes.folders(ctx.releases_folder, roots),
+                                        release_notes.vault_for(ctx.releases_folder, ctx.vault), self.note_ref)
+        if releases["items"]:
+            state["releases"] = releases
         bundle = {"schema": "vt-bundle/1", "generated_at": ts(self.now), "vt": ctx.vt, "audience": {"kind": "owner"},
                   "capabilities": dict(CAPABILITIES), "state": "state.json", "as_of": self.as_of()}
         newest = self.newest_input()
@@ -3590,6 +3605,11 @@ def local_roots(ctx: Context) -> dict[str, LocalRoot]:
             if root.is_dir():
                 real = os.path.realpath(root)
                 st.roots.setdefault(local_key(real), {"path": real, "kind": "dir", "tracks": set()})
+    # PEP 0034: the release notes, so the page reads a note's text and the watcher follows the folder
+    for folder in release_notes.folders(ctx.releases_folder, {space.name: space.path for space in ctx.spaces}):
+        if folder.is_dir():
+            real = os.path.realpath(folder)
+            st.roots.setdefault(local_key(real), {"path": real, "kind": "dir", "tracks": set()})
     return {key: LocalRoot(key, held["path"], held["kind"], tuple(sorted(held["tracks"])))
             for key, held in sorted(st.roots.items())}
 

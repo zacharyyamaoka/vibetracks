@@ -74,7 +74,7 @@ POST /act/tree (PEP 0024) writes Vibe Tracks' own tree file, never a box and nev
 the same as ``vt tree``; the four checks below and the capability edit.
 POST /act/boxfeedback (PEP 0025) writes one new note in one box's feedback/, the one write into a box: core/rollups.py's
 add_feedback, the same as ``vt box-feedback``; the four checks below and the capability edit.
-POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack, feedback, note, spec, iteration, relation, base (act.py). Each needs ALL of: a loopback Host (a DNS
+POST /act/<verb>: rerun, stop, set, answer, accept, reject, ack, feedback, note, spec, iteration, relation, base, release (act.py). Each needs ALL of: a loopback Host (a DNS
 rebinding guard), an Origin that is this server's own, this launch's token in ``X-VT-Token``, a JSON body, and the
 bundle's capability for that verb. Each writes one spool file or starts or stops a declared suite, nothing else.
 POST /act/signin is the one more: the same four checks, the owner bundle only (a share's page signs nobody in), 409
@@ -1411,6 +1411,11 @@ data-vt-early-nav="{root}nav.json{query}" data-state="{root}data/state.json{quer
                     return self._json(202, act.write_base(config, payload, state))
                 if verb == "property":
                     return self._json(202, act.write_property(config, payload))
+                if verb == "release":
+                    said = act.write_release(config, payload, act.stamp(config, served.session_names, via="page"))
+                    if served.hub is not None:      # the served bundle's releases moved: the page reads it now, not at the next pass
+                        served.hub.check()
+                    return self._json(202, said)
                 if verb == "note":
                     return self._json(202, act.write_note(config, payload, state, act.stamp(config, served.session_names, via="page")))
                 if verb == "feedback":

@@ -1085,6 +1085,135 @@
       "type": "string",
       "description": "the space whose view files the top-level pages use: the owner's home space"
     },
+    "releases": {
+      "type": "object",
+      "description": "PEP 0034: the release register, one row per release note, newest first; absent when there is none. Words as the note says them; latest is computed (the newest release of its sub-assembly).",
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "subassembly",
+              "version",
+              "released",
+              "tracks",
+              "note",
+              "latest"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "subassembly": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "released": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "result": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidence": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "config": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rerun": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tracks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "filed_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "note": {
+                "type": "object",
+                "required": [
+                  "ref",
+                  "file"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ref": {
+                    "$ref": "#/$defs/bundle_ref"
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  }
+                }
+              },
+              "latest": {
+                "type": "boolean"
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "views": {
       "type": "object",
       "description": "PEP 0021: the view files of each space on this machine, by space then name; absent when there is none.",

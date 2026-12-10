@@ -489,6 +489,10 @@ class Checker:
             # PEP 0023: the space's feedback notes; a .csv here is the raw file of before, read by nothing
             if path.suffix not in (".md", ".csv") and fn.TRAIL not in path.parts:
                 self.report.add("warning", where, "feedback/ holds the space's feedback notes, one .md per row")
+        elif head == "releases":
+            # PEP 0034: the space's release notes, one .md per release
+            if path.suffix != ".md":
+                self.report.add("warning", where, "releases/ holds the space's release notes, one .md per release")
         elif head == "spec":
             # PEP 0020: each machine's raw file, written by vt and by hand; vt state reports what is wrong with one
             if path.suffix != ".csv":

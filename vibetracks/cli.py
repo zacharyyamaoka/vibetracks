@@ -238,6 +238,8 @@ CORE_VERBS = {
     "iteration": ("vibetracks.core.records", "iteration_main"),
     # PEP 0023: a property's type in the vault's .obsidian/types.json, the same write as the note panel's act/property
     "property-type": ("vibetracks.core.properties", "main"),
+    # PEP 0034: the release register, one note per release; the Releases page's Add release is act/release, the same write
+    "release": ("vibetracks.core.release_notes", "main"),
     "remember": ("vibetracks.core.records", "remember_main"),
     "answer": ("vibetracks.core.records", "answer_main"),
     "answers": ("vibetracks.core.records", "answers_main"),

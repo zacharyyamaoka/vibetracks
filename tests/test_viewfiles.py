@@ -47,7 +47,7 @@ class ViewFilesTest(unittest.TestCase):
         self.assertEqual(doc["properties"]["observed"]["type"], "markdown")
 
     def test_seed_writes_once_and_a_person_s_file_stays(self) -> None:
-        self.assertEqual(viewfiles.seed(self.root), 1)
+        self.assertEqual(viewfiles.seed(self.root), 2, "feedback.base and releases.base (PEP 0034)")
         path = viewfiles.path_of(self.root, "feedback")
         self.assertEqual(path, self.root / "views" / "feedback.base")
         path.write_text("views:\n  - { type: table, name: Mine }\n", encoding="utf-8")
@@ -57,6 +57,8 @@ class ViewFilesTest(unittest.TestCase):
     def test_a_default_nobody_touched_follows_the_new_one_and_an_edited_one_stays(self) -> None:
         path = viewfiles.path_of(self.root, "feedback")
         path.parent.mkdir()
+        # PEP 0034: the releases file is in place already, so each count below is feedback.base's alone
+        viewfiles.path_of(self.root, "releases").write_text(viewfiles.default_text("releases"), encoding="utf-8")
         # the file every space holds today, as vt shipped it: the last commit of the old default, and every one before it
         shipped = subprocess.run(["git", "-C", str(REPO), "log", "--format=%h", "--", "vibetracks/home/static/feedback.base"], capture_output=True, text=True, check=True).stdout.split()
         old = [subprocess.run(["git", "-C", str(REPO), "show", f"{commit}:vibetracks/home/static/feedback.base"], capture_output=True, check=True).stdout for commit in shipped]

@@ -56,7 +56,8 @@ from typing import Any, Mapping
 from ..core import schema, viewfiles
 from .config import ServeConfig
 
-VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback", "note", "relation", "spec", "base", "iteration", "property")
+VERBS = ("rerun", "stop", "set", "answer", "accept", "reject", "ack", "feedback", "note", "relation", "spec", "base", "iteration", "property",
+         "release")
 RECORD_VERBS = {"set": "edit", "answer": "answer", "accept": "accept", "reject": "reject", "ack": "ack",
                 "feedback": "feedback", "relation": "relation", "spec": "spec", "iteration": "iteration"}
 #: What act/feedback takes, and what the CLI's flags must match (tests/test_parity.py holds the two together).
@@ -96,7 +97,7 @@ def capability_for(verb: str, payload: Mapping[str, Any]) -> str:
 
     if verb == "set":
         return "rename" if payload.get("key") == "vibe-title" else "edit"
-    if verb in ("accept", "reject", "feedback", "note", "relation", "spec", "iteration", "base", "property"):
+    if verb in ("accept", "reject", "feedback", "note", "relation", "spec", "iteration", "base", "property", "release"):
         return "edit"
     if verb == "ack":
         of = payload.get("of")
@@ -769,6 +770,33 @@ def write_property(config: ServeConfig, payload: Mapping[str, Any]) -> dict[str,
     except properties.PropertyError as error:
         raise ActError(400, str(error)) from error
     return {"ok": True, "types": types}
+
+
+def write_release(config: ServeConfig, payload: Mapping[str, Any], by: Mapping[str, Any]) -> dict[str, Any]:
+    """``act/release`` (PEP 0034): the Releases page's Add release, one new note in the release register, ``vt release add``'s own write
+    (core/release_notes.py's ``add``) with its own refusal: a sub-assembly and version that already has a note is refused (409), because a
+    passed release is never edited. Then the served bundle's ``releases`` is rewritten at once (a pass takes seconds)."""
+
+    from ..core import feedback_notes as fn, records, release_notes as rn, state as core_state  # noqa: PLC0415
+
+    spaces = {name: entry.path for name, entry in config.spaces.items()}
+    where = rn.folders(config.releases_folder, spaces)
+    if config.releases_folder is not None:
+        folder = Path(config.releases_folder)
+    elif spaces:
+        folder = Path(spaces.get(config.home_space or "") or next(iter(spaces.values()))) / rn.FOLDER
+    else:
+        raise ActError(404, "no [releases] folder in config.toml and no space to hold one")
+    try:
+        release = rn.add(folder, where, dict(payload), records.person_name(by), datetime.now().date())
+    except rn.Refused as error:
+        raise ActError(409 if "already" in str(error) else 400, str(error)) from error
+    vault = fn.vault_of(folder, config)
+    ref = fn.ref_maker(spaces, core_state.local_key)
+    rn.patch_bundle(config.bundle, rn.report(where, vault, ref))
+    row = rn.rows([release], vault, ref)[0]
+    return {"ok": True, "release": row["id"], "file": release.path.name,
+            "said": f"released {release.subassembly} {release.version}", "row": row}
 
 
 def feedback_fields(payload: Mapping[str, Any], state: Mapping[str, Any], track: str,

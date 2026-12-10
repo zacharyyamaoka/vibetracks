@@ -53,6 +53,10 @@ export const Default = {
     await expect(Math.round(side.querySelector('[data-testid="vt-side-home"]').getBoundingClientRect().height)).toBe(32);
     await expect(side.querySelector('[data-testid="vt-side-resize"]').getAttribute('aria-valuenow')).toBe(String(args.width));
     await expect(side.querySelector('[data-testid="vt-side-home"]').classList.contains('sel')).toBe(true);
+    // PEP 0034 (Zach, Dec 10): Releases is its own row directly under Home, opening #/releases
+    const nav = [...side.querySelectorAll('.side-top [data-testid]')].map((el) => el.dataset.testid).filter((t) => /^vt-side-[a-z]+$/.test(t));
+    await expect(nav.slice(0, 3)).toEqual(['vt-side-home', 'vt-side-releases', 'vt-side-review']);
+    await expect(side.querySelector('[data-testid="vt-side-releases"]').getAttribute('href')).toBe('#/releases');
     // one tree, one kind of row: every row a track, never a "project" row or a "nothing below" line
     await expect(side.querySelectorAll('[role="tree"]').length).toBe(1);
     await expect(side.querySelectorAll('[role="treeitem"]').length).toBe(rows(canvasElement).length);

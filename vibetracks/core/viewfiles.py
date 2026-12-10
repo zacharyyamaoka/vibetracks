@@ -1,6 +1,7 @@
 """A space's view files (PEP 0021): the plain ``.base`` text behind a page, one file a person, an agent and the page all edit.
 
     <space>/views/feedback.base      the views of every track's Feedback tab: their columns, widths, order, filters, groups
+    <space>/views/releases.base      the views of Home's Releases tab and a track's (PEP 0034)
 
 Zach, 2026-10-30: "The core underlying model on all of these things in like aunderlying dataset, and then views on that dataset. The
 classic view is jtue the unfiltered table. We represent all of thoose with essentially a .base file". So a drag on the page
@@ -25,7 +26,7 @@ from typing import Any, Mapping
 import yaml
 
 #: The view files a space has, by name. A new one is a line here and its default in home/static/.
-NAMES = ("feedback",)
+NAMES = ("feedback", "releases")
 FOLDER = "views"
 MAX_BYTES = 64 * 1024
 STATIC = Path(__file__).resolve().parents[1] / "home" / "static"

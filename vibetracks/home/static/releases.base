@@ -1,0 +1,39 @@
+# Vibe Tracks · the release register (docs/peps/0034). A plain file: edit it by hand or drag on the page, and each shows up in the other.
+#
+# Each row is one note in the releases folder, one release of a stable sub-assembly (static/releases.js builds the dataset). Latest is
+# computed: the newest release of its sub-assembly. A passed release is never edited: raising the bar is a new version, a new note.
+sharedColumns: true
+open: { mode: side, splitAt: 1000 }
+properties:
+  title: { displayName: Release }
+  subassembly: { displayName: Sub-assembly }
+  version: { displayName: Version }
+  latest: { displayName: Latest }
+  released: { displayName: Released }
+  gate: { displayName: Gate passed }
+  result: { displayName: Measured }
+  evidence: { displayName: Evidence }
+  config: { displayName: Config }
+  rerun: { displayName: Re-run }
+  next: { displayName: Next version needs }
+  tracks: { displayName: Tracks }
+  filed_by: { displayName: Filed by }
+views:
+  - type: table
+    name: Register
+    order: [title, latest, released, gate, result, evidence, rerun, next, tracks]
+    columnSize: { title: 260, latest: 70, released: 100, gate: 280, result: 260, evidence: 220, rerun: 200, next: 260, tracks: 90 }
+    sort: [{ property: released, direction: DESC }]
+    rowHeight: short
+  - type: table
+    name: Latest only
+    filters: latest == "latest"
+    order: [title, released, gate, rerun, next]
+    sort: [{ property: released, direction: DESC }]
+    rowHeight: short
+  - type: table
+    name: By sub-assembly
+    groupBy: { property: subassembly, direction: ASC }
+    order: [title, version, latest, released, gate, evidence, rerun, next]
+    sort: [{ property: released, direction: DESC }]
+    rowHeight: short

@@ -1,0 +1,11 @@
+/* Vibe Tracks · the release register's page (static/releases.js, docs/peps/0034): Add release's form, the rest is data-ui's sheet. */
+.rel-add-line { margin: 0 0 10px; font-size: var(--fs-footnote, 12px); color: var(--ink-3); }
+.rel-add-line code { font-size: inherit; }
+.rel-form { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.rel-form > .faint { margin: 0 0 8px; font-size: var(--fs-footnote, 12px); }
+.rel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 14px; }
+.rel-f { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-caption, 11px); color: var(--ink-3); }
+.rel-f input, .rel-f textarea { font: inherit; font-size: var(--fs-footnote, 12px); color: var(--ink); background: var(--page); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 7px; }
+.rel-f textarea { resize: vertical; font-family: inherit; }
+.rel-go { display: flex; gap: 8px; margin: 10px 0 0; }

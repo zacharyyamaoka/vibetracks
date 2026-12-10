@@ -279,6 +279,13 @@
     let h = `<aside class="side" data-testid="vt-home-sidebar" aria-label="Navigation"><div class="side-resize" data-testid="vt-side-resize" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" aria-valuemin="${VT.SIDE.min}" aria-valuemax="${VT.SIDE.max}" aria-valuenow="${w}" tabindex="0" title="Drag to resize · double-click to reset"></div><nav class="side-top">`;
     h += row({ href: '#/', sel: r.name === 'home', testid: 'vt-side-home', lead: lead('home'), text: 'Home' });
     if (d) {
+      // PEP 0034: the release register, directly under Home (Zach, Dec 10). Its count is the releases there are (state.json's
+      // releases.items, read from the notes by vt state), the newest per sub-assembly one hover away; nothing is counted from words here
+      const rel = (d.releases && d.releases.items) || [];
+      const latest = rel.filter((x) => x.latest).length;
+      h += row({ href: '#/releases', sel: r.name === 'releases', testid: 'vt-side-releases', lead: lead('releases'), text: 'Releases',
+        meta: rel.length ? `<span class="fc" data-testid="vt-side-releases-n">${rel.length}</span>` : '',
+        title: rel.length ? `${rel.length} release${rel.length === 1 ? '' : 's'}; ${latest} latest, one per sub-assembly` : 'The release register: one note per release of a stable sub-assembly' });
       // WHY no count on Review: state.json carries no total across tracks (PEP 0011 §2.6) and the page sums none (P6);
       // each track's own waiting count is on its row.
       h += row({ href: '#/review', sel: r.name === 'review', testid: 'vt-side-review', lead: lead('review'), text: 'Review',

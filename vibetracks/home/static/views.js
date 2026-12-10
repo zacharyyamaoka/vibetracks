@@ -412,13 +412,17 @@
   }
   /** Home's two tabs, Zach 2026-10-31: "feedback should have it's own icon on the side bar, but should be a tab on the home page." Each is a
    *  page of its own, so #/ and #/feedback stay what they were and a kept sheet keeps its place; the page's title is the tab that is on. */
-  VT.ui.homeTabs = (on) => {
-    const open = (((VT.doc && VT.doc.issues) || {}).counts || {}).open;
+  VT.ui.homeTabs = (on, feedbackOpen) => {
+    // WHY the boxes' count when the tree lists boxes: the Feedback page then is theirs (rollups.js), and the sidebar says the same number
+    const boxed = VT.boxes && VT.boxes.active && VT.boxes.active() ? VT.boxes.feedbackOpen() : undefined;
+    const open = feedbackOpen !== undefined ? feedbackOpen : boxed !== undefined ? boxed : (((VT.doc && VT.doc.issues) || {}).counts || {}).open;
     const count = open ? `<span class="home-tab-n">${esc(open)}</span>` : '';
+    // PEP 0034: the release register, its count the releases there are (a muted number, no state in it)
+    const released = ((((VT.doc && VT.doc.releases) || {}).items) || []).length;
     const tab = (id, words, href, extra = '') => (id === on
       ? `<h1 role="tab" aria-selected="true" data-testid="vt-home-tab-${id}">${words}</h1>`
       : `<a role="tab" aria-selected="false" class="home-tab" href="${href}" data-testid="vt-home-tab-${id}">${words}${extra}</a>`);
-    return `<div class="home-tabs" role="tablist" aria-label="Home">${tab('tracks', 'Tracks', '#/')}${tab('feedback', 'Feedback', '#/feedback', count)}</div>`;
+    return `<div class="home-tabs" role="tablist" aria-label="Home">${tab('tracks', 'Tracks', '#/')}${tab('feedback', 'Feedback', '#/feedback', count)}${tab('releases', 'Releases', '#/releases', released ? `<span class="home-tab-n">${esc(released)}</span>` : '')}</div>`;
   };
 
   VT.page('home', {

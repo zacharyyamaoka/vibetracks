@@ -161,11 +161,8 @@
     });
     return el;
   }
-  const homeTabs = () => {
-    const open = VT.boxes.feedbackOpen();
-    return `<div class="home-tabs" role="tablist" aria-label="Home"><h1 role="tab" aria-selected="true" data-testid="vt-home-tab-tracks">Tracks</h1>`
-      + `<a role="tab" aria-selected="false" class="home-tab" href="#/feedback" data-testid="vt-home-tab-feedback">Feedback${open ? `<span class="home-tab-n">${esc(open)}</span>` : ''}</a></div>`;
-  };
+  // PEP 0034: one tab strip for every Home page (views.js), so Releases sits beside Feedback here too; the count is the boxes' own
+  const homeTabs = () => VT.ui.homeTabs('tracks', VT.boxes.feedbackOpen());
   function homeRender() {
     loadKit();
     const n = VT.boxes.homeTracks().length;
@@ -335,7 +332,7 @@
     const data = feeds.feedback.data;
     const notes = VT.doc && VT.doc.issues && (VT.doc.issues.items || []).length;
     let h = `<div class="page wide ru-page iss-page" data-testid="vt-issues" data-mode="boxes"><div class="crumb"><a href="#/">Home</a></div>`
-      + `<div class="home-tabs" role="tablist" aria-label="Home"><a role="tab" aria-selected="false" class="home-tab" href="#/" data-testid="vt-home-tab-tracks">Tracks</a><h1 role="tab" aria-selected="true" data-testid="vt-home-tab-feedback">Feedback</h1></div>`
+      + VT.ui.homeTabs('feedback', null)
       + `<p class="sub" data-testid="vt-rollup-fb-sub">${data ? `${esc(plural(data.rows.length, 'note'))} across ${esc(plural(new Set(data.rows.map((x) => x.track_id)).size, 'box', 'boxes'))} · each box's own feedback/, as its Feedback tab shows it` : 'Reading the boxes…'}</p>`
       + formHtml();
     if (kit.failed) return `${h}<p class="pg-note" data-testid="vt-rollup-kit-error">The views could not load (${esc(kit.failed)}).</p></div>`;
