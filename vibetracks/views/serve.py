@@ -753,9 +753,37 @@ def make_handler(served: Served):
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
+        def parse_request(self) -> bool:
+            ok = super().parse_request()
+            self._body_read = False  # per request: a kept-alive connection carries several
+            return ok
+
+        def _drain(self) -> None:
+            """Read the body a refused request sent, so closing the connection is a FIN, not a reset.
+
+            WHY: a socket closed with unread data sends a TCP reset, and on Windows a reset discards the answer the
+            client has not read yet: a 403 arrived as ConnectionAbortedError (WinError 10053), red on the Windows CI
+            2026-12-10 (vibetracks-dev run 48531357732). Only a body within MAX_BODY is read; a bigger one still
+            resets, as before, rather than holding a thread on it."""
+            if getattr(self, "_body_read", True) or self.headers is None or self.headers.get("Transfer-Encoding"):
+                return
+            self._body_read = True
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return
+            if not 0 < length <= MAX_BODY:
+                return
+            try:
+                self.connection.settimeout(2.0)
+                self.rfile.read(length)
+            except OSError:
+                pass
+
         def _json(self, status: int, payload: Any, close: bool = False) -> None:
             if close:
                 self.close_connection = True
+                self._drain()
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             headers = {"Content-Type": "application/json; charset=utf-8"}
             if close:
@@ -1355,6 +1383,7 @@ data-vt-early-nav="{root}nav.json{query}" data-state="{root}data/state.json{quer
                 return self._json(400, {"error": "Content-Length is not a number"}, close=True)
             if length < 0 or length > MAX_BODY:
                 return self._json(413, {"error": f"the body must be 0-{MAX_BODY} bytes"}, close=True)
+            self._body_read = True
             body = self.rfile.read(length) if length else b""
             status, payload = release_channels.api(script, self.command, self.path, self.headers, body)
             return self._json(status, payload)
@@ -1462,6 +1491,7 @@ data-vt-early-nav="{root}nav.json{query}" data-state="{root}data/state.json{quer
             try:
                 # PEP 0023: one attachments folder, beside the notes
                 root = act.notes_folder(config, state, track).parent
+                self._body_read = True
                 name, size = attachments.store(root, _Limited(self.rfile, length))
             except act.ActError as error:
                 return self._json(error.status, {"error": str(error)}, close=True)
@@ -1492,6 +1522,7 @@ data-vt-early-nav="{root}nav.json{query}" data-state="{root}data/state.json{quer
                 return None, (400, "Content-Length is not a number")
             if length < 0 or length > MAX_BODY:
                 return None, (413, f"the body must be 0-{MAX_BODY} bytes")
+            self._body_read = True
             body = self.rfile.read(length) if length else b""
             kind = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
             if kind != "application/json":
