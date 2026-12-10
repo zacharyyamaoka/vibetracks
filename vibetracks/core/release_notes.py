@@ -366,7 +366,7 @@ def vault_for(folder: Path | None, known: Mapping[str, str] | None) -> dict[str,
     return fn.vault_of(folder)
 
 
-# ---------------------------------------------------------------- the CLI: vt release add | list
+# ---------------------------------------------------------------- the CLI: vt release add | list | check
 
 
 CLI_VERB = "release"
@@ -390,6 +390,17 @@ def parser() -> argparse.ArgumentParser:
     add_p.add_argument("--json", action="store_true", help="print the new row as JSON")
     list_p = sub.add_parser("list", help="every release, newest first; * marks each sub-assembly's latest")
     list_p.add_argument("--json", action="store_true", help="print the rows as JSON")
+    check_p = sub.add_parser("check", help="is the register still true? every note reads, says its re-run line, names a commit and a tag "
+                             "its repo still has, and no --repo has a release tag without a note; exit 1 on any finding; writes nothing",
+                             description="Check the release register (core/release_check.py; docs/how-to/release-a-package.md). Read-only.")
+    check_p.add_argument("--repo", action="append", default=[], metavar="PATH", help="a repo to look through for release-looking tags "
+                         "(v0.2, pkg-v0.2) that have no note; repeat it")
+    check_p.add_argument("--root", action="append", default=None, metavar="DIR", help="where a repo a note names is looked for, as "
+                         "<DIR>/<name> (default: your home folder); repeat it")
+    check_p.add_argument("--folder", action="append", default=None, metavar="DIR", help="a folder of release notes to check instead of the "
+                         "configured ones; repeat it")
+    check_p.add_argument("--all-tags", action="store_true", help="also ask for a note for tags older than a repo's first registered release")
+    check_p.add_argument("--json", action="store_true", help="print the findings as JSON")
     return p
 
 
@@ -401,6 +412,13 @@ def main(argv: list[str] | None = None) -> int:
     from . import config as cfg, records  # noqa: PLC0415
 
     args = parser().parse_args(argv)
+    if args.action == "check":
+        from . import release_check  # noqa: PLC0415
+
+        # WHY --folder skips the config: the checker must run on a copy or a fixture, on a machine with no `vt init`
+        checked = [Path(f).expanduser() for f in args.folder] if args.folder else _where(cfg.read_config())
+        roots = [Path(r) for r in args.root] if args.root is not None else [Path.home()]
+        return release_check.run(checked, [Path(r) for r in args.repo], roots, args.all_tags, args.json)
     config = cfg.read_config()
     where = _where(config)
     vault = vault_for(configured_folder(config), None)

@@ -171,8 +171,8 @@ TREE_PAGE_ONLY_WHY = {"boxmarkunread": "this viewer's unread mark", "boxmarkread
 #: note: a person writes one in the folder by hand, in the same format, and it is a row on the next read. There is no edit and no withdraw
 #: verb on purpose: the rule is that a release is not edited. (CLI action, act route, page control)
 RELEASE_WRITES = (("add", "release", "reladd"),)
-#: CLI actions that only read.
-RELEASE_READS = ("list",)
+#: CLI actions that only read. ``check`` asks the notes and git whether the register is still true and writes nothing.
+RELEASE_READS = ("list", "check")
 #: act/release's body key -> the ``vt release add`` flag that says the same; each is one property of the note.
 RELEASE_FIELDS = {"subassembly": "--subassembly", "version": "--version", "released": "--released", "gate": "--gate",
                   "result": "--result", "evidence": "--evidence", "config": "--config", "rerun": "--rerun", "next": "--next",
