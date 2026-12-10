@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0006"
+title: "Side peek and breadcrumb, standard and custom tabs, the README, the oracle ceiling, a stock pivot, hover cards"
+package: vibetracks
+status: accepted
+date: 2026-10-14
+tags: [decision]
+---
+
 # 0006 — Side peek and breadcrumb, standard and custom tabs, the README, the oracle ceiling, a stock pivot, hover cards
 
 - **Status:** accepted for the Oct 14 build, on branch `claude/vibetracks-stable-preview-merge-c152e8`, not merged.

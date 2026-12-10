@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0027"
+title: "Claude's menus over the boxes: the ··· menu, Pause / Resume, the view menu"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0027 — Claude's menus over the boxes: the ··· menu, Pause / Resume, the view menu
 
 - **Status:** accepted 2026-11-25, on `vt/menus` (lane C of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s

@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0029"
+title: "`vt set --why`: a reason on the edit record"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0029 — `vt set --why`: a reason on the edit record
 
 - **Status:** accepted 2026-11-25, on `vt/set-why` (lane W of the Vibe Tracks Agent).

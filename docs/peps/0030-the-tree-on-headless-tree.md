@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0030"
+title: "The sidebar's tree and its drag on Headless Tree"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0030 — The sidebar's tree and its drag on Headless Tree
 
 - **Status:** accepted 2026-11-25, on `vt/stock-tree` (lane T of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s

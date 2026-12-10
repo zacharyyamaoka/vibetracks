@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0020"
+title: "Feedback: two media boxes, one raw file, repeats and conflicts, mined rows, and Principle #1"
+package: vibetracks
+status: proposed
+date: 2026-10-30
+tags: [decision]
+---
+
 # 0020 — Feedback: two media boxes, one raw file, repeats and conflicts, mined rows, and Principle #1
 
 - **Status:** proposed 2026-10-30; built on lane `lane/vt-feedback-media` from `main` @ b3ce420, not merged.

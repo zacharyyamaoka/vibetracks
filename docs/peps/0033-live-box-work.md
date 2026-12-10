@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0033"
+title: "Live work on Blackbox tracks"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0033 — Live work on Blackbox tracks
 
 Blackbox's committed build describes the box and its ideas. Local session adapters and idea claims describe who is

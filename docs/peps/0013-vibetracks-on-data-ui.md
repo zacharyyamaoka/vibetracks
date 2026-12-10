@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0013"
+title: "Vibe Tracks on data-ui: the dataset and the .base are the contract, the kit is vendored"
+package: vibetracks
+status: proposed
+date: 2026-10-26
+tags: [decision]
+---
+
 # 0013 — Vibe Tracks on data-ui: the dataset and the .base are the contract, the kit is vendored
 
 - **Status:** proposed 2026-10-26; stage 1 built on lane `claude/vibetracks-dataui`, merge approved by Zach 2026-10-27 ("yes merge this looks great"). Stages 2-4 are plans.

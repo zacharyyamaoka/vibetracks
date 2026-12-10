@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0031"
+title: "Search: a palette on Ctrl+K, Ctrl+O and Ctrl+P over the tracks, their pages and their boxes' files"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0031 — Search: a palette on Ctrl+K, Ctrl+O and Ctrl+P over the tracks, their pages and their boxes' files
 
 - **Status:** accepted 2026-11-25, on `vt/search` (a side lane of the 2026-11-25 dispatcher; the Vibe Tracks Agent's ruler

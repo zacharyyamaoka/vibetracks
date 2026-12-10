@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0002"
+title: "Claude Code's sidebar language over Codex-model projects (B2)"
+package: vibetracks
+status: accepted
+date: 2026-10-09
+tags: [decision]
+---
+
 # 0002 · Claude Code's sidebar language over Codex-model projects (B2)
 
 - **Date:** 2026-10-09

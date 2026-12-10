@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0008"
+title: "The sidebar is a Notion-style tree, and a project is its top-level row"
+package: vibetracks
+status: accepted
+date: 2026-10-16
+tags: [decision]
+---
+
 # 0008 — The sidebar is a Notion-style tree, and a project is its top-level row
 
 - **Status:** accepted 2026-10-16. Zach: "yes let's start with v1 for now", merging with the feature tree (0007).

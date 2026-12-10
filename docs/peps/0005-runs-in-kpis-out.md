@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0005"
+title: "Runs in, KPIs out: computed KPIs, a progress chart that drills down to the evidence, nested tracks"
+package: vibetracks
+status: accepted
+date: 2026-10-14
+tags: [decision]
+---
+
 # 0005 — Runs in, KPIs out: computed KPIs, a progress chart that drills down to the evidence, nested tracks
 
 - **Status:** accepted for the Oct 14 build, on branch `claude/vibetracks-stable-preview-merge-c152e8`, not merged.

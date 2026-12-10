@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0018"
+title: "Feedback: a person files Positive/Negative, Observed, Desired, and it is an issue like any other"
+package: vibetracks
+status: proposed
+date: 2026-10-29
+tags: [decision]
+---
+
 # 0018 — Feedback: a person files Positive/Negative, Observed, Desired, and it is an issue like any other
 
 - **Status:** proposed 2026-10-29; built on lane `lane/vt-feedback` from `main` @ 2237171, not merged.

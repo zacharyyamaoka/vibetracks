@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0021"
+title: "Feedback is a view: one dataset, one .base, no hand-rolled table"
+package: vibetracks
+status: accepted
+date: 2026-10-30
+tags: [decision]
+---
+
 # 0021 — Feedback is a view: one dataset, one .base, no hand-rolled table
 
 - **Status:** accepted 2026-10-30.

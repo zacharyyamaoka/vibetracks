@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0015"
+title: "Live KPIs: today's running value, producer freshness, charts read like a system monitor"
+package: vibetracks
+status: proposed
+date: 2026-10-28
+tags: [decision]
+---
+
 # 0015 — Live KPIs: today's running value, producer freshness, charts read like a system monitor
 
 - **Status:** proposed 2026-10-28; built on a lane from `claude/vibetracks-contracts` @ 2b4b600, not merged. §2.2's stale

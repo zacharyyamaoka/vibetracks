@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0012"
+title: "Test history: a History view on the Spec tab, a Commits tab on parent tracks, main-green as the headline"
+package: vibetracks
+status: proposed
+date: 2026-10-25
+tags: [decision]
+---
+
 # 0012 — Test history: a History view on the Spec tab, a Commits tab on parent tracks, main-green as the headline
 
 - **Status:** proposed 2026-10-25, built on lanes `vt/vibetracks-test-history-producer` and `-views`; final at merge.

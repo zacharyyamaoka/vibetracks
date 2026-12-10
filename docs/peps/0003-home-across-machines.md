@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0003"
+title: "The home across machines: remote sessions are \"current as of\", never live; the hub serves the home"
+package: vibetracks
+status: accepted
+date: 2026-10-09
+tags: [decision]
+---
+
 # 0003 · The home across machines: remote sessions are "current as of", never live; the hub serves the home
 
 - **Date:** 2026-10-09

@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0025"
+title: "The roll-up pages over the boxes: Home, Review, Feedback, and a parent's roll-up"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0025 — The roll-up pages over the boxes: Home, Review, Feedback, and a parent's roll-up
 
 - **Status:** accepted 2026-11-25, on `vt/rollups` (lane E of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s

@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0010"
+title: "Scope: Vibe Tracks defines the file contracts, everything else implements them"
+package: vibetracks
+status: accepted
+date: 2026-10-20
+tags: [decision]
+---
+
 # 0010 — Scope: Vibe Tracks defines the file contracts, everything else implements them
 
 - **Status:** accepted 2026-10-20.

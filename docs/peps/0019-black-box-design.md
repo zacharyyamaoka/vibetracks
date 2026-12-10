@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0019"
+title: "Black-box design: spec items, iterations, four tabs"
+package: vibetracks
+status: proposed
+date: 2026-10-29
+tags: [decision]
+---
+
 # 0019 — Black-box design: spec items, iterations, four tabs
 
 - **Status:** proposed 2026-10-29; the contract and the computation built on lane `lane/vt-iterations` from `main` @

@@ -97,3 +97,5 @@ so the synced files keep one writer at a time. But when Preview's state code dif
 holds whichever computed last, so both pages can alternate between the two versions' numbers. This is vt serve's
 contract (one owner bundle per machine); the fix is a vt serve option that computes a channel's state into its own
 bundle, which is a contract change for Zach to take.
+
+@AGENTS.md

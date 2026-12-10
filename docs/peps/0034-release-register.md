@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0034"
+title: "The release register: one note per release"
+package: vibetracks
+status: accepted
+date: 2026-12-10
+tags: [decision]
+---
+
 # 0034 — The release register: one note per release
 
 - **Status:** accepted 2026-12-10, on `main`.

@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0009"
+title: "Process: the tree is the spec; intake fills it"
+package: vibetracks
+status: accepted
+date: 2026-10-16
+tags: [decision]
+---
+
 # 0009 — Process: the tree is the spec; intake fills it
 
 - **Status:** accepted 2026-10-16. Zach: "ok let's start with that for now".

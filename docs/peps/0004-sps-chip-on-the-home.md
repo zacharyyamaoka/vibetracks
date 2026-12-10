@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0004"
+title: "The Stable/Preview chip on the home comes from the switcher runtime, not from the home"
+package: vibetracks
+status: accepted
+date: 2026-10-10
+tags: [decision]
+---
+
 # 0004 · The Stable/Preview chip on the home comes from the switcher runtime, not from the home
 
 - **Date:** 2026-10-10

@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0026"
+title: "New track makes a box: `vt new \"<title>\"` runs blackbox_agent's `blackbox new`, and the dialog runs `vt new`"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0026 — New track makes a box: `vt new "<title>"` runs blackbox_agent's `blackbox new`, and the dialog runs `vt new`
 
 - **Status:** accepted 2026-11-25, on `vt/new-track` (lane F of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s

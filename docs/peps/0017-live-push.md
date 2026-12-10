@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0017"
+title: "Live push: the page repaints when new data lands, not on a timer"
+package: vibetracks
+status: proposed
+date: 2026-10-28
+tags: [decision]
+---
+
 # 0017 — Live push: the page repaints when new data lands, not on a timer
 
 - **Status:** proposed 2026-10-28; built on lane `lane/vt-live-push` from `claude/vibetracks-contracts` @ 311d2f5, not

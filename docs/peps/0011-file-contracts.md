@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0011"
+title: "The file contracts: track, event, state; sharing, briefs and memory"
+package: vibetracks
+status: proposed
+date: 2026-10-20
+tags: [decision]
+---
+
 # 0011 — The file contracts: track, event, state; sharing, briefs and memory
 
 - **Status:** proposed 2026-10-20 (final after the verify pass). It fills in PEP 0010's interface table and corrects one row of it (§3).

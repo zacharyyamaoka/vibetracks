@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0001"
+title: "The home is a page beside Clank, over a derived-state document"
+package: vibetracks
+status: accepted
+date: 2026-10-09
+tags: [decision]
+---
+
 # 0001 · The home is a page beside Clank, over a derived-state document
 
 - **Date:** 2026-10-09

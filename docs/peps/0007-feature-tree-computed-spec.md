@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0007"
+title: "The feature tree: features beside the tests that prove them, results computed, one-click re-run"
+package: vibetracks
+status: proposed
+date: 2026-10-16
+tags: [decision]
+---
+
 # 0007 — The feature tree: features beside the tests that prove them, results computed, one-click re-run
 
 - **Status:** proposed with the Oct 16 build, on lane `worktree-agent-a1ff18353bea7de4e` (the "feature tree" lane), not merged.

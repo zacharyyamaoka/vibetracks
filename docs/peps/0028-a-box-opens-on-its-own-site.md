@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0028"
+title: "A box opens on its own site: built by blackbox_agent into Vibe Tracks' cache, live, and its state word read right"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0028 — A box opens on its own site: built by blackbox_agent into Vibe Tracks' cache, live, and its state word read right
 
 - **Status:** accepted 2026-11-25, on `vt/box-sites` (lane S of the Vibe Tracks Agent, scored by `~/vibetracks_agent`'s

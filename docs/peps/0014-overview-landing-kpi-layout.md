@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0014"
+title: "The Overview is a landing page: a KPI layout in the note, one data-ui dashboard, a focused drill-in"
+package: vibetracks
+status: proposed
+date: 2026-10-27
+tags: [decision]
+---
+
 # 0014 — The Overview is a landing page: a KPI layout in the note, one data-ui dashboard, a focused drill-in
 
 - **Status:** proposed 2026-10-27; built on lane `claude/vibetracks-overview-landing`, not merged. Three landing

@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0016"
+title: "The issue tracker: issues are feedback from reality, both states computed, one agent per issue"
+package: vibetracks
+status: proposed
+date: 2026-10-28
+tags: [decision]
+---
+
 # 0016 — The issue tracker: issues are feedback from reality, both states computed, one agent per issue
 
 - **Status:** proposed 2026-10-28; built on lane `lane/vt-issues` from `claude/vibetracks-contracts` @ 311d2f5, not

@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0032"
+title: "Vibe Tracks finds the boxes on this machine by itself; a box taken out stays out"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0032 — Vibe Tracks finds the boxes on this machine by itself; a box taken out stays out
 
 - **Status:** accepted 2026-11-25, on `vt/box-discovery` (lane D). Numbered 0032: 0031 is `vt/search`'s search palette,

@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0024"
+title: "Boxes are the tracks; the tree is Vibe Tracks' own file"
+package: vibetracks
+status: accepted
+date: 2026-11-25
+tags: [decision]
+---
+
 # 0024 — Boxes are the tracks; the tree is Vibe Tracks' own file
 
 - **Status:** accepted 2026-11-25, on `vt/boxes-as-tracks` (lane A of the Vibe Tracks Agent, scored by

@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0022"
+title: "The History tab: a track's decision records, memory lines and reports as rows, newest first and as a tree of what builds on what"
+package: vibetracks
+status: accepted
+date: 2026-10-27
+tags: [decision]
+---
+
 # 0022 — The History tab: a track's decision records, memory lines and reports as rows, newest first and as a tree of what builds on what
 
 - **Amended 2026-10-27:** renamed Decisions → History (Zach: general-purpose history of decisions, reports, …: "I am not sure if

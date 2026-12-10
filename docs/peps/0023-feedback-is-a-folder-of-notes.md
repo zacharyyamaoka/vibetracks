@@ -1,3 +1,13 @@
+---
+type: decision
+id: "0023"
+title: "Feedback is a folder of Markdown notes"
+package: vibetracks
+status: accepted
+date: 2026-10-31
+tags: [decision]
+---
+
 # 0023 — Feedback is a folder of Markdown notes
 
 - **Status:** accepted 2026-10-31, on `lane/vt-feedback-files`.
