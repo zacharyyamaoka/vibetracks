@@ -74,7 +74,7 @@ edit the twin release's note to say "now also real". Say what the real rung need
 
 ## Milestones point at release notes
 
-A milestone note (the vault's `vibetracks/milestones/`) does not repeat any gate. Its `needs` list holds one wikilink per release it
+A milestone cell (`cells/` in [bam_roadmap](https://github.com/zacharyyamaoka/bam_roadmap), moved out of the vault 2026-12-10) does not repeat any gate. Its `needs` list holds one wikilink per release it
 stands on, and each link is the release note's file name, `<subassembly> <version>`:
 
 ```yaml
